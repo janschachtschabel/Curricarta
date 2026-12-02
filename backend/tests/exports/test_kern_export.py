@@ -266,12 +266,13 @@ async def test_the_build_runs_beside_the_loop(exporter: KernExporter) -> None:
     assert longest[0] < 0.25, longest  # the build takes seconds: in the loop it would halt it that long
 
 
+@pytest.mark.parametrize("values", [0, 20])  # the second layer's too: values, rules, assessments, placements
 async def test_the_child_opens_no_socket(
-    exporter: KernExporter, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    exporter: KernExporter, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, values: int
 ) -> None:
     monkeypatch.setattr(kern_export, "build_child", kern_children.without_sockets)
 
-    made = await exporter.export(synthetic_rows(nodes=2, statements=4))
+    made = await exporter.export(synthetic_rows(nodes=20, statements=40, values=values))
 
     assert (tmp_path / "store" / made.key).is_file()
 
