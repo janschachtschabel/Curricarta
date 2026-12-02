@@ -9,8 +9,9 @@ a parenthesis it left out scores less than the window it was tightened from (``_
 
 difflib is pure Python and its cost grows with both lengths: over a long text it once took 22 s (old
 app, audit E-20). So the wording's opening is aligned at no more than ``FUZZY_PLACES`` places, where one
-of its words stands that the text holds at most ``FUZZY_RARE`` times (or its rarest), and the caller
-gives no wording longer than ``anchor_check.MAX_FUZZY``. A table block of a whole plan stays bounded so.
+of its words stands that the text holds at most ``FUZZY_RARE`` times (or its rarest) - overlapping ones
+as one stretch, and only where none holds the wording each alone again -, and the caller gives no
+wording longer than ``anchor_check.MAX_FUZZY``. A table block of a whole plan stays bounded so.
 """
 
 import difflib
@@ -80,7 +81,7 @@ def _fuzzy_span(target: str, text: str) -> tuple[int, int, float] | None:
     merged = _merged(places)
     best = _best(probe, text, merged)
     if (best is None or best[0] < MIN_RATIO) and len(merged) < len(places):
-        best = _best(probe, text, places)
+        best = _best(probe, text, sorted(set(places)))
     if best is None or best[0] < MIN_RATIO:
         return None
     likeness, start = best

@@ -10,9 +10,9 @@
    document goes on with it; freezing refuses a document with an anchor unchecked (app/db/freezing.py).
 2. A wording its named blocks do not hold is ``x5.wording_not_found`` (violation) on its statement or
    node, read from the anchors as they stand, so a later run of X5 finds it again; the plausibility
-   checks (app/pipeline/x5_checks.py) add theirs. A wording the MEM import found nowhere in the document
-   (no block, an estimated page, the row not edited since) is ``x5.import_not_found`` (warning): a hint
-   for the redaktion, not a false claim (plan M2, E3).
+   checks (app/pipeline/x5_checks.py) add theirs. A wording the MEM import found nowhere in the document,
+   or only where its blocks alone do not hold it (no block, an estimated page, the row not edited since),
+   is ``x5.import_not_found`` (warning): a hint for the redaktion, not a false claim (plan M2, E3).
 3. The document's Kern graph is validated against the shapes in a child process
    (app/pipeline/shacl.py) within SHACL_TIMEOUT_S; past it, ``x5.shacl_timeout`` (violation) keeps the
    gate shut, and X5 ends all the same.

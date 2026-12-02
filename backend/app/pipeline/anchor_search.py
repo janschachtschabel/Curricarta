@@ -108,7 +108,7 @@ def find(wording: str, searched: SearchText, after: Found | None) -> Found | Non
 
 def block_text(found: Found, searched: SearchText) -> str:
     """The text of the blocks ``found`` names, as the check of an anchor there reads it."""
-    first, last = searched.ids.index(found.block_ids[0]), searched.ids.index(found.block_ids[-1])
+    first, last = _block_at(searched, found.start), _block_at(searched, max(found.start, found.end - 1))
     end = searched.starts[last + 1] - 1 if last + 1 < len(searched.starts) else len(searched.text)
     return searched.text[searched.starts[first] : end]
 
