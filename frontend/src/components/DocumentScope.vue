@@ -22,6 +22,7 @@ import PartialState from "@/components/PartialState.vue";
 import SpecificationForm from "@/components/SpecificationForm.vue";
 import ValueSection from "@/components/ValueSection.vue";
 import { entryAnchor } from "@/entryAnchor";
+import { useClosingSaid } from "@/closedDraft";
 import { focusIsFree } from "@/focusRescue";
 import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
@@ -130,6 +131,11 @@ useGoneRows(
   (ids) => gone(ids, false),
 );
 
+const closingSaid = useClosingSaid(
+  () => readOnly.value,
+  () => drafting.value.size > 0,
+  heading,
+);
 watch(
   () => drafting.value.size > 0,
   (open) => emit("dirty", open),
@@ -224,6 +230,8 @@ watch(() => props.refresh, reload);
     </template>
     <!-- always in the page, so the first word is read out -->
     <p class="scope__status" role="status">{{ status }}</p>
+    <!-- always in the page: the document closed under a draft, as it is read -->
+    <p class="visually-hidden" role="status" data-test="closing-said">{{ closingSaid }}</p>
     <!-- in the page from the start, so its first word is heard -->
     <PartialState :notice="formMissing" :retry="true" @retry="retry()" />
     <!-- in the page from the start, so a failure of a later reading is heard -->

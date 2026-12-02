@@ -109,6 +109,21 @@ describe("a reading that changed a field the draft changes too", () => {
     expect(wrapper.get(".rule-form [role=alert]").text()).toContain(t("documents.page.rules.changedMeanwhile"));
   });
 
+  it("stays said where the document closes before the next save, and opens again", async () => {
+    const wrapper = await ruleSection();
+    await wrapper.get(".rules__edit").trigger("click");
+    await control(wrapper, t("documents.page.rules.fields.max_count")).setValue("4");
+    const now = [ruleOf({ max_count: 3, revision: 2 })];
+    for (const [at, closed] of ([null, "job_open", null] as const).entries()) {
+      vi.mocked(api.getRules).mockResolvedValue(rulesOf({ rules: now, editable: !closed, closed }));
+      await wrapper.setProps({ refresh: at + 1 });
+      await flushPromises();
+    }
+
+    expect(wrapper.get(".rule-form [role=alert]").text()).toContain(t("documents.page.rules.changedMeanwhile"));
+    expect(wrapper.get(".rule-form > [role=status]").text()).toBe(t("documents.page.reopened"));
+  });
+
   it("is said at an assessment's form, also where the same reading opens the document", async () => {
     const wrapper = await assessmentSection();
     await press(wrapper, t("documents.page.assessments.editNamed", { title: "Abschlussprüfung" }));

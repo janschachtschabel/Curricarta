@@ -58,14 +58,14 @@ export const placeOf = (assessment: Assessment): string => (assessment.parent_ki
 
 /**
  * Each assessment's parts by its id, in their order; the tops under the empty key. `held`: the places they are shown
- * at for now, by id - where the one they were a part of is still there.
+ * at for now, by id - at the top where the one they were a part of is gone: its own place may be under itself there.
  */
 export function partsOf(assessments: readonly Assessment[], held?: ReadonlyMap<string, string> | null): ReadonlyMap<string, Assessment[]> {
   const parts = new Map<string, Assessment[]>();
   const known = new Set(["", ...assessments.map((one) => one.id)]);
   for (const assessment of assessments) {
     const before = held?.get(assessment.id);
-    const parent = before !== undefined && known.has(before) ? before : placeOf(assessment);
+    const parent = before === undefined ? placeOf(assessment) : known.has(before) ? before : "";
     parts.set(parent, [...(parts.get(parent) ?? []), assessment]);
   }
   for (const each of parts.values()) each.sort((one, other) => one.position - other.position);

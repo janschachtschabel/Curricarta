@@ -24,6 +24,7 @@ import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import { assessmentTitle, kindLabels, namesOf, partsOf, placeOf, subtreeOf, type ItemActions } from "@/assessmentWords";
+import { useClosingSaid } from "@/closedDraft";
 import { focusIsFree } from "@/focusRescue";
 import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
@@ -71,6 +72,8 @@ watch(
 );
 const form = computed(() => shown.value?.[1] ?? null);
 const parts = computed(() => partsOf(listed.value?.assessments ?? [], places.value));
+// what is taken away with one: its parts, wherever they are shown
+const trueParts = computed(() => partsOf(listed.value?.assessments ?? []));
 const tops = computed(() => parts.value.get("") ?? []);
 const names = computed(() => (listed.value ? namesOf(listed.value) : new Map<string, string>()));
 const kinds = computed(() => (listed.value ? kindLabels(listed.value) : new Map<string, string>()));
@@ -91,7 +94,7 @@ const readOnly = computed(() => {
 const dropMessage = computed(() => {
   const one = dropping.value;
   if (!one) return "";
-  const count = subtreeOf(one.id, parts.value).size - 1;
+  const count = subtreeOf(one.id, trueParts.value).size - 1;
   return t("documents.page.assessments.dropMessage", { title: assessmentTitle(one), parts: count });
 });
 
@@ -168,7 +171,7 @@ async function confirmDrop(): Promise<void> {
   try {
     await dropAssessment(one.id, one.revision);
     dropping.value = null;
-    for (const id of subtreeOf(one.id, parts.value)) draft(`values:${id}`, false);
+    for (const id of subtreeOf(one.id, trueParts.value)) draft(`values:${id}`, false);
     say(t("documents.page.assessments.dropped", { title: assessmentTitle(one) }));
   } catch (error) {
     dropping.value = null;
@@ -197,6 +200,11 @@ watch(
   (idle) => {
     if (idle) opened.value = null;
   },
+);
+const closingSaid = useClosingSaid(
+  () => readOnly.value,
+  () => drafting.value.size > 0,
+  heading,
 );
 watch(
   () => drafting.value.size > 0,
@@ -237,6 +245,8 @@ watch(() => props.refresh, () => void load());
     </template>
     <!-- always in the page, so the first word is read out -->
     <p class="assessments__status" role="status">{{ status }}</p>
+    <!-- always in the page: the document closed under a draft, as it is read -->
+    <p class="visually-hidden" role="status" data-test="closing-said">{{ closingSaid }}</p>
     <!-- in the page from the start, so its first word is heard -->
     <PartialState :notice="formMissing" :retry="true" @retry="retry()" />
     <PartialState :notice="dropFailure" />

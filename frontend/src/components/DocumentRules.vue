@@ -22,6 +22,7 @@ import PartialState from "@/components/PartialState.vue";
 import RuleForm from "@/components/RuleForm.vue";
 import RuleNew from "@/components/RuleNew.vue";
 import { entryAnchor } from "@/entryAnchor";
+import { useClosingSaid } from "@/closedDraft";
 import { focusIsFree } from "@/focusRescue";
 import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
@@ -146,6 +147,11 @@ watch(
     adding.value = drafting.value.has("new");
   },
 );
+const closingSaid = useClosingSaid(
+  () => readOnly.value,
+  () => drafting.value.size > 0,
+  heading,
+);
 watch(
   () => drafting.value.size > 0,
   (open) => emit("dirty", open),
@@ -247,6 +253,8 @@ watch(() => props.refresh, reload);
     </template>
     <!-- always in the page, so the first word is read out -->
     <p class="rules__status" role="status">{{ status }}</p>
+    <!-- always in the page: the document closed under a draft, as it is read -->
+    <p class="visually-hidden" role="status" data-test="closing-said">{{ closingSaid }}</p>
     <!-- in the page from the start, so a failure of a later reading is heard -->
     <PartialState :notice="read !== null ? failure : null" :retry="!hidden" @retry="retry()" />
   </section>

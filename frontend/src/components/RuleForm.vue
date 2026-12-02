@@ -105,7 +105,7 @@ watch(dirty, (open) => emit("dirty", open), { immediate: true });
 const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.rules,
   () => dirty.value,
-  { notice: closedNotice, failure, status, submit, questions: [asking, discarding] },
+  { notice: closedNotice, failure, status, submit, questions: [asking, discarding], changedMeanwhile: t("documents.page.rules.changedMeanwhile") },
 );
 const nameOf = useRowNames(() => [...LINKS.flatMap((key) => base.value[key]), ...props.rules.targets]);
 // the fields as a draft kept names them: a link by its row's words

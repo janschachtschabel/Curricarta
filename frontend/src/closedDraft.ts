@@ -2,8 +2,8 @@
 // ValueSection.vue keeps its own): on the form's own save (`refuse`), or as the section's reading finds it so. The
 // draft stays, in words, to copy (ClosedDraft.vue) as long as there is one, and is a form again once a reading finds
 // the document open. A reading is the later word: it takes the place of a refusal heard before it. Closed, what the
-// form said and asked goes with it; open again, it says that the draft is not saved yet, and the keyboard, where it
-// was at the draft kept, goes to its button.
+// form said and asked goes with it - but that another changed a field of the draft -; open again, it says that the
+// draft is not saved yet, and the keyboard, where it was at the draft kept, goes to its button.
 import { computed, nextTick, ref, watch, type Ref } from "vue";
 
 import { t } from "@/i18n/de";
@@ -23,6 +23,24 @@ interface FormParts {
   status: Ref<string>;
   submit: Ref<HTMLElement | null>;
   questions?: Ref<boolean>[];
+  /** The words for a field another changed too: they stand until the next save. */
+  changedMeanwhile?: string;
+}
+
+/**
+ * What a section says as a reading finds its document closed under a draft, to a screen reader (`readOnly`, its words):
+ * the form went, and the keyboard with it. Once for the section; nothing where a draft's own alert says it.
+ */
+export function useClosingSaid(readOnly: () => string | null, drafted: () => boolean, heading: Ref<HTMLElement | null>): Ref<string> {
+  const said = ref("");
+  watch(readOnly, async (now) => {
+    said.value = "";
+    if (now === null || !drafted()) return;
+    await nextTick(); // the drafts as they are kept
+    const alert = heading.value?.closest("section")?.querySelector(".closed-draft [role=alert], .value-section__closed [role=alert]");
+    if (!alert && readOnly() === now) said.value = now;
+  });
+  return said;
 }
 
 export function useClosedDraft(read: () => EditableReading, dirty: () => boolean, parts: FormParts) {
@@ -42,7 +60,8 @@ export function useClosedDraft(read: () => EditableReading, dirty: () => boolean
     keptUnder,
     (now, was) => {
       if (!now || was) return;
-      parts.failure.value = null;
+      const changed = parts.changedMeanwhile;
+      if (!changed || !parts.failure.value?.text.startsWith(changed)) parts.failure.value = null;
       parts.status.value = "";
       for (const question of parts.questions ?? []) question.value = false;
     },

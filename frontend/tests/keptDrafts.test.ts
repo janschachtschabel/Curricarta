@@ -27,6 +27,7 @@ describe.each(CASES)("a draft of $name", ({ draft, stands, read, refuse, form, k
 
     expect(api[read]).toHaveBeenCalledTimes(2);
     expect(wrapper.get(`${KEPT} [role=alert]`).text()).toContain(t("refusals.frozen"));
+    expect(wrapper.get("[data-test=closing-said]").text()).toBe(""); // the alert says it
     expect(keptOf(wrapper)).toEqual(kept);
     expect(wrapper.find(`${form} input`).exists()).toBe(false);
     expect(document.activeElement).toBe(wrapper.get(KEPT).element);
@@ -40,7 +41,10 @@ describe.each(CASES)("a draft of $name", ({ draft, stands, read, refuse, form, k
 
     await wrapper.setProps({ refresh: 1 });
     await flushPromises();
-    // the section says it: an alert for each draft would say it as often
+    // the section says it, once: an alert for each draft would say it as often
+    const note = wrapper.get("[data-test$=read-only]").text();
+    expect(wrapper.get("[data-test=closing-said]").text()).toBe(note);
+    expect(wrapper.get("[data-test=closing-said]").attributes("role")).toBe("status");
     expect(wrapper.get(`${KEPT} .field__error`).text()).toContain(t("refusals.job_open"));
     expect(wrapper.find(`${KEPT} [role=alert]`).exists()).toBe(false);
     expect(wrapper.get(KEPT).attributes("aria-label")).toContain(wrapper.get(`${KEPT} h4`).text());
@@ -50,6 +54,7 @@ describe.each(CASES)("a draft of $name", ({ draft, stands, read, refuse, form, k
     await wrapper.setProps({ refresh: 2 });
     await flushPromises();
     expect(wrapper.find(KEPT).exists()).toBe(false);
+    expect(wrapper.get("[data-test=closing-said]").text()).toBe("");
     expect(wrapper.find(form).exists()).toBe(true);
     expect(wrapper.emitted("dirty")?.at(-1)).toEqual([true]);
   });
@@ -111,7 +116,7 @@ describe("what a form changes gone meanwhile", () => {
 });
 
 describe("a form without a draft", () => {
-  it("goes as the document closes: nothing is kept", async () => {
+  it("goes as the document closes: nothing is kept, nothing said", async () => {
     const wrapper = await ruleSection();
     await wrapper.get(".rules__edit").trigger("click");
     rules("frozen");
@@ -121,5 +126,6 @@ describe("a form without a draft", () => {
 
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.find(KEPT).exists()).toBe(false);
+    expect(wrapper.get("[data-test=closing-said]").text()).toBe("");
   });
 });

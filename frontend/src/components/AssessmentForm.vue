@@ -112,7 +112,7 @@ const dirty = computed(() => Object.keys(entered.value).length > 0);
 const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.read,
   () => dirty.value,
-  { notice: closedNotice, failure, status, submit, questions: [discarding] },
+  { notice: closedNotice, failure, status, submit, questions: [discarding], changedMeanwhile: t("documents.page.assessments.changedMeanwhile") },
 );
 watch(dirty, (open) => emit("dirty", open), { immediate: true });
 // the button that opened it goes while it is open: the keyboard comes here, its heading naming it

@@ -110,7 +110,7 @@ watch(dirty, (open) => emit("dirty", open), { immediate: true });
 const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.read,
   () => dirty.value,
-  { notice: closedNotice, failure, status, submit },
+  { notice: closedNotice, failure, status, submit, changedMeanwhile: t("documents.page.scope.changedMeanwhile") },
 );
 onBeforeUnmount(() => emit("dirty", false));
 

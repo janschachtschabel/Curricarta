@@ -1459,9 +1459,9 @@ export const messages = {
       back: "Zurück zum Eintrag",
       backToRegister: "Zurück zum Register",
       sections: "Abschnitte dieser Seite",
-      // leaving the page with drafts in several of its editor sections (DocumentEditors.vue)
       // a draft kept while the document was closed, a form again (closedDraft.ts)
       reopened: "Das Dokument ist wieder offen. Dein Entwurf ist noch nicht gespeichert; speichere ihn jetzt.",
+      // leaving the page with drafts in several of its editor sections (DocumentEditors.vue)
       leaveSeveral: "Deine Änderungen auf dieser Seite sind nicht gespeichert. Gehst du weiter, gehen sie verloren.",
       facts: {
         heading: "Angaben",
