@@ -106,6 +106,13 @@ def find(wording: str, searched: SearchText, after: Found | None) -> Found | Non
     return None
 
 
+def block_text(found: Found, searched: SearchText) -> str:
+    """The text of the blocks ``found`` names, as the check of an anchor there reads it."""
+    first, last = searched.ids.index(found.block_ids[0]), searched.ids.index(found.block_ids[-1])
+    end = searched.starts[last + 1] - 1 if last + 1 < len(searched.starts) else len(searched.text)
+    return searched.text[searched.starts[first] : end]
+
+
 def estimated_page(searched: SearchText, before: Found | None) -> int:
     """The page a wording not found is put on: that of the part found before it, else the text's first."""
     if before is not None:

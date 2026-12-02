@@ -61,7 +61,7 @@ from app.sources.mem.anchoring import looked_for
 from app.vocab.lookup import current_release
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "x5-checks/3"  # the checks' version: a run says by which rules it found
+PROMPT_VERSION = "x5-checks/4"  # the checks' version: a run says by which rules it found
 ANCHOR_BATCH = 200  # the anchors matched, then written, at a time
 _CV = "https://w3id.org/wlo/curriculum/vocab#"
 _MOST_QUOTE = 20_000  # what the anchor's quote holds (0015)

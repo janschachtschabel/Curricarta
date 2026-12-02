@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from app.conversion.base import Block
+from app.pipeline.anchor_check import check_wording
 from app.pipeline.anchor_search import search_text
 from app.sources.mem.anchoring import anchor_rows
 from app.sources.mem.drafts import Row
@@ -196,3 +197,28 @@ async def test_a_statement_its_rest_does_not_find_is_looked_for_with_its_lead_in
     )
 
     assert (made.anchors["s"].block_ids, made.stage_of["s"]) == (("p1-b1",), "fuzzy")
+
+
+async def test_a_place_x5_would_not_find_the_wording_at_is_no_place() -> None:
+    # the search's window before ends at a line's end, which cuts what follows the passage off; in the
+    # whole block it is too little alike. An anchor there would be x5.wording_not_found, a violation
+    title = "Elektrische Leitungen und Anlagen Grundwissen"
+    table = "\n".join(
+        [
+            "Elektrische Maschinen im Betrieb",
+            "Fachstufe der Mechanik mit Feldern",
+            "Elektrische Leitungen und Anlagen",
+            "Pumpe, Pumpe, Pumpe, Pumpe, Pumpe",
+        ]
+    )
+    blocks = [block(1, 1, "Felder"), block(1, 2, table)]
+
+    made = await anchor_rows(
+        [Row("a", "Elektrische Maschinen im Betrieb", True), Row("b", title, True)],
+        search_text(blocks, frozenset()),
+        300.0,
+    )
+
+    assert check_wording(title, [table]).kind == "notFound"
+    assert (made.anchors["b"].block_ids, made.stage_of["b"]) == ((), "notFound")
+    assert made.anchors["b"].match_kind is not None

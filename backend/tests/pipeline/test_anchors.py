@@ -783,3 +783,20 @@ def test_a_wording_with_a_long_run_of_dots_is_cut_in_linear_time() -> None:
     # and one wide bound: 0.02 s of CPU time here (2026-11-18); 20,000 dots took two seconds
     assert whole < 0.5
     assert cut[0].startswith("Die Lernenden") and cut[0].endswith("beschreiben")
+
+
+# a block holds few words of a wording often enough to part its places: they merge into one stretch, and
+# the longest one the wording shares with it may stand at another place than the passage
+
+
+def test_a_wording_is_found_beside_a_place_that_shares_a_longer_stretch_of_it() -> None:
+    wording = "Geräte sicher bedienen und Messwerte ordentlich notieren können"
+    text = (
+        "Messwerte ordentlich notieren und Regeln kennen. "
+        "Geräte sicher bedie- nen und Messwerte ordent- lich notieren können."
+    )
+
+    found = check_wording(wording, [text])
+
+    assert found.kind == "normalized"
+    assert found.quote is not None and found.quote.startswith("Geräte sicher bedie- nen")

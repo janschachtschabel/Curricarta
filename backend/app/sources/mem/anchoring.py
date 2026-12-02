@@ -5,7 +5,8 @@ last one found, one wording at a time beside the event loop (``asyncio.to_thread
 stop stops between two; a statement's without the lead-in MEM gives each (``looked_for``). A wording found
 is anchored at its blocks and their pages; its match kind, quote and span X5 reckons, as for every anchor -
 a statement's with the wordings ``looked_for`` gives, in the same turn (app/pipeline/x5_stage.py).
-A wording not found is ``notFound`` with no block, on the page of the row found before it, else the text's
+A wording not found - or only where X5 would not find it again in the blocks alone (``_find``) - is
+``notFound`` with no block, on the page of the row found before it, else the text's
 first - only estimated. The search has a time budget: past it, the rows left are not looked for and are
 anchored as not found (``unsearched``), so that a plan of many long wordings the document does not hold
 ends in time.
@@ -19,7 +20,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from app.domain.l1 import MATCH_NOT_FOUND, AnchorDraft
-from app.pipeline.anchor_search import Found, SearchText, estimated_page, find
+from app.pipeline.anchor_check import check_wording
+from app.pipeline.anchor_search import Found, SearchText, block_text, estimated_page, find
 from app.sources.mem.drafts import Row
 
 # The lead-in MEM words every statement after, as MEM writes it; "SuS" stands in no document.
@@ -88,10 +90,11 @@ def looked_for(wording: str, *, statement: bool) -> tuple[str, ...]:
 
 
 def _find(row: Row, searched: SearchText, before: Found | None) -> Found | None:
-    """Where the row's wording stands: the first of ``looked_for`` found."""
+    """Where the row's wording stands: the first of ``looked_for`` found where X5 finds it in the blocks
+    alone, too. A passage the search's window cut off at its end may be like the wording only so."""
     for wording in looked_for(row.wording, statement=not row.node):
         found = find(wording, searched, before)
-        if found is not None:
+        if found is not None and check_wording(wording, [block_text(found, searched)]).kind != "notFound":
             return found
     return None
 

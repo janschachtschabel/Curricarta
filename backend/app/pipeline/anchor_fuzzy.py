@@ -73,13 +73,14 @@ def _fuzzy_span(target: str, text: str) -> tuple[int, int, float] | None:
     """The window most like the wording among its rare words' places, and how alike: the opening is
     aligned on the longest stretch it shares there, the best score wins (the earliest among equals), and
     the whole wording then has to match a window of its own length - an opening the text holds does not
-    carry an invented rest."""
+    carry an invented rest. Where no merged stretch holds such a window, each place is aligned alone: in
+    a short text the places merge, and the longest stretch shared there may stand beside the passage."""
     probe = target[:FUZZY_QUOTE]
-    best: tuple[float, int] | None = None
-    for low, high in _places(probe, text):
-        found = _aligned(probe, text, low, high)
-        if found is not None and (best is None or found[0] > best[0]):
-            best = found
+    places = _places(probe, text)
+    merged = _merged(places)
+    best = _best(probe, text, merged)
+    if (best is None or best[0] < MIN_RATIO) and len(merged) < len(places):
+        best = _best(probe, text, places)
     if best is None or best[0] < MIN_RATIO:
         return None
     likeness, start = best
@@ -91,12 +92,22 @@ def _fuzzy_span(target: str, text: str) -> tuple[int, int, float] | None:
     return start, end, likeness
 
 
+def _best(probe: str, text: str, stretches: list[tuple[int, int]]) -> tuple[float, int] | None:
+    """The window most like the probe among the stretches, the first among equals: score and start."""
+    best: tuple[float, int] | None = None
+    for low, high in stretches:
+        found = _aligned(probe, text, low, high)
+        if found is not None and (best is None or found[0] > best[0]):
+            best = found
+    return best
+
+
 def _places(probe: str, text: str) -> list[tuple[int, int]]:
     """Stretches of ``text`` where ``probe`` would stand if one of its rare words stood there - one the
     text holds at most ``FUZZY_RARE`` times, or its rarest where none is that rare: the rarest words
-    first, at most ``FUZZY_PLACES`` stretches, half the probe's length to spare on either side,
-    overlapping ones merged, in the text's order. A commoner word leads to every passage that shares
-    only a plan's recurring wording ("Lernfeld", "Zeitrichtwert")."""
+    first, at most ``FUZZY_PLACES`` stretches, half the probe's length to spare on either side, in the
+    text's order. A commoner word leads to every passage that shares only a plan's recurring wording
+    ("Lernfeld", "Zeitrichtwert")."""
     offsets: dict[str, int] = {}
     for match in _WORD.finditer(probe):
         offsets.setdefault(match.group(), match.start())
@@ -113,8 +124,13 @@ def _places(probe: str, text: str) -> list[tuple[int, int]]:
             begin = at - offset
             stretches.append((max(0, begin - spare), min(len(text), begin + len(probe) + spare)))
             at = text.find(word, at + 1)
+    return sorted(stretches)
+
+
+def _merged(stretches: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The stretches, in the text's order, with overlapping ones as one."""
     merged: list[tuple[int, int]] = []
-    for low, high in sorted(stretches):
+    for low, high in stretches:
         if merged and low <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], high))
         else:
