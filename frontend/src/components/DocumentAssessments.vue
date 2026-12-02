@@ -135,6 +135,11 @@ const actions: ItemActions = {
     say(t("documents.page.assessments.gone"));
     void load();
   },
+  formGone: () => {
+    void close();
+    say(t("documents.page.assessments.gone"));
+    void reload();
+  },
   reviewed: (done, _key, words) => {
     say(words ?? reviewWords(done));
     if (done.outcome !== "refused") void load();

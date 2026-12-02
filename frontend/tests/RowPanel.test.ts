@@ -166,6 +166,29 @@ describe("the placements of the node chosen", () => {
     expect(set).toHaveBeenCalledWith("a", 2, [expect.objectContaining({ obligation: CV + "obl_binding" })]);
   });
 
+  it("say a placement gone as its values are saved, in its own words: the tree is read again, the node kept", async () => {
+    const placed = {
+      id: "p1", node_id: "a", position: 1, specification_id: "ba", variant_id: null, in_node_id: null, obligation: CV + "obl_binding",
+      grade_weight: null, iri: null, origin: CV + "orig_human", review_status: CV + "rev_proposed", revision: 1, values: noValues(),
+    };
+    const nodes = [node_("a", { fields: { original_title: "Optik", code: "LF 1" }, placements: [placed] })];
+    vi.spyOn(api, "setPlacementValues").mockRejectedValue(new api.ApiError("server", 404, "no_placement", "Gone."));
+    const wrapper = panel(rowsOf(nodes).get("node:a") as Row, tree_(nodes, { specifications: SPECIFICATIONS }));
+    const values = wrapper.findAll(".node-placements .value-section")[0];
+    const add = values?.findAll("button").find((one) => one.text() === t("documents.tree.values.add.workloads"));
+    await add?.trigger("click");
+    await values?.get("input").setValue("5");
+    await values?.findAll("select")[0]?.setValue(CV + "unit_lesson");
+    await values?.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(api.setPlacementValues).toHaveBeenCalledTimes(1);
+    expect(wrapper.get(".row-panel__status").text()).toBe(t("documents.tree.placements.gone"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(wrapper.emitted("gone")).toBeUndefined();
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+  });
+
   it("go on from the node's revision a review of its value moved, not from the value's own", async () => {
     const workload = {
       id: "w1", origin: CV + "orig_human", review_status: CV + "rev_proposed", revision: 1, amount: 80, amount_to: null,

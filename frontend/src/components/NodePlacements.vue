@@ -62,7 +62,7 @@ const props = defineProps<{
   /** How a review of a placement or of a value at one went, with words that name it. */
   onReviewed?: (done: Exclude<ReviewOutcome, { outcome: "failed" }>, key: HolderKey, words?: string) => void;
 }>();
-const emit = defineEmits<{ closed: [code: string]; gone: []; dirty: [open: boolean] }>();
+const emit = defineEmits<{ closed: [code: string]; gone: []; placementGone: []; dirty: [open: boolean] }>();
 
 const sid = useId();
 const node = computed(() => (props.row.kind === "node" ? props.row.node : null));
@@ -254,7 +254,7 @@ async function submit(): Promise<void> {
       :on-saved="valuesSaved"
       :on-reviewed="reviewed"
       @closed="(code) => emit('closed', code)"
-      @gone="emit('gone')"
+      @gone="emit('placementGone')"
       @dirty="(open) => valueDirty(placement.id, open)"
     />
     <!-- always in the page, so the first word is read out -->

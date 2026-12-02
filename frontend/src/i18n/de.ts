@@ -2396,6 +2396,8 @@ export const messages = {
         saveFailed: "Die Verwendungen wurden nicht gespeichert.",
         changedMeanwhile:
           "Jemand hat diesen Abschnitt inzwischen geändert. Deine Einträge sind noch da; prüfe sie und speichere erneut.",
+        // a placement found gone as its values were saved (RowPanel.vue)
+        gone: "Diese Verwendung gibt es nicht mehr; der Baum wird neu geladen.",
         // a placement's own review status, set by the editors (PlacementReview.vue)
         reviewLabel: "Prüfstand von „{title}“",
         reviewStale: "Die Verwendung „{title}“ wurde inzwischen geändert und wird neu geladen. Setze den Prüfstand erneut.",

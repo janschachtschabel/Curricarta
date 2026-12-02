@@ -143,6 +143,13 @@ function gone(words = t("documents.tree.gone")): void {
   emit("gone");
 }
 
+// a placement of the node gone as its values were saved: the node stays, the tree is read again
+function placementGone(): void {
+  status.value = sayAnew(status.value, t("documents.tree.placements.gone"));
+  toHeading();
+  emit("changed");
+}
+
 // heard even where another row was chosen meanwhile (RowActions' onDropped): then the tree is only read again
 function dropped(done: Exclude<DropOutcome, { outcome: "failed" }>, key: RowKey): void {
   if (key !== props.row?.key) return emit("changed");
@@ -256,6 +263,7 @@ defineExpose({ addAnchor, focus: toHeading });
         :on-reviewed="reviewed"
         @closed="closed"
         @gone="gone"
+        @placement-gone="placementGone"
         @dirty="(open) => dirty(open, 'placements')"
       />
       <RowDetail :row="row" :form="form" :fields="!editing" @show="(page) => emit('show', page)" />

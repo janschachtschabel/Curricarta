@@ -22,6 +22,8 @@ export interface ItemActions {
   dirty: (form: string, open: boolean) => void;
   valuesSaved: (holder: Holder) => void;
   gone: () => void;
+  /** The assessment whose form is open gone: the form closes. */
+  formGone: () => void;
   /** How a review of it or of a level at it went, with words that name what was reviewed. */
   reviewed: (done: Exclude<ReviewOutcome, { outcome: "failed" }>, key: string, words?: string) => void;
 }

@@ -8,7 +8,7 @@ import DocumentRules from "@/components/DocumentRules.vue";
 import DocumentScope from "@/components/DocumentScope.vue";
 import { t } from "@/i18n/de";
 
-import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
+import { ASSESSMENT_FORM, LVL, assessmentsOf, examWithPart } from "./assessmentFixtures";
 import { violations } from "./axe";
 import { rulesOf } from "./ruleFixtures";
 import { SCOPE_FORM, specificationsOf } from "./scopeFixtures";
@@ -25,23 +25,22 @@ interface Case {
   draft: () => Promise<VueWrapper>;
   /** The readings answer the document so from now on. */
   stands: (closed: Closed) => void;
-  /** The section's reading. */
-  read: "getSpecifications" | "getRules" | "getAssessments";
+  read: "getSpecifications" | "getRules" | "getAssessments"; // the section's reading
   refuse: (code: string) => void;
   form: string;
   /** The draft as it is kept: each changed field with its words. */
   kept: [label: string, text: string][];
 }
 
-async function section(mounted: () => VueWrapper): Promise<VueWrapper> {
-  shown = mounted();
+async function section(mounted: VueWrapper): Promise<VueWrapper> {
+  shown = mounted;
   await flushPromises();
-  return shown;
+  return mounted;
 }
-const ruleSection = () => section(() => mount(DocumentRules, { props: { documentId: "d1", refresh: 0 }, attachTo: document.body }));
-const scopeSection = () => section(() => mount(DocumentScope, { props: { documentId: "d1", sector: "school", refresh: 0 }, attachTo: document.body }));
-const assessmentSection = () =>
-  section(() => mount(DocumentAssessments, { props: { documentId: "d1", sector: "school", refresh: 0 }, attachTo: document.body }));
+const PROPS = { documentId: "d1", sector: "school", refresh: 0 };
+const ruleSection = () => section(mount(DocumentRules, { props: { documentId: "d1", refresh: 0 }, attachTo: document.body }));
+const scopeSection = () => section(mount(DocumentScope, { props: PROPS, attachTo: document.body }));
+const assessmentSection = () => section(mount(DocumentAssessments, { props: PROPS, attachTo: document.body }));
 
 async function press(wrapper: VueWrapper, name: string): Promise<void> {
   const found = wrapper.findAll("button").find((one) => one.attributes("aria-label") === name || one.text() === name);
@@ -59,10 +58,8 @@ const control = (wrapper: VueWrapper, label: string) => {
 const rules = (closed: Closed) => vi.mocked(api.getRules).mockImplementation(() => Promise.resolve(rulesOf({ editable: !closed, closed })));
 const scope = (closed: Closed) =>
   vi.mocked(api.getSpecifications).mockImplementation(() => Promise.resolve(specificationsOf({ editable: !closed, closed })));
-const assessments = (closed: Closed) =>
-  vi.mocked(api.getAssessments).mockImplementation(() =>
-    Promise.resolve(assessmentsOf({ assessments: examWithPart(), editable: !closed, closed })),
-  );
+const exams = (closed: Closed) => assessmentsOf({ assessments: examWithPart(), editable: !closed, closed });
+const assessments = (closed: Closed) => vi.mocked(api.getAssessments).mockImplementation(() => Promise.resolve(exams(closed)));
 const refusal = (code: string) => new ApiError("server", 409, code, code);
 const RULE = "documents.page.rules.fields";
 const ASSESSMENT = "documents.page.assessments.fields";
@@ -233,6 +230,58 @@ describe.each(CASES)("a draft of $name", ({ draft, stands, read, refuse, form, k
     expect(wrapper.find(KEPT).exists()).toBe(false);
     expect(wrapper.find(form).exists()).toBe(true);
     expect(wrapper.emitted("dirty")?.at(-1)).toEqual([true]);
+  });
+});
+
+// closed for another reason than the document's state: no form of its sector, its content hidden meanwhile
+describe.each(["no_form", "file_hidden"])("a refusal %s", (code) => {
+  it.each(CASES)("on saving $name has the section read again, the draft kept while the reading fails", async ({ draft, read, refuse, form, kept }) => {
+    const wrapper = await draft();
+    refuse(code);
+    vi.mocked(api[read] as () => Promise<unknown>).mockImplementation(() => Promise.reject(new ApiError("server", 403, "file_hidden", "hidden")));
+
+    await wrapper.get(form).trigger("submit");
+    await flushPromises();
+
+    expect(api[read]).toHaveBeenCalledTimes(2);
+    expect(wrapper.get(`${KEPT} [role=alert]`).text()).toContain(t(`refusals.${code as "no_form" | "file_hidden"}`));
+    expect(keptOf(wrapper)).toEqual(kept);
+  });
+});
+
+describe("what a form changes gone meanwhile", () => {
+  it.each([
+    ["a specification", 0, "no_specification", t("documents.page.scope.gone")],
+    ["a rule", 1, "no_rule", t("documents.page.rules.gone")],
+    ["an assessment", 3, "no_assessment", t("documents.page.assessments.gone")],
+  ] as const)("is said - %s -, the list read again and no form left", async (_name, at, code, words) => {
+    const { draft, read, refuse, form } = CASES[at];
+    const wrapper = await draft();
+    refuse(code);
+    vi.mocked(api[read] as () => Promise<unknown>).mockResolvedValue({ ...specificationsOf(), ...rulesOf(), ...assessmentsOf(), specifications: [], rules: [] });
+
+    await wrapper.get(form).trigger("submit");
+    await flushPromises();
+
+    expect(api[read]).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(form).exists()).toBe(false);
+    expect(wrapper.find(KEPT).exists()).toBe(false);
+    expect(wrapper.findAll("[role=status]").map((one) => one.text())).toContain(words);
+    expect(wrapper.emitted("dirty")?.at(-1)).toEqual([false]);
+    if (read === "getAssessments") expect(wrapper.find(".assessments__add").exists()).toBe(true);
+  });
+
+  it("is said of an assessment whose levels are saved", async () => {
+    const wrapper = await assessmentSection();
+    vi.spyOn(api, "setAssessmentValues").mockRejectedValue(refusal("no_assessment"));
+
+    await wrapper.get(".value-section__add").trigger("click");
+    await wrapper.get(".value-section select").setValue(LVL + "grade-2");
+    await wrapper.get(".value-section form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.get(".assessments__status").text()).toBe(t("documents.page.assessments.gone"));
+    expect(api.getAssessments).toHaveBeenCalledTimes(2);
   });
 });
 

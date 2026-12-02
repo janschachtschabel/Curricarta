@@ -67,6 +67,8 @@ describe("a node's placements saved", () => {
     refuse(new ApiError("server", 409, "job_open", "Busy."));
     expect((await saving.save()).outcome).toBe("closed");
     expect(saving.closed.value).toBe("job_open");
+    refuse(new ApiError("server", 403, "file_hidden", "Hidden."));
+    expect((await saving.save()).outcome).toBe("closed");
     refuse(new ApiError("server", 404, "no_node", "Gone."));
     expect((await saving.save()).outcome).toBe("gone");
     refuse(new Error("network"));

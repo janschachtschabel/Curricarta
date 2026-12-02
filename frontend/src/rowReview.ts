@@ -12,6 +12,7 @@ import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { statusIri, statusOf, statusWord, type ReviewStatus } from "@/reviewStatus";
+import { CLOSING } from "@/rowRefusals";
 import type { AssessmentHolderRow, PlacementHolderRow } from "@/valueHolder";
 
 /** A row whose own review status is set: a node, a statement, an assessment, a placement. */
@@ -27,8 +28,6 @@ export type ReviewOutcome =
   | { outcome: "closed"; code: string }
   | { outcome: "refused"; code: string }
   | { outcome: "failed"; problem: Notice };
-
-const CLOSING: ReadonlySet<string> = new Set(["job_open", "frozen", "not_extracted"]);
 
 /** A row's value to review: by its table, at its own revision. */
 export interface ReviewedValue {

@@ -8,7 +8,7 @@
  * the entry kept; changed meanwhile, the assessment as it stands goes to the section, which shows it (`stale`), and is
  * said, a field the entry left taking its value, the entry kept for a second try; a
  * document closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy
- * (closedDraft.ts). Opened, it takes the keyboard to its heading. It
+ * (closedDraft.ts); an assessment gone the section says (`gone`). Opened, it takes the keyboard to its heading. It
  * tells the section whether a change is open (`dirty`, the leave guard).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
@@ -26,7 +26,7 @@ import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { word } from "@/registerWords";
-import { problemText } from "@/rowRefusals";
+import { CLOSING, problemText } from "@/rowRefusals";
 
 const props = defineProps<{
   documentId: string;
@@ -40,12 +40,15 @@ const emit = defineEmits<{
   saved: [assessment: Assessment];
   stale: [current: Assessment];
   changed: [];
+  gone: [];
   cancel: [];
   dirty: [open: boolean];
 }>();
 
-// a refusal that closes the document to the change: the section reads it again
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted", "no_assessment", "no_document"]);
+// the assessment gone: the section says so and reads again
+const GONE = "no_assessment";
+// the document gone: closed to a new one for good, the entry kept to copy
+const DOCUMENT_GONE = "no_document";
 
 const id = useId();
 const base = ref(props.assessment);
@@ -140,7 +143,9 @@ async function refused(error: unknown): Promise<void> {
     rebase(details.current as Assessment);
     emit("stale", details.current as Assessment);
     failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.page.assessments.changedMeanwhile")), failed: true };
-  } else if (code && CLOSING.has(code)) {
+  } else if (code === GONE) {
+    emit("gone");
+  } else if (code && (code === DOCUMENT_GONE || CLOSING.has(code))) {
     failure.value = { text: refusalText(code) ?? t("documents.page.assessments.saveFailed"), failed: true };
     closeOn(code);
     await nextTick();

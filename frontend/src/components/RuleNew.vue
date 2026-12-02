@@ -21,7 +21,7 @@ import { messages, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
-import { problemText } from "@/rowRefusals";
+import { CLOSING, problemText } from "@/rowRefusals";
 import { MOST_VERBATIM, RULE_KINDS, choice } from "@/ruleDraft";
 import { kindWord } from "@/ruleWords";
 
@@ -33,7 +33,8 @@ const props = defineProps<{
 const emit = defineEmits<{ created: [rule: Rule]; changed: []; cancel: []; dirty: [open: boolean] }>();
 
 type Field = "kind" | "verbatim" | "page";
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted", "no_document"]);
+// the document gone: closed to a new rule for good, the entry kept to copy
+const GONE = "no_document";
 const LABELS: Readonly<Record<string, string>> = messages.documents.page.rules.fields;
 const PAGE = /^[1-9]\d{0,4}$/;
 
@@ -114,7 +115,7 @@ async function refused(error: unknown): Promise<void> {
     await faultsAt([["page", t("documents.page.rules.problems.not_page")]]);
   } else if (code === "invalid_field" && (details.field === "kind" || details.field === "verbatim")) {
     await faultsAt([[details.field, problemText(details.problem)]]);
-  } else if (code && CLOSING.has(code)) {
+  } else if (code && (code === GONE || CLOSING.has(code))) {
     failure.value = { text: refusalText(code) ?? t("documents.page.rules.createFailed"), failed: true };
     closeOn(code);
     await nextTick();

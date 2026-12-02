@@ -74,7 +74,7 @@ describe("a row's review status", () => {
     expect(failed).toMatchObject({ outcome: "failed", problem: { text: t("documents.tree.review.failed") } });
   });
 
-  it.each(["job_open", "frozen", "not_extracted"])("says the tree closed by %s, to be read again", async (code) => {
+  it.each(["job_open", "frozen", "not_extracted", "no_form", "file_hidden"])("says the tree closed by %s, to be read again", async (code) => {
     vi.spyOn(api, "setReview").mockRejectedValue(new ApiError("server", 409, code));
 
     const done = await reviewRow("d1", row("node:a"), "confirmed");

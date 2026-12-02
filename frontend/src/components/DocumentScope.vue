@@ -189,6 +189,7 @@ watch(() => props.refresh, reload);
           :read="scope"
           @saved="keep"
           @changed="reload()"
+          @gone="gone"
           @dirty="(open) => draft(`title:${specification.id}`, open)"
         />
         <ValueSection

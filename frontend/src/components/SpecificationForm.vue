@@ -4,7 +4,8 @@
  * editor, on the revision it was read at: only what changed is sent, an emptied field as none. Saved, it says so and
  * hands the specification as stored to the section (`saved`). A field's problem stands at the field, the entry kept;
  * changed meanwhile, the specification as it stands is shown and said, the entry kept for a second try; a document
- * closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts). The kind and key it does not touch: X1's, and the key is
+ * closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts); a
+ * specification gone the section says (`gone`). The kind and key it does not touch: X1's, and the key is
  * what the specification's IRI is made of. It tells the section whether a change is open (`dirty`, the leave guard).
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
@@ -19,19 +20,19 @@ import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
-import { problemText } from "@/rowRefusals";
+import { CLOSING, problemText } from "@/rowRefusals";
 
 const props = defineProps<{
   specification: Specification;
   /** What the section read: whether the document is open. */
   read: EditableReading;
 }>();
-const emit = defineEmits<{ saved: [specification: Specification]; changed: []; dirty: [open: boolean] }>();
+const emit = defineEmits<{ saved: [specification: Specification]; changed: []; gone: []; dirty: [open: boolean] }>();
 
 type Field = "title" | "field_text";
 const FIELDS: readonly Field[] = ["title", "field_text"];
-// a refusal that closes the document to the change: the section reads it again
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted", "no_specification"]);
+// the specification gone: the section says so and reads again
+const GONE = "no_specification";
 
 const id = useId();
 const draftOf = (specification: Specification) => ({
@@ -145,6 +146,8 @@ async function refused(error: unknown): Promise<void> {
   } else if (code === "stale_revision" && typeof details.current === "object" && details.current !== null) {
     refuse(t("documents.page.scope.changedMeanwhile"));
     emit("saved", details.current as Specification);
+  } else if (code === GONE) {
+    emit("gone");
   } else if (code && CLOSING.has(code)) {
     refuse(refusalText(code) ?? t("documents.page.scope.saveFailed"));
     closeOn(code);

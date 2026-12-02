@@ -4,8 +4,8 @@
  * editor, on the revision it was read at: only what changed is sent (ruleDraft.ts), each field's problem the server
  * would refuse found first and stood at its field, as is one the server names. Saved, it says so and hands the rule as
  * stored to the section (`saved`); changed meanwhile, the rule as it stands is shown and said, the entry kept for a
- * second try; a document closed meanwhile, or the rule gone, has the section read again (`changed`), an entry the
- * document closed under kept, in words, to copy (closedDraft.ts). A kind shows the fields it holds alone. The rule is taken away after a question - a run's rejected and kept, an editor's own deleted
+ * second try; a document closed meanwhile has the section read again (`changed`), an entry the document closed under
+ * kept, in words, to copy (closedDraft.ts); a rule gone is said as one taken away (`taken`). A kind shows the fields it holds alone. The rule is taken away after a question - a run's rejected and kept, an editor's own deleted
  * (`taken`); a run's rejected already is not offered so again. The rows a rule names are chosen through a search
  * (RuleTargets.vue), not from every node at once. Opened, it takes the keyboard to its heading; closed, nothing is
  * sent (`close`) - over a draft only once the user confirms it goes. It tells the section whether an entry the user made is open (`dirty`, the leave guard): a rule the
@@ -27,15 +27,15 @@ import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { statusOf } from "@/reviewStatus";
-import { problemText } from "@/rowRefusals";
+import { CLOSING, problemText } from "@/rowRefusals";
 import { MOST_VERBATIM, RULE_KINDS, changesOf, choice as value, draftOf, enteredIn, holds, isDirty, rebased, type RuleField } from "@/ruleDraft";
 import { kindWord, ruleName } from "@/ruleWords";
 
 const props = defineProps<{ rule: Rule; rules: Rules }>();
 const emit = defineEmits<{ saved: [rule: Rule]; changed: []; taken: [words: string]; close: []; dirty: [open: boolean] }>();
 
-// a refusal that closes the document to the change, or the rule gone: the section reads it again
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted", "no_rule"]);
+// the rule gone
+const GONE = "no_rule";
 const LABELS: Readonly<Record<string, string>> = messages.documents.page.rules.fields;
 
 const id = useId();
@@ -152,6 +152,8 @@ async function refused(error: unknown, failed: string): Promise<void> {
   } else if (code === "stale_revision" && typeof details.current === "object" && details.current !== null) {
     refuse(t("documents.page.rules.changedMeanwhile"));
     emit("saved", details.current as Rule);
+  } else if (code === GONE) {
+    emit("taken", t("documents.page.rules.gone"));
   } else if (code && CLOSING.has(code)) {
     refuse(refusalText(code) ?? failed);
     closeOn(code);

@@ -11,9 +11,13 @@ import { messages, t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { sameValue } from "@/rowDraft";
 
-/** The refusals that close the tree to change - whoever asks, or the reader whose content it no longer is. */
-const CLOSING: ReadonlySet<string> = new Set(["job_open", "frozen", "not_extracted", "no_form", "file_hidden"]);
-const GONE: ReadonlySet<string> = new Set(["no_node", "no_statement", "no_specification"]);
+/**
+ * The refusals that close the document to change - whoever asks, or the reader whose content it no longer is: every
+ * form and review of its rows asks this one set, and knows beside it the codes of what it changes, gone.
+ */
+export const CLOSING: ReadonlySet<string> = new Set(["job_open", "frozen", "not_extracted", "no_form", "file_hidden"]);
+/** The row gone, and each holder of values (valueSave.ts): whose place the form is in says it in its own words. */
+const GONE: ReadonlySet<string> = new Set(["no_node", "no_statement", "no_specification", "no_assessment", "no_placement"]);
 
 export type Refusal =
   | { outcome: "gone" }

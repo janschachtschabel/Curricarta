@@ -10,12 +10,12 @@ import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { PLACEMENT_FIELDS, changed, entriesOf, placementsOf, type PlacementEntry, type PlacementField } from "@/placementDraft";
-import { problemText } from "@/rowRefusals";
+import { CLOSING, problemText } from "@/rowRefusals";
 
 export type PlacementOutcome = "saved" | "unchanged" | "invalid" | "stale" | "closed" | "gone" | "failed";
 
-// a refusal that closes the tree to the change: said where the form stood, the draft kept to copy
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted"]);
+// the node the placements are of, gone
+const GONE = "no_node";
 const AT = /^placements\[(\d+)\](?:\.(\w+))?$/;
 
 export function usePlacementSave(node: Ref<NodeRow | null>) {
@@ -70,11 +70,12 @@ export function usePlacementSave(node: Ref<NodeRow | null>) {
       failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.tree.placements.changedMeanwhile")), failed: true };
       return { outcome: "stale" };
     }
+    // the tree closed to the change: said where the form stood, the draft kept to copy
     if (code && CLOSING.has(code)) {
       closed.value = code;
       return { outcome: "closed" };
     }
-    if (code === "no_node") return { outcome: "gone" };
+    if (code === GONE) return { outcome: "gone" };
     failure.value = failureNotice(error, t("documents.tree.placements.saveFailed"));
     return { outcome: "failed" };
   }
