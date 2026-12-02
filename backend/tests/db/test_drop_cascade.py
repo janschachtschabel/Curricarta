@@ -148,6 +148,38 @@ async def test_the_assessments_that_go_with_a_node_are_told_their_parts_included
 
 
 @pytest.mark.parametrize("kind", ["rule", "assessment"])
+async def test_what_names_a_node_under_the_one_taken_away_is_counted_on_too(
+    connection: psycopg.AsyncConnection, document: Any, kind: str
+) -> None:
+    at = await held(connection, document)
+    under = await write_subtree(connection, document.id, node(), parent_id=at.away)
+    await connection.execute("UPDATE statement SET node_id = %s WHERE id = %s", (under, at.said))
+    named = await naming(connection, document, Held(under, at.stays, at.said, at.kept), kind)
+    await an_exam(connection, document, under, kind=MODULE)  # an assessment at it goes
+    (revision,) = await one(connection, "SELECT revision FROM node WHERE id = %s", at.away)
+
+    gone = await drop_node(connection, owner(document), at.away, revision)
+
+    assert gone == Dropped(nodes=2, statements=1, assessments=1, links=2)
+    assert set(await links(connection, kind)) == {at.stays}
+    assert await one(connection, REVISION[kind], named) == (4, PROPOSED)
+
+
+async def test_a_rule_that_names_the_node_in_two_roles_loses_two_links_and_counts_on_once(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    at = await held(connection, document)
+    named = await naming(connection, document, at, "rule")  # options: the node, its statement, the other node
+    edited = await edit_rule(connection, owner(document), named, 3, {"applies_to": [at.away]})
+    assert edited == 4
+
+    gone = await drop_node(connection, owner(document), at.away, 1)
+
+    assert gone == Dropped(nodes=1, statements=1, assessments=0, links=3)
+    assert await one(connection, REVISION["rule"], named) == (5, PROPOSED)
+
+
+@pytest.mark.parametrize("kind", ["rule", "assessment"])
 async def test_an_edit_beside_a_node_taken_away_finds_the_revision_it_counted(
     url: str, connection: psycopg.AsyncConnection, document: Any, kind: str
 ) -> None:

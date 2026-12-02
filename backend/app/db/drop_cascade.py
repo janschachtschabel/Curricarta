@@ -4,8 +4,10 @@ assessment, placement), counted before they go, under the tree's lock: a placeme
 rule's link and an assessment's target go, and that rule or assessment counts its revision one up and is
 proposed again, as an edit of it would leave it (app/db/rules.py, app/db/assessments.py) - a rejected one
 stays rejected, as nobody brings it back. So a view read before is stale, not one with a row or a target gone.
-The assessments at a node go with it, their parts included. Called by app/db/node_drop.py ``drop_node`` and
-app/db/statement_editing.py ``drop_or_reject_statement``."""
+The assessments at a node go with it, their parts included. The rules are written in no order of theirs:
+beside python -m app.db.name_frozen, which writes those of open draft copies without the tree's lock, one of
+the two may be ended as a deadlock, with nothing changed, and is to be asked again. Called by
+app/db/node_drop.py ``drop_node`` and app/db/statement_editing.py ``drop_or_reject_statement``."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

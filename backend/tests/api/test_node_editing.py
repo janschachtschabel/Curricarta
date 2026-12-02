@@ -152,12 +152,6 @@ def test_a_node_is_added_after_its_siblings_and_dropped_with_its_subtree(
     top = a_node(url, document)
     with psycopg.connect(url, autocommit=True) as connection:
         add_statement(connection, uuid.UUID(document), uuid.UUID(top))
-    stays = a_node(url, document, position=2)
-    for parent, targets in ((top, []), (stays, [top])):  # one goes with the node, one loses it
-        exam = {"parent_id": parent, "assessment_kind": CV + "ak_exam", "targets": targets}
-        assert client.post(
-            f"/api/v1/documents/{document}/assessments", headers=owner, json=exam
-        ).status_code == 201  # fmt: skip
     fields = {"original_title": "Licht", "function": CV + "fn_unit"}
 
     added = client.post(
@@ -168,15 +162,10 @@ def test_a_node_is_added_after_its_siblings_and_dropped_with_its_subtree(
     child = added.json()
     assert (child["position"], child["revision"], child["fields"]["original_title"]) == (1, 1, "Licht")
     dropped = client.delete(f"/api/v1/nodes/{top}", headers=owner, params={"expected_revision": 1})
-    assert (dropped.status_code, dropped.json()) == (
-        200, {"nodes": 2, "statements": 1, "assessments": 1, "links": 1},
-    )  # fmt: skip
+    assert dropped.status_code == 200  # what it counts: test_node_drop.py
     assert rows(url, "SELECT action FROM audit_log WHERE action LIKE 'node.%%' ORDER BY id") == [
         ("node.add",),
         ("node.drop",),
-    ]
-    assert rows(url, "SELECT details FROM audit_log WHERE action = 'node.drop'") == [
-        ({"document": document, "nodes": 2, "statements": 1, "assessments": 1, "links": 1},)
     ]
 
 

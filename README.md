@@ -611,7 +611,8 @@ ungültig.
   Redaktion/Admin (sonst 403 `not_editor`); 404 `no_work` für ein Werk, das es nicht gibt. Ein anderes Werk
   schuldet wie jede Bearbeitung eine neue X5-Prüfung. Metadaten: `PATCH /api/v1/documents/{id}` setzt
   `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert) und `supersedes`, die
-  Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`): festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
+  Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
+  festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
   lesbar und ohne Kreis über die Revisionen, sonst 422 `invalid_field` (`details.field` `supersedes`,
   auch für ein Dokument, das er nicht sieht); die Antwort nennt sie als `supersedes` (`id`, `iri`,
   `edition`; ein Wechsel des Werks über `PATCH …/work` lässt sie fallen) jedem, der das Dokument lesen darf,
