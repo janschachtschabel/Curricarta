@@ -50,6 +50,8 @@ const missing = ref(false);
 const failure = ref<Notice | null>(null);
 // The latest question counts: an answer for a document left meanwhile is dropped
 let generation = 0;
+// the editor sections that hold a draft, by their headings: freezing asks about them first
+const drafts = ref<string[]>([]);
 // The start form led here to an extraction that ran already for the file (ExtractionStart.vue)
 const led = ref(false);
 // A frozen document's notice led here to the draft copy it made (RevisionNotice.vue)
@@ -226,7 +228,8 @@ watch(
       <!-- an import: the plan it was made of, its attribution and licence -->
       <DocumentMemOrigin v-if="document_.mem" class="document__section" :origin="document_.mem" />
       <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
-      <DocumentEditors :key="document_.id" :document-id="document_.id" :sector="document_.sector" :refresh="unitsRead" />
+      <DocumentEditors :key="document_.id" :document-id="document_.id" :sector="document_.sector" :refresh="unitsRead"
+        :frozen="document_.frozen_at !== null" @drafts="drafts = $event" />
       <!-- keyed: what a start of the document before gave back late stays with that one -->
       <DocumentExtraction
         :key="document_.id"
@@ -256,13 +259,8 @@ watch(
         :closed="document_.frozen_at !== null"
         @started="repairing()"
       />
-      <DocumentFreeze
-        :key="document_.id"
-        class="document__section"
-        :document="document_"
-        @frozen="frozen"
-        @changed="load()"
-      />
+      <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
+        @frozen="frozen" @changed="load()" />
       <DocumentKernExport
         v-if="document_.frozen_at"
         :key="document_.id"

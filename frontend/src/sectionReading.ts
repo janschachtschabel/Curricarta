@@ -27,6 +27,14 @@ export interface SectionReading<T> {
   retry: () => Promise<void>;
 }
 
+/**
+ * What an editor section read of its document, as it stands now: where the page knows the document frozen, read only,
+ * whatever the reading before said (plan M3a L).
+ */
+export function readIn<T extends { editable: boolean; closed: string | null }>(read: T | null, frozen: boolean): T | null {
+  return read && frozen ? { ...read, editable: false, closed: "frozen" } : read;
+}
+
 /** `read` asks for what the section shows; `loadFailed` says that it did not come. */
 export function useSectionReading<T>(
   read: () => Promise<T>,

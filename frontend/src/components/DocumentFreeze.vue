@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Freezing a document, on its page (plan M1 9.10, Paket 9d1 N6; documentRevision.ts): offered to an editor while it
- * is open. Asked first (FreezeDialog); where its findings name violations, asked again by their count, a yes taking
+ * is open. Asked first (FreezeDialog) - ahead of it, where the page's sections hold a draft (`drafts`), whether to go
+ * on without, as none is saved once it is frozen -; where its findings name violations, asked again by their count, a yes taking
  * them. Frozen, the document goes to the page (`frozen`), which reads it and says so. What is missing for its IRI is
  * named item by item; a check owed is said with the way to the tree, where it is checked; a document closed
  * meanwhile is said and read again (`changed`); another refusal said. While it freezes nothing more is asked.
@@ -21,10 +22,17 @@ import type { Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { isEditor } from "@/session";
 
-const props = defineProps<{ document: CurriculumDocument }>();
+const props = withDefaults(
+  defineProps<{
+    document: CurriculumDocument;
+    /** The page's sections that hold a draft, by their headings. */
+    drafts?: readonly string[];
+  }>(),
+  { drafts: () => [] },
+);
 const emit = defineEmits<{ frozen: [document: CurriculumDocument]; changed: [] }>();
 
-const asking = ref<"freeze" | "violations" | null>(null);
+const asking = ref<"drafts" | "freeze" | "violations" | null>(null);
 const count = ref(0);
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
@@ -76,7 +84,7 @@ async function ask(): Promise<void> {
     problem.value = { ...words, text: sayAnew(problem.value?.text ?? "", words.text) };
     return;
   }
-  asking.value = "freeze";
+  asking.value = props.drafts.length ? "drafts" : "freeze";
 }
 
 async function run(acceptViolations: boolean): Promise<void> {
@@ -137,6 +145,15 @@ async function run(acceptViolations: boolean): Promise<void> {
     <button type="button" class="btn primary" data-test="freeze" :aria-disabled="busy || undefined" @click="ask">
       {{ t("documents.page.freeze.button") }}
     </button>
+    <ConfirmDialog
+      v-if="asking === 'drafts'"
+      :title="t('documents.page.freeze.draftsTitle')"
+      :message="t('documents.page.freeze.draftsMessage', { sections: new Intl.ListFormat(LOCALE).format(drafts) })"
+      :confirm-label="t('documents.page.freeze.draftsConfirm')"
+      :cancel-label="t('documents.page.scope.leave.cancel')"
+      @confirm="asking = 'freeze'"
+      @cancel="asking = null"
+    />
     <FreezeDialog
       v-if="asking === 'freeze'"
       :title="document.title || t('documents.untitled')"

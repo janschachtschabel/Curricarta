@@ -26,12 +26,13 @@ import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
 import { reviewWords, type ReviewOutcome } from "@/rowReview";
 import { contextWords, joined, labelsOf, levelWords, spanWords, stated, workloadWords } from "@/scopeWords";
-import { useSectionReading } from "@/sectionReading";
+import { readIn, useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
 import { specificationRow, type Holder } from "@/valueHolder";
 
-// `refresh`: bumped by the page as the extraction moves on, which may write the specifications (X1)
-const props = defineProps<{ documentId: string; sector: string; refresh?: number }>();
+// `refresh`: bumped by the page as the extraction moves on, which may write the specifications (X1); `frozen`: the
+// page knows the document frozen
+const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -48,7 +49,7 @@ const status = ref("");
 
 const form = computed(() => shown.value?.[1] ?? null);
 const labels = computed(() => labelsOf(form.value));
-const scope = computed(() => shown.value?.[0] ?? null);
+const scope = computed(() => readIn(shown.value?.[0] ?? null, props.frozen));
 // each as the later of its reading and its save: any reading newer than a save - a retry's too - takes its place
 const specifications = computed(() =>
   (scope.value?.specifications ?? []).map((specification) => {

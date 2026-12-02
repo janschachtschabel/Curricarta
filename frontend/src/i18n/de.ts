@@ -1520,6 +1520,12 @@ export const messages = {
           noJobs: "Es wird nichts mehr extrahiert, geprüft oder repariert.",
           copy: "Weiter geht es in einer Entwurfskopie („Als Entwurf kopieren“).",
         },
+        // a draft open in the page's sections as it is to be frozen (DocumentFreeze.vue)
+        draftsTitle: "Ohne deine Änderungen festschreiben?",
+        draftsMessage:
+          "Deine Änderungen im Bereich {sections} sind nicht gespeichert. Ist das Dokument festgeschrieben, lassen sie " +
+          "sich nicht mehr speichern.",
+        draftsConfirm: "Ohne sie weiter",
         violationsTitle: "Trotz Verstößen festschreiben?",
         violationsMessage:
           "Die Befunde nennen {count} {count|Verstoß|Verstöße}. Festschreiben nimmt {count|ihn|sie} an; " +

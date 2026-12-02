@@ -29,11 +29,12 @@ import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { reviewWords } from "@/rowReview";
 import { labelsOf } from "@/scopeWords";
-import { useSectionReading } from "@/sectionReading";
+import { readIn, useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
 
-// `refresh`: bumped by the page as the extraction moves on, which may write the outline the assessments hang at
-const props = defineProps<{ documentId: string; sector: string; refresh?: number }>();
+// `refresh`: bumped by the page as the extraction moves on, which may write the outline the assessments hang at;
+// `frozen`: the page knows the document frozen
+const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -49,7 +50,7 @@ const dropping = ref<Assessment | null>(null);
 const dropFailure = ref<Notice | null>(null);
 const status = ref("");
 
-const listed = computed(() => shown.value?.[0] ?? null);
+const listed = computed(() => readIn(shown.value?.[0] ?? null, props.frozen));
 const form = computed(() => shown.value?.[1] ?? null);
 const parts = computed(() => partsOf(listed.value?.assessments ?? []));
 const tops = computed(() => parts.value.get("") ?? []);

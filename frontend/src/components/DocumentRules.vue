@@ -24,9 +24,10 @@ import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
 import { anchorWords, kindWord, linkWords, ruleName, valueWords } from "@/ruleWords";
-import { useSectionReading } from "@/sectionReading";
+import { readIn, useSectionReading } from "@/sectionReading";
 
-const props = defineProps<{ documentId: string; refresh?: number }>();
+// `frozen`: the page knows the document frozen
+const props = defineProps<{ documentId: string; refresh?: number; frozen?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -45,7 +46,7 @@ const drafting = ref<ReadonlySet<string>>(new Set());
 const adding = ref(false);
 const status = ref("");
 
-const read = computed<Rules | null>(() => shown.value);
+const read = computed<Rules | null>(() => readIn(shown.value, props.frozen));
 const rules = computed(() =>
   (read.value?.rules ?? []).map((rule) => {
     const kept = saved.value[rule.id];
