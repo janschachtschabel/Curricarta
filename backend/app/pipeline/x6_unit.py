@@ -4,7 +4,8 @@ package's statements stand is read, and nothing changes them meanwhile.
 
 The statements the model wrote and nobody has touched since (origin model, proposed, first revision) go
 with their anchors; those the editors hold - changed, confirmed, rejected, written by hand, given values
-(a set or a review of a statement's levels counts its revision, app/db/values.py, app/db/review.py) -
+(a set or a review of a statement's levels counts its revision, app/db/values.py, app/db/review.py),
+linked by a rule or assessed by an assessment, which counts none (``UNTOUCHED``, app/pipeline/x6_units.py) -
 stay, and a statement of the new answer with the wording of one of them is left out (konzept: a rejected
 statement is kept so that it is not proposed again). The new statements come after every position the package
 used, so none takes the place a held statement points to; a statement points to content by that
@@ -31,17 +32,15 @@ from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
 from app.pipeline.x4_read import UnitReading
 from app.pipeline.x4_unit import PART, pointing
-from app.pipeline.x6_units import RepairUnit
+from app.pipeline.x6_units import UNTOUCHED, RepairUnit
 
 _CV = "https://w3id.org/wlo/curriculum/vocab#"
-_OF_PACKAGE = """
-SELECT id, position, text_hash,
-    origin_iri = %(model)s AND review_status_iri = %(proposed)s AND revision = 1,
-    review_status_iri = %(rejected)s
-FROM statement
-WHERE document_id = %(document)s AND node_id = %(node)s AND position BETWEEN %(low)s AND %(high)s
-ORDER BY position
-"""
+_OF_PACKAGE = f"""
+SELECT s.id, s.position, s.text_hash, {UNTOUCHED}, s.review_status_iri = %(rejected)s
+FROM statement s
+WHERE s.document_id = %(document)s AND s.node_id = %(node)s AND s.position BETWEEN %(low)s AND %(high)s
+ORDER BY s.position
+"""  # noqa: S608 - fixed parts
 _LAST_POSITION = 2**31 - 1  # of a node X4 made for a package alone: all its positions are the package's
 
 

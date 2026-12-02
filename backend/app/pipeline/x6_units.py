@@ -2,24 +2,24 @@
 fehlerhafte Einheiten erneut"): a package X4 did whose statements the model left wrong, and that was
 not repaired twice already (extraction_unit.repairs).
 
-Wrong is a violation on a statement X4 or X6 wrote that nobody has touched since - origin model,
-proposed, its first revision - such as a wording its blocks do not hold, or a warning of reading the
-model's answer for the package (``details.unit``): the answer lost a statement or a value. A lexicon
-pattern that ran out of time is no fault of the answer, nor is an answer cut at the output cap
-(``x6.answer_cut``), which changed nothing: a repair under a cap no higher leaves the package out
+Wrong is a violation on a statement X4 or X6 wrote that nobody has touched since - origin model, proposed, its
+first revision, named by no rule and no assessment (``UNTOUCHED``) - such as a wording its blocks do not hold,
+or a warning of reading the model's answer for the package (``details.unit``): the answer lost a statement or
+a value. A lexicon pattern that ran out of time is no fault of the answer, nor is an answer cut at the output
+cap (``x6.answer_cut``), which changed nothing: a repair under a cap no higher leaves the package out
 (``repairable_units``), one under a higher cap asks it for the defects it had. Hints, SHACL's warnings
-(plausibility, the profiles' rules - the editors' to weigh, and those of L2 certain in M1), findings on
-nodes, frame parts or the document (X1 to X3), and packages X4 has not done (extract.run asks them) are
-no cause.
+(plausibility, the profiles' rules - the editors' to weigh, and those of L2 certain in M1), findings on nodes,
+frame parts or the document (X1 to X3), and packages X4 has not done (extract.run asks them) are no cause.
 
-A statement is the package's whose part of the node holds its position (app/pipeline/x4_unit.py,
-PART); under X4's own node of a package without a heading, that package's. The statements of the
-package the editors hold - changed, confirmed, rejected or written by hand - are named, as the repair
-keeps them and is not to bring them again.
+A statement is the package's whose part of the node holds its position (app/pipeline/x4_unit.py, PART); under
+X4's own node of a package without a heading, that package's. The statements of the
+package the editors hold - changed, confirmed, rejected, written by hand, linked by a rule or assessed
+by an assessment - are named, as the repair keeps them and is not to bring them again.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import LiteralString
 from uuid import UUID
 
 import psycopg
@@ -37,16 +37,22 @@ _ASKED = {
     "model": _CV + "orig_model",
     "proposed": _CV + "rev_proposed",
 }
-# a statement as the pipeline wrote it, nobody's since: origin model, proposed, its first revision
-_ON_STATEMENTS = """
+# a statement (s) as the pipeline wrote it, nobody's since: origin model, proposed, its first revision - and
+# named by no rule and no assessment of the editors', which counts no revision of the statement
+UNTOUCHED: LiteralString = """(
+    s.origin_iri = %(model)s AND s.review_status_iri = %(proposed)s AND s.revision = 1
+    AND NOT EXISTS (SELECT FROM rule_link l WHERE l.statement_id = s.id)
+    AND NOT EXISTS (SELECT FROM assessment_target t WHERE t.statement_id = s.id)
+)"""
+_ON_STATEMENTS = f"""
 SELECT f.rule, f.message, f.path, s.node_id, s.position, s.verbatim
 FROM validation_finding f
 JOIN statement s ON s.id = f.focus_id
 JOIN extraction_run r ON r.id = s.run_id
 WHERE f.document_id = %(document)s AND f.severity = 'violation' AND r.stage_iri = ANY(%(written)s)
-    AND s.origin_iri = %(model)s AND s.review_status_iri = %(proposed)s AND s.revision = 1
+    AND {UNTOUCHED}
 ORDER BY s.node_id, s.position, f.rule, f.created_at
-"""
+"""  # noqa: S608 - fixed parts
 _OF_READING = """
 SELECT f.details ->> 'unit', f.rule, f.message, f.path, f.details
 FROM validation_finding f
@@ -64,12 +70,12 @@ UNION
 SELECT f.details ->> 'unit' FROM validation_finding f JOIN extraction_run r ON r.id = f.run_id
 WHERE f.document_id = %(document)s AND r.job_id = %(job)s AND r.stage_iri = %(x6)s AND f.details ? 'unit'
 """
-_HELD = """
+_HELD = f"""
 SELECT s.node_id, s.position, s.verbatim FROM statement s
 WHERE s.document_id = %(document)s
-    AND NOT (s.origin_iri = %(model)s AND s.review_status_iri = %(proposed)s AND s.revision = 1)
+    AND NOT {UNTOUCHED}
 ORDER BY s.node_id, s.position
-"""
+"""  # noqa: S608 - fixed parts
 
 
 # what the reading of an answer names as at fault (app/pipeline/statement_read.py, its details)
