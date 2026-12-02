@@ -4,7 +4,7 @@
  * parent, or kept and changed on the revision it was read at - then only what changed is sent. Its parent - a
  * specification, a node of the outline, or an assessment but itself and its own parts -, its kind from the list, its
  * name, duration in whole minutes and weight in percent written the German way, whether it is graded, and the nodes
- * it assesses (with what it assesses beside them, kept): as assessmentDraft.ts writes and checks them. A field's problem stands at its field,
+ * it assesses, searched for (RuleTargets.vue; with what it assesses beside them, kept): as assessmentDraft.ts writes and checks them. A field's problem stands at its field,
  * the entry kept; changed meanwhile, the assessment as it stands goes to the section, which shows it (`stale`), and is
  * said, a field the entry left taking its value, the entry kept for a second try; a
  * document closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy
@@ -18,6 +18,7 @@ import { useClosedDraft } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
 import ClosedDraft from "@/components/ClosedDraft.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import RuleTargets from "@/components/RuleTargets.vue";
 import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, rebased, targetsOf, type Field } from "@/assessmentDraft";
 import { assessmentTitle } from "@/assessmentWords";
 import { useFieldFaults } from "@/fieldFaults";
@@ -203,15 +204,16 @@ async function refused(error: unknown): Promise<void> {
       </select>
       <p :id="`${id}-graded-hint`" class="field__hint">{{ hints.graded }}</p>
     </div>
-    <fieldset :id="`${id}-targets`" class="assessment-form__targets" tabindex="-1" :aria-describedby="describedBy('targets')">
-      <legend>{{ labels.targets }}</legend>
-      <p :id="`${id}-targets-hint`" class="field__hint">{{ hints.targets }}</p>
-      <p v-if="faults.targets !== undefined" :id="`${id}-targets-error`" class="field__error"><AppIcon name="warning" /> {{ faults.targets }}</p>
-      <p v-if="!targets.length">{{ t("documents.page.assessments.noChoices") }}</p>
-      <label v-for="target in targets" :key="target.id" class="assessment-form__target">
-        <input v-model="draft.targets" type="checkbox" :value="target.id" /> <bdi>{{ target.label }}</bdi>
-      </label>
-    </fieldset>
+    <RuleTargets
+      v-model="draft.targets"
+      class="assessment-form__targets"
+      :label="labels.targets"
+      :targets="targets"
+      :held="base?.targets ?? []"
+      :hint="targets.length ? hints.targets : t('documents.page.assessments.noChoices')"
+      :control-id="`${id}-targets`"
+      :error="faults.targets ?? null"
+    />
     <p v-if="failure" class="field__error assessment-form__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="failure" /></p>
     <div class="assessment-form__actions">
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
@@ -248,21 +250,6 @@ async function refused(error: unknown): Promise<void> {
 .assessment-form__error,
 .assessment-form__status {
   margin: 0;
-}
-
-.assessment-form__targets {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
-  max-height: 16rem;
-  overflow-y: auto;
-}
-
-.assessment-form__target {
-  overflow-wrap: anywhere;
 }
 
 .assessment-form__actions {

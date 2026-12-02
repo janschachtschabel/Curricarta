@@ -1688,11 +1688,14 @@ export const messages = {
         edit: "Regel bearbeiten",
         editNamed: "Regel bearbeiten: {rule}",
         close: "Schließen",
-        // the rows a rule names in one role (RuleTargets.vue)
+        // the rows a rule names in one role, or an assessment assesses (RuleTargets.vue)
         noneChosen: "Noch nichts gewählt.",
         search: "Suchen",
         moreMatch: "{count} {count|weiterer passt|weitere passen}; grenze die Suche ein.",
         noMatch: "Nichts passt zur Suche.",
+        // a row chosen that is no longer among those to choose, and one whose words were never read
+        offeredNoMore: "{label} (steht nicht mehr zur Wahl)",
+        unnamedRow: "Eintrag",
         chosenSaid: "Du hast „{label}“ gewählt.",
         releasedSaid: "Du hast „{label}“ entfernt.",
         // closing a rule's form over a draft (RuleForm.vue)
