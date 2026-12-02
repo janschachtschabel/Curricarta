@@ -61,7 +61,7 @@ describe("a required field", () => {
 
   it("of a rule is its kind and wording, a new rule's its page too; its values and links are free", () => {
     const rules = rulesOf();
-    for (const wrapper of [mount(RuleForm, { props: { rule: ruleOf(), rules } }), mount(RuleNew, { props: { documentId: "d1" } })]) {
+    for (const wrapper of [mount(RuleForm, { props: { rule: ruleOf(), rules } }), mount(RuleNew, { props: { documentId: "d1", read: rules } })]) {
       const required = wrapper.findAll("[aria-required=true]").map((control) => wrapper.get(`label[for=${control.attributes("id")}]`).text());
       const free = wrapper.findAll("input[type=text]:not([aria-required]), select:not([aria-required])");
       expect(required.every((label) => /\(Pflichtfeld\)$/.test(label)), required.join()).toBe(true);

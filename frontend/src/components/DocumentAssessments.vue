@@ -6,8 +6,8 @@
  * document is open - one form at a time (AssessmentForm), a taking away asked first -, and set the levels at one as a
  * whole (ValueSection); the editors set the review status of one and of its levels (plan M3a L), said in words
  * that name it; saved, added, taken away, reviewed, the list is read again, and the keyboard, where nothing holds it,
- * goes to the section's heading; a form opened takes it, cancelled gives it back to the button that opened it. A draft of levels the document closed under stays, in words, to copy; a draft open in
- * a form the section tells the page (`dirty`, its leave guard). Closed, or another's, the section says why it is to
+ * goes to the section's heading; a form opened takes it, cancelled gives it back to the button that opened it. A
+ * draft the document closed under stays, in words, to copy; a draft open in a form the section tells the page (`dirty`, its leave guard). Closed, or another's, the section says why it is to
  * read only. Read as sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said
  * apart; read again as the page's extraction moves on (`refresh`).
  */
@@ -44,7 +44,7 @@ const read = async (): Promise<[Assessments, Form | null]> =>
 const { shown, failure, hidden, load, retry } = useSectionReading(read, t("documents.page.assessments.loadFailed"), heading);
 
 const opened = ref<{ mode: "add" | "edit" | "part"; id: string | null } | null>(null);
-// the forms holding a draft: `form`, and `values:<id>` - a values' form stays where the document closes under it
+// the forms holding a draft: `form`, and `values:<id>` - one stays where the document closes under it
 const drafting = ref<ReadonlySet<string>>(new Set());
 const dropping = ref<Assessment | null>(null);
 const dropFailure = ref<Notice | null>(null);
@@ -179,14 +179,13 @@ watch(() => props.refresh, () => void load());
           :names="names" :kinds="kinds" :levels="levels" :form="form" :document-id="documentId" :editable="editable"
           :reviewable="reviewable" :opened="opened" :drafting="drafting" :closed-by="listed.closed" :actions="actions" />
       </ul>
-      <template v-if="editable">
-        <AssessmentForm v-if="opened?.mode === 'add'" :document-id="documentId" :read="listed"
-          @saved="(saved) => actions.saved(saved, true)" @changed="actions.changed()" @cancel="close(true)"
-          @dirty="(open) => draft('form', open)" />
-        <button v-else-if="opened === null" type="button" class="btn secondary assessments__add" data-opener="add" @click="opened = { mode: 'add', id: null }">
-          {{ t("documents.page.assessments.add") }}
-        </button>
-      </template>
+      <AssessmentForm v-if="opened?.mode === 'add' && (editable || drafting.has('form'))" :document-id="documentId" :read="listed"
+        @saved="(saved) => actions.saved(saved, true)" @changed="actions.changed()" @cancel="close(true)"
+        @dirty="(open) => draft('form', open)" />
+      <button v-else-if="editable && opened === null" type="button" class="btn secondary assessments__add" data-opener="add"
+        @click="opened = { mode: 'add', id: null }">
+        {{ t("documents.page.assessments.add") }}
+      </button>
     </template>
     <!-- always in the page, so the first word is read out -->
     <p class="assessments__status" role="status">{{ status }}</p>

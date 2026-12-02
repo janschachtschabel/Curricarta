@@ -4,13 +4,15 @@
  * editor, on the revision it was read at: only what changed is sent, an emptied field as none. Saved, it says so and
  * hands the specification as stored to the section (`saved`). A field's problem stands at the field, the entry kept;
  * changed meanwhile, the specification as it stands is shown and said, the entry kept for a second try; a document
- * closed meanwhile has the section read again (`changed`). The kind and key it does not touch: X1's, and the key is
+ * closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts). The kind and key it does not touch: X1's, and the key is
  * what the specification's IRI is made of. It tells the section whether a change is open (`dirty`, the leave guard).
  */
-import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 
 import { ApiError, editSpecification, type Specification, type SpecificationFields } from "@/api";
+import { useClosedDraft, type EditableReading } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
+import ClosedDraft from "@/components/ClosedDraft.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
@@ -19,7 +21,11 @@ import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { problemText } from "@/rowRefusals";
 
-const props = defineProps<{ specification: Specification }>();
+const props = defineProps<{
+  specification: Specification;
+  /** What the section read: whether the document is open. */
+  read: EditableReading;
+}>();
 const emit = defineEmits<{ saved: [specification: Specification]; changed: []; dirty: [open: boolean] }>();
 
 type Field = "title" | "field_text";
@@ -38,18 +44,20 @@ const busy = ref(false);
 const status = ref("");
 const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
+const closedNotice = ref<InstanceType<typeof ClosedDraft> | null>(null);
+const LABELS = { title: t("documents.page.scope.title"), field_text: t("documents.page.scope.fieldText") };
 
 const inputs = computed(() => [
   {
     key: "title" as const,
-    label: t("documents.page.scope.title"),
+    label: LABELS.title,
     hint: t("documents.page.scope.titleHint"),
     max: 1000,
     required: true,
   },
   {
     key: "field_text" as const,
-    label: t("documents.page.scope.fieldText"),
+    label: LABELS.field_text,
     hint: t("documents.page.scope.fieldTextHint"),
     max: 2000,
     required: false,
@@ -93,10 +101,12 @@ function changes(): SpecificationFields {
   return found;
 }
 
-watch(
-  () => Object.keys(changes()).length > 0,
-  (open) => emit("dirty", open),
-  { immediate: true },
+const changed = computed(changes);
+const dirty = computed(() => Object.keys(changed.value).length > 0);
+watch(dirty, (open) => emit("dirty", open), { immediate: true });
+const { keptUnder, refuse: closeOn } = useClosedDraft(
+  () => props.read,
+  () => dirty.value,
 );
 onBeforeUnmount(() => emit("dirty", false));
 
@@ -106,17 +116,16 @@ function refuse(text: string): void {
 
 async function onSubmit(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
-  const changed = changes();
   failure.value = null;
   clear();
-  if (!Object.keys(changed).length) {
+  if (!dirty.value) {
     status.value = sayAnew(status.value, t("documents.page.scope.unchanged"));
     return;
   }
   status.value = "";
   busy.value = true;
   try {
-    const saved = await editSpecification(base.value.id, base.value.revision, changed);
+    const saved = await editSpecification(base.value.id, base.value.revision, changed.value);
     base.value = saved;
     draft.value = draftOf(saved);
     status.value = sayAnew(status.value, t("documents.page.scope.saved"));
@@ -138,6 +147,9 @@ async function refused(error: unknown): Promise<void> {
     emit("saved", details.current as Specification);
   } else if (code && CLOSING.has(code)) {
     refuse(refusalText(code) ?? t("documents.page.scope.saveFailed"));
+    closeOn(code);
+    await nextTick();
+    closedNotice.value?.focus();
     emit("changed");
   } else {
     failure.value = failureNotice(error, t("documents.page.scope.saveFailed"));
@@ -146,7 +158,8 @@ async function refused(error: unknown): Promise<void> {
 </script>
 
 <template>
-  <form class="specification-form" novalidate @submit.prevent="onSubmit">
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="[]" :changes="{ ...changed }" :labels="LABELS" />
+  <form v-else class="specification-form" novalidate @submit.prevent="onSubmit">
     <h4>{{ t("documents.page.scope.formHeading", { title: base.title }) }}</h4>
     <div v-for="input in inputs" :key="input.key" class="field">
       <label :for="`${id}-${input.key}`">{{ input.label }}</label>

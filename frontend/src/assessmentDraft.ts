@@ -2,9 +2,10 @@
 // minutes, a weight the German way (valueNumbers.ts), grading as yes, no or not said -, the fields as the server takes
 // them with the problems it would refuse, what an edit changed against where it began, and what it may be a part of
 // or assess: the specifications, the outline's nodes, the assessments but itself and its own parts.
-import type { Assessment, AssessmentFields, Assessments } from "@/api";
+import type { Assessment, AssessmentFields, Assessments, FormField } from "@/api";
 import { assessmentTitle, kindLabels, partsOf, subtreeOf } from "@/assessmentWords";
 import { t } from "@/i18n/de";
+import { choice } from "@/ruleDraft";
 import { conceptLabel } from "@/scopeWords";
 import { numberOf, written } from "@/valueNumbers";
 
@@ -76,6 +77,32 @@ export function changedFields(fields: AssessmentFields, start: Draft): Partial<A
   return Object.fromEntries(
     FIELDS.filter((key) => JSON.stringify(fields[key]) !== JSON.stringify(before[key])).map((key) => [key, fields[key]]),
   );
+}
+
+/** The fields of the entry `draft` that differ from where it began, as written. */
+export function enteredIn(draft: Draft, start: Draft): Partial<Draft> {
+  return Object.fromEntries(FIELDS.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(start[key])).map((key) => [key, draft[key]]));
+}
+
+/** The fields whose values stand for rows, concepts or a yes and no, as a draft kept names them (ClosedDraft.vue). */
+export function keptFields(read: Assessments, kept: Assessment | undefined): FormField[] {
+  const field = (key: Field, options: Option[]): FormField => ({
+    key,
+    kind: "concept",
+    required: false,
+    many: false,
+    most: null,
+    values: options.map((one) => choice(one.id, one.label)),
+  });
+  return [
+    field("parent_id", parentsOf(read, kept).flatMap((group) => group.options)),
+    field("assessment_kind", kindsOf(read, kept)),
+    field("graded", [
+      { id: "yes", label: t("documents.page.assessments.yes") },
+      { id: "no", label: t("documents.page.assessments.no") },
+    ]),
+    field("targets", targetsOf(read, kept)),
+  ];
 }
 
 /** What the assessment `kept` - a new one where none - may be a part of, by group: never itself nor one of its parts. */

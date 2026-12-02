@@ -2,7 +2,8 @@
 /**
  * A draft the tree closed on (plan M1 9.8, Paket 9c2 K6, 9c2b L4): why it is closed, as an alert, and what the
  * user changed or entered, field by field in words, to copy - with no form left to save it. The editor and
- * the form of a row to add show it alike, and take the keyboard to it (`focus`).
+ * the form of a row to add show it alike, and take the keyboard to it (`focus`); so the forms of the document
+ * page's editor sections, by their own fields' `labels` (plan M3a L; closedDraft.ts).
  */
 import { computed, ref } from "vue";
 
@@ -13,7 +14,13 @@ import { messages, t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 import { word } from "@/registerWords";
 
-const props = defineProps<{ code: string; fields: FormField[]; changes: EditFields }>();
+const props = defineProps<{
+  code: string;
+  fields: FormField[];
+  changes: EditFields;
+  /** The labels of the fields by their keys; the row's form's by default. */
+  labels?: Readonly<Record<string, string>>;
+}>();
 
 const section = ref<HTMLElement | null>(null);
 
@@ -21,7 +28,7 @@ const section = ref<HTMLElement | null>(null);
 const kept = computed(() =>
   Object.entries(props.changes).map(([key, value]) => ({
     key,
-    label: word(messages.documents.tree.fields, key),
+    label: word(props.labels ?? messages.documents.tree.fields, key),
     text: shownValue(props.fields, key, value),
   })),
 );

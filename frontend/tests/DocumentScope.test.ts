@@ -201,7 +201,7 @@ describe("the title and field of a specification", () => {
     expect(fieldText(wrapper).element.value).toBe("Naturwissenschaften"); // the entry stays
   });
 
-  it("reads the section again where the document was closed meanwhile", async () => {
+  it("reads the section again where the document was closed meanwhile, the entry kept to copy", async () => {
     vi.spyOn(api, "editSpecification").mockRejectedValue(new ApiError("server", 409, "frozen", "frozen"));
     const wrapper = await open();
     vi.mocked(api.getSpecifications).mockResolvedValue(specificationsOf({ editable: false, closed: "frozen" }));
@@ -213,5 +213,7 @@ describe("the title and field of a specification", () => {
     expect(api.getSpecifications).toHaveBeenCalledTimes(2);
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.text()).toContain(t("documents.page.scope.closed.frozen"));
+    expect(wrapper.get(".closed-draft [role=alert]").text()).toContain(t("refusals.frozen"));
+    expect(wrapper.get(".closed-draft dl").text()).toContain("Chemie");
   });
 });

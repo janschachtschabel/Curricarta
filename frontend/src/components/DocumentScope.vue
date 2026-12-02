@@ -6,8 +6,8 @@
  * the labels of the values' form - a form that did not come leaves the last part of each IRI. The document's owner
  * and the editors set title and field while it is open (SpecificationForm), and its values and contexts as a whole
  * in the values' form (ValueSection, plan M3a join of G and H) - the editors their review status there too, the
- * holder's revision moving with it; saved or reviewed, the list is read again. A draft of its values the document
- * closed under stays, in words, to copy; a draft open in either form the section tells the page (`dirty`, its leave
+ * holder's revision moving with it; saved or reviewed, the list is read again. A draft the document closed under
+ * stays, in words, to copy; a draft open in either form the section tells the page (`dirty`, its leave
  * guard). Closed, or another's, the section says why it is to read only. Read as
  * sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said apart; read again
  * as the page's extraction moves on (`refresh`).
@@ -43,7 +43,7 @@ const { shown, failure, hidden, load, retry } = useSectionReading(read, t("docum
 // a specification as a save gave it back, shown until a reading of the section catches up with it
 const saved = ref<Record<string, Specification>>({});
 
-// the forms holding a draft, `values:<id>` and `title:<id>`: a values' form stays where the document closes under it
+// the forms holding a draft, `values:<id>` and `title:<id>`: the form stays where the document closes under it
 const drafting = ref<ReadonlySet<string>>(new Set());
 const status = ref("");
 
@@ -183,9 +183,10 @@ watch(() => props.refresh, reload);
           </dd>
         </dl>
         <SpecificationForm
-          v-if="scope.editable"
+          v-if="scope.editable || drafting.has(`title:${specification.id}`)"
           :key="specification.id"
           :specification="specification"
+          :read="scope"
           @saved="keep"
           @changed="reload()"
           @dirty="(open) => draft(`title:${specification.id}`, open)"

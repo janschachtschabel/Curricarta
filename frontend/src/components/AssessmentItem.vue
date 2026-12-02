@@ -38,7 +38,7 @@ const props = defineProps<{
   underRejected?: boolean;
   /** The form the section has open: of which kind, at which assessment; none open. */
   opened: { mode: "add" | "edit" | "part"; id: string | null } | null;
-  /** The values' forms holding a draft, by `values:<id>`: one stays where the document closes under it. */
+  /** The forms holding a draft, `form` and the values' by `values:<id>`: one stays where the document closes under it. */
   drafting: ReadonlySet<string>;
   closedBy: string | null;
   actions: ItemActions;
@@ -95,10 +95,10 @@ const leftOut = computed(() => {
           {{ t("documents.page.assessments.drop") }}
         </button>
       </div>
-      <AssessmentForm v-if="editable && mine('edit')" :document-id="documentId" :read="read" :assessment="assessment"
+      <AssessmentForm v-if="(editable || drafting.has('form')) && mine('edit')" :document-id="documentId" :read="read" :assessment="assessment"
         @saved="(saved) => actions.saved(saved, false)" @changed="actions.changed()" @cancel="actions.cancel()"
         @dirty="(open) => actions.dirty('form', open)" />
-      <AssessmentForm v-if="editable && mine('part')" :document-id="documentId" :read="read" :parent-id="assessment.id"
+      <AssessmentForm v-if="(editable || drafting.has('form')) && mine('part')" :document-id="documentId" :read="read" :parent-id="assessment.id"
         @saved="(saved) => actions.saved(saved, true)" @changed="actions.changed()" @cancel="actions.cancel()"
         @dirty="(open) => actions.dirty('form', open)" />
       <ValueSection

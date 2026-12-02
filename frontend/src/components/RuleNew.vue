@@ -4,13 +4,15 @@
  * page of the file it stands on, its anchor - the blocks of a page are chosen in the tree's source pane, the page
  * alone here. Each problem the server would refuse is found first and stood at its field, as is one the server names,
  * a missing anchor at the page. Made, it hands the rule to the section (`created`); a document closed meanwhile has
- * the section read again (`changed`). Cancelled, nothing is sent (`cancel`). It tells the section whether an entry is
+ * the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts). Cancelled, nothing is sent (`cancel`). It tells the section whether an entry is
  * open (`dirty`).
  */
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 
 import { ApiError, addRule, type FormField, type Rule, type RuleKind } from "@/api";
+import { useClosedDraft, type EditableReading } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
+import ClosedDraft from "@/components/ClosedDraft.vue";
 import FormFieldInput from "@/components/FormFieldInput.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { useFieldFaults } from "@/fieldFaults";
@@ -23,7 +25,11 @@ import { problemText } from "@/rowRefusals";
 import { MOST_VERBATIM, RULE_KINDS, choice } from "@/ruleDraft";
 import { kindWord } from "@/ruleWords";
 
-const props = defineProps<{ documentId: string }>();
+const props = defineProps<{
+  documentId: string;
+  /** What the section read: whether the document is open. */
+  read: EditableReading;
+}>();
 const emit = defineEmits<{ created: [rule: Rule]; changed: []; cancel: []; dirty: [open: boolean] }>();
 
 type Field = "kind" | "verbatim" | "page";
@@ -38,6 +44,7 @@ const status = ref("");
 const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
+const closedNotice = ref<InstanceType<typeof ClosedDraft> | null>(null);
 
 const kindField: FormField = {
   key: "kind",
@@ -48,7 +55,12 @@ const kindField: FormField = {
   values: RULE_KINDS.map((kind) => choice(kind, kindWord(kind))),
 };
 const verbatimField: FormField = { key: "verbatim", kind: "longtext", required: true, many: false, most: MOST_VERBATIM, values: null };
-const open = computed(() => Boolean(draft.value.kind || draft.value.verbatim.trim() || draft.value.page.trim()));
+const entered = computed(() => Object.fromEntries(Object.entries(draft.value).filter(([, text]) => text.trim())));
+const open = computed(() => Object.keys(entered.value).length > 0);
+const { keptUnder, refuse: closeOn } = useClosedDraft(
+  () => props.read,
+  () => open.value,
+);
 
 const { faults, faultsAt, clear } = useFieldFaults<Field>({
   control: (field) => `${id}-${field}`,
@@ -104,6 +116,9 @@ async function refused(error: unknown): Promise<void> {
     await faultsAt([[details.field, problemText(details.problem)]]);
   } else if (code && CLOSING.has(code)) {
     failure.value = { text: refusalText(code) ?? t("documents.page.rules.createFailed"), failed: true };
+    closeOn(code);
+    await nextTick();
+    closedNotice.value?.focus();
     emit("changed");
   } else {
     failure.value = failureNotice(error, t("documents.page.rules.createFailed"));
@@ -112,7 +127,9 @@ async function refused(error: unknown): Promise<void> {
 </script>
 
 <template>
-  <form class="rule-new" novalidate @submit.prevent="onSubmit">
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="[kindField, verbatimField]" :changes="entered"
+    :labels="LABELS" />
+  <form v-else class="rule-new" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="heading" tabindex="-1">{{ t("documents.page.rules.newHeading") }}</h4>
     <FormFieldInput v-model="draft.kind" :field="kindField" :values="kindField.values ?? []" :labels="LABELS"

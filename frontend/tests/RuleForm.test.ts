@@ -123,19 +123,6 @@ describe("a rule's form", () => {
     expect(input(wrapper, words("max_count")).element.value).toBe("4");
   });
 
-  it("reads the section again where the document was closed meanwhile", async () => {
-    vi.spyOn(api, "editRule").mockRejectedValue(new ApiError("server", 409, "frozen", "frozen"));
-    const wrapper = await opened();
-    vi.mocked(api.getRules).mockResolvedValue(rulesOf({ editable: false, closed: "frozen" }));
-    await input(wrapper, words("max_count")).setValue("4");
-
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
-
-    expect(api.getRules).toHaveBeenCalledTimes(2);
-    expect(wrapper.find("form").exists()).toBe(false);
-  });
-
   it("takes a run's rule away after a question, rejecting it, and reads the list again", async () => {
     vi.spyOn(api, "takeRule").mockResolvedValue({ outcome: "rejected", revision: 2 });
     const wrapper = await opened();

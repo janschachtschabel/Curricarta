@@ -4,17 +4,19 @@
  * editor, on the revision it was read at: only what changed is sent (ruleDraft.ts), each field's problem the server
  * would refuse found first and stood at its field, as is one the server names. Saved, it says so and hands the rule as
  * stored to the section (`saved`); changed meanwhile, the rule as it stands is shown and said, the entry kept for a
- * second try; a document closed meanwhile, or the rule gone, has the section read again (`changed`). A kind shows the
- * fields it holds alone. The rule is taken away after a question - a run's rejected and kept, an editor's own deleted
+ * second try; a document closed meanwhile, or the rule gone, has the section read again (`changed`), an entry the
+ * document closed under kept, in words, to copy (closedDraft.ts). A kind shows the fields it holds alone. The rule is taken away after a question - a run's rejected and kept, an editor's own deleted
  * (`taken`); a run's rejected already is not offered so again. The rows a rule names are chosen through a search
  * (RuleTargets.vue), not from every node at once. Opened, it takes the keyboard to its heading; closed, nothing is
  * sent (`close`) - over a draft only once the user confirms it goes. It tells the section whether an entry the user made is open (`dirty`, the leave guard): a rule the
  * run read with what its kind does not show is none.
  */
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 
 import { ApiError, editRule, takeRule, type FormField, type FormValue, type Rule, type Rules } from "@/api";
+import { useClosedDraft } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
+import ClosedDraft from "@/components/ClosedDraft.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormFieldInput from "@/components/FormFieldInput.vue";
 import NoticeText from "@/components/NoticeText.vue";
@@ -26,7 +28,7 @@ import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { statusOf } from "@/reviewStatus";
 import { problemText } from "@/rowRefusals";
-import { MOST_VERBATIM, RULE_KINDS, changesOf, choice as value, draftOf, holds, isDirty, rebased, type RuleField } from "@/ruleDraft";
+import { MOST_VERBATIM, RULE_KINDS, changesOf, choice as value, draftOf, enteredIn, holds, isDirty, rebased, type RuleField } from "@/ruleDraft";
 import { kindWord, ruleName } from "@/ruleWords";
 
 const props = defineProps<{ rule: Rule; rules: Rules }>();
@@ -46,6 +48,7 @@ const asking = ref(false);
 const discarding = ref(false); // closing over a draft: asked first
 const submit = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
+const closedNotice = ref<InstanceType<typeof ClosedDraft> | null>(null);
 type LinkField = "applies_to" | "options" | "requires";
 const LINKS: readonly LinkField[] = ["applies_to", "options", "requires"];
 
@@ -93,11 +96,18 @@ const { faults, faultsAt, clear } = useFieldFaults<RuleField>({
   },
 });
 
-watch(
-  () => isDirty(base.value, draft.value),
-  (open) => emit("dirty", open),
-  { immediate: true },
+const entered = computed(() => enteredIn(base.value, draft.value));
+const dirty = computed(() => isDirty(base.value, draft.value));
+watch(dirty, (open) => emit("dirty", open), { immediate: true });
+const { keptUnder, refuse: closeOn } = useClosedDraft(
+  () => props.rules,
+  () => dirty.value,
 );
+// the fields as a draft kept names them: a link by its row's words
+const keptFields = computed(() => [
+  ...fields.value,
+  ...links.value.map((key) => field(key, "concepts", [...props.rules.targets, ...base.value[key]].map((one) => value(one.id, one.label ?? one.id)))),
+]);
 onBeforeUnmount(() => emit("dirty", false));
 onMounted(() => heading.value?.focus());
 
@@ -144,6 +154,9 @@ async function refused(error: unknown, failed: string): Promise<void> {
     emit("saved", details.current as Rule);
   } else if (code && CLOSING.has(code)) {
     refuse(refusalText(code) ?? failed);
+    closeOn(code);
+    await nextTick();
+    closedNotice.value?.focus();
     emit("changed");
   } else {
     failure.value = failureNotice(error, failed);
@@ -165,7 +178,7 @@ async function take(): Promise<void> {
 }
 
 function close(): void {
-  if (isDirty(base.value, draft.value)) discarding.value = true;
+  if (dirty.value) discarding.value = true;
   else emit("close");
 }
 
@@ -175,7 +188,8 @@ const takeable = computed(() => base.value.by_hand || statusOf(base.value.review
 </script>
 
 <template>
-  <form class="rule-form" novalidate @submit.prevent="onSubmit">
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields" :changes="entered" :labels="LABELS" />
+  <form v-else class="rule-form" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="heading" tabindex="-1">{{ t("documents.page.rules.formHeading", { kind: named }) }}</h4>
     <template v-for="each in fields" :key="each.key">

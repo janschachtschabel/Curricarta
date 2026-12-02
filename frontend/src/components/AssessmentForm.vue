@@ -6,15 +6,18 @@
  * name, duration in whole minutes and weight in percent written the German way, whether it is graded, and the nodes
  * it assesses (with what it assesses beside them, kept): as assessmentDraft.ts writes and checks them. A field's problem stands at its field,
  * the entry kept; changed meanwhile, the assessment as it stands is shown and said, the entry kept for a second try; a
- * document closed meanwhile has the section read again (`changed`). Opened, it takes the keyboard to its heading. It
+ * document closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy
+ * (closedDraft.ts). Opened, it takes the keyboard to its heading. It
  * tells the section whether a change is open (`dirty`, the leave guard).
  */
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 
 import { ApiError, addAssessment, editAssessment, type Assessment, type Assessments } from "@/api";
+import { useClosedDraft } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
+import ClosedDraft from "@/components/ClosedDraft.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { FIELDS, changedFields, draftOf, fieldsOf, kindsOf, parentsOf, targetsOf, type Field } from "@/assessmentDraft";
+import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, targetsOf, type Field } from "@/assessmentDraft";
 import { assessmentTitle } from "@/assessmentWords";
 import { useFieldFaults } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
@@ -46,6 +49,7 @@ const status = ref("");
 const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
 const headingRef = ref<HTMLElement | null>(null);
+const closedNotice = ref<InstanceType<typeof ClosedDraft> | null>(null);
 // each field's label and hint, by its key
 const labels: Readonly<Record<Field, string>> = messages.documents.page.assessments.fields;
 const hints: Readonly<Record<Field, string>> = messages.documents.page.assessments.hints;
@@ -78,7 +82,12 @@ function describedBy(field: Field): string {
   return faults.value[field] ? `${id}-${field}-hint ${id}-${field}-error` : `${id}-${field}-hint`;
 }
 
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(start));
+const entered = computed(() => enteredIn(draft.value, start));
+const dirty = computed(() => Object.keys(entered.value).length > 0);
+const { keptUnder, refuse: closeOn } = useClosedDraft(
+  () => props.read,
+  () => dirty.value,
+);
 watch(dirty, (open) => emit("dirty", open), { immediate: true });
 // the button that opened it goes while it is open: the keyboard comes here, its heading naming it
 onMounted(() => headingRef.value?.focus());
@@ -122,6 +131,9 @@ async function refused(error: unknown): Promise<void> {
     failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.page.assessments.changedMeanwhile")), failed: true };
   } else if (code && CLOSING.has(code)) {
     failure.value = { text: refusalText(code) ?? t("documents.page.assessments.saveFailed"), failed: true };
+    closeOn(code);
+    await nextTick();
+    closedNotice.value?.focus();
     emit("changed");
   } else {
     failure.value = failureNotice(error, t("documents.page.assessments.saveFailed"));
@@ -130,7 +142,8 @@ async function refused(error: unknown): Promise<void> {
 </script>
 
 <template>
-  <form class="assessment-form" novalidate @submit.prevent="onSubmit">
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields(read, base)" :changes="entered" :labels="labels" />
+  <form v-else class="assessment-form" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="headingRef" tabindex="-1">{{ heading }}</h4>
     <div class="field">

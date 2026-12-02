@@ -7,7 +7,7 @@
  * while the document is open (RuleForm, the keyboard back at the button once it is closed), take it away - the
  * keyboard then at the section's heading -, and add one (RuleNew); saved, the rule stands as stored until the next
  * reading catches up, taken away or added, the list is read again. A draft open in a form the section tells the page
- * (`dirty`, its leave guard). Closed, or another's, the section says why it is to read only. Read as
+ * (`dirty`, its leave guard); one the document closed under stays, in words, to copy. Closed, or another's, the section says why it is to read only. Read as
  * sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said apart; read again as
  * the page's extraction moves on (`refresh`).
  */
@@ -183,43 +183,40 @@ watch(() => props.refresh, reload);
         <p v-if="rule.kind === 'selection' && rule.options.length < 2" class="rules__note" data-test="rule-unlinked">
           {{ t("documents.page.rules.unlinked") }}
         </p>
-        <template v-if="read.editable">
-          <RuleForm
-            v-if="editing.has(rule.id)"
-            :key="`form-${rule.id}`"
-            :rule="rule"
-            :rules="read"
-            @saved="keep"
-            @changed="reload()"
-            @taken="(words) => taken(rule.id, words)"
-            @close="closedRule(rule.id)"
-            @dirty="(open) => draft(`rule:${rule.id}`, open)"
-          />
-          <button
-            v-else
-            :id="`rule-edit-${rule.id}`"
-            type="button"
-            class="btn secondary rules__edit"
-            :aria-label="t('documents.page.rules.editNamed', { rule: ruleName(rule) })"
-            @click="opened(rule.id, true)"
-          >
-            {{ t("documents.page.rules.edit") }}
-          </button>
-        </template>
-      </article>
-      <template v-if="read.editable">
-        <RuleNew
-          v-if="adding"
-          :document-id="documentId"
-          @created="closed(t('documents.page.rules.created'))"
+        <RuleForm
+          v-if="editing.has(rule.id) && (read.editable || drafting.has(`rule:${rule.id}`))"
+          :key="`form-${rule.id}`"
+          :rule="rule"
+          :rules="read"
+          @saved="keep"
           @changed="reload()"
-          @cancel="closed()"
-          @dirty="(open) => draft('new', open)"
+          @taken="(words) => taken(rule.id, words)"
+          @close="closedRule(rule.id)"
+          @dirty="(open) => draft(`rule:${rule.id}`, open)"
         />
-        <button v-else ref="addButton" type="button" class="btn secondary rules__add" @click="adding = true">
-          {{ t("documents.page.rules.add") }}
+        <button
+          v-else-if="read.editable"
+          :id="`rule-edit-${rule.id}`"
+          type="button"
+          class="btn secondary rules__edit"
+          :aria-label="t('documents.page.rules.editNamed', { rule: ruleName(rule) })"
+          @click="opened(rule.id, true)"
+        >
+          {{ t("documents.page.rules.edit") }}
         </button>
-      </template>
+      </article>
+      <RuleNew
+        v-if="adding && (read.editable || drafting.has('new'))"
+        :document-id="documentId"
+        :read="read"
+        @created="closed(t('documents.page.rules.created'))"
+        @changed="reload()"
+        @cancel="closed()"
+        @dirty="(open) => draft('new', open)"
+      />
+      <button v-else-if="read.editable" ref="addButton" type="button" class="btn secondary rules__add" @click="adding = true">
+        {{ t("documents.page.rules.add") }}
+      </button>
     </template>
     <!-- always in the page, so the first word is read out -->
     <p class="rules__status" role="status">{{ status }}</p>

@@ -93,10 +93,15 @@ function same(one: string | string[], other: string | string[]): boolean {
   return Array.isArray(one) && Array.isArray(other) ? one.join("\n") === other.join("\n") : one === other;
 }
 
-/** Whether the draft holds an entry the user made: it differs from the rule's own draft. */
-export function isDirty(rule: Rule, draft: RuleDraft): boolean {
+/** The fields of an entry the user made, as the draft has them: it differs there from the rule's own draft. */
+export function enteredIn(rule: Rule, draft: RuleDraft): Partial<Record<RuleField, string | string[]>> {
   const own = draftOf(rule);
-  return (Object.keys(own) as RuleField[]).some((key) => !same(draft[key], own[key]));
+  return Object.fromEntries((Object.keys(own) as RuleField[]).filter((key) => !same(draft[key], own[key])).map((key) => [key, draft[key]]));
+}
+
+/** Whether the draft holds an entry the user made. */
+export function isDirty(rule: Rule, draft: RuleDraft): boolean {
+  return Object.keys(enteredIn(rule, draft)).length > 0;
 }
 
 /**
