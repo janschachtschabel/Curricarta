@@ -290,3 +290,19 @@ def test_the_smoke_test_starts_the_whole_service_and_asks_through_the_web_server
 )
 def test_the_smoke_test_checks(what: str, pattern: str) -> None:
     assert re.search(pattern, _smoke_test()), what
+
+
+def test_the_sweep_runs_once_the_service_is_up_as_compose_tells_the_operator() -> None:
+    # `up` leaves the service (its profile): counted first, then for real. The shell ends with the first
+    # command that fails (bash -e)
+    steps = JOBS["images"]["steps"]
+    names = [step.get("name") for step in steps]
+    sweep = names.index("Sweep of the retention service")
+    command = "docker compose -f deploy/docker-compose.yml --profile retention run --rm -T retention"
+    compose = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+
+    assert f"#   {command}\n" in compose
+    assert steps[sweep]["run"].splitlines() == [f"{command} python -m app.retention --dry-run", command]
+    assert not {"if", "continue-on-error", "shell"} & set(steps[sweep])
+    up, down = names.index("Smoke test of the whole service"), names.index("Stop the smoke test")
+    assert up < sweep < down

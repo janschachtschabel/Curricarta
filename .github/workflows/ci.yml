@@ -225,6 +225,11 @@ jobs:
             sleep 1
           done
           test "${traced:-0}" = 1
+      # up leaves the service (its profile): as the Compose file tells the operator, counted, then for real
+      - name: Sweep of the retention service
+        run: |
+          docker compose -f deploy/docker-compose.yml --profile retention run --rm -T retention python -m app.retention --dry-run
+          docker compose -f deploy/docker-compose.yml --profile retention run --rm -T retention
       - name: Logs of the smoke test
         if: always()
         run: docker compose -f deploy/docker-compose.yml logs --no-color | tail -200
