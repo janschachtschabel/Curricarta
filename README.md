@@ -440,9 +440,13 @@ ungültig.
   `POST /api/v1/documents/{id}/nodes` (`parent_id`, ans Ende der Geschwister) und
   `POST /api/v1/nodes/{id}/statements` (ans Ende des Knotens, mindestens eine Fundstelle, sonst 422
   `anchor_missing`), `DELETE /api/v1/nodes/{id}` (samt Unterbaum und den Befunden darauf und auf seinen Werten,
-  dazu den Verwendungen anderer Knoten an ihm; deren Knoten zählen ihre Revision hoch) und
+  dazu den Prüfungen an ihm und den Verwendungen anderer Knoten an ihm, deren Knoten ihre Revision hochzählen;
+  Regeln und Prüfungen, die ihn oder eine Aussage darin nennen, verlieren die Verknüpfung, zählen ihre Revision
+  hoch und sind wieder vorgeschlagen, eine verworfene bleibt verworfen; die Antwort zählt, was ging: `nodes`,
+  `statements`, `assessments` samt ihren Teilen, `links` an dem, was bleibt) und
   `DELETE /api/v1/statements/{id}` (je `?expected_revision=`; die Aussage eines Laufs wird verworfen und bleibt,
-  damit keine Reparatur sie neu vorschlägt, eine von Hand geschriebene gelöscht; die Antwort nennt
+  damit keine Reparatur sie neu vorschlägt, eine von Hand geschriebene gelöscht, mit den Verknüpfungen
+  auf sie wie beim Knoten; die Antwort nennt
   `outcome` – `rejected` oder `deleted` – und die Revision danach, `null` nach dem Löschen) – durch
   Eigentümer und Redaktion/Admin. Eine Änderung macht die Zeile zum Vorschlag der Redaktion
   (`orig_human`, `rev_proposed`, Revision +1), ein neuer Titel oder Wortlaut lässt die Fundstellen mit Blöcken für

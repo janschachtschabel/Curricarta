@@ -74,7 +74,7 @@ async def test_a_node_of_another_document_is_never_taken_along(
 
     gone = await drop_node(connection, owner(first), await middle_node(connection, first), 1)
 
-    assert gone == Dropped(nodes=2, statements=2)
+    assert gone == Dropped(nodes=2, statements=2, assessments=0, links=0)
     assert await counts(connection, first) == (1, 1, 1)  # the top and its statement, whose anchor stays
     assert await counts(connection, second) == before
 

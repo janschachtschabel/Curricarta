@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 
 from app.db.anchors import write_anchor
 from app.db.documents import DOCUMENT_VISIBLE
+from app.db.drop_cascade import count_cut
 from app.db.editing import (
     CV,
     DOCUMENT_OF_NODE,
@@ -231,9 +232,9 @@ async def drop_or_reject_statement(
     connection: psycopg.AsyncConnection, reader: Reader, statement_id: UUID, revision: int
 ) -> Taken | None:
     """Take the statement away on its revision ``revision``: delete it where an editor wrote it - an
-    editor's from the first (``by_hand``) -, with the findings on it and its anchors; else reject it, where
-    it is not so already. Which was done; None where ``reader`` sees no such statement. StaleRevision,
-    or a refusal of ``guard``, and then nothing is changed."""
+    editor's from the first (``by_hand``) -, with the findings on it and its anchors, what names it counted
+    on (app/db/drop_cascade.py); else reject it, where it is not so already. Which was done; None where
+    ``reader`` sees no such statement. StaleRevision, or a refusal of ``guard``, and then nothing changes."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_STATEMENT, reader, statement_id)
         if target is None:
@@ -248,6 +249,7 @@ async def drop_or_reject_statement(
         if by_hand:  # rejected in a review or not: a review keeps the mark
             await drop_findings(connection, target.document_id, [statement_id, *anchors])
             await drop_value_findings(connection, target.document_id, statements=[statement_id])
+            await count_cut(connection, target.document_id, statements=[statement_id])
             await connection.execute("DELETE FROM statement WHERE id = %s", (statement_id,))
             taken = Taken("deleted", None)
         elif rejected:

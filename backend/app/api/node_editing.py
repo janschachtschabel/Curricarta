@@ -42,6 +42,8 @@ class NewNodeIn(BaseModel):
 class DroppedOut(BaseModel):
     nodes: int  # the node and those under it
     statements: int
+    assessments: int  # those that went with them, parts included
+    links: int  # rules' links and assessments' targets cut at what stays
 
 
 @router.patch(
@@ -119,13 +121,20 @@ async def drop_a_node(
                     "document": str(document_id),
                     "nodes": dropped.nodes,
                     "statements": dropped.statements,
+                    "assessments": dropped.assessments,
+                    "links": dropped.links,
                 }
                 await audit(connection, who, "node.drop", f"node:{node_id}", details)
         except StaleRevision as error:
             raise stale("node", await node_as_read(connection, who, node_id)) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-    return DroppedOut(nodes=dropped.nodes, statements=dropped.statements)
+    return DroppedOut(
+        nodes=dropped.nodes,
+        statements=dropped.statements,
+        assessments=dropped.assessments,
+        links=dropped.links,
+    )
 
 
 async def _read(connection: psycopg.AsyncConnection, who: Principal, node_id: UUID) -> NodeRowOut:

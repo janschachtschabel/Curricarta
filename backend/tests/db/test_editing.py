@@ -291,7 +291,7 @@ async def test_a_dropped_node_takes_its_subtree_and_the_findings_on_it(
         await drop_node(connection, owner(document), dropped[0], 2)
     gone = await drop_node(connection, owner(document), dropped[0], 1)
 
-    assert gone == Dropped(nodes=2, statements=3)
+    assert gone == Dropped(nodes=2, statements=3, assessments=0, links=0)
     assert await one(connection, "SELECT count(*) FROM node") == (1,)
     assert await one(connection, "SELECT count(*), max(verbatim) FROM statement") == (1, "Sie lesen.")
     assert await one(connection, "SELECT array_agg(id) FROM validation_finding") == ([kept_finding],)
