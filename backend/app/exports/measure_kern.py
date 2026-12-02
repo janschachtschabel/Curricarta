@@ -43,7 +43,7 @@ WORDS = (
     "beschreiben", "erklären", "untersuchen", "vergleichen", "die", "Lernenden", "mit", "und", "an",
 )  # fmt: skip
 MIB = 1024 * 1024
-_ACCEPTED = {"origin_iri": CV + "orig_model", "review_status_iri": CV + "rev_accepted"}
+_ACCEPTED = {"origin_iri": CV + "orig_model", "review_status_iri": CV + "rev_confirmed"}
 _UNSET = dict.fromkeys(("scope_share_iri", "extraction_depth_iri", "lead_in", "subkind_iri"))
 _PLACE = dict.fromkeys(
     ("page_end", "printed_page", "match_score", "char_start", "char_end", "table_cell", "frame_part_id")

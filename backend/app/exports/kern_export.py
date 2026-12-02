@@ -17,8 +17,9 @@ A document frozen before its specifications, variants or rules were named is ``E
 -m app.db.name_frozen`` named them - one whose assessments or placements a replica of an earlier image left
 unnamed for good: a draft copy of it, frozen, is exported; a build past its time or broken in its child is
 ``ExportUnavailable``. One build of a key at a time in a process, two children at most beside each other, a
-request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py). Two replicas
-building the same key write the same bytes.
+request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py) - which counts
+its own two apart, so a process may run four export children at once. Two replicas building the same key write
+the same bytes.
 """
 
 import asyncio

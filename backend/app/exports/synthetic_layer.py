@@ -27,7 +27,7 @@ from app.exports.kern_rows import KernRows, Row
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 LVL = "https://w3id.org/wlo/curriculum/level/"
-_STATED = Stated(CV + "orig_human", CV + "rev_accepted", None, 1)
+_STATED = Stated(CV + "orig_human", CV + "rev_confirmed", None, 1)
 _NO_PLACE = dict.fromkeys(("page_end", "printed_page", "match_score", "char_start", "char_end", "table_cell"))
 
 
