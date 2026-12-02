@@ -125,7 +125,7 @@ describe("the tree's requests", () => {
 
   it("take a node or a statement away at the revision it was read at, without a body", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(answer(200, { nodes: 3, statements: 4 }))
+      .mockResolvedValueOnce(answer(200, { nodes: 3, statements: 4, assessments: 2, links: 1 }))
       .mockResolvedValueOnce(answer(200, { outcome: "rejected", revision: 8 }));
 
     const dropped = await dropNode("n/1", 3);
@@ -135,7 +135,7 @@ describe("the tree's requests", () => {
     expect(call(0)[1].body).toBeUndefined();
     expect([call(1)[0], call(1)[1].method]).toEqual(["/api/v1/statements/s%2F1?expected_revision=7", "DELETE"]);
     expect(call(1)[1].body).toBeUndefined();
-    expect(dropped).toEqual({ nodes: 3, statements: 4 });
+    expect(dropped).toEqual({ nodes: 3, statements: 4, assessments: 2, links: 1 });
     expect(taken).toEqual({ outcome: "rejected", revision: 8 });
   });
 

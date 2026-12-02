@@ -613,7 +613,7 @@ describe("a document's tree page", () => {
 
   it("takes a node away once asked: it leaves the address, the panel says what went", async () => {
     const read = vi.spyOn(api, "getTree").mockResolvedValueOnce(OPEN).mockResolvedValue(tree_([]));
-    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 1, statements: 2 });
+    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 1, statements: 2, assessments: 0, links: 0 });
     const wrapper = await open({ zeile: "node:a", seite: "4" });
 
     await press(wrapper, t("documents.tree.drop.delete"));
@@ -986,7 +986,7 @@ describe("a document's tree page", () => {
 
   it("reads the tree again for a row taken away after another row was chosen, the choice kept", async () => {
     const read = vi.spyOn(api, "getTree").mockResolvedValue(OPEN);
-    let dropped: (done: { nodes: number; statements: number }) => void = () => undefined;
+    let dropped: (done: api.Dropped) => void = () => undefined;
     vi.spyOn(api, "dropNode").mockReturnValue(new Promise((resolve) => (dropped = resolve)));
     const wrapper = await open({ zeile: "node:a" });
     await press(wrapper, t("documents.tree.drop.delete"));
@@ -995,7 +995,7 @@ describe("a document's tree page", () => {
 
     await wrapper.get("[data-key='statement:s1']").trigger("click");
     await flushPromises();
-    dropped({ nodes: 1, statements: 2 });
+    dropped({ nodes: 1, statements: 2, assessments: 0, links: 0 });
     await flushPromises();
 
     expect(read).toHaveBeenCalledTimes(2);

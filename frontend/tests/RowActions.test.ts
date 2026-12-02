@@ -64,13 +64,15 @@ describe("the ways on from a row chosen", () => {
   });
 
   it("take a node away once asked, saying what goes with it", async () => {
-    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 2, statements: 2 });
+    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 2, statements: 2, assessments: 1, links: 2 });
     const wrapper = actions("node:a");
 
     await button(wrapper, t("documents.tree.drop.delete")).trigger("click");
     const dialog = wrapper.get("[role=dialog]");
     expect(dialog.text()).toContain(t("documents.tree.drop.titleNode"));
     expect(dialog.text()).toContain("Der Knoten wird gelöscht – mit 1 Unterknoten, 5 Aussagen und ihren Befunden.");
+    expect(dialog.text()).toContain("Prüfungen daran gehen mit ihren Teilen mit");
+    expect(dialog.text()).toContain("Regeln und Prüfungen, die etwas davon nennen, verlieren diese Verknüpfung");
     expect(await violations(wrapper.html())).toEqual([]);
     await button(wrapper, t("dialog.cancel")).trigger("click");
     expect(sent).not.toHaveBeenCalled();
@@ -80,7 +82,7 @@ describe("the ways on from a row chosen", () => {
     await flushPromises();
 
     expect(sent).toHaveBeenCalledWith("a", 4);
-    expect(dropped).toHaveBeenCalledWith({ outcome: "dropped", nodes: 2, statements: 2 }, "node:a");
+    expect(dropped).toHaveBeenCalledWith({ outcome: "dropped", nodes: 2, statements: 2, assessments: 1, links: 2 }, "node:a");
   });
 
   it("offer a run's statement to be rejected, saying it stays", async () => {

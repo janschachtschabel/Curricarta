@@ -1,5 +1,6 @@
-// Taking a row of a document's tree away (plan M1 9.8, Paket 9c2b L5, L6): a node with all under it and the
-// findings on them, a statement deleted where it is an editor's own and rejected - kept, marked - where a run
+// Taking a row of a document's tree away (plan M1 9.8, Paket 9c2b L5, L6): a node with all under it, the
+// assessments at them and the findings on them - the rules and assessments that stay lose what named them (plan M3a
+// L) -, a statement deleted where it is an editor's own and rejected - kept, marked - where a run
 // found it, as the server decides. Read at the revision the tree shows; one changed meanwhile is not taken but
 // said, as a gone row, a closed tree and another failure are (rowRefusals.ts).
 import { ApiError, dropNode, dropStatement, type Dropped, type TreeNode } from "@/api";
@@ -10,7 +11,7 @@ import { refusalText } from "@/refusals";
 import { refusalOf } from "@/rowRefusals";
 
 export type DropOutcome =
-  | ({ outcome: "dropped" } & Dropped)
+  | ({ outcome: "dropped" } & Required<Dropped>)
   | { outcome: "deleted" }
   | { outcome: "rejected" }
   | { outcome: "stale" }
@@ -18,8 +19,8 @@ export type DropOutcome =
   | { outcome: "closed"; code: string }
   | { outcome: "failed"; problem: Notice };
 
-/** What taking `node` away takes: it and those under it, and their statements - as the server counts them. */
-export function dropCounts(node: TreeNode): Dropped {
+/** What taking `node` away takes of the tree: it and those under it, and their statements - as the server counts them. */
+export function dropCounts(node: TreeNode): Pick<Dropped, "nodes" | "statements"> {
   return node.children.map(dropCounts).reduce(
     (sum, under) => ({ nodes: sum.nodes + under.nodes, statements: sum.statements + under.statements }),
     { nodes: 1, statements: node.statements.length },
@@ -28,7 +29,10 @@ export function dropCounts(node: TreeNode): Dropped {
 
 export async function dropRow(row: Row): Promise<DropOutcome> {
   try {
-    if (row.kind === "node") return { outcome: "dropped", ...(await dropNode(row.node.id, row.node.revision)) };
+    if (row.kind === "node") {
+      const went = await dropNode(row.node.id, row.node.revision);
+      return { outcome: "dropped", ...went, assessments: went.assessments ?? 0, links: went.links ?? 0 };
+    }
     const taken = await dropStatement(row.statement.id, row.statement.revision);
     return { outcome: taken.outcome };
   } catch (error) {
@@ -47,8 +51,12 @@ export async function dropRow(row: Row): Promise<DropOutcome> {
 export function dropWords(done: Exclude<DropOutcome, { outcome: "failed" | "gone" }>): string {
   switch (done.outcome) {
     case "dropped":
-      // the node itself not among those under it, as its dialog counts them
-      return t("documents.tree.drop.dropped", { under: done.nodes - 1, statements: done.statements });
+      return [
+        // the node itself not among those under it, as its dialog counts them
+        t("documents.tree.drop.dropped", { under: done.nodes - 1, statements: done.statements }),
+        ...(done.assessments ? [t("documents.tree.drop.droppedAssessments", { count: done.assessments })] : []),
+        ...(done.links ? [t("documents.tree.drop.droppedLinks", { count: done.links })] : []),
+      ].join(" ");
     case "closed":
       return refusalText(done.code) ?? t("documents.tree.drop.failed");
     default:

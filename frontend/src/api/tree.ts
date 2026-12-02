@@ -154,10 +154,15 @@ export type EditFields = Record<string, FieldValue>;
  */
 export type AnchorIn = { blocks: string[] } | { page: number };
 
-/** What taking a node away took with it: the node and those under it, and their statements (backend DroppedOut). */
+/**
+ * What taking a node away took with it (backend DroppedOut): the node and those under it, their statements and the
+ * assessments at them, parts included - and the `links` cut elsewhere, of rules and of what assessments assess; the two last none of an older server.
+ */
 export interface Dropped {
   nodes: number;
   statements: number;
+  assessments?: number;
+  links?: number;
 }
 
 /** What taking a statement away did (backend TakenOut): an editor's own deleted, a run's rejected and kept. */
@@ -270,16 +275,12 @@ export function addStatement(nodeId: string, fields: EditFields, anchors: Anchor
  * `stale_revision` as `editNode`'s, `job_open`, `frozen`, `not_extracted`.
  */
 export function dropNode(id: string, revision: number): Promise<Dropped> {
-  return apiFetch<Dropped>(`/api/v1/nodes/${encodeURIComponent(id)}?expected_revision=${revision}`, {
-    method: "DELETE",
-  });
+  return apiFetch<Dropped>(`/api/v1/nodes/${encodeURIComponent(id)}?expected_revision=${revision}`, { method: "DELETE" });
 }
 
 /** Take a statement away as `dropNode` a node: an editor's own is deleted, a run's rejected and kept. */
 export function dropStatement(id: string, revision: number): Promise<Taken> {
-  return apiFetch<Taken>(`/api/v1/statements/${encodeURIComponent(id)}?expected_revision=${revision}`, {
-    method: "DELETE",
-  });
+  return apiFetch<Taken>(`/api/v1/statements/${encodeURIComponent(id)}?expected_revision=${revision}`, { method: "DELETE" });
 }
 
 /**

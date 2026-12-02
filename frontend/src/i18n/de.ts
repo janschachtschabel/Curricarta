@@ -2164,10 +2164,15 @@ export const messages = {
         titleReject: "Aussage verwerfen?",
         titleDelete: "Aussage löschen?",
         messageNode:
-          "Der Knoten wird gelöscht – mit {under} {under|Unterknoten|Unterknoten}, {statements} {statements|Aussage|Aussagen} und ihren Befunden.",
+          "Der Knoten wird gelöscht – mit {under} {under|Unterknoten|Unterknoten}, {statements} {statements|Aussage|Aussagen} und ihren Befunden. " +
+          "Prüfungen daran gehen mit ihren Teilen mit; Regeln und Prüfungen, die etwas davon nennen, verlieren diese Verknüpfung.",
         messageReject: "Die Aussage bleibt im Baum, als verworfen; ihr Prüfstand lässt sich zurücksetzen.",
         messageDelete: "Die von Hand angelegte Aussage wird gelöscht, mit ihren Fundstellen und Befunden.",
         dropped: "Gelöscht: der Knoten mit {under} {under|Unterknoten|Unterknoten} und {statements} {statements|Aussage|Aussagen}.",
+        // said after it where there were some: what went beside the tree's rows, what stays cut
+        droppedAssessments: "{count} {count|Prüfung ging|Prüfungen gingen} mit.",
+        droppedLinks:
+          "{count} {count|Verknüpfung von Regeln oder Prüfungen ist|Verknüpfungen von Regeln oder Prüfungen sind} gelöst.",
         deleted: "Die Aussage ist gelöscht.",
         rejected: "Die Aussage ist verworfen; sie bleibt im Baum.",
         stale: "Die Zeile wurde inzwischen geändert; der Baum wird neu geladen. Prüfe sie, bevor du es noch einmal versuchst.",

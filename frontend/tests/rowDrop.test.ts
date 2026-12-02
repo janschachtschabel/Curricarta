@@ -36,14 +36,33 @@ describe("taking a row away", () => {
   });
 
   it("takes a node away at its revision, and says what went with it", async () => {
-    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 4, statements: 3 });
+    const sent = vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 4, statements: 3, assessments: 0, links: 0 });
 
     const done = await dropRow(row("node:a"));
 
     expect(sent).toHaveBeenCalledWith("a", 4);
-    expect(done).toEqual({ outcome: "dropped", nodes: 4, statements: 3 });
+    expect(done).toEqual({ outcome: "dropped", nodes: 4, statements: 3, assessments: 0, links: 0 });
     expect(said(done)).toBe("Gelöscht: der Knoten mit 3 Unterknoten und 3 Aussagen.");
-    expect(dropWords({ outcome: "dropped", nodes: 1, statements: 1 })).toBe("Gelöscht: der Knoten mit 0 Unterknoten und 1 Aussage.");
+    expect(dropWords({ outcome: "dropped", nodes: 1, statements: 1, assessments: 0, links: 0 })).toBe(
+      "Gelöscht: der Knoten mit 0 Unterknoten und 1 Aussage.",
+    );
+  });
+
+  it("says the assessments that went with a node, and the links of rules and assessments cut elsewhere", () => {
+    const gone = { outcome: "dropped", nodes: 1, statements: 0 } as const;
+    const start = "Gelöscht: der Knoten mit 0 Unterknoten und 0 Aussagen.";
+
+    expect(dropWords({ ...gone, assessments: 1, links: 0 })).toBe(`${start} 1 Prüfung ging mit.`);
+    expect(dropWords({ ...gone, assessments: 3, links: 1 })).toBe(
+      `${start} 3 Prüfungen gingen mit. 1 Verknüpfung von Regeln oder Prüfungen ist gelöst.`,
+    );
+    expect(dropWords({ ...gone, assessments: 0, links: 2 })).toBe(`${start} 2 Verknüpfungen von Regeln oder Prüfungen sind gelöst.`);
+  });
+
+  it("counts what an older server does not name as none", async () => {
+    vi.spyOn(api, "dropNode").mockResolvedValue({ nodes: 1, statements: 0 });
+
+    expect(await dropRow(row("node:c"))).toEqual({ outcome: "dropped", nodes: 1, statements: 0, assessments: 0, links: 0 });
   });
 
   it("deletes an editor's own statement and rejects a run's, as the server decides", async () => {
