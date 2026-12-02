@@ -15,6 +15,8 @@ export interface ItemActions {
   open: (mode: "edit" | "part", id: string) => void;
   drop: (assessment: Assessment) => void;
   saved: (assessment: Assessment, added: boolean) => void;
+  /** Found changed meanwhile on a save: as it stands now. */
+  stale: (current: Assessment) => void;
   changed: () => void;
   cancel: () => void;
   dirty: (form: string, open: boolean) => void;

@@ -79,6 +79,11 @@ export function changedFields(fields: AssessmentFields, start: Draft): Partial<A
   );
 }
 
+/** The entry read anew: a field the user left as it began takes the value now read, one changed stays. */
+export function rebased(draft: Draft, start: Draft, now: Draft): Draft {
+  return { ...now, ...enteredIn(draft, start) };
+}
+
 /** The fields of the entry `draft` that differ from where it began, as written. */
 export function enteredIn(draft: Draft, start: Draft): Partial<Draft> {
   return Object.fromEntries(FIELDS.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(start[key])).map((key) => [key, draft[key]]));

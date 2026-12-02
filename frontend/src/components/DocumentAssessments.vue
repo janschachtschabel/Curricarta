@@ -120,6 +120,13 @@ const actions: ItemActions = {
     say(t(added ? "documents.page.assessments.added" : "documents.page.assessments.saved"));
     void reload();
   },
+  // the list shows it as the refusal gave it, under the form that goes on from it; the next reading takes its place
+  stale: (current) => {
+    const read = shown.value;
+    if (!read) return;
+    const assessments = read[0].assessments.map((one) => (one.id === current.id && one.revision < current.revision ? current : one));
+    shown.value = [{ ...read[0], assessments }, read[1]];
+  },
   changed: () => void load(),
   cancel: () => void close(true),
   dirty: draft,

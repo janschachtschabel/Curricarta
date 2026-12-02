@@ -5,7 +5,8 @@
  * specification, a node of the outline, or an assessment but itself and its own parts -, its kind from the list, its
  * name, duration in whole minutes and weight in percent written the German way, whether it is graded, and the nodes
  * it assesses (with what it assesses beside them, kept): as assessmentDraft.ts writes and checks them. A field's problem stands at its field,
- * the entry kept; changed meanwhile, the assessment as it stands is shown and said, the entry kept for a second try; a
+ * the entry kept; changed meanwhile, the assessment as it stands goes to the section, which shows it (`stale`), and is
+ * said, a field the entry left taking its value, the entry kept for a second try; a
  * document closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy
  * (closedDraft.ts). Opened, it takes the keyboard to its heading. It
  * tells the section whether a change is open (`dirty`, the leave guard).
@@ -17,7 +18,7 @@ import { useClosedDraft } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
 import ClosedDraft from "@/components/ClosedDraft.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, targetsOf, type Field } from "@/assessmentDraft";
+import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, rebased, targetsOf, type Field } from "@/assessmentDraft";
 import { assessmentTitle } from "@/assessmentWords";
 import { useFieldFaults } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
@@ -35,7 +36,13 @@ const props = defineProps<{
   /** A new one's parent, where it is added as a part of one. */
   parentId?: string;
 }>();
-const emit = defineEmits<{ saved: [assessment: Assessment]; changed: []; cancel: []; dirty: [open: boolean] }>();
+const emit = defineEmits<{
+  saved: [assessment: Assessment];
+  stale: [current: Assessment];
+  changed: [];
+  cancel: [];
+  dirty: [open: boolean];
+}>();
 
 // a refusal that closes the document to the change: the section reads it again
 const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extracted", "no_assessment", "no_document"]);
@@ -43,7 +50,7 @@ const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "not_extract
 const id = useId();
 const base = ref(props.assessment);
 const draft = ref(draftOf(props.assessment, props.parentId));
-const start = draftOf(props.assessment, props.parentId);
+const start = ref(draftOf(props.assessment, props.parentId));
 const busy = ref(false);
 const status = ref("");
 const failure = ref<Notice | null>(null);
@@ -63,12 +70,15 @@ const parents = computed(() => parentsOf(props.read, base.value));
 const targets = computed(() => targetsOf(props.read, base.value));
 const kinds = computed(() => kindsOf(props.read, base.value));
 
-watch(
-  () => props.assessment,
-  (now) => {
-    if (now && base.value && now.revision > base.value.revision) base.value = now;
-  },
-);
+// read anew, or changed meanwhile: the entry goes on from how it stands now
+function rebase(now: Assessment | undefined): void {
+  if (!now || !base.value || now.revision <= base.value.revision) return;
+  const began = draftOf(now);
+  draft.value = rebased(draft.value, start.value, began);
+  start.value = began;
+  base.value = now;
+}
+watch(() => props.assessment, rebase);
 
 const { faults, faultsAt, clear } = useFieldFaults<Field>({
   control: (field) => `${id}-${field}`,
@@ -82,7 +92,7 @@ function describedBy(field: Field): string {
   return faults.value[field] ? `${id}-${field}-hint ${id}-${field}-error` : `${id}-${field}-hint`;
 }
 
-const entered = computed(() => enteredIn(draft.value, start));
+const entered = computed(() => enteredIn(draft.value, start.value));
 const dirty = computed(() => Object.keys(entered.value).length > 0);
 const { keptUnder, refuse: closeOn } = useClosedDraft(
   () => props.read,
@@ -102,7 +112,7 @@ async function onSubmit(): Promise<void> {
     await faultsAt(problems);
     return;
   }
-  const changes = base.value ? changedFields(fields, start) : fields;
+  const changes = base.value ? changedFields(fields, start.value) : fields;
   if (!Object.keys(changes).length) {
     status.value = sayAnew(status.value, t("documents.page.assessments.unchanged"));
     return;
@@ -127,7 +137,8 @@ async function refused(error: unknown): Promise<void> {
   if (code === "invalid_field" && field && FIELDS.includes(field)) {
     await faultsAt([[field, problemText(details.problem)]]);
   } else if (code === "stale_revision" && typeof details.current === "object" && details.current !== null) {
-    base.value = details.current as Assessment;
+    rebase(details.current as Assessment);
+    emit("stale", details.current as Assessment);
     failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.page.assessments.changedMeanwhile")), failed: true };
   } else if (code && CLOSING.has(code)) {
     failure.value = { text: refusalText(code) ?? t("documents.page.assessments.saveFailed"), failed: true };

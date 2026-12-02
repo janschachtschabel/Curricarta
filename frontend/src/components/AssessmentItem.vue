@@ -96,7 +96,7 @@ const leftOut = computed(() => {
         </button>
       </div>
       <AssessmentForm v-if="(editable || drafting.has('form')) && mine('edit')" :document-id="documentId" :read="read" :assessment="assessment"
-        @saved="(saved) => actions.saved(saved, false)" @changed="actions.changed()" @cancel="actions.cancel()"
+        @saved="(saved) => actions.saved(saved, false)" @stale="actions.stale" @changed="actions.changed()" @cancel="actions.cancel()"
         @dirty="(open) => actions.dirty('form', open)" />
       <AssessmentForm v-if="(editable || drafting.has('form')) && mine('part')" :document-id="documentId" :read="read" :parent-id="assessment.id"
         @saved="(saved) => actions.saved(saved, true)" @changed="actions.changed()" @cancel="actions.cancel()"
