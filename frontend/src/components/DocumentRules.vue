@@ -7,8 +7,9 @@
  * while the document is open (RuleForm, the keyboard back at the button once it is closed), take it away - the
  * keyboard then at the section's heading -, and add one (RuleNew); saved, the rule stands as stored until the next
  * reading catches up, taken away or added, the list is read again. A draft open in a form the section tells the page
- * (`dirty`, its leave guard); one the document closed under stays, in words, to copy. Closed, or another's, the section says why it is to read only. Read as
- * sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said apart; read again as
+ * (`dirty`, its leave guard); one the document closed under stays, in words, to copy, a form without one goes; a rule
+ * gone with a reading under its form is said (goneRows.ts). Closed, or another's, the section says why it is to read
+ * only. Read as sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said apart; read again as
  * the page's extraction moves on (`refresh`).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -21,6 +22,8 @@ import PartialState from "@/components/PartialState.vue";
 import RuleForm from "@/components/RuleForm.vue";
 import RuleNew from "@/components/RuleNew.vue";
 import { entryAnchor } from "@/entryAnchor";
+import { focusIsFree } from "@/focusRescue";
+import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
@@ -47,7 +50,7 @@ const drafting = ref<ReadonlySet<string>>(new Set());
 const adding = ref(false);
 const status = ref("");
 
-const read = computed<Rules | null>(() => readIn(shown.value, props.frozen));
+const read = computed<Rules | null>(() => readIn(shown.value, props.frozen, hidden.value));
 const rules = computed(() =>
   (read.value?.rules ?? []).map((rule) => {
     const kept = saved.value[rule.id];
@@ -56,7 +59,7 @@ const rules = computed(() =>
 );
 const readOnly = computed(() => {
   const found = read.value;
-  if (!found || found.editable) return null;
+  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
   return found.closed ? t(`documents.page.rules.closed.${found.closed}`) : t("documents.page.rules.readOnly");
 });
 
@@ -105,9 +108,22 @@ async function closedRule(rule: string): Promise<void> {
   document.getElementById(`rule-edit-${rule}`)?.focus();
 }
 
+// rules gone with a reading, a form of theirs open
+useGoneRows(
+  () => read.value?.rules.map((rule) => rule.id) ?? null,
+  () => [...editing.value, ...idsOf(drafting.value)],
+  async (ids) => {
+    for (const rule of ids) opened(rule, false);
+    status.value = sayAnew(status.value, t("documents.page.rules.gone"));
+    await nextTick();
+    if (focusIsFree()) heading.value?.focus();
+  },
+);
+
 // a rule taken away: its form - or its article - went, the keyboard goes to the section's heading
 async function taken(rule: string, words: string): Promise<void> {
   opened(rule, false);
+  draft(`rule:${rule}`, false);
   said(words);
   await nextTick();
   heading.value?.focus();
@@ -121,6 +137,15 @@ async function closed(words?: string): Promise<void> {
   addButton.value?.focus();
 }
 
+// closed: a form without a draft goes, and does not come back with the keyboard as the document opens
+watch(
+  () => read.value?.editable === false,
+  (shut) => {
+    if (!shut) return;
+    editing.value = new Set(idsOf(drafting.value));
+    adding.value = drafting.value.has("new");
+  },
+);
 watch(
   () => drafting.value.size > 0,
   (open) => emit("dirty", open),

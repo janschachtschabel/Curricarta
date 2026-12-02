@@ -115,7 +115,7 @@ const leftOut = computed(() => {
         :on-saved="actions.valuesSaved"
         :on-reviewed="actions.reviewed"
         @closed="actions.changed()"
-        @gone="actions.gone()"
+        @gone="actions.gone(assessment.id)"
         @dirty="(open) => actions.dirty(`values:${assessment.id}`, open)"
       />
     </article>

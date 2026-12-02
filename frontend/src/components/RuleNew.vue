@@ -60,9 +60,10 @@ const kindField: FormField = {
 const verbatimField: FormField = { key: "verbatim", kind: "longtext", required: true, many: false, most: MOST_VERBATIM, values: null };
 const entered = computed(() => Object.fromEntries(Object.entries(draft.value).filter(([, text]) => text.trim())));
 const open = computed(() => Object.keys(entered.value).length > 0);
-const { keptUnder, refuse: closeOn } = useClosedDraft(
+const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.read,
   () => open.value,
+  { notice: closedNotice, failure, status, submit, questions: [discarding] },
 );
 
 const { faults, faultsAt, clear } = useFieldFaults<Field>({
@@ -136,7 +137,7 @@ async function refused(error: unknown): Promise<void> {
 
 <template>
   <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="[kindField, verbatimField]" :changes="entered"
-    :labels="LABELS" />
+    :labels="LABELS" :title="t('documents.page.rules.newHeading')" :quiet="!ownRefusal" />
   <form v-else class="rule-new" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="heading" tabindex="-1">{{ t("documents.page.rules.newHeading") }}</h4>

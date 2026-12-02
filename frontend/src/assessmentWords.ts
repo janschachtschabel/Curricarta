@@ -21,7 +21,7 @@ export interface ItemActions {
   cancel: () => void;
   dirty: (form: string, open: boolean) => void;
   valuesSaved: (holder: Holder) => void;
-  gone: () => void;
+  gone: (id: string) => void;
   /** The assessment whose form is open gone: the form closes. */
   formGone: () => void;
   /** How a review of it or of a level at it went, with words that name what was reviewed. */
@@ -53,11 +53,19 @@ export function kindLabels(read: Assessments): Labels {
   return new Map(read.kinds.map((kind) => [kind.iri, kind.label]));
 }
 
-/** Each assessment's parts by its id, in their order; the tops under the empty key. */
-export function partsOf(assessments: readonly Assessment[]): ReadonlyMap<string, Assessment[]> {
+/** The id of the assessment it is a part of; the empty key for a top. */
+export const placeOf = (assessment: Assessment): string => (assessment.parent_kind === "assessment" ? assessment.parent_id : "");
+
+/**
+ * Each assessment's parts by its id, in their order; the tops under the empty key. `held`: the places they are shown
+ * at for now, by id - where the one they were a part of is still there.
+ */
+export function partsOf(assessments: readonly Assessment[], held?: ReadonlyMap<string, string> | null): ReadonlyMap<string, Assessment[]> {
   const parts = new Map<string, Assessment[]>();
+  const known = new Set(["", ...assessments.map((one) => one.id)]);
   for (const assessment of assessments) {
-    const parent = assessment.parent_kind === "assessment" ? assessment.parent_id : "";
+    const before = held?.get(assessment.id);
+    const parent = before !== undefined && known.has(before) ? before : placeOf(assessment);
     parts.set(parent, [...(parts.get(parent) ?? []), assessment]);
   }
   for (const each of parts.values()) each.sort((one, other) => one.position - other.position);

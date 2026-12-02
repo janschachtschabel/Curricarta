@@ -1460,6 +1460,8 @@ export const messages = {
       backToRegister: "Zurück zum Register",
       sections: "Abschnitte dieser Seite",
       // leaving the page with drafts in several of its editor sections (DocumentEditors.vue)
+      // a draft kept while the document was closed, a form again (closedDraft.ts)
+      reopened: "Das Dokument ist wieder offen. Dein Entwurf ist noch nicht gespeichert; speichere ihn jetzt.",
       leaveSeveral: "Deine Änderungen auf dieser Seite sind nicht gespeichert. Gehst du weiter, gehen sie verloren.",
       facts: {
         heading: "Angaben",
@@ -2107,6 +2109,7 @@ export const messages = {
         saved: "Gespeichert.",
         unchanged: "Nichts geändert, nichts zu speichern.",
         closedLabel: "Nicht gespeichert",
+        closedNamed: "Nicht gespeichert: {title}",
         keptDraft: "Dein Entwurf, zum Abschreiben – er wurde nicht gespeichert:",
       },
       // a field's problem by the server's word for it (invalid_field details.problem; rowSave.ts)

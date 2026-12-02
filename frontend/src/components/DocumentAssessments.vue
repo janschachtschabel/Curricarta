@@ -7,8 +7,10 @@
  * whole (ValueSection); the editors set the review status of one and of its levels (plan M3a L), said in words
  * that name it; saved, added, taken away, reviewed, the list is read again, and the keyboard, where nothing holds it,
  * goes to the section's heading; a form opened takes it, cancelled gives it back to the button that opened it. A
- * draft the document closed under stays, in words, to copy; a draft open in a form the section tells the page (`dirty`, its leave guard). Closed, or another's, the section says why it is to
- * read only. Read as sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said
+ * draft the document closed under stays, in words, to copy, a form without one goes; a draft open in a form the section
+ * tells the page (`dirty`, its leave guard), and while a form is open each assessment stays where it is listed, though
+ * another made it a part of one: its form stays with it. One gone with a reading under its form is said (goneRows.ts).
+ * Closed, or another's, the section says why it is to read only. Read as sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said
  * apart; read again as the page's extraction moves on (`refresh`).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -21,8 +23,9 @@ import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
-import { assessmentTitle, kindLabels, namesOf, partsOf, subtreeOf, type ItemActions } from "@/assessmentWords";
+import { assessmentTitle, kindLabels, namesOf, partsOf, placeOf, subtreeOf, type ItemActions } from "@/assessmentWords";
 import { focusIsFree } from "@/focusRescue";
+import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
@@ -50,9 +53,24 @@ const dropping = ref<Assessment | null>(null);
 const dropFailure = ref<Notice | null>(null);
 const status = ref("");
 
-const listed = computed(() => readIn(shown.value?.[0] ?? null, props.frozen));
+// as a refused save gave it, shown until a reading catches up with it
+const staled = ref<Record<string, Assessment>>({});
+const listed = computed(() => {
+  const found = readIn(shown.value?.[0] ?? null, props.frozen, hidden.value);
+  const later = (one: Assessment) => (staled.value[one.id]?.revision > one.revision ? staled.value[one.id] : one);
+  return found && { ...found, assessments: found.assessments.map(later) };
+});
+// where each is listed while a form is open or holds a draft
+const places = ref<ReadonlyMap<string, string> | null>(null);
+watch(
+  () => opened.value !== null || drafting.value.size > 0,
+  (open) => {
+    places.value = open ? new Map(listed.value?.assessments.map((one) => [one.id, placeOf(one)])) : null;
+  },
+  { flush: "sync" },
+);
 const form = computed(() => shown.value?.[1] ?? null);
-const parts = computed(() => partsOf(listed.value?.assessments ?? []));
+const parts = computed(() => partsOf(listed.value?.assessments ?? [], places.value));
 const tops = computed(() => parts.value.get("") ?? []);
 const names = computed(() => (listed.value ? namesOf(listed.value) : new Map<string, string>()));
 const kinds = computed(() => (listed.value ? kindLabels(listed.value) : new Map<string, string>()));
@@ -67,7 +85,7 @@ const formMissing = computed(() => {
 });
 const readOnly = computed(() => {
   const found = listed.value;
-  if (!found || found.editable) return null;
+  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
   return found.closed ? t(`documents.page.assessments.closed.${found.closed}`) : t("documents.page.assessments.readOnly");
 });
 const dropMessage = computed(() => {
@@ -120,18 +138,16 @@ const actions: ItemActions = {
     say(t(added ? "documents.page.assessments.added" : "documents.page.assessments.saved"));
     void reload();
   },
-  // the list shows it as the refusal gave it, under the form that goes on from it; the next reading takes its place
+  // the list shows it as the refusal gave it, under the form that goes on from it
   stale: (current) => {
-    const read = shown.value;
-    if (!read) return;
-    const assessments = read[0].assessments.map((one) => (one.id === current.id && one.revision < current.revision ? current : one));
-    shown.value = [{ ...read[0], assessments }, read[1]];
+    staled.value = { ...staled.value, [current.id]: current };
   },
   changed: () => void load(),
   cancel: () => void close(true),
   dirty: draft,
   valuesSaved: () => void load(),
-  gone: () => {
+  gone: (id) => {
+    draft(`values:${id}`, false);
     say(t("documents.page.assessments.gone"));
     void load();
   },
@@ -152,6 +168,7 @@ async function confirmDrop(): Promise<void> {
   try {
     await dropAssessment(one.id, one.revision);
     dropping.value = null;
+    for (const id of subtreeOf(one.id, parts.value)) draft(`values:${id}`, false);
     say(t("documents.page.assessments.dropped", { title: assessmentTitle(one) }));
   } catch (error) {
     dropping.value = null;
@@ -162,6 +179,25 @@ async function confirmDrop(): Promise<void> {
   await reload();
 }
 
+// assessments gone with a reading, a form of theirs open or a draft of their levels
+useGoneRows(
+  () => listed.value?.assessments.map((one) => one.id) ?? null,
+  () => [...(opened.value?.id ? [opened.value.id] : []), ...idsOf(drafting.value)],
+  async (ids) => {
+    for (const id of ids) draft(`values:${id}`, false);
+    if (opened.value?.id && ids.includes(opened.value.id)) void close();
+    say(t("documents.page.assessments.gone"));
+    await nextTick();
+    if (focusIsFree()) heading.value?.focus();
+  },
+);
+// closed: a form without a draft goes, and does not come back with the keyboard as the document opens
+watch(
+  () => listed.value?.editable === false && !drafting.value.has("form"),
+  (idle) => {
+    if (idle) opened.value = null;
+  },
+);
 watch(
   () => drafting.value.size > 0,
   (open) => emit("dirty", open),

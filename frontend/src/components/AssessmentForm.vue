@@ -21,6 +21,7 @@ import ClosedDraft from "@/components/ClosedDraft.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import RuleTargets from "@/components/RuleTargets.vue";
+import { bothChanged } from "@/draftConflict";
 import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, rebased, targetsOf, type Field } from "@/assessmentDraft";
 import { assessmentTitle } from "@/assessmentWords";
 import { useFieldFaults } from "@/fieldFaults";
@@ -29,6 +30,7 @@ import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { word } from "@/registerWords";
+import { useRowNames } from "@/rowNames";
 import { CLOSING, problemText } from "@/rowRefusals";
 
 const props = defineProps<{
@@ -76,16 +78,22 @@ const heading = computed(() => {
 const parents = computed(() => parentsOf(props.read, base.value));
 const targets = computed(() => targetsOf(props.read, base.value));
 const kinds = computed(() => kindsOf(props.read, base.value));
+const nameOf = useRowNames(() => [...(base.value?.targets ?? []), ...targets.value]);
 
-// read anew, or changed meanwhile: the entry goes on from how it stands now
+// read anew, or changed meanwhile: the entry goes on from how it stands now - said where both changed a field
 function rebase(now: Assessment | undefined): void {
   if (!now || !base.value || now.revision <= base.value.revision) return;
   const began = draftOf(now);
+  if (bothChanged(draft.value, start.value, began)) changedMeanwhile();
   draft.value = rebased(draft.value, start.value, began);
   start.value = began;
   base.value = now;
 }
 watch(() => props.assessment, rebase);
+
+function changedMeanwhile(): void {
+  failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.page.assessments.changedMeanwhile")), failed: true };
+}
 
 const { faults, faultsAt, clear } = useFieldFaults<Field>({
   control: (field) => `${id}-${field}`,
@@ -101,9 +109,10 @@ function describedBy(field: Field): string {
 
 const entered = computed(() => enteredIn(draft.value, start.value));
 const dirty = computed(() => Object.keys(entered.value).length > 0);
-const { keptUnder, refuse: closeOn } = useClosedDraft(
+const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.read,
   () => dirty.value,
+  { notice: closedNotice, failure, status, submit, questions: [discarding] },
 );
 watch(dirty, (open) => emit("dirty", open), { immediate: true });
 // the button that opened it goes while it is open: the keyboard comes here, its heading naming it
@@ -151,7 +160,7 @@ async function refused(error: unknown): Promise<void> {
   } else if (code === "stale_revision" && typeof details.current === "object" && details.current !== null) {
     rebase(details.current as Assessment);
     emit("stale", details.current as Assessment);
-    failure.value = { text: sayAnew(failure.value?.text ?? "", t("documents.page.assessments.changedMeanwhile")), failed: true };
+    if (!failure.value) changedMeanwhile();
   } else if (code === GONE) {
     emit("gone");
   } else if (code && (code === DOCUMENT_GONE || CLOSING.has(code))) {
@@ -167,7 +176,8 @@ async function refused(error: unknown): Promise<void> {
 </script>
 
 <template>
-  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields(read, base)" :changes="entered" :labels="labels" />
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields(read, base, draft.targets, nameOf)"
+    :changes="entered" :labels="labels" :title="heading" :quiet="!ownRefusal" />
   <form v-else class="assessment-form" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="headingRef" tabindex="-1">{{ heading }}</h4>
@@ -217,7 +227,7 @@ async function refused(error: unknown): Promise<void> {
       class="assessment-form__targets"
       :label="labels.targets"
       :targets="targets"
-      :held="base?.targets ?? []"
+      :name-of="nameOf"
       :hint="targets.length ? hints.targets : t('documents.page.assessments.noChoices')"
       :control-id="`${id}-targets`"
       :error="faults.targets ?? null"

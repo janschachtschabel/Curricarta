@@ -9,7 +9,7 @@
  * submit the form. A problem the server names stands below, tied to the search, where the keyboard goes for
  * it (`controlId`).
  */
-import { computed, nextTick, reactive, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId } from "vue";
 
 import AppIcon from "@/components/AppIcon.vue";
 import { t } from "@/i18n/de";
@@ -19,8 +19,8 @@ const props = defineProps<{
   label: string;
   /** What may be chosen. */
   targets: readonly { id: string; label: string }[];
-  /** What is held as read: its words, where no target names it. */
-  held: readonly { id: string; label: string | null }[];
+  /** The words of a row chosen (rowNames.ts). */
+  nameOf: (row: string) => string;
   hint?: string;
   error?: string | null;
   controlId?: string;
@@ -33,15 +33,7 @@ const id = props.controlId ?? ownId;
 const query = ref("");
 const said = ref("");
 
-// the words last read of each row, for one named nowhere any more
-const lastNamed = reactive(new Map<string, string>());
-const named = computed(() => new Map([...props.held, ...props.targets].map((one) => [one.id, one.label ?? t("documents.page.rules.unnamedRow")])));
-watch(named, (now) => now.forEach((label, row) => lastNamed.set(row, label)), { immediate: true });
-
-const labelOf = (target: string): string =>
-  named.value.get(target) ??
-  t("documents.page.rules.offeredNoMore", { label: lastNamed.get(target) ?? t("documents.page.rules.unnamedRow") });
-const chosen = computed(() => model.value.map((target) => ({ id: target, label: labelOf(target) })));
+const chosen = computed(() => model.value.map((target) => ({ id: target, label: props.nameOf(target) })));
 const matching = computed(() => {
   const words = query.value.trim().toLocaleLowerCase("de");
   return props.targets.filter((target) => !model.value.includes(target.id) && target.label.toLocaleLowerCase("de").includes(words));
@@ -52,7 +44,7 @@ const described = computed(() => [props.hint ? `${id}-hint` : "", `${id}-more`, 
 
 // the box pressed moves from one list to the other: the keyboard stays in the field, at its search
 async function choose(target: string, on: boolean): Promise<void> {
-  const label = labelOf(target);
+  const label = props.nameOf(target);
   model.value = on ? [...model.value, target] : model.value.filter((one) => one !== target);
   said.value = sayAnew(said.value, t(on ? "documents.page.rules.chosenSaid" : "documents.page.rules.releasedSaid", { label }));
   await nextTick();

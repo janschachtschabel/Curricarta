@@ -8,11 +8,11 @@
  * in the values' form (ValueSection, plan M3a join of G and H) - the editors their review status there too, the
  * holder's revision moving with it; saved or reviewed, the list is read again. A draft the document closed under
  * stays, in words, to copy; a draft open in either form the section tells the page (`dirty`, its leave
- * guard). Closed, or another's, the section says why it is to read only. Read as
+ * guard); one gone with a reading is said (goneRows.ts). Closed, or another's, the section says why it is to read only. Read as
  * sectionReading.ts reads: loading, a failure with a retry, content no longer the reader's said apart; read again
  * as the page's extraction moves on (`refresh`).
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { getForm, getSpecifications, type Form, type Specification, type Specifications } from "@/api";
 import EmptyState from "@/components/EmptyState.vue";
@@ -22,6 +22,8 @@ import PartialState from "@/components/PartialState.vue";
 import SpecificationForm from "@/components/SpecificationForm.vue";
 import ValueSection from "@/components/ValueSection.vue";
 import { entryAnchor } from "@/entryAnchor";
+import { focusIsFree } from "@/focusRescue";
+import { idsOf, useGoneRows } from "@/goneRows";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
@@ -50,7 +52,7 @@ const status = ref("");
 
 const form = computed(() => shown.value?.[1] ?? null);
 const labels = computed(() => labelsOf(form.value));
-const scope = computed(() => readIn(shown.value?.[0] ?? null, props.frozen));
+const scope = computed(() => readIn(shown.value?.[0] ?? null, props.frozen, hidden.value));
 // each as the later of its reading and its save: any reading newer than a save - a retry's too - takes its place
 const specifications = computed(() =>
   (scope.value?.specifications ?? []).map((specification) => {
@@ -65,7 +67,7 @@ const formMissing = computed(() => {
 });
 const readOnly = computed(() => {
   const found = scope.value;
-  if (!found || found.editable) return null;
+  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
   return found.closed ? t(`documents.page.scope.closed.${found.closed}`) : t("documents.page.scope.readOnly");
 });
 
@@ -114,10 +116,19 @@ function reviewed(done: Exclude<ReviewOutcome, { outcome: "failed" }>, _key: str
   if (done.outcome !== "refused") void reload();
 }
 
-function gone(): void {
+// a specification gone, as a save said or a reading: the keyboard, where it was at its forms, to the heading
+async function gone(ids: string[], read = true): Promise<void> {
+  drafting.value = new Set([...drafting.value].filter((key) => !ids.some((id) => key.endsWith(`:${id}`))));
   status.value = sayAnew(status.value, t("documents.page.scope.gone"));
-  void reload();
+  if (read) await reload();
+  await nextTick();
+  if (focusIsFree()) heading.value?.focus();
 }
+useGoneRows(
+  () => scope.value?.specifications.map((one) => one.id) ?? null,
+  () => idsOf(drafting.value),
+  (ids) => gone(ids, false),
+);
 
 watch(
   () => drafting.value.size > 0,
@@ -191,7 +202,7 @@ watch(() => props.refresh, reload);
           :read="scope"
           @saved="keep"
           @changed="reload()"
-          @gone="gone"
+          @gone="gone([specification.id])"
           @dirty="(open) => draft(`title:${specification.id}`, open)"
         />
         <ValueSection
@@ -206,7 +217,7 @@ watch(() => props.refresh, reload);
           :on-saved="valuesSaved"
           :on-reviewed="reviewed"
           @closed="reload()"
-          @gone="gone"
+          @gone="gone([specification.id])"
           @dirty="(open) => draft(`values:${specification.id}`, open)"
         />
       </article>

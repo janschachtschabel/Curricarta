@@ -191,8 +191,10 @@ async function submit(): Promise<void> {
       </template>
     </dl>
 
-    <section v-if="mode === 'closed'" ref="closedNotice" class="value-section__closed" tabindex="-1" :aria-label="t('documents.tree.form.closedLabel')">
-      <p class="field__error" role="alert"><AppIcon name="warning" /> {{ refusalText(shut ?? "") }}</p>
+    <section v-if="mode === 'closed'" ref="closedNotice" class="value-section__closed" tabindex="-1"
+      :aria-label="named ? t('documents.tree.form.closedNamed', { title: named.heading }) : t('documents.tree.form.closedLabel')">
+      <!-- on the document page it stands beside others: closed by a reading, its section says it; its own save's is an alert -->
+      <p class="field__error" :role="closed || holder === 'node' || holder === 'statement' || holder === 'placement' ? 'alert' : undefined"><AppIcon name="warning" /> {{ refusalText(shut ?? "") }}</p>
       <p>{{ t("documents.tree.form.keptDraft") }}</p>
       <dl class="facts">
         <template v-for="change_ in changes" :key="change_.kind">

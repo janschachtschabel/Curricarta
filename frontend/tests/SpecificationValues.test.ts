@@ -365,7 +365,7 @@ describe("a specification's values to read only", () => {
 
     const section = values(wrapper);
     expect(section.find("form").exists()).toBe(false);
-    expect(section.get("[role=alert]").text()).toContain(t("refusals.job_open"));
+    expect(section.get('.value-section__closed[aria-label*="Physik"] .field__error').text()).toContain(t("refusals.job_open"));
     expect(section.text()).toContain("Einrichtung: Realschule");
   });
 });

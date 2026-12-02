@@ -29,10 +29,11 @@ export interface SectionReading<T> {
 
 /**
  * What an editor section read of its document, as it stands now: where the page knows the document frozen, read only,
- * whatever the reading before said (plan M3a L).
+ * whatever the reading before said; so where the last one found its content no longer the reader's (plan M3a L).
  */
-export function readIn<T extends { editable: boolean; closed: string | null }>(read: T | null, frozen: boolean): T | null {
-  return read && frozen ? { ...read, editable: false, closed: "frozen" } : read;
+export function readIn<T extends { editable: boolean; closed: string | null }>(read: T | null, frozen: boolean, hidden: boolean): T | null {
+  if (!read || (!frozen && !hidden)) return read;
+  return { ...read, editable: false, closed: hidden ? "file_hidden" : "frozen" };
 }
 
 /** `read` asks for what the section shows; `loadFailed` says that it did not come. */

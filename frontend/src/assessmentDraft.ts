@@ -89,8 +89,11 @@ export function enteredIn(draft: Draft, start: Draft): Partial<Draft> {
   return Object.fromEntries(FIELDS.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(start[key])).map((key) => [key, draft[key]]));
 }
 
-/** The fields whose values stand for rows, concepts or a yes and no, as a draft kept names them (ClosedDraft.vue). */
-export function keptFields(read: Assessments, kept: Assessment | undefined): FormField[] {
+/**
+ * The fields whose values stand for rows, concepts or a yes and no, as a draft kept names them (ClosedDraft.vue): what
+ * it assesses by the form's own words (rowNames.ts), one offered no more too.
+ */
+export function keptFields(read: Assessments, kept: Assessment | undefined, targets: readonly string[], nameOf: (row: string) => string): FormField[] {
   const field = (key: Field, options: Option[]): FormField => ({
     key,
     kind: "concept",
@@ -106,7 +109,7 @@ export function keptFields(read: Assessments, kept: Assessment | undefined): For
       { id: "yes", label: t("documents.page.assessments.yes") },
       { id: "no", label: t("documents.page.assessments.no") },
     ]),
-    field("targets", targetsOf(read, kept)),
+    field("targets", targets.map((row) => ({ id: row, label: nameOf(row) }))),
   ];
 }
 

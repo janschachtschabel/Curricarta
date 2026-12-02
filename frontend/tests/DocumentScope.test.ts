@@ -213,7 +213,7 @@ describe("the title and field of a specification", () => {
     expect(api.getSpecifications).toHaveBeenCalledTimes(2);
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.text()).toContain(t("documents.page.scope.closed.frozen"));
-    expect(wrapper.get(".closed-draft [role=alert]").text()).toContain(t("refusals.frozen"));
+    expect(wrapper.get(".closed-draft .field__error").text()).toContain(t("refusals.frozen"));
     expect(wrapper.get(".closed-draft dl").text()).toContain("Chemie");
   });
 });

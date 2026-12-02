@@ -151,6 +151,45 @@ describe("an assessment changed meanwhile", () => {
     expect(edited).toHaveBeenLastCalledWith("a1", 3, { label: "Meine", duration_minutes: 180 });
   });
 
+  it("keeps the entry where the other made it a part of another: it goes there as the form closes", async () => {
+    const other = assessmentOf({ id: "a9", label: "Zweite", position: 2 });
+    vi.mocked(api.getAssessments).mockImplementation(() => Promise.resolve(assessmentsOf({ assessments: [assessmentOf(), other] })));
+    const current = assessmentOf({ revision: 3, parent_kind: "assessment", parent_id: "a9" });
+    const edited = vi.spyOn(api, "editAssessment").mockRejectedValueOnce(stale(current)).mockResolvedValue({ ...current, revision: 4 });
+    await opened();
+    await control("label").setValue("Meine");
+
+    await submit();
+    expect(control("label").element.value).toBe("Meine");
+    expect(form().get("[role=alert]").text()).toContain(t("documents.page.assessments.changedMeanwhile"));
+    expect(control("parent_id").element.value).toBe("a9");
+    // a reading does not move it under the form either
+    vi.mocked(api.getAssessments).mockImplementation(() => Promise.resolve(assessmentsOf({ assessments: [current, other] })));
+    await (shown as VueWrapper).setProps({ refresh: 1 });
+    await flushPromises();
+    expect(control("label").element.value).toBe("Meine");
+    expect((shown as VueWrapper).emitted("dirty")?.at(-1)).toEqual([true]);
+
+    await submit();
+    expect(edited).toHaveBeenLastCalledWith("a1", 3, { label: "Meine" });
+    expect((shown as VueWrapper).get(".assessment__parts").text()).toContain("Abschlussprüfung");
+  });
+
+  it("stands as the refusal gave it though a reading asked before answers with the older", async () => {
+    let answer: (read: api.Assessments) => void = () => undefined;
+    await opened();
+    vi.mocked(api.getAssessments).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await (shown as VueWrapper).setProps({ refresh: 1 });
+    vi.spyOn(api, "editAssessment").mockRejectedValue(stale(assessmentOf({ revision: 3, weight_percent: 40 })));
+    await control("label").setValue("Meine");
+    await submit();
+
+    answer(assessmentsOf({ assessments: [assessmentOf()] }));
+    await flushPromises();
+
+    expect((shown as VueWrapper).get(".assessment__body .facts").text()).toContain("40 %");
+  });
+
   it("keeps what the draft assesses where both changed it, the stored ones in the list", async () => {
     const current = assessmentOf({ revision: 3, targets: [{ kind: "node", id: "n1", label: "LF 1 Optik" }] });
     const edited = vi.spyOn(api, "editAssessment").mockRejectedValueOnce(stale(current)).mockResolvedValue(assessmentOf({ revision: 4 }));

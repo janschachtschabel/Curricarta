@@ -15,6 +15,7 @@ import { useClosedDraft, type EditableReading } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
 import ClosedDraft from "@/components/ClosedDraft.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { bothChanged } from "@/draftConflict";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -65,10 +66,11 @@ const inputs = computed(() => [
   },
 ]);
 
-// Read anew: a field the user left as it was takes the value read, an entry made meanwhile stays
+// Read anew: a field the user left as it was takes the value read, an entry made meanwhile stays - said where both changed it
 function rebase(now: Specification): void {
   const was = draftOf(base.value);
   const next = draftOf(now);
+  if (bothChanged(draft.value, was, next)) refuse(t("documents.page.scope.changedMeanwhile"));
   for (const key of FIELDS) if (draft.value[key].trim() === was[key].trim()) draft.value[key] = next[key];
   base.value = now;
 }
@@ -105,9 +107,10 @@ function changes(): SpecificationFields {
 const changed = computed(changes);
 const dirty = computed(() => Object.keys(changed.value).length > 0);
 watch(dirty, (open) => emit("dirty", open), { immediate: true });
-const { keptUnder, refuse: closeOn } = useClosedDraft(
+const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.read,
   () => dirty.value,
+  { notice: closedNotice, failure, status, submit },
 );
 onBeforeUnmount(() => emit("dirty", false));
 
@@ -161,7 +164,8 @@ async function refused(error: unknown): Promise<void> {
 </script>
 
 <template>
-  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="[]" :changes="{ ...changed }" :labels="LABELS" />
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="[]" :changes="{ ...changed }" :labels="LABELS"
+    :title="t('documents.page.scope.formHeading', { title: base.title })" :quiet="!ownRefusal" />
   <form v-else class="specification-form" novalidate @submit.prevent="onSubmit">
     <h4>{{ t("documents.page.scope.formHeading", { title: base.title }) }}</h4>
     <div v-for="input in inputs" :key="input.key" class="field">

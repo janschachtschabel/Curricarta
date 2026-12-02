@@ -132,6 +132,12 @@ describe("a draft open in a section as the document is to be frozen", () => {
     await press(wrapper, "confirm");
 
     expect(api.freezeDocument).toHaveBeenCalledTimes(1);
+    // frozen, the draft stays to copy
+    const kept = section(wrapper, "document-scope").get(".closed-draft");
+    expect(kept.text()).toContain("Chemie");
+    expect(kept.text()).toContain(t("refusals.frozen"));
+    expect(section(wrapper, "document-scope").find("form").exists()).toBe(false);
+    expect(await violations(section(wrapper, "document-scope").html())).toEqual([]);
   });
 
   it("is not asked about where none is open any more", async () => {

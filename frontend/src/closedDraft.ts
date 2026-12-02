@@ -1,8 +1,14 @@
 // A draft in a form of the document page's editor sections, where the document closes under it (plan M3a L; as
 // ValueSection.vue keeps its own): on the form's own save (`refuse`), or as the section's reading finds it so. The
 // draft stays, in words, to copy (ClosedDraft.vue) as long as there is one, and is a form again once a reading finds
-// the document open. A reading is the later word: it takes the place of a refusal heard before it.
-import { computed, ref, watch } from "vue";
+// the document open. A reading is the later word: it takes the place of a refusal heard before it. Closed, what the
+// form said and asked goes with it; open again, it says that the draft is not saved yet, and the keyboard, where it
+// was at the draft kept, goes to its button.
+import { computed, nextTick, ref, watch, type Ref } from "vue";
+
+import { t } from "@/i18n/de";
+import { sayAnew } from "@/liveRegion";
+import type { Notice } from "@/notice";
 
 /** What a section read, as far as it says whether the caller may edit it now. */
 export interface EditableReading {
@@ -10,8 +16,19 @@ export interface EditableReading {
   closed: string | null;
 }
 
-export function useClosedDraft(read: () => EditableReading, dirty: () => boolean) {
+/** The form's parts: the draft kept (ClosedDraft.vue), what it says, its button, and what it may be asking. */
+interface FormParts {
+  notice: Ref<{ holdsFocus: () => boolean } | null>;
+  failure: Ref<Notice | null>;
+  status: Ref<string>;
+  submit: Ref<HTMLElement | null>;
+  questions?: Ref<boolean>[];
+}
+
+export function useClosedDraft(read: () => EditableReading, dirty: () => boolean, parts: FormParts) {
   const refused = ref<string | null>(null);
+  /** The draft is kept since the form's own save was refused: its alert to say, a reading's the section's. */
+  const ownRefusal = ref(false);
   watch(read, () => {
     refused.value = null;
   });
@@ -20,5 +37,31 @@ export function useClosedDraft(read: () => EditableReading, dirty: () => boolean
   /** The code the draft is kept under; none where the form stands - or no draft is there to keep. */
   const keptUnder = computed(() => (shut.value && dirty() ? shut.value : null));
 
-  return { keptUnder, refuse: (code: string) => (refused.value = code) };
+  // at once, before what the same reading changes of the draft's row is said (the form's own watch)
+  watch(
+    keptUnder,
+    (now, was) => {
+      if (!now || was) return;
+      parts.failure.value = null;
+      parts.status.value = "";
+      for (const question of parts.questions ?? []) question.value = false;
+    },
+    { flush: "sync" },
+  );
+  watch(keptUnder, async (now, was) => {
+    if (now || !was) return;
+    ownRefusal.value = false;
+    const held = parts.notice.value?.holdsFocus(); // before the render takes it
+    await nextTick();
+    if (shut.value) return;
+    if (dirty()) parts.status.value = sayAnew(parts.status.value, t("documents.page.reopened"));
+    if (held) parts.submit.value?.focus();
+  });
+
+  function refuse(code: string): void {
+    ownRefusal.value = true;
+    refused.value = code;
+  }
+
+  return { keptUnder, ownRefusal, refuse };
 }

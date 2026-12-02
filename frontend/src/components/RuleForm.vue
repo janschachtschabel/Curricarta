@@ -21,12 +21,14 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormFieldInput from "@/components/FormFieldInput.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import RuleTargets from "@/components/RuleTargets.vue";
+import { bothChanged } from "@/draftConflict";
 import { useFieldFaults } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { statusOf } from "@/reviewStatus";
+import { useRowNames } from "@/rowNames";
 import { CLOSING, problemText } from "@/rowRefusals";
 import { MOST_VERBATIM, RULE_KINDS, changesOf, choice as value, draftOf, enteredIn, holds, isDirty, rebased, type RuleField } from "@/ruleDraft";
 import { kindWord, ruleName } from "@/ruleWords";
@@ -83,6 +85,7 @@ const name = computed(() => ruleName(base.value));
 watch(
   () => props.rule,
   (now) => {
+    if (bothChanged(draft.value, draftOf(base.value), draftOf(now))) refuse(t("documents.page.rules.changedMeanwhile"));
     draft.value = rebased(draft.value, base.value, now);
     base.value = now;
   },
@@ -99,14 +102,16 @@ const { faults, faultsAt, clear } = useFieldFaults<RuleField>({
 const entered = computed(() => enteredIn(base.value, draft.value));
 const dirty = computed(() => isDirty(base.value, draft.value));
 watch(dirty, (open) => emit("dirty", open), { immediate: true });
-const { keptUnder, refuse: closeOn } = useClosedDraft(
+const { keptUnder, ownRefusal, refuse: closeOn } = useClosedDraft(
   () => props.rules,
   () => dirty.value,
+  { notice: closedNotice, failure, status, submit, questions: [asking, discarding] },
 );
+const nameOf = useRowNames(() => [...LINKS.flatMap((key) => base.value[key]), ...props.rules.targets]);
 // the fields as a draft kept names them: a link by its row's words
 const keptFields = computed(() => [
   ...fields.value,
-  ...links.value.map((key) => field(key, "concepts", [...props.rules.targets, ...base.value[key]].map((one) => value(one.id, one.label ?? one.id)))),
+  ...links.value.map((key) => field(key, "concepts", draft.value[key].map((row) => value(row, nameOf(row))))),
 ]);
 onBeforeUnmount(() => emit("dirty", false));
 onMounted(() => heading.value?.focus());
@@ -190,7 +195,8 @@ const takeable = computed(() => base.value.by_hand || statusOf(base.value.review
 </script>
 
 <template>
-  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields" :changes="entered" :labels="LABELS" />
+  <ClosedDraft v-if="keptUnder" ref="closedNotice" :code="keptUnder" :fields="keptFields" :changes="entered" :labels="LABELS"
+    :title="t('documents.page.rules.formHeading', { kind: named })" :quiet="!ownRefusal" />
   <form v-else class="rule-form" novalidate @submit.prevent="onSubmit">
     <!-- tabindex -1: where the keyboard goes as the form opens -->
     <h4 ref="heading" tabindex="-1">{{ t("documents.page.rules.formHeading", { kind: named }) }}</h4>
@@ -211,7 +217,7 @@ const takeable = computed(() => base.value.by_hand || statusOf(base.value.review
       v-model="draft[key]"
       :label="LABELS[key] ?? key"
       :targets="rules.targets"
-      :held="base[key]"
+      :name-of="nameOf"
       :control-id="`${id}-${key}`"
       :error="faults[key] ?? null"
     />
