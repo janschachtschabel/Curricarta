@@ -16,7 +16,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from app.db.anchors import new_entity
+from app.db.anchors import new_entity, unchecked_anchors
 from app.db.draft_copy import _DOCUMENT, CopyRefused, copy_document
 from app.db.draft_copy_rows import ROWS
 from app.db.editing import add_node, edit_node, extracted
@@ -407,6 +407,25 @@ async def test_a_copy_brings_every_value_under_its_new_holder(
         " WHERE w.document_id = %s)",
         copy, copy, copy, copy, copy,
     ) == (12, 1)  # fmt: skip
+
+
+async def test_a_copy_of_an_import_knows_the_statements_the_import_wrote(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # no run is taken along, and a statement whose MEM IRI the tables did not take carries none
+    await filled(connection, document)
+    copy = await copy_document(connection, document.id)
+    await connection.execute("UPDATE statement SET mem_iri = NULL WHERE document_id = %s", (copy,))
+    await connection.execute(
+        "UPDATE anchor SET match_kind_scheme = NULL, match_kind_iri = NULL WHERE document_id = %s", (copy,)
+    )
+
+    found = await unchecked_anchors(connection, copy)
+
+    assert {(anchor.wording, anchor.mem_statement) for anchor in found if anchor.wording[:3] == "Sie"} == {
+        ("Sie prüfen.", True),
+        ("Sie messen.", False),  # an editor's from the first
+    }
 
 
 async def test_a_copy_is_extracted_x5_owes_it_a_check_and_its_frozen_source_stays(

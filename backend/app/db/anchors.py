@@ -20,18 +20,21 @@ INSERT INTO anchor (id, document_id, conversion_id, node_id, statement_id, frame
     char_end, table_cell)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
-# A statement's anchor checks its wording, a node's its heading's title; the blocks in reading order
+# A statement's anchor checks its wording, a node's its heading's title; the blocks in reading order. A MEM
+# import wrote every statement of its document (and of its draft copies) but those an editor added: no
+# stage extracts one beside it, and an edit, a draft copy or a MEM IRI the tables do not take change nothing
 _UNCHECKED = """
 SELECT a.id, coalesce(a.statement_id, a.node_id), coalesce(s.verbatim, n.original_title),
-    array_agg(b.text ORDER BY b.seq), s.mem_iri IS NOT NULL
+    array_agg(b.text ORDER BY b.seq), coalesce(d.mem_iri IS NOT NULL AND NOT s.by_hand, false)
 FROM anchor a
+JOIN document d ON d.id = a.document_id
 LEFT JOIN statement s ON s.id = a.statement_id
 LEFT JOIN node n ON n.id = a.node_id
 JOIN anchor_block ab ON ab.anchor_id = a.id
 JOIN document_block b ON b.conversion_id = ab.conversion_id AND b.block_id = ab.block_id
 WHERE a.document_id = %s AND a.match_kind_iri IS NULL AND coalesce(s.verbatim, n.original_title) IS NOT NULL
     AND (n.rule_id IS NULL OR NOT n.rule_id = ANY(%s)) AND s.review_status_iri IS DISTINCT FROM 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
-GROUP BY a.id, s.verbatim, n.original_title, s.mem_iri
+GROUP BY a.id, s.verbatim, n.original_title, d.mem_iri, s.by_hand
 ORDER BY a.id
 """
 # The model named blocks the wording is not in; an anchor without blocks is an editor's that found none
@@ -75,7 +78,7 @@ class UncheckedAnchor:
     owner: UUID  # its statement or node
     wording: str  # the statement's, or the title of the node's heading
     texts: tuple[str, ...]  # its blocks', in reading order
-    mem_statement: bool = False  # a statement imported from MEM-Schule: X5 checks what the import looked for
+    mem_statement: bool = False  # one the MEM import wrote: X5 checks what it looked for
 
 
 @dataclass(frozen=True)

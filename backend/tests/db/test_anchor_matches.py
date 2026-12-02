@@ -2,6 +2,7 @@
 that have no match kind yet, each with the wording to check and its blocks' texts in reading order -
 and the match written back, only where none is: a match kind once set, X5's or an editor's, stays."""
 
+import dataclasses
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -18,6 +19,7 @@ from app.db.anchors import (
     unchecked_anchors,
     write_anchor,
 )
+from app.db.mem_plans import MemPlan, record_import
 from app.db.migrate import migrate
 from app.db.nodes import write_subtree
 from app.db.profile import write_profile
@@ -30,6 +32,11 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 MODEL, PROPOSED = CV + "orig_model", CV + "rev_proposed"
+PLAN = MemPlan(
+    iri="https://example.org/mem/plan", graph="https://example.org/mem", land_iri=None, title="Plan",
+    class_iri="https://w3id.org/lehrplan/ontology/LP_0000438", subjects=(), school_types=(), licence=None,
+    attribution="MEM-Schule",
+)  # fmt: skip
 WORDING = "Die Lernenden beschreiben Licht und Schatten."
 
 
@@ -108,32 +115,55 @@ async def test_the_anchors_to_check_have_a_wording_and_no_match_kind_their_texts
     ]
 
 
-async def test_an_anchor_says_whether_it_is_a_mem_statement_s(connection: psycopg.AsyncConnection) -> None:
-    # X5 checks a MEM statement with the wording the import looked for; a MEM node's title and the
-    # model's statements whole, as before
+def worded(verbatim: str, origin: str, mem: MemTrace | None = None) -> StatementDraft:
+    anchor = AnchorDraft(("p1-b3",), page_start=1)
+    return dataclasses.replace(statement(verbatim, anchor), origin=origin, mem=mem)
+
+
+async def test_an_anchor_says_whether_its_statement_is_one_the_mem_import_wrote(
+    connection: psycopg.AsyncConnection,
+) -> None:
+    # X5 checks a statement the import wrote with the wording it looked for - one whose MEM IRI the tables
+    # did not take and one edited since too -; a node's title, and what an editor added, whole, as before
     document = await document_of(connection, BLOCKS)
+    await record_import(connection, document.id, PLAN)
     imported = CV + "orig_import"
     root = NodeDraft(
         function=CV + "fn_area", origin=imported, review_status=PROPOSED, original_title="Kompetenzen",
         anchors=(AnchorDraft(("p1-b1",), page_start=1),), mem=MemTrace("https://example.org/mem/n1"),
         statements=(
-            StatementDraft(
-                verbatim="Die SuS beschreiben Licht.", kind=CV + "kind_learningOutcome",
-                addressees=(CV + "addr_learner",), anchors=(AnchorDraft(("p1-b3",), page_start=1),),
-                origin=imported, review_status=PROPOSED, mem=MemTrace("https://example.org/mem/s1"),
-            ),
-            statement(WORDING, AnchorDraft(("p1-b2", "p1-b3"), page_start=1)),
+            worded("Die SuS beschreiben Licht.", imported, MemTrace("https://example.org/mem/s1")),
+            worded("Die SuS beschreiben Schatten.", imported),
+            worded("Die SuS ordnen Licht.", CV + "orig_human", MemTrace("https://example.org/mem/s2")),
+            worded("Die SuS ordnen Schatten.", CV + "orig_human"),
+            worded("Die SuS zeichnen Schatten.", CV + "orig_human"),
         ),
     )  # fmt: skip
     await write_subtree(connection, document.id, root)
+    await connection.execute(
+        "UPDATE statement SET by_hand = true WHERE verbatim = 'Die SuS zeichnen Schatten.'"
+    )
 
     found = await unchecked_anchors(connection, document.id)
 
     assert sorted((anchor.wording, anchor.mem_statement) for anchor in found) == [
-        ("Die Lernenden beschreiben Licht und Schatten.", False),
         ("Die SuS beschreiben Licht.", True),
+        ("Die SuS beschreiben Schatten.", True),
+        ("Die SuS ordnen Licht.", True),
+        ("Die SuS ordnen Schatten.", True),
+        ("Die SuS zeichnen Schatten.", False),
         ("Kompetenzen", False),
     ]
+
+
+async def test_no_anchor_of_a_document_of_no_mem_plan_is_a_mem_statement_s(
+    connection: psycopg.AsyncConnection,
+) -> None:
+    document = await a_tree(connection)
+
+    found = await unchecked_anchors(connection, document.id)
+
+    assert found and not any(anchor.mem_statement for anchor in found)
 
 
 async def test_a_match_is_written_where_none_is_and_a_set_one_stays(
