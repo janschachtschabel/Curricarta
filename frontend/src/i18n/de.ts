@@ -1685,6 +1685,7 @@ export const messages = {
           "sie als Auswahlregel nennt.",
         // what a button names a rule by: its kind and the start of its wording
         named: "{kind} „{wording}“",
+        headingNamed: "{rule}, {status}",
         edit: "Regel bearbeiten",
         editNamed: "Regel bearbeiten: {rule}",
         close: "Schließen",

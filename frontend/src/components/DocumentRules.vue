@@ -156,7 +156,7 @@ watch(() => props.refresh, reload);
       />
       <article v-for="rule in rules" :key="rule.id" class="rules__rule" data-test="rule">
         <!-- tabindex -1: where a finding on it leads, read as its wording, not its kind alone -->
-        <h3 :id="entryAnchor(rule.id)" tabindex="-1" :aria-label="`${ruleName(rule)} ${statusWord(rule.review_status)}`">
+        <h3 :id="entryAnchor(rule.id)" tabindex="-1" :aria-label="t('documents.page.rules.headingNamed', { rule: ruleName(rule), status: statusWord(rule.review_status) })">
           {{ kindWord(rule.kind) }}
           <span class="status-badge" :class="tone(rule.review_status)">{{ statusWord(rule.review_status) }}</span>
         </h3>

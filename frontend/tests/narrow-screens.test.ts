@@ -101,7 +101,8 @@ describe("an entry of a row's values on a narrow screen", () => {
     const item = cssRules(stylesOf(source("components/AssessmentItem.vue")));
     const form = cssRules(stylesOf(source("components/AssessmentForm.vue")));
     expect(item.find(({ selectors }) => selectors.includes(".assessment__title bdi"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(form.find(({ selectors }) => selectors.includes(".assessment-form__target"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
+    const targets = cssRules(stylesOf(source("components/RuleTargets.vue")));
+    expect(targets.find(({ selectors }) => selectors.includes(".rule-targets__list label"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
     expect(form.find(({ selectors }) => selectors.includes(".assessment-form select"))?.body).toMatch(/max-inline-size:\s*100%/);
   });
 
