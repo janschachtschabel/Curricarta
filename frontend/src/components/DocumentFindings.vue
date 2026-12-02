@@ -2,7 +2,8 @@
 /**
  * What the stages found on a document (plan M1 8b, F8): counted by severity and listed gravest first,
  * each with its severity, what it found in words (findingWords.ts) and the row it is about - a link to
- * that row in the tree where it is a node or a statement still there - as many as the server lists, said
+ * that row in the tree where it is a node or a statement still there, or to the entry of this page where it is a
+ * specification, a rule or an assessment - as many as the server lists, said
  * where it found more. Read again whenever `refresh` changes (the page bumps it as the extraction moves
  * on), as sectionReading.ts reads. Its owner is offered the repair of the
  * work packages they name (FindingsRepair.vue) while no job of the document waits or runs (`busy`),
@@ -21,8 +22,8 @@ import FindingsRepair from "@/components/FindingsRepair.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import { ROW_PARAM } from "@/documentTree";
-import { findingPath, findingRow, findingText, focusText, SEVERITIES, SEVERITY_TONES } from "@/findingWords";
-import { focusIsFree } from "@/focusRescue";
+import { findingEntry, findingPath, findingRow, findingText, focusText, SEVERITIES, SEVERITY_TONES } from "@/findingWords";
+import { focusById, focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { useOverflowing } from "@/overflowing";
 import { useSectionReading } from "@/sectionReading";
@@ -59,8 +60,15 @@ const rows = computed(() =>
     about: focusText(finding),
     // the tree's row it is about, where it has one: the tree page chooses it (Paket 9d2 P3)
     row: findingRow(finding),
+    // or the entry of the page's sections
+    entry: findingEntry(finding),
   })),
 );
+
+// an entry not on the page - gone, or its section not read -: the keyboard to its section
+function toEntry(entry: { id: string; section: string }): void {
+  focusById(document.getElementById(entry.id) ? entry.id : entry.section);
+}
 
 function onStarted(job: Job): void {
   startedHere = true;
@@ -157,6 +165,8 @@ watch(() => props.refresh, load);
                 >
                   {{ row.about }}
                 </RouterLink>
+                <!-- not the address's fragment: the router takes that for a move (focusRescue.ts) -->
+                <a v-else-if="row.entry" :href="`#${row.entry.id}`" @click.prevent="toEntry(row.entry)">{{ row.about }}</a>
                 <template v-else>{{ row.about }}</template>
               </td>
             </tr>

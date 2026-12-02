@@ -16,6 +16,7 @@ import AssessmentForm from "@/components/AssessmentForm.vue";
 import ReviewToggles from "@/components/ReviewToggles.vue";
 import ValueSection from "@/components/ValueSection.vue";
 import { assessmentTitle, factsOf } from "@/assessmentWords";
+import { entryAnchor } from "@/entryAnchor";
 import { t } from "@/i18n/de";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
 import { namedReviewWords } from "@/rowReview";
@@ -64,7 +65,8 @@ const leftOut = computed(() => {
 <template>
   <li class="assessment">
     <article class="assessment__body">
-      <h3 class="assessment__title">
+      <!-- tabindex -1: where a finding on it leads -->
+      <h3 :id="entryAnchor(assessment.id)" class="assessment__title" tabindex="-1">
         <bdi>{{ title }}</bdi> <span class="status-badge" :class="tone">{{ statusWord(assessment.review_status) }}</span>
       </h3>
       <dl class="facts">

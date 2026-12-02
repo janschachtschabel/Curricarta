@@ -3,10 +3,12 @@
 // reads one (tests/findingWords.test.ts) -, a message the server says is German (SHACL's, where the
 // shape gives one) as it is, any other as the server's English, to be quoted; where in its row a shape's finding
 // stands, its path in words (plan M3a L); and the row it is about, with the tree's row where it has one (plan M1
-// 9.10, Paket 9d2 P3) - a value's its holder's (plan M3a F2).
+// 9.10, Paket 9d2 P3) - a value's its holder's (plan M3a F2) -, or the entry of the document's page it is about (plan
+// M3a L).
 import type { DocumentFinding, FindingSeverity } from "@/api";
 import { isolate } from "@/bidi";
 import type { RowKey } from "@/documentTree";
+import { entryAnchor } from "@/entryAnchor";
 import { messages, t } from "@/i18n/de";
 import { word } from "@/registerWords";
 
@@ -90,4 +92,21 @@ export function findingRow(finding: DocumentFinding): RowKey | null {
   if (placed) return `node:${placed}`; // a placement's, or a value's at one: its node's (plan M3a K)
   const [rowKind, rowId] = VALUE_KINDS.has(kind) ? [holderKind, holderId] : [kind, id];
   return (rowKind === "node" || rowKind === "statement") && rowId !== null ? `${rowKind}:${rowId}` : null;
+}
+
+/** The section of the document's page that shows each kind of entry, by its heading's id. */
+const SECTIONS: Readonly<Record<string, string>> = {
+  specification: "document-scope",
+  frame_part: "document-rules",
+  assessment: "document-assessments",
+};
+
+/** The entry of the document's page a finding is about - a specification, rule or assessment, a value's or context's
+ * holder -: its heading's id, and its section's, for an entry not there (any more); none for what has no entry: a
+ * row of the tree, a frame part that is no rule - which alone has a wording -, the document, a value gone. */
+export function findingEntry(finding: DocumentFinding): { id: string; section: string } | null {
+  const { kind, id, label, holder_kind: holderKind, holder_id: holderId } = finding.focus;
+  const [entryKind, entryId] = holderKind !== null && holderId !== null ? [holderKind, holderId] : [kind, id];
+  if (!Object.hasOwn(SECTIONS, entryKind) || (entryKind === "frame_part" && label === null)) return null;
+  return { id: entryAnchor(entryId), section: SECTIONS[entryKind] };
 }

@@ -20,6 +20,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import RuleForm from "@/components/RuleForm.vue";
 import RuleNew from "@/components/RuleNew.vue";
+import { entryAnchor } from "@/entryAnchor";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
@@ -154,7 +155,8 @@ watch(() => props.refresh, reload);
         :body="read.editable ? t('documents.page.rules.noneBody') : t('documents.page.rules.noneBodyReadOnly')"
       />
       <article v-for="rule in rules" :key="rule.id" class="rules__rule" data-test="rule">
-        <h3>
+        <!-- tabindex -1: where a finding on it leads, read as its wording, not its kind alone -->
+        <h3 :id="entryAnchor(rule.id)" tabindex="-1" :aria-label="`${ruleName(rule)} ${statusWord(rule.review_status)}`">
           {{ kindWord(rule.kind) }}
           <span class="status-badge" :class="tone(rule.review_status)">{{ statusWord(rule.review_status) }}</span>
         </h3>

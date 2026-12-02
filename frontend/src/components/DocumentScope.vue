@@ -21,6 +21,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import SpecificationForm from "@/components/SpecificationForm.vue";
 import ValueSection from "@/components/ValueSection.vue";
+import { entryAnchor } from "@/entryAnchor";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { REVIEW_TONES, statusOf, statusWord } from "@/reviewStatus";
@@ -152,7 +153,8 @@ watch(() => props.refresh, reload);
     <template v-else>
       <p v-if="readOnly" class="scope__note" data-test="scope-read-only">{{ readOnly }}</p>
       <article v-for="specification in specifications" :key="specification.id" class="scope__specification">
-        <h3><bdi class="scope__title">{{ specification.title }}</bdi></h3>
+        <!-- tabindex -1: where a finding on it leads -->
+        <h3 :id="entryAnchor(specification.id)" tabindex="-1"><bdi class="scope__title">{{ specification.title }}</bdi></h3>
         <dl class="facts">
           <dt>{{ t("documents.page.scope.kind") }}</dt>
           <dd>{{ t(`documents.page.scope.kinds.${specification.spec_kind}`) }}</dd>

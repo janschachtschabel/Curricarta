@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DocumentFinding } from "@/api";
 import { isolate } from "@/bidi";
-import { findingRow, findingText, focusText } from "@/findingWords";
+import { findingEntry, findingRow, findingText, focusText } from "@/findingWords";
 import { messages, t } from "@/i18n/de";
 
 import { sourceFiles } from "./sources";
@@ -190,5 +190,29 @@ describe("the row a finding is about", () => {
     for (const kind of ["anchor", "frame_part", "document", "variant"]) {
       expect(findingRow(finding({ focus: at(kind, "x1", null) }))).toBeNull();
     }
+  });
+});
+
+describe("the entry of the document's page a finding is about", () => {
+  it("is the specification, rule or assessment, or the one that holds the value or the context", () => {
+    const scope = { id: "entry-sp1", section: "document-scope" };
+    const context = { ...at("applicability_context", "c1", "Physik"), holder_kind: "specification", holder_id: "sp1" };
+    expect(findingEntry(finding({ focus: at("specification", "sp1", "Physik") }))).toEqual(scope);
+    expect(findingEntry(onValue("workload", ["specification", "sp1", "Physik"]))).toEqual(scope);
+    expect(findingEntry(finding({ focus: context }))).toEqual(scope);
+    expect(findingEntry(finding({ focus: at("frame_part", "r1", "Zwei aus vier.") }))).toEqual({ id: "entry-r1", section: "document-rules" });
+    // an assessment need have no name
+    const assessments = { id: "entry-a1", section: "document-assessments" };
+    expect(findingEntry(finding({ focus: at("assessment", "a1", null) }))).toEqual(assessments);
+    expect(findingEntry(onValue("level_assignment", ["assessment", "a1", "Abschlussprüfung"]))).toEqual(assessments);
+  });
+
+  it("is none for a row of the tree, a frame part that is no rule, and a value gone", () => {
+    const placed = { kind: "time_span", id: "t1", label: "Analysis", holder_kind: "placement", holder_id: "p1", placed_node_id: "m1" };
+    expect(findingEntry(finding({ focus: at("node", "n1", "Optik") }))).toBeNull();
+    expect(findingEntry(finding({ focus: placed }))).toBeNull();
+    expect(findingEntry(finding({ focus: at("frame_part", "f1", null) }))).toBeNull();
+    expect(findingEntry(onValue("level_assignment", null))).toBeNull();
+    expect(findingEntry(finding({ focus: at("document", "d1", "Plan") }))).toBeNull();
   });
 });
