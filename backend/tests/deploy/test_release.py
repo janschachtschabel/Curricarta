@@ -10,19 +10,13 @@ that is not the repository's own, and from publishing an image under a name some
 import re
 import subprocess
 import sys
-import tomllib
-from pathlib import Path
 from typing import Any
 
-import yaml  # type: ignore[import-untyped]
-
+from tests.deploy.files import PYPROJECT, ROOT, parsed, runs_of, triggers_of
 from tests.deploy.test_ci import EVERY
 
-ROOT = Path(__file__).resolve().parents[3]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
-VERSION: str = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))["project"][
-    "version"
-]
+VERSION: str = PYPROJECT["project"]["version"]
 PUSH = {"contents": "read", "packages": "write"}
 # the shell's test for a run of a version tag: a run by hand gets the commit's tag alone
 TAG_RUN = '[ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]'
@@ -38,8 +32,7 @@ def _code() -> str:
 
 
 def _workflow() -> dict[Any, Any]:
-    workflow: dict[Any, Any] = yaml.safe_load(_text())
-    return workflow
+    return parsed(RELEASE)
 
 
 def _jobs() -> dict[str, Any]:
@@ -48,7 +41,7 @@ def _jobs() -> dict[str, Any]:
 
 
 def _runs(job: str) -> list[str]:
-    return [str(step.get("run", "")) for step in _jobs()[job]["steps"]]
+    return runs_of(_jobs()[job])
 
 
 def _run(job: str, pattern: str) -> str:
@@ -67,8 +60,7 @@ def test_test_ci_guards_the_release_like_every_workflow() -> None:
 
 def test_it_runs_for_version_tags_and_by_hand_never_for_a_pull_request() -> None:
     workflow = _workflow()
-    # PyYAML reads the key "on" as YAML 1.1 does: as True
-    triggers = workflow["on"] if "on" in workflow else workflow[True]
+    triggers = triggers_of(workflow)
 
     assert set(triggers) == {"push", "workflow_dispatch"}
     assert triggers["push"] == {"tags": ["v*.*.*"]}

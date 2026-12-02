@@ -5,25 +5,20 @@ the API offer Docling first. Without it the API offers pdfplumber alone, and no 
 worker that is not there."""
 
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
 from app.jobs.worker import RELEASE_WAIT_S
+from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, TMP
 from tests.deploy.test_compose import SHUTDOWN_RESERVE_S, _seconds
 
-ROOT = Path(__file__).resolve().parents[3]
-TEXT = (ROOT / "deploy" / "docker-compose.converter.yml").read_text(encoding="utf-8")
-CONVERTER: dict[str, Any] = yaml.safe_load(TEXT)
+TEXT = (DEPLOY / "docker-compose.converter.yml").read_text(encoding="utf-8")
 SERVICES: dict[str, Any] = CONVERTER["services"]
-BASE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
 OURS = ["converter", "models"]
-TMPFS = "/tmp"  # noqa: S108 - a path in the container, read off the file: no temporary file is made
 
 
 def test_no_variable_of_the_developers_environment_is_read() -> None:
@@ -60,7 +55,7 @@ def test_a_stopping_converter_may_finish_its_conversion_before_docker_kills_it()
 def test_the_converter_is_set_up_as_the_service_s_other_workers_are() -> None:
     # anchors do not cross files: what the base file gives its services, the converter repeats - a setting
     # added there and not here would leave the converter without it
-    app = BASE["x-app"]
+    app = COMPOSE["x-app"]
 
     assert set(SERVICES["converter"]["secrets"]) == set(app["secrets"])
     assert app["environment"].items() <= SERVICES["converter"]["environment"].items()
@@ -123,8 +118,8 @@ def test_the_models_are_fetched_once_by_hand_never_on_a_start() -> None:
     assert models["environment"]["HF_HUB_OFFLINE"] == "0"
     # its root is read-only and the service's user has no home: Hugging Face's library keeps its refs, and
     # hf-xet its logs and chunks, under HF_HOME, which the tmpfs holds; plain downloads keep no chunks there
-    assert models["environment"]["HF_HOME"].startswith(f"{TMPFS}/")
-    assert TMPFS in [entry.split(":", 1)[0] for entry in models["tmpfs"]]
+    assert models["environment"]["HF_HOME"].startswith(f"{TMP}/")
+    assert TMP in [entry.split(":", 1)[0] for entry in models["tmpfs"]]
     assert models["environment"]["HF_HUB_DISABLE_XET"] == "1"
     assert "HF_HUB_OFFLINE" not in SERVICES["converter"]["environment"]
     assert models.get("restart", "no") == "no"
@@ -137,4 +132,4 @@ def test_the_api_offers_docling_first_once_the_converter_runs() -> None:
         "environment": {"CONVERSION_ENGINES": "docling,pdfplumber"},
         "depends_on": {"converter": {"condition": "service_healthy"}},
     }
-    assert "CONVERSION_ENGINES" not in BASE["services"]["api"]["environment"]
+    assert "CONVERSION_ENGINES" not in COMPOSE["services"]["api"]["environment"]

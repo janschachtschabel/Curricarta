@@ -6,24 +6,16 @@ the uploads needs a limit above it.
 """
 
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 from app.exports.mem_export import REQUEST_S
-from tests.support import make_settings
+from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, HELM, TMP, uploads_at_once_mib
 
-DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
-BASE: dict[str, Any] = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text(encoding="utf-8"))
-CONVERTER: dict[str, Any] = yaml.safe_load(
-    (DEPLOY / "docker-compose.converter.yml").read_text(encoding="utf-8")
-)
-HELM: dict[str, Any] = yaml.safe_load((DEPLOY / "helm-values.example.yaml").read_text(encoding="utf-8"))
 # Every service of both files; the converter file's api only adds to the base file's
 SERVICES: dict[str, Any] = {
-    **BASE["services"],
+    **COMPOSE["services"],
     **{name: service for name, service in CONVERTER["services"].items() if name != "api"},
 }
 MEMORY = {
@@ -39,7 +31,6 @@ MEMORY = {
     "converter": "6g",
     "models": "1g",
 }
-TMP = "/tmp"  # noqa: S108 - a path in the container, read off the file: no temporary file is made
 TMP_SIZE = {"api": "256m", "worker": "256m", "web": "192m", "converter": "1g"}
 
 
@@ -54,11 +45,6 @@ def tmp_size(service: dict[str, Any]) -> str:
     match = re.fullmatch(rf"{TMP}:size=(\d+[mg])", entry)
     assert match, entry
     return match.group(1)
-
-
-def uploads_at_once_mib() -> int:
-    settings = make_settings()
-    return settings.max_concurrent_uploads * (settings.max_upload_mb + 1)
 
 
 def test_the_limits_name_every_service() -> None:
@@ -133,7 +119,7 @@ def test_the_edges_wait_for_the_api_past_its_statement_deadline() -> None:
     # client rather than the edge's 504
     compose, helm = edge_read_timeouts_s()
     statement_s = {
-        int(BASE["services"]["api"]["environment"]["DB_STATEMENT_TIMEOUT_S"]),
+        int(COMPOSE["services"]["api"]["environment"]["DB_STATEMENT_TIMEOUT_S"]),
         int(HELM["api"]["env"]["DB_STATEMENT_TIMEOUT_S"]),
     }
 

@@ -8,36 +8,33 @@ import re
 import subprocess
 import sys
 from importlib.util import find_spec
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml  # type: ignore[import-untyped]
 
 from app.conversion.models import MODELS_DIR, missing
+from tests.deploy.files import COMPOSE, ROOT, runs_of, triggers_of
+from tests.deploy.files import CONVERTER as OVERLAY
 
-ROOT = Path(__file__).resolve().parents[3]
 BACKEND = ROOT / "backend"
 TEXT = (ROOT / ".github" / "workflows" / "converter.yml").read_text(encoding="utf-8")
 WORKFLOW: dict[Any, Any] = yaml.safe_load(TEXT)
-# PyYAML reads the key "on" as YAML 1.1 does: as True
-TRIGGERS: dict[str, Any] = WORKFLOW["on"] if "on" in WORKFLOW else WORKFLOW[True]
+TRIGGERS = triggers_of(WORKFLOW)
 STEPS: list[dict[str, Any]] = [step for job in WORKFLOW["jobs"].values() for step in job["steps"]]
-BASE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
-CONVERTER: dict[str, Any] = yaml.safe_load(
-    (ROOT / "deploy" / "docker-compose.converter.yml").read_text(encoding="utf-8")
-)["services"]["converter"]
+CONVERTER: dict[str, Any] = OVERLAY["services"]["converter"]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 DOCKERFILE = (ROOT / "deploy" / "api.Dockerfile").read_text(encoding="utf-8")
+RUNS = [run for job in WORKFLOW["jobs"].values() for run in runs_of(job)]
 E2E = "tests/conversion/test_docling_e2e.py"
 
 
 def _commands() -> str:
-    return "\n".join(str(step.get("run", "")) for step in STEPS)
+    return "\n".join(RUNS)
 
 
 def _command(pattern: str) -> str:
-    return next(str(step["run"]) for step in STEPS if re.search(pattern, str(step.get("run", ""))))
+    return next(run for run in RUNS if re.search(pattern, run))
 
 
 def _readme_block() -> list[str]:
@@ -90,7 +87,7 @@ def test_docling_s_tests_run_in_the_image_as_the_converter_runs_and_may_not_be_s
         "--read-only",
         "--tmpfs /tmp",
         "--cap-drop ALL",
-        f"{BASE['name']}_models:/models:ro",  # the models the README's fetch wrote
+        f"{COMPOSE['name']}_models:/models:ro",  # the models the README's fetch wrote
         "CURRICARTA_REQUIRE_DOCLING=1",
     ]:
         assert flag in run, flag

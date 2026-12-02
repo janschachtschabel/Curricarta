@@ -7,12 +7,9 @@ Compose proxy nor the Helm example may tell them so.
 """
 
 import re
-from pathlib import Path
-from typing import Any
 
-import yaml  # type: ignore[import-untyped]
+from tests.deploy.files import DEPLOY, HELM
 
-DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 NGINX_FILES = ("nginx.conf", "nginx-api.conf", "nginx-api-off.conf")
 
 
@@ -29,8 +26,7 @@ def test_the_compose_web_server_buffers_request_bodies() -> None:
 
 
 def test_the_helm_example_s_ingress_buffers_request_bodies() -> None:
-    values: dict[str, Any] = yaml.safe_load((DEPLOY / "helm-values.example.yaml").read_text(encoding="utf-8"))
-    annotations = {key.lower(): str(value).lower() for key, value in values["ingress"]["annotations"].items()}
+    annotations = {key.lower(): str(value).lower() for key, value in HELM["ingress"]["annotations"].items()}
 
     assert annotations.get("nginx.ingress.kubernetes.io/proxy-request-buffering", "on") == "on"
 

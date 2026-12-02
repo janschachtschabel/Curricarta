@@ -7,7 +7,8 @@ and the alerts by kind never fire for them.
 
 import pytest
 
-from tests.deploy.test_helm_values import VALUES, WORKERS
+from tests.deploy.files import HELM as VALUES
+from tests.deploy.test_helm_values import WORKERS
 
 
 @pytest.mark.parametrize("part", WORKERS)

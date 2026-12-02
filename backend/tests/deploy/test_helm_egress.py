@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from tests.deploy.test_helm_values import VALUES
+from tests.deploy.files import HELM as VALUES
 
 EGRESS: dict[str, list[Any]] = VALUES["networkPolicy"]["egress"]
 # The destinations whose selectors the chart fills in for the cluster

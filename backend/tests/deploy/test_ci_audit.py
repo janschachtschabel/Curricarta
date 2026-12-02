@@ -9,38 +9,31 @@ advisory from being forgotten (test_ci.py guards what every workflow shares: pin
 import datetime
 import re
 import tomllib
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
+from tests.deploy.files import PYPROJECT, ROOT, parsed, runs_of, triggers_of
 from tests.deploy.test_ci import EVERY
 
-ROOT = Path(__file__).resolve().parents[3]
 AUDIT = ROOT / ".github" / "workflows" / "audit.yml"
 ALLOWLIST = ROOT / "deploy" / "audit-allowlist.toml"
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
-PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
 EXPORTS = ["deploy/requirements-api.txt", "deploy/requirements-convert.txt"]
 # an entry is looked at again within a quarter
 LONGEST_DEFERRAL = datetime.timedelta(days=90)
 
 
 def _workflow() -> dict[Any, Any]:
-    workflow: dict[Any, Any] = yaml.safe_load(AUDIT.read_text(encoding="utf-8"))
-    return workflow
+    return parsed(AUDIT)
 
 
 def _triggers() -> dict[str, Any]:
-    workflow = _workflow()
-    # PyYAML reads the key "on" as YAML 1.1 does: as True
-    triggers: dict[str, Any] = workflow["on"] if "on" in workflow else workflow[True]
-    return triggers
+    return triggers_of(_workflow())
 
 
 def _runs(job: str) -> list[str]:
-    return [str(step.get("run", "")) for step in _workflow()["jobs"][job]["steps"]]
+    return runs_of(_workflow()["jobs"][job])
 
 
 def _entries() -> list[dict[str, Any]]:
@@ -224,7 +217,7 @@ def test_an_entry_is_overdue_from_the_day_after_its_review_date() -> None:
 
 
 def test_dependabot_watches_each_ecosystem_in_its_directory() -> None:
-    config = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
+    config = parsed(DEPENDABOT)
     updates = {(update["package-ecosystem"], update["directory"]): update for update in config["updates"]}
 
     assert config["version"] == 2

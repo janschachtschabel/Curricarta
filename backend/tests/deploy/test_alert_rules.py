@@ -5,7 +5,6 @@ the code sets - and to how its gauges are meant to be read.
 """
 
 import re
-from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -14,15 +13,12 @@ from prometheus_client import REGISTRY, CollectorRegistry, Info
 
 from app.api.internal import QUEUE_READ_EVERY_S
 from app.core import metrics
+from tests.deploy.files import HELM, ROOT
 
-ROOT = Path(__file__).resolve().parents[3]
 RULES_FILE = "deploy/alerts/curricarta.rules.yaml"
 TEXT = (ROOT / RULES_FILE).read_text(encoding="utf-8")
 HEADER = TEXT.split("groups:", 1)[0]
 RULES: list[dict[str, Any]] = [rule for group in yaml.safe_load(TEXT)["groups"] for rule in group["rules"]]
-HELM: dict[str, Any] = yaml.safe_load(
-    (ROOT / "deploy" / "helm-values.example.yaml").read_text(encoding="utf-8")
-)
 
 METRIC = re.compile(r"\bcurricarta_[a-z0-9_]+")
 SELECTOR = re.compile(r"\b(curricarta_[a-z0-9_]+)\{([^}]*)\}")

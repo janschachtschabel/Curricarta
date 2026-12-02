@@ -7,24 +7,19 @@ These keep a workflow from losing a check or taking an action by a tag someone c
 
 import re
 import subprocess
-import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
-ROOT = Path(__file__).resolve().parents[3]
+from tests.deploy.files import COMPOSE, PYPROJECT, ROOT, parsed, runs_of, triggers_of
+
 EVERY = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
-TEXT = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-WORKFLOW: dict[Any, Any] = yaml.safe_load(TEXT)
-JOBS: dict[str, Any] = WORKFLOW["jobs"]
-COMPOSE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
-PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+JOBS: dict[str, Any] = parsed(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]
 
 
 def _commands() -> str:
-    return "\n".join(str(step.get("run", "")) for job in JOBS.values() for step in job.get("steps", []))
+    return "\n".join(run for job in JOBS.values() for run in runs_of(job))
 
 
 def _smoke_test() -> str:
@@ -33,8 +28,7 @@ def _smoke_test() -> str:
 
 
 def _command(job: str, pattern: str) -> str:
-    runs = [str(step.get("run", "")) for step in JOBS[job]["steps"]]
-    return next(run for run in runs if re.search(pattern, run))
+    return next(run for run in runs_of(JOBS[job]) if re.search(pattern, run))
 
 
 def test_there_are_the_workflows_these_guard() -> None:
@@ -55,7 +49,7 @@ def test_every_action_is_pinned_by_its_commit(path: Path) -> None:
 
 @pytest.mark.parametrize("path", EVERY, ids=lambda path: path.name)
 def test_it_reads_the_repository_and_nothing_more(path: Path) -> None:
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    workflow = parsed(path)
 
     assert workflow["permissions"] == {"contents": "read"}
     # a job may widen them for itself only to push the images it built
@@ -70,7 +64,7 @@ def test_it_reads_the_repository_and_nothing_more(path: Path) -> None:
 
 @pytest.mark.parametrize("path", EVERY, ids=lambda path: path.name)
 def test_no_later_step_can_read_the_checkout_s_token(path: Path) -> None:
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    workflow = parsed(path)
     steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
     checkouts = [step for step in steps if "actions/checkout@" in step.get("uses", "")]
 
@@ -80,9 +74,8 @@ def test_no_later_step_can_read_the_checkout_s_token(path: Path) -> None:
 
 @pytest.mark.parametrize("path", EVERY, ids=lambda path: path.name)
 def test_a_branch_can_be_checked_by_hand_and_main_is_never_cut_short(path: Path) -> None:
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    # PyYAML reads the key "on" as YAML 1.1 does: as True
-    triggers = workflow["on"] if "on" in workflow else workflow[True]
+    workflow = parsed(path)
+    triggers = triggers_of(workflow)
 
     # A green run on a test branch is the milestone's proof; a push alone starts nothing there
     assert "workflow_dispatch" in triggers
@@ -91,8 +84,8 @@ def test_a_branch_can_be_checked_by_hand_and_main_is_never_cut_short(path: Path)
 
 @pytest.mark.parametrize("path", EVERY, ids=lambda path: path.name)
 def test_every_job_and_every_request_has_a_deadline(path: Path) -> None:
-    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values()
-    runs = "\n".join(str(step.get("run", "")) for job in jobs for step in job["steps"])
+    jobs = parsed(path)["jobs"].values()
+    runs = "\n".join(run for job in jobs for run in runs_of(job))
 
     assert all(job.get("timeout-minutes", 0) > 0 for job in jobs)
     curls = re.findall(r"curl [^\n]*", runs)
@@ -175,11 +168,7 @@ def test_the_backend_tests_run_in_parts_that_leave_no_test_out_and_none_twice() 
 
 def test_the_checks_beside_the_tests_run_once() -> None:
     for check in ("pruefung/pruefe.py", "ruff check", "ruff format --check", "-m mypy"):
-        running = [
-            name
-            for name, job in JOBS.items()
-            if any(check in str(step.get("run", "")) for step in job["steps"])
-        ]
+        running = [name for name, job in JOBS.items() if any(check in run for run in runs_of(job))]
         assert running == ["backend"], check
 
 

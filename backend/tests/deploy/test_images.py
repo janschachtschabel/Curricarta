@@ -10,11 +10,8 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
-from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 from pydantic_ai import _display
 
 from app.api.security_headers import SECURITY_HEADERS
@@ -23,8 +20,8 @@ from app.llm.schema import SCHEMA_DIR
 from app.pipeline.shacl_child import MEM_DIR
 from app.sources.research_t1 import RESEARCH
 from app.vocab.loader import MODEL_DIRS
+from tests.deploy.files import COMPOSE, ROOT, final_stage
 
-ROOT = Path(__file__).resolve().parents[3]
 API = (ROOT / "deploy" / "api.Dockerfile").read_text(encoding="utf-8")
 WEB = (ROOT / "deploy" / "web.Dockerfile").read_text(encoding="utf-8")
 NGINX = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
@@ -32,13 +29,8 @@ NGINX = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
 API_OFF = (ROOT / "deploy" / "nginx-api-off.conf").read_text(encoding="utf-8")
 API_PROXY = (ROOT / "deploy" / "nginx-api.conf").read_text(encoding="utf-8")
 API_PART = "/etc/nginx/curricarta/api.conf"
-COMPOSE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
 IGNORED = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
 VITE = (ROOT / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
-
-
-def _final_stage(dockerfile: str) -> str:
-    return re.split(r"(?m)^FROM ", dockerfile)[-1]
 
 
 def _directives(config: str) -> list[str]:
@@ -77,7 +69,7 @@ def test_the_image_carries_the_api_s_venv_unless_built_for_the_converter() -> No
     # CI and Compose build without arguments: the API's image; the converter's with VENV=convert (plan M1 3b)
     assert re.search(r"(?m)^ARG VENV=api$", API.split("\nFROM ", 1)[0])
     assert re.search(r"(?m)^FROM venv-\$\{VENV\} AS venv$", API)
-    assert re.search(r"(?m)^COPY --from=venv /opt/venv /opt/venv$", _final_stage(API))
+    assert re.search(r"(?m)^COPY --from=venv /opt/venv /opt/venv$", final_stage(API))
 
 
 def test_the_converter_s_venv_installs_only_hashed_wheels_from_its_export() -> None:
@@ -92,7 +84,7 @@ def test_the_converter_s_venv_installs_only_hashed_wheels_from_its_export() -> N
 
 def test_no_model_is_baked_into_the_image_and_none_is_fetched_at_run_time() -> None:
     # the models come from a volume (MODELS_DIR), fetched once by python -m app.conversion.fetch_models
-    final = _final_stage(API)
+    final = final_stage(API)
 
     assert not [line for line in final.splitlines() if line.startswith("COPY") and "model" in line.lower()]
     assert re.search(r"HF_HUB_OFFLINE=1", final)
@@ -100,31 +92,31 @@ def test_no_model_is_baked_into_the_image_and_none_is_fetched_at_run_time() -> N
 
 def test_easyocr_writes_its_folder_on_the_tmpfs_the_read_only_root_leaves() -> None:
     # it makes ~/.EasyOCR at its start, and the service's user has no home: Docling's OCR would not load
-    assert re.search(r"EASYOCR_MODULE_PATH=/tmp/\S+", _final_stage(API))
+    assert re.search(r"EASYOCR_MODULE_PATH=/tmp/\S+", final_stage(API))
 
 
 def test_no_agent_run_prints_the_library_s_banner_into_an_operator_s_output() -> None:
     # pydantic-ai shows a banner on stderr at a process's first agent run where stderr is a terminal
     # (docker compose exec without -T): a command's words for the operator would carry it; the library
     # reads the variable's presence
-    assert re.search(r"(?m)^\s+PYDANTIC_AI_NO_BANNER=1\b", _final_stage(API))
+    assert re.search(r"(?m)^\s+PYDANTIC_AI_NO_BANNER=1\b", final_stage(API))
     assert "'PYDANTIC_AI_NO_BANNER' in os.environ" in inspect.getsource(_display._banner_suppressed)
 
 
 def test_the_models_folder_is_the_engine_s_and_belongs_to_the_service_s_user() -> None:
     # an empty named volume takes the folder's owner on its first mount: the fetch, run as 10001, may write it
     assert re.search(
-        rf"install -d -o 10001 -g 10001 {re.escape(MODELS_DIR.as_posix())}$", _final_stage(API), re.M
+        rf"install -d -o 10001 -g 10001 {re.escape(MODELS_DIR.as_posix())}$", final_stage(API), re.M
     )
 
 
 def test_the_api_runs_as_user_10001() -> None:
     # the last USER counts: a USER root after it would run the service as root
-    assert re.findall(r"(?m)^USER (\S+)$", _final_stage(API))[-1] == "10001"
+    assert re.findall(r"(?m)^USER (\S+)$", final_stage(API))[-1] == "10001"
 
 
 def test_the_api_listens_beyond_the_container_on_both_ports() -> None:
-    final = _final_stage(API)
+    final = final_stage(API)
 
     assert re.search(r"HOST=0\.0\.0\.0", final)
     assert re.search(r"(?m)^EXPOSE 8000 9000$", final)
@@ -132,7 +124,7 @@ def test_the_api_listens_beyond_the_container_on_both_ports() -> None:
 
 def test_the_api_health_check_sends_a_get_to_the_internal_port() -> None:
     # wget --spider sends HEAD, which /health answers with 405: the container would never be healthy
-    check = re.search(r"(?ms)^HEALTHCHECK .*?(?=^\S)", _final_stage(API) + "\nEND")
+    check = re.search(r"(?ms)^HEALTHCHECK .*?(?=^\S)", final_stage(API) + "\nEND")
 
     assert check is not None
     assert "urlopen" in check.group(0) and "/health" in check.group(0)
@@ -148,7 +140,7 @@ def test_the_api_installs_only_hashed_wheels_from_the_lock_export() -> None:
 
 def test_the_image_carries_the_revision_it_was_built_from() -> None:
     # after the last COPY and RUN: a new revision rebuilds no layer before it
-    final = _final_stage(API)
+    final = final_stage(API)
     lines = _directives(final)
     argument = lines.index("ARG REVISION=unknown")
     variable = lines.index("ENV CURRICARTA_REVISION=$REVISION")
@@ -171,7 +163,7 @@ def test_the_api_carries_its_code_and_the_ontology_it_reads_nothing_else() -> No
     # ontology/ also holds examples, tools and the research assignments; the service reads MODEL_DIRS
     # and the stages' output schemas, the register is seeded from the lands' research
     # (python -m app.sources.research_t1), a MEM export is checked by the MEM shapes (plan M2)
-    copies = re.findall(r"(?m)^COPY (?:--\S+ )*(\S+)", _final_stage(API))
+    copies = re.findall(r"(?m)^COPY (?:--\S+ )*(\S+)", final_stage(API))
     ontology = sorted(source.removeprefix("ontology/") for source in copies if source.startswith("ontology"))
 
     assert "backend/app" in copies
@@ -179,7 +171,7 @@ def test_the_api_carries_its_code_and_the_ontology_it_reads_nothing_else() -> No
     # of data/ only the published seed the register is seeded from (python -m app.sources.seed),
     # where the command looks for it: /srv/data/seed beside /srv/backend
     assert [source for source in copies if source.startswith("data")] == ["data/seed"]
-    assert re.search(r"(?m)^COPY data/seed /srv/data/seed$", _final_stage(API))
+    assert re.search(r"(?m)^COPY data/seed /srv/data/seed$", final_stage(API))
     assert not [source for source in copies if re.search(r"tests|docs|\.env", source)]
 
 
@@ -189,7 +181,7 @@ def test_the_build_context_lets_in_the_seed_data_alone() -> None:
 
 
 def test_the_web_image_serves_the_built_spa_as_its_unprivileged_user() -> None:
-    final = _final_stage(WEB)
+    final = final_stage(WEB)
 
     # the unprivileged build runs as 101; the plain nginx image would run as root
     assert re.match(r"nginxinc/nginx-unprivileged:\S+@sha256:", final)

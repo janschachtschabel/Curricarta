@@ -6,23 +6,18 @@ check; these keep the safety properties from slipping out of the file afterwards
 
 import ipaddress
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 from app.core.settings import Settings
 from app.jobs.worker import HAND_BACKS_WAIT_S, RELEASE_WAIT_S
+from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, ROOT
 
-ROOT = Path(__file__).resolve().parents[3]
-TEXT = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
-COMPOSE: dict[str, Any] = yaml.safe_load(TEXT)
+TEXT = (DEPLOY / "docker-compose.yml").read_text(encoding="utf-8")
 SERVICES: dict[str, Any] = COMPOSE["services"]
 # The services the converter's file lays over this one (its api adds to the base file's)
-OVERLAY: dict[str, Any] = yaml.safe_load(
-    (ROOT / "deploy" / "docker-compose.converter.yml").read_text(encoding="utf-8")
-)["services"]
+OVERLAY: dict[str, Any] = CONVERTER["services"]
 APP = ["bucket", "migrate", "vocab", "api", "worker", "retention"]
 # The services that run on; the one-off steps end, and a restart would run them again
 LASTING = ["postgres", "minio", "api", "worker", "web"]

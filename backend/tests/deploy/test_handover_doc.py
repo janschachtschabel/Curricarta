@@ -3,24 +3,19 @@ the metrics it exports and the alerts on them, what its image carries, the volum
 state the configuration document speaks of."""
 
 import re
-from pathlib import Path
 from typing import Any
 
-import yaml  # type: ignore[import-untyped]
 from prometheus_client import REGISTRY
 
 from app.core import metrics  # noqa: F401 - registers the service's metrics
+from tests.deploy.files import COMPOSE, CONVERTER, HELM, ROOT, final_stage
 from tests.deploy.test_alert_rules import RULES
 
-ROOT = Path(__file__).resolve().parents[3]
 HANDOVER = ROOT / "docs" / "uebergabe"
 DOCUMENT = (HANDOVER / "anforderungen.md").read_text(encoding="utf-8")
 CONFIGURATION = (HANDOVER / "konfiguration.md").read_text(encoding="utf-8")
 DOCKERFILE = (ROOT / "deploy" / "api.Dockerfile").read_text(encoding="utf-8")
-COMPOSE_FILES = ("docker-compose.yml", "docker-compose.converter.yml")
-HELM: dict[str, Any] = yaml.safe_load(
-    (ROOT / "deploy" / "helm-values.example.yaml").read_text(encoding="utf-8")
-)
+COMPOSE_FILES = (COMPOSE, CONVERTER)
 # "Stand <date> (<what>)": a date and a word any reader understands, no name of a plan's package
 STAND = re.compile(r"\bStand (\d{1,2}\.\d{1,2}\.\d{4} \([^()\n]+\))")
 
@@ -51,8 +46,8 @@ def test_every_alert_the_document_names_is_a_rule_of_the_rule_file() -> None:
 
 def final_stage_copies(dockerfile: str) -> list[str]:
     """The sources the last stage copies from the build context (not from another stage)."""
-    final = re.split(r"(?m)^FROM ", dockerfile)[-1]
-    return [match.group(1) for match in re.finditer(r"(?m)^COPY (?!--from)(\S+) ", final)]
+    copies = re.finditer(r"(?m)^COPY (?!--from)(\S+) ", final_stage(dockerfile))
+    return [match.group(1) for match in copies]
 
 
 def test_the_document_says_what_the_image_carries() -> None:
@@ -65,8 +60,7 @@ def test_the_document_says_what_the_image_carries() -> None:
 def mounted_volumes() -> dict[str, str]:
     """Each named volume or claim a service of the deployment mounts, with its path."""
     mounts = {}
-    for name in COMPOSE_FILES:
-        compose = yaml.safe_load((ROOT / "deploy" / name).read_text(encoding="utf-8"))
+    for compose in COMPOSE_FILES:
         for service in compose["services"].values():
             for volume in service.get("volumes", []):
                 source, path = volume.split(":")[:2]
@@ -83,15 +77,15 @@ def test_the_volumes_the_document_names_are_those_the_deployment_mounts() -> Non
     # the retention's sweep among the services: it mounts none
     volumes = row("Volumes?")
     mounts = mounted_volumes()
-    known = {*mounts, *(name for file in COMPOSE_FILES for name in _top_level_volumes(file))}
+    known = {*mounts, *(name for compose in COMPOSE_FILES for name in _top_level_volumes(compose))}
 
     assert mounts
     assert {name for name in re.findall(r"`([^`]+)`", volumes) if name in known} == set(mounts)
     assert not [path for path in mounts.values() if f"`{path}`" not in volumes]
 
 
-def _top_level_volumes(name: str) -> list[str]:
-    return list(yaml.safe_load((ROOT / "deploy" / name).read_text(encoding="utf-8")).get("volumes") or [])
+def _top_level_volumes(compose: dict[str, Any]) -> list[str]:
+    return list(compose.get("volumes") or [])
 
 
 def test_both_documents_carry_the_same_stand() -> None:

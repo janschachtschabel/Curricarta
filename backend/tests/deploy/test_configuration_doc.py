@@ -13,8 +13,9 @@ from pydantic.fields import FieldInfo
 
 from app.core import config_doc
 from app.core.config_doc import CONDITIONS, END, NONE, START, render_table, setting_rows
+from tests.deploy.files import ROOT
 
-DOC = Path(__file__).resolve().parents[3] / "docs" / "uebergabe" / "konfiguration.md"
+DOC = ROOT / "docs" / "uebergabe" / "konfiguration.md"
 
 
 class Invented(BaseModel):

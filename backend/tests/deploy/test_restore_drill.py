@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 import yaml  # type: ignore[import-untyped]
 
-ROOT = Path(__file__).resolve().parents[3]
-COMPOSE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
+from tests.deploy.files import COMPOSE, ROOT
+
 OLD = "curricarta_" + "o" * 43
 NEW = "curricarta_" + "n" * 43
 

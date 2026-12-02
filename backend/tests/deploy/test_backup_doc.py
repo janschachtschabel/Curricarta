@@ -5,16 +5,11 @@ tests/deploy/test_restore_drill.py guards the script that runs the restore once.
 
 import re
 import shlex
-from pathlib import Path
-from typing import Any
-
-import yaml  # type: ignore[import-untyped]
 
 from app.core.config_doc import setting_rows
+from tests.deploy.files import COMPOSE, ROOT
 
-ROOT = Path(__file__).resolve().parents[3]
 DOC = (ROOT / "docs" / "uebergabe" / "sicherung.md").read_text(encoding="utf-8")
-COMPOSE: dict[str, Any] = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
 # the subcommands whose arguments name services, and the options among theirs that take a value
 SERVICE_VERBS = {"create", "exec", "run", "start", "stop", "restart", "up"}
 VALUED = {"--index", "-e", "-u", "--user", "-w", "--workdir"}

@@ -7,10 +7,10 @@ versions than the tests ran with; this keeps the two equal.
 
 import re
 import tomllib
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[3]
+from tests.deploy.files import ROOT
+
 LOCK = ROOT / "backend" / "uv.lock"
 EXPORT = ROOT / "deploy" / "requirements-api.txt"
 PROJECT = "curricarta"

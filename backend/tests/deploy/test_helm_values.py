@@ -2,11 +2,9 @@
 
 import ipaddress
 import re
-from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 from app.api.internal import READY_TIMEOUT_S
 from app.conversion.job import DOCLING_KIND
@@ -14,12 +12,10 @@ from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
 from app.jobs import handlers
 from app.jobs.context import JobContext
+from tests.deploy.files import HELM as VALUES
+from tests.deploy.files import uploads_at_once_mib
 from tests.deploy.test_compose import BESIDE_THE_GRACE_S
-from tests.support import make_settings
 
-VALUES: dict[str, Any] = yaml.safe_load(
-    (Path(__file__).resolve().parents[3] / "deploy" / "helm-values.example.yaml").read_text(encoding="utf-8")
-)
 # The pods that run python -m app.jobs.worker, each taking the kinds its WORKER_KINDS names
 WORKERS = ["worker", "converter", "workerConvert", "workerCheck"]
 
@@ -173,10 +169,9 @@ def test_the_converter_holds_neither_the_pepper_nor_the_model_s_key(part: str) -
 def test_tmp_holds_the_uploads_a_replica_takes_at_once() -> None:
     # each upload's form lies in /tmp, up to MAX_UPLOAD_MB and 1 MiB for the form
     # (docs/uebergabe/konfiguration.md, Uploads)
-    settings = make_settings()
     api_tmp = VALUES["api"].get("tmpEmptyDir", VALUES["tmpEmptyDir"])
 
-    assert mebibytes(api_tmp["sizeLimit"]) >= settings.max_concurrent_uploads * (settings.max_upload_mb + 1)
+    assert mebibytes(api_tmp["sizeLimit"]) >= uploads_at_once_mib()
 
 
 def test_the_api_alone_cancels_a_statement_past_a_minute() -> None:
