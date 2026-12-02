@@ -16,7 +16,7 @@ words a hyphen.
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 _SPELT_OUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
@@ -128,10 +128,11 @@ def node_segments(siblings: Sequence[tuple[str, bool]]) -> list[str]:
 
 class SegmentCounter:
     """The segments of one group of siblings, each given once, past those in ``taken`` (the set it adds
-    to)."""
+    to) and those ``reserved`` to others."""
 
-    def __init__(self, taken: set[str] | None = None) -> None:
+    def __init__(self, taken: set[str] | None = None, reserved: Collection[str] = ()) -> None:
         self._taken = set() if taken is None else taken
+        self._reserved = reserved
         # by segment, the count it was last given at: every count below it is taken, or a statement's,
         # and stays so
         self._counts: dict[str, int] = {}
@@ -143,7 +144,7 @@ class SegmentCounter:
         stem = "s-1" if segment == "s" else segment
         count = self._counts.get(segment, 1)
         made = segment if count == 1 else f"{stem}-{count}"
-        while made in self._taken or _STATEMENT.fullmatch(made):
+        while made in self._taken or made in self._reserved or _STATEMENT.fullmatch(made):
             count += 1
             made = f"{stem}-{count}"
         self._counts[segment] = count

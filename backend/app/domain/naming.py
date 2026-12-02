@@ -13,13 +13,15 @@ named past every IRI the document's rows hold - its siblings', a node's moved aw
 specification's -: a segment one holds counts on ("lf-1-2"). A rejected statement is none of the curriculum's
 and gets no IRI; one it had stays. Rules (plan M3a I) are numbered under the document -
 ``<document>/rule-<n>``, in their order - past the highest number the document's revisions gave
-(``rule_serial``) and past a segment a node holds; a rejected one gets none, as a statement. A rule unnamed
-in a revision whose copy or original names the rule it corresponds to takes that rule's IRI (``given``), so
-revisions named after the fact name it alike.
+(``rule_serial``) and past a segment a node holds; assessments and placements likewise
+(app/db/counted_names.py). Over the revisions no node takes the IRI one of these holds or held, and none of
+these a node's (``GivenUnder``). A rejected rule gets none, as a statement. A rule unnamed in a revision whose
+copy or original names the rule it corresponds to takes that rule's IRI (``given``), so revisions named after
+the fact name it alike.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -88,6 +90,15 @@ class GivenByKey:
 
 
 @dataclass(frozen=True)
+class GivenUnder:
+    """The IRIs the revisions of the document gave in segments a node's code and a number may both make: to
+    nodes, and to the rows numbered under the document - rules, assessments, placements."""
+
+    nodes: frozenset[str] = frozenset()
+    numbered: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Named:
     """The IRIs given now, by row; the nodes' statement numbers where they grew."""
 
@@ -112,13 +123,15 @@ def name_rows(
     given: GivenByKey | None = None,
     rules: Iterable[RuleRow] = (),
     rule_serial: int = 0,
+    under: GivenUnder | None = None,
 ) -> Named:
     """The IRIs the rows of the document ``document`` (its frozen IRI) lack, given as above; ``served`` the
     highest statement number by node IRI the revisions of the document have given, ``given`` what they named
-    by key; ``rules`` in their order, ``rule_serial`` the highest rule number the revisions gave."""
+    by key; ``rules`` in their order, ``rule_serial`` the highest rule number the revisions gave; ``under``
+    the names nodes and numbered rows pass over, each the other's."""
     nodes, statements, rules = list(nodes), list(statements), list(rules)
     specifications, variants = list(specifications), list(variants)
-    given = given or GivenByKey()
+    given, under = given or GivenByKey(), under or GivenUnder()
     rows: list[NodeRow | StatementRow | SpecificationRow | VariantRow | RuleRow] = [
         *nodes,
         *statements,
@@ -128,7 +141,8 @@ def name_rows(
     ]
     held = _Held(
         [row.iri for row in rows if row.iri is not None]
-        + [*given.specifications.values(), *given.variants.values()]
+        + [*given.specifications.values(), *given.variants.values()],
+        reserved=under.numbered,
     )
     named = Named()
     _specifications(document, specifications, variants, given, held, named)
@@ -146,19 +160,21 @@ def name_rows(
         ):
             _statements(row, iri, said[row.id], max(row.statement_serial, (served or {}).get(iri, 0)), named)
             pending.append((iri, children[row.id]))
-    _rules(document, rules, rule_serial, held, named)
+    _rules(document, rules, rule_serial, held, under.nodes, named)
     return named
 
 
 class _Held:
     """The segments held under each IRI: by the document's rows, by what its revisions named, by what is
-    named now."""
+    named now; and those ``reserved`` to the rows numbered under the document, in whatever revision."""
 
-    def __init__(self, iris: Iterable[str]) -> None:
+    def __init__(self, iris: Iterable[str], reserved: Iterable[str] = ()) -> None:
         self._under: dict[str, set[str]] = defaultdict(set)
-        for iri in iris:
-            parent, _, segment = iri.rpartition("/")
-            self._under[parent].add(segment)
+        self._reserved: dict[str, set[str]] = defaultdict(set)
+        for held, among in ((iris, self._under), (reserved, self._reserved)):
+            for iri in held:
+                parent, _, segment = iri.rpartition("/")
+                among[parent].add(segment)
 
     def hold(self, iri: str) -> None:
         parent, _, segment = iri.rpartition("/")
@@ -169,8 +185,9 @@ class _Held:
         return segment in self._under[parent]
 
     def counter(self, parent: str) -> SegmentCounter:
-        """A counter of the segments under ``parent``, past those held there; what it gives is held."""
-        return SegmentCounter(self._under[parent])
+        """A counter of the segments under ``parent``, past those held or reserved there; what it gives is
+        held."""
+        return SegmentCounter(self._under[parent], self._reserved[parent])
 
 
 def _specifications(
@@ -215,7 +232,9 @@ def _free(name: str | None, under: str, taken: set[str]) -> str | None:
     return name
 
 
-def _rules(document: str, rules: Sequence[RuleRow], serial: int, held: _Held, named: Named) -> None:
+def _rules(
+    document: str, rules: Sequence[RuleRow], serial: int, held: _Held, nodes: Set[str], named: Named
+) -> None:
     given = serial
     for row in rules:
         if row.iri is not None or row.rejected:
@@ -225,9 +244,10 @@ def _rules(document: str, rules: Sequence[RuleRow], serial: int, held: _Held, na
             held.hold(row.given)
             continue
         serial += 1
-        while held.holds(rule_iri(document, serial)):  # a node's segment, or a rule's kept in the copy
+        # a node's segment - of any revision -, or a rule's kept in the copy
+        while held.holds(made := rule_iri(document, serial)) or made in nodes:
             serial += 1
-        named.rules[row.id] = rule_iri(document, serial)
+        named.rules[row.id] = made
     if serial != given:
         named.document_serials["rule"] = serial
 

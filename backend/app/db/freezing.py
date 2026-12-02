@@ -27,6 +27,7 @@ from psycopg import errors
 
 from app.db.anchors import unchecked_anchors
 from app.db.assessment_rows import name_assessments
+from app.db.counted_names import given_under
 from app.db.documents import DocumentError
 from app.db.editing import CV, DocumentFrozen, JobOpen, NotExtracted, extracted, frozen
 from app.db.nodes import lock_tree
@@ -222,9 +223,11 @@ async def name_document(connection: psycopg.AsyncConnection, document_id: UUID, 
     rules = [RuleRow(*found) for found in await cursor.fetchall()]
     cursor = await connection.execute(_RULE_SERIAL, {"document": document_id, "iri": iri})
     rule_serial = int((await cursor.fetchone() or (0,))[0])
+    under = await given_under(connection, document_id, iri)
     return name_rows(
         iri, nodes, statements, served, specifications=specifications, variants=variants,
         given=GivenByKey(given_specifications, given_variants), rules=rules, rule_serial=rule_serial,
+        under=under,
     )  # fmt: skip
 
 
