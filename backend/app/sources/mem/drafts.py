@@ -19,7 +19,8 @@ from typing import Any
 
 from app.domain.l1 import AnchorDraft, MemTrace, NodeDraft, StatementDraft
 from app.sources.mem.classes import MemRules, Typed, typed
-from app.sources.mem.tree import UNSTORABLE, MemPart, MemTree, storable_iri
+from app.sources.mem.iris import storable_iri
+from app.sources.mem.tree import UNSTORABLE, MemPart, MemTree
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 IMPORTED, PROPOSED = CV + "orig_import", CV + "rev_proposed"

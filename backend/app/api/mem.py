@@ -63,8 +63,9 @@ from app.pipeline.extraction import unique_key
 from app.sources.mem import import_kind
 from app.sources.mem.catalog import KIND, enqueue_catalog
 from app.sources.mem.classes import SCHUL
+from app.sources.mem.iris import MAX_IRI
 from app.sources.mem.queries import LP
-from app.sources.mem.sparql import KMK_GRAPH, MAX_IRI
+from app.sources.mem.sparql import KMK_GRAPH
 from app.vocab.lookup import lands_of_region, region_of_land, regions_of_lands
 
 router = APIRouter(prefix="/api/v1", tags=["sources"], responses=AUTH_RESPONSES)

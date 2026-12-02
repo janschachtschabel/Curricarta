@@ -51,10 +51,11 @@ from app.sources.mem.classes import RULES
 from app.sources.mem.drafts import Row, drafts_from, rows_in_order, rule_counts
 from app.sources.mem.import_kind import KIND as KIND
 from app.sources.mem.import_kind import STAGES as STAGES
+from app.sources.mem.iris import storable_iri
 from app.sources.mem.queries import closure_count, closure_page, plan_count, reference_count, reference_page
 from app.sources.mem.rules_db import load_rules
 from app.sources.mem.sparql import KMK_GRAPH, MemEndpoint, MemRefused, MemSparql, MemUnavailable
-from app.sources.mem.tree import build_tree, storable_iri
+from app.sources.mem.tree import build_tree
 
 
 async def import_document(context: JobContext, job: Job, *, transport: Any = None) -> dict[str, Any]:

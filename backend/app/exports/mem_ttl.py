@@ -31,7 +31,7 @@ shapes and hands out as Turtle.
   (``<plan> dcterms:license``), never the wordings' - none is written while none is recorded.
 
 A MEM IRI that another row of the document carries is that row's subject; one no row carries is written as
-it stands, where the tables would take it (tree.storable_iri), else left out.
+it stands, where the tables would take it (iris.storable_iri), else left out.
 """
 
 from collections.abc import Iterable, Mapping
@@ -47,8 +47,9 @@ from rdflib.term import Node
 from app.exports.kern_rows import Row
 from app.exports.mem_rows import MemRows
 from app.sources.mem.classes import BASE_ORDER, MemModel, base_to_add, generic_class
+from app.sources.mem.iris import storable_iri
 from app.sources.mem.queries import LP
-from app.sources.mem.tree import VERWEIS, storable_iri
+from app.sources.mem.tree import VERWEIS
 
 MEM_EXPORT = "mem-ttl/2"
 OBO = "http://purl.obolibrary.org/obo/"

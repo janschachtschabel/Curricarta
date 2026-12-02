@@ -36,9 +36,10 @@ from app.db.mem_plans import MemPlan, graph_size, replace_graph
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, OpenJob, enqueue
+from app.sources.mem.iris import storable_iri
 from app.sources.mem.queries import GERMAN, LABELS, LP, PREFIXES, SEPARATOR
 from app.sources.mem.sparql import GRAPHS, KMK_GRAPH, MemEndpoint, MemRefused, MemSparql, MemUnavailable
-from app.sources.mem.tree import UNSTORABLE, refuse_without, storable_iri
+from app.sources.mem.tree import UNSTORABLE, refuse_without
 
 KIND = "source.mem_catalog"
 log = logging.getLogger(__name__)

@@ -44,7 +44,7 @@ from app.exports.kern_child import KERN_EXPORT
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.pipeline import shacl_child
 from app.pipeline.shacl_child import MEM_MODEL, MEM_SHAPE_FILES, SHAPE_FILES, model_paths
-from app.sources.mem import tree
+from app.sources.mem import iris
 from app.vocab.loader import MODEL_DIRS
 
 # what the graph X5 checks is made of: the rows read, and the triples written of them - of the values too
@@ -57,12 +57,12 @@ from app.vocab.loader import MODEL_DIRS
 # rdflib and owlrl, on which pyshacl runs (the kept exports' fingerprint holds rdflib's version)
 # assessment_rows, kern_assessments: the assessments read and stated (plan M3a J)
 # placement_rows, kern_placements: the placements read and stated (plan M3a K)
-# kern_naming: the draft naming, which X5's findings are read back by; tree: what becomes an IRI and what a
+# kern_naming: the draft naming, which X5's findings are read back by; iris: what becomes an IRI and what a
 # literal (storable_iri)
 GRAPH_MODULES = (
     kern_rows, value_rows, kern_rdf, kern_values, kern_scope, shacl_child, rule_rows, kern_rules,
     assessment_rows, kern_assessments, placement_rows, kern_placements,
-    kern_naming, tree,
+    kern_naming, iris,
 )  # fmt: skip
 ONTOLOGY = Path(__file__).resolve().parents[3] / "ontology"
 GRAPH_DIGESTS = {
@@ -79,7 +79,7 @@ GRAPH_DIGESTS = {
     # the shapes' queries bind $this first, a set reads its holder's values alone (plan M3a L)
     9: "1e34c5cce823cf682e640a2ad3d280e3b6c0e8536313ac03c72e9de635aaf819",
     # what the graph leaves out is asked in one place (plan M3a L)
-    10: "0b8ab543aef51c4f19901baaf094d31147c3c53edde89b73defe5a69e75bb490",
+    10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {

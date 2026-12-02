@@ -32,6 +32,7 @@ from app.sources.http_body import (
     UnsupportedEncoding,
     aread_body,
 )
+from app.sources.mem.iris import MAX_IRI
 from app.sources.url_fetch import HostNotResolved, UrlNotAllowed, pinned_transport
 
 USER_AGENT = "curricarta (MEM-Schule import)"
@@ -50,7 +51,6 @@ GRAPHS = (
 )
 PAGE = 500  # parts of a plan a page of the closure reads: the closure has rows by part and ancestor
 _IRI = re.compile(r"https?://[^\s<>\"{}|\\^`\x00-\x1f\x7f]+")
-MAX_IRI = 2000  # as the tables take one (migration 0030)
 _ASKED_AGAIN = frozenset({429, 500, 502, 503, 504})
 
 

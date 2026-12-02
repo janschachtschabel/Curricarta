@@ -19,7 +19,7 @@ from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.mem_plans import amend_licence
 from app.db.pool import CONNECTION_OPTIONS
-from app.sources.mem.tree import storable_iri
+from app.sources.mem.iris import storable_iri
 
 log = logging.getLogger("app.sources.mem.amend_licence")  # also when run as __main__
 

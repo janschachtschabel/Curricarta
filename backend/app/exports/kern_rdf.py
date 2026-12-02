@@ -31,7 +31,7 @@ from app.exports.kern_rows import KernRows, Row
 from app.exports.kern_rules import add_rules, rule_names
 from app.exports.kern_scope import add_scope
 from app.exports.kern_values import add_values
-from app.sources.mem.tree import storable_iri
+from app.sources.mem.iris import storable_iri
 
 # The version of the graph this module writes of the rows app/exports/kern_rows.py reads, and of how X5
 # checks it (app/pipeline/shacl_child.py, its shapes, model and pyshacl): X5 records it with each check

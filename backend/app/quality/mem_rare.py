@@ -36,7 +36,7 @@ from app.pipeline.anchor_match import needle
 from app.pipeline.anchor_search import search_text
 from app.pipeline.ground import contents_of, ground_of
 from app.sources.mem.drafts import Row
-from app.sources.mem.tree import storable_iri
+from app.sources.mem.iris import storable_iri
 
 ESTIMATE = "whole_text_estimate"
 _WORD = re.compile(r"\w{3,}")  # a word as the fuzzy stage picks its places by (app/pipeline/anchor_fuzzy.py)

@@ -15,7 +15,7 @@ from uuid import UUID
 import psycopg
 
 from app.db.documents import DocumentError
-from app.sources.mem.tree import storable_iri
+from app.sources.mem.iris import storable_iri
 
 _COLUMNS = "iri, graph, land_iri, title, class_iri, subjects, school_types, licence, attribution"
 _WRITE = (

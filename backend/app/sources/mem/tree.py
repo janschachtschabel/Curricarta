@@ -26,7 +26,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from app.sources.mem.queries import LP, SEPARATOR
-from app.sources.mem.sparql import MAX_IRI, MemRefused
+from app.sources.mem.sparql import MemRefused
 
 VERWEIS = LP + "LP_0030065"  # what hat Verweis points at is a Verweis, by the ontology's range
 MAX_DEPTH = 64  # levels a plan's tree may have; the deepest of the frozen plans has 7
@@ -34,14 +34,6 @@ _NO_NUMBER = 10**18
 _WHOLE = re.compile(r"-?[0-9]{1,15}")  # a position or number int() takes, short of _NO_NUMBER
 # what the database cannot hold in text: a NUL, a lone surrogate (JSON may spell one); the catalogue too
 UNSTORABLE = re.compile(r"[\x00\ud800-\udfff]")
-# the CHECK of the tables' MEM IRIs (migration 0030) and the query client's IRI rule, whichever is stricter:
-# [:cntrl:] holds the C1 controls too, Python's \s every Unicode space; no lone surrogate, which is no UTF-8
-_STORABLE_IRI = re.compile(r'https?://[^\s\x00-\x1f\x7f-\x9f\ud800-\udfff<>"{}|\\^`]+')
-
-
-def storable_iri(value: str) -> bool:
-    """Whether the tables take ``value`` as a MEM IRI."""
-    return len(value) <= MAX_IRI and _STORABLE_IRI.fullmatch(value) is not None
 
 
 @dataclass
