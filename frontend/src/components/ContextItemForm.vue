@@ -22,6 +22,8 @@ const props = defineProps<{
   /** Its place among the contexts, from 0. */
   place: number;
   form: Form;
+  /** Its specification, in words. */
+  of: string;
   /** Its fields' controls are `<sid>-<its key>-<the field's key>`, its values' so by theirs. */
   sid: string;
   /** The problems by entry and field (`value-7:unit`), its values' among them. */
@@ -73,6 +75,7 @@ function changeValues(kind: ValueKind, entries: Entry[]): void {
       holder="applicability_context"
       :holder-type="null"
       :sid="sid"
+      :of="t('documents.tree.values.entryOf', { entry: legend, holder: of })"
       :add-id="`${prefix}-${kind}`"
       :faults="faults"
       :problem="errors[kind] ?? null"

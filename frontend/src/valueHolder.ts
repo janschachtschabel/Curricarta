@@ -17,6 +17,8 @@ import {
   type Specification,
 } from "@/api";
 import type { Row } from "@/documentTree";
+import { t } from "@/i18n/de";
+import { rowText } from "@/treeRowWords";
 import { contextsOf, requestOf, type HeldSet, type ValuesDraft } from "@/valueDraft";
 
 /** A specification as a holder of values. */
@@ -96,6 +98,18 @@ export function holderOf(row: HolderRow): Holder {
   if (row.kind === "assessment") return row.assessment;
   if (row.kind === "placement") return row.placement;
   return row.kind === "statement" ? row.statement : row.specification;
+}
+
+const NAMED = 80; // signs of a holder's name a button's name carries
+
+/** What a button names the holder by: its title, name or place, a statement's wording - its start alone, where long. */
+export function holderName(row: HolderRow): string {
+  let name: string;
+  if (row.kind === "specification") name = row.specification.title;
+  else if (row.kind === "placement") name = row.title;
+  else if (row.kind === "assessment") name = row.assessment.label ?? t("documents.page.assessments.unnamed");
+  else name = rowText(row);
+  return name.length > NAMED ? `${name.slice(0, NAMED - 1)}…` : name;
 }
 
 /** What the holder holds: its values, a specification's contexts with them. */

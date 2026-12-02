@@ -25,6 +25,13 @@ function text(value: FieldValue | undefined): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+/** What a row is named by: a node's code and title ("ohne Titel" where it has none), a statement's wording. */
+export function rowText(row: Row): string {
+  if (row.kind === "statement") return text(row.statement.fields.verbatim) ?? "";
+  const { fields } = row.node;
+  return [text(fields.code), text(fields.original_title) ?? t("documents.tree.untitled")].filter(Boolean).join(" ");
+}
+
 export function rowParts(row: Row, form: Form): RowParts {
   const item = row.kind === "node" ? row.node : row.statement;
   const known = statusOf(item.review_status);

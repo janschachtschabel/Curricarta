@@ -1703,6 +1703,9 @@ export const messages = {
         discardMessage: "Deine Änderungen an dieser Regel sind nicht gespeichert. Schließt du das Formular, gehen sie verloren.",
         discardConfirm: "Verwerfen",
         discardCancel: "Weiter bearbeiten",
+        // a new rule's form cancelled over an entry (RuleNew.vue)
+        newDiscardTitle: "Neue Regel verwerfen?",
+        newDiscardMessage: "Die Regel ist noch nicht hinzugefügt. Verwirfst du sie, gehen deine Eingaben verloren.",
         // a rule's form (RuleForm.vue)
         formHeading: "{kind} bearbeiten",
         fields: {
@@ -1844,6 +1847,11 @@ export const messages = {
         choose: "Bitte wählen",
         groups: { specification: "Spezifikationen", node: "Gliederung", assessment: "Prüfungen" },
         gradedUnknown: "nicht angegeben",
+        // cancelled over a draft (AssessmentForm.vue)
+        discardTitle: "Änderungen an der Prüfung verwerfen?",
+        discardMessage: "Deine Eingaben zu dieser Prüfung sind nicht gespeichert. Schließt du das Formular, gehen sie verloren.",
+        discardConfirm: "Verwerfen",
+        discardCancel: "Weiter bearbeiten",
         noChoices: "Die Gliederung hat noch keinen Abschnitt.",
         problems: {
           not_whole: "Hier gehört eine ganze Zahl ab 0 hin.",
@@ -2323,6 +2331,9 @@ export const messages = {
         // what the store refused at a context as a whole (backend `refused` at `contexts[0]`)
         contextRefused: "Die Datenbank hat diesen Geltungskontext abgewiesen; prüfe seine Angaben.",
         remove: "{entry} entfernen",
+        // an add button's name: its visible words, then what it adds to - an entry's, with the entry's holder
+        addNamed: "{add}: {holder}",
+        entryOf: "{entry}, {holder}",
         // a workload's periods, a group within it (ValueItemForm.vue)
         periodsOf: "Zeiträume von {entry}",
         // a value in words (valueWords.ts)

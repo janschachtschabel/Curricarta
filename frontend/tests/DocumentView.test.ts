@@ -1465,6 +1465,8 @@ describe("a document's page with drafts in several of its sections", () => {
     const wrapper = await twoDrafts();
     await wrapper.get("form.rule-new").findAll("button").find((one) => one.text() === t("documents.page.rules.cancel"))?.trigger("click");
     await flushPromises();
+    document.querySelector<HTMLElement>("[role=dialog] [data-test=confirm]")?.click();
+    await flushPromises();
 
     void router.push("/quellen");
     await flushPromises();

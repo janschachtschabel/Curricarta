@@ -163,6 +163,30 @@ describe("a new rule", () => {
     expect(form.get("input[inputmode=numeric]").attributes("aria-invalid")).toBe("true");
   });
 
+  it("asks before an entry is dropped: kept on the one answer, dropped on the other, nothing sent", async () => {
+    vi.spyOn(api, "addRule");
+    const wrapper = await open();
+    await wrapper.get(".rules__add").trigger("click");
+    await wrapper.get("form.rule-new textarea").setValue("Alles.");
+    const cancel = () =>
+      wrapper.findAll("form.rule-new button").find((button) => button.text() === t("documents.page.rules.cancel"))?.trigger("click");
+    const answer = async (which: "cancel" | "confirm") => {
+      document.querySelector<HTMLElement>(`[data-test=${which}]`)?.click();
+      await flushPromises();
+    };
+
+    await cancel();
+    expect(document.body.textContent).toContain(t("documents.page.rules.newDiscardMessage"));
+    await answer("cancel");
+    expect(wrapper.get<HTMLTextAreaElement>("form.rule-new textarea").element.value).toBe("Alles.");
+
+    await cancel();
+    await answer("confirm");
+    expect(wrapper.find("form.rule-new").exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get(".rules__add").element);
+    expect(api.addRule).not.toHaveBeenCalled();
+  });
+
   it("is dropped by its cancel, nothing sent", async () => {
     vi.spyOn(api, "addRule");
     const wrapper = await open();

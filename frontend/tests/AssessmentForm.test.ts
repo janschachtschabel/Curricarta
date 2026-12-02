@@ -61,6 +61,39 @@ afterEach(() => {
 
 const stale = (current: api.Assessment) => new ApiError("server", 409, "stale_revision", "Changed.", { current });
 
+describe("a draft cancelled", () => {
+  const cancel = () => press(t("documents.page.assessments.cancel"));
+  const answer = async (which: "cancel" | "confirm") => {
+    document.querySelector<HTMLElement>(`[data-test=${which}]`)?.click();
+    await flushPromises();
+  };
+
+  it("is asked about first: kept on the one answer, dropped on the other, nothing sent", async () => {
+    const edited = vi.spyOn(api, "editAssessment");
+    const wrapper = await opened();
+    await control("label").setValue("Meine");
+
+    await cancel();
+    expect(document.body.textContent).toContain(t("documents.page.assessments.discardMessage"));
+    await answer("cancel");
+    expect(control("label").element.value).toBe("Meine");
+
+    await cancel();
+    await answer("confirm");
+    expect(wrapper.find("form.assessment-form").exists()).toBe(false);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(t("documents.page.assessments.editNamed", { title: "Abschlussprüfung" }));
+    expect(edited).not.toHaveBeenCalled();
+  });
+
+  it("is not asked about where nothing changed", async () => {
+    const wrapper = await opened();
+
+    await cancel();
+    expect(document.querySelector("[data-test=confirm]")).toBeNull();
+    expect(wrapper.find("form.assessment-form").exists()).toBe(false);
+  });
+});
+
 describe("what an assessment assesses", () => {
   it("is found by a search that puts few boxes on the page, with its hint and a problem tied to the search", async () => {
     const nodes = Array.from({ length: 60 }, (_, index) => ({ kind: "node" as const, id: `n${index}`, label: `LF ${index}` }));

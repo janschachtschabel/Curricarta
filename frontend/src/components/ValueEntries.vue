@@ -27,6 +27,8 @@ const props = defineProps<{
   holderType: string | null;
   /** An entry's fields' controls are `<sid>-<its key>-<the field's key>`. */
   sid: string;
+  /** What an entry is added to, in words: the name of the button that adds one says it after its visible words. */
+  of: string;
   /** The id of the button that adds an entry. */
   addId: string;
   /** The problems by entry and field (`value-7:unit`). */
@@ -39,6 +41,7 @@ const emit = defineEmits<{ change: [entries: Entry[]] }>();
 const full = computed(() => isFull(props.entries));
 // a workload's periods, of this kind: none where the form offers none
 const periods = computed(() => (props.kind === "workloads" ? periodsOf(props.form) : null));
+const addWords = computed(() => t(`documents.tree.values.add.${props.kind}`));
 const described = computed(() => {
   const ids = [props.problem ? `${props.addId}-error` : null, full.value ? `${props.addId}-most` : null].filter(Boolean);
   return ids.length ? ids.join(" ") : undefined;
@@ -101,6 +104,7 @@ function changePeriods(entry: Entry, kind: DraftKind, entries: Entry[]): void {
               :holder="holder"
               :holder-type="holderType"
               :sid="sid"
+              :of="t('documents.tree.values.entryOf', { entry: t('documents.tree.values.entry.workloads', { place: place + 1 }), holder: of })"
               :add-id="`${sid}-${entry.key}-periods`"
               :faults="faults"
               @change="(entries) => periods && changePeriods(entry, periods, entries)"
@@ -115,11 +119,12 @@ function changePeriods(entry: Entry, kind: DraftKind, entries: Entry[]): void {
       :id="addId"
       type="button"
       class="btn btn-sm secondary value-section__add"
+      :aria-label="t('documents.tree.values.addNamed', { add: addWords, holder: of })"
       :aria-disabled="full || undefined"
       :aria-describedby="described"
       @click="add"
     >
-      {{ t(`documents.tree.values.add.${kind}`) }}
+      {{ addWords }}
     </button>
     <p v-if="full" :id="`${addId}-most`" class="value-section__most">
       {{ t("documents.tree.values.most", { most: MOST_VALUES }) }}

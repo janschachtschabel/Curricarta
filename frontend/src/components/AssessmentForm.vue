@@ -8,7 +8,8 @@
  * the entry kept; changed meanwhile, the assessment as it stands goes to the section, which shows it (`stale`), and is
  * said, a field the entry left taking its value, the entry kept for a second try; a
  * document closed meanwhile has the section read again (`changed`), and an entry stays, in words, to copy
- * (closedDraft.ts); an assessment gone the section says (`gone`). Opened, it takes the keyboard to its heading. It
+ * (closedDraft.ts); an assessment gone the section says (`gone`). Cancelled over a draft,
+ * it asks first. Opened, it takes the keyboard to its heading. It
  * tells the section whether a change is open (`dirty`, the leave guard).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
@@ -17,6 +18,7 @@ import { ApiError, addAssessment, editAssessment, type Assessment, type Assessme
 import { useClosedDraft } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
 import ClosedDraft from "@/components/ClosedDraft.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import RuleTargets from "@/components/RuleTargets.vue";
 import { FIELDS, changedFields, draftOf, enteredIn, fieldsOf, keptFields, kindsOf, parentsOf, rebased, targetsOf, type Field } from "@/assessmentDraft";
@@ -56,6 +58,7 @@ const base = ref(props.assessment);
 const draft = ref(draftOf(props.assessment, props.parentId));
 const start = ref(draftOf(props.assessment, props.parentId));
 const busy = ref(false);
+const discarding = ref(false); // cancelled over a draft: asked first
 const status = ref("");
 const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
@@ -106,6 +109,11 @@ watch(dirty, (open) => emit("dirty", open), { immediate: true });
 // the button that opened it goes while it is open: the keyboard comes here, its heading naming it
 onMounted(() => headingRef.value?.focus());
 onBeforeUnmount(() => emit("dirty", false));
+
+function cancelled(): void {
+  if (dirty.value) discarding.value = true;
+  else emit("cancel");
+}
 
 async function onSubmit(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
@@ -221,10 +229,19 @@ async function refused(error: unknown): Promise<void> {
         :aria-disabled="busy || undefined">
         {{ t("documents.page.assessments.save") }}
       </button>
-      <button type="button" class="btn secondary" @click="emit('cancel')">{{ t("documents.page.assessments.cancel") }}</button>
+      <button type="button" class="btn secondary" @click="cancelled">{{ t("documents.page.assessments.cancel") }}</button>
     </div>
     <!-- always in the page, so a screen reader hears each change of its text -->
     <p class="assessment-form__status" role="status">{{ status }}</p>
+    <ConfirmDialog
+      v-if="discarding"
+      :title="t('documents.page.assessments.discardTitle')"
+      :message="t('documents.page.assessments.discardMessage')"
+      :confirm-label="t('documents.page.assessments.discardConfirm')"
+      :cancel-label="t('documents.page.assessments.discardCancel')"
+      @confirm="(discarding = false), emit('cancel')"
+      @cancel="discarding = false"
+    />
   </form>
 </template>
 

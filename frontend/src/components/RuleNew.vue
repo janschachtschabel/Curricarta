@@ -4,8 +4,8 @@
  * page of the file it stands on, its anchor - the blocks of a page are chosen in the tree's source pane, the page
  * alone here. Each problem the server would refuse is found first and stood at its field, as is one the server names,
  * a missing anchor at the page. Made, it hands the rule to the section (`created`); a document closed meanwhile has
- * the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts). Cancelled, nothing is sent (`cancel`). It tells the section whether an entry is
- * open (`dirty`).
+ * the section read again (`changed`), and an entry stays, in words, to copy (closedDraft.ts). Cancelled, nothing is
+ * sent (`cancel`), over an entry asked first. It tells the section whether an entry is open (`dirty`).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 
@@ -13,6 +13,7 @@ import { ApiError, addRule, type FormField, type Rule, type RuleKind } from "@/a
 import { useClosedDraft, type EditableReading } from "@/closedDraft";
 import AppIcon from "@/components/AppIcon.vue";
 import ClosedDraft from "@/components/ClosedDraft.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormFieldInput from "@/components/FormFieldInput.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { useFieldFaults } from "@/fieldFaults";
@@ -41,6 +42,7 @@ const PAGE = /^[1-9]\d{0,4}$/;
 const id = useId();
 const draft = ref({ kind: "", verbatim: "", page: "" });
 const busy = ref(false);
+const discarding = ref(false); // cancelled over an entry: asked first
 const status = ref("");
 const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
@@ -74,6 +76,11 @@ const { faults, faultsAt, clear } = useFieldFaults<Field>({
 watch(open, (now) => emit("dirty", now), { immediate: true });
 onBeforeUnmount(() => emit("dirty", false));
 onMounted(() => heading.value?.focus());
+
+function cancelled(): void {
+  if (open.value) discarding.value = true;
+  else emit("cancel");
+}
 
 function problems(): [Field, string][] {
   const found: [Field, string][] = [];
@@ -158,9 +165,18 @@ async function refused(error: unknown): Promise<void> {
       <button ref="submit" type="submit" class="btn primary" :aria-disabled="busy || undefined">
         {{ t("documents.page.rules.create") }}
       </button>
-      <button type="button" class="btn secondary" @click="emit('cancel')">{{ t("documents.page.rules.cancel") }}</button>
+      <button type="button" class="btn secondary" @click="cancelled">{{ t("documents.page.rules.cancel") }}</button>
     </div>
     <p class="rule-new__status" role="status">{{ status }}</p>
+    <ConfirmDialog
+      v-if="discarding"
+      :title="t('documents.page.rules.newDiscardTitle')"
+      :message="t('documents.page.rules.newDiscardMessage')"
+      :confirm-label="t('documents.page.rules.discardConfirm')"
+      :cancel-label="t('documents.page.rules.discardCancel')"
+      @confirm="(discarding = false), emit('cancel')"
+      @cancel="discarding = false"
+    />
   </form>
 </template>
 

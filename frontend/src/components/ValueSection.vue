@@ -31,7 +31,7 @@ import { refusalText } from "@/refusals";
 import type { ReviewOutcome } from "@/rowReview";
 import { word } from "@/registerWords";
 import { holdsEntry, kindsOf, type DraftKind, type Entry } from "@/valueDraft";
-import { holderOf, holderTypeOf, type Holder, type HolderKey, type HolderRow } from "@/valueHolder";
+import { holderName, holderOf, holderTypeOf, type Holder, type HolderKey, type HolderRow } from "@/valueHolder";
 import { useValueSave } from "@/valueSave";
 import { shownContexts, shownValues, valueReviewWords, type ShownValue } from "@/valueWords";
 
@@ -73,6 +73,7 @@ const kinds = computed(() => kindsOf(props.form, holder.value));
 // a specification holds its applicability contexts beside its values (backend CONTEXT_HOLDERS)
 const drafted = computed<DraftKind[]>(() => (props.row.kind === "specification" ? [...kinds.value, "contexts"] : kinds.value));
 const held = computed(() => holderOf(props.row).values);
+const name = computed(() => holderName(props.row));
 // a specification's title: its section stands under it on the document page, named for it; so an assessment's levels
 // under it in the page's section of them (plan M3a J), by its name
 const named = computed(() => {
@@ -217,6 +218,7 @@ async function submit(): Promise<void> {
           :holder="holder"
           :holder-type="holderType"
           :sid="sid"
+          :of="name"
           :add-id="`${sid}-add-${kind}`"
           :faults="faults"
           @change="(entries) => change(kind, entries)"
@@ -225,7 +227,7 @@ async function submit(): Promise<void> {
             <StoredValue :row="row" :value="storedOf(entry.id)" :reviewable="reviewable" :document-id="documentId" :on-reviewed="reviewed" />
           </template>
           <template v-if="kind === 'contexts'" #item="{ entry, place, change: changed, remove }">
-            <ContextItemForm :entry="entry" :place="place" :form="form" :sid="sid" :faults="faults" @change="changed" @remove="remove">
+            <ContextItemForm :entry="entry" :place="place" :form="form" :of="name" :sid="sid" :faults="faults" @change="changed" @remove="remove">
               <template #default="{ entry: one }">
                 <StoredValue :row="row" :value="storedOf(one.id)" :reviewable="reviewable" :document-id="documentId" :on-reviewed="reviewed" />
               </template>
