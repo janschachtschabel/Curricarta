@@ -1,14 +1,14 @@
 """How long the Kern export of a long frozen document takes, and how much memory its child (plan M3a C1, the
 rule of E6: under 20 s and under 1 GB, the export stays a synchronous GET) - and X5 on the same document.
 
-A synthetic document - 500 nodes, 5,000 statements, 5,500 anchors by default, every wording made up of a
-fixed list of words, every IRI under example.org - is built and written as the export's child does it, in a
-child process of its own. With ``values`` it holds the second layer too (app/exports/synthetic_layer.py,
-plan M3a L1): that many level assignments, time spans and workloads each, and rules, assessments and
-placements a tenth of the nodes each. The child says the seconds of the export (the graph under the frozen
-names and its Turtle), of the graph as X5 builds it and of X5's check of that graph, the size of the Turtle,
-the violations X5 found, and its peak memory after the export and at its end (resident: Linux's VmHWM,
-Windows' peak working set); the parent the seconds on the clock from the child's start to its answer.
+A synthetic document - 500 nodes, 5,000 statements, 5,500 anchors by default, every wording made up of a fixed
+list of words, every IRI under example.org - is built and written as the export's child does it, in a child
+process of its own. With ``values`` it holds the second layer too (app/exports/synthetic_layer.py, plan M3a
+L1): that many level assignments, time spans and workloads each, and rules, assessments and placements a tenth
+of the nodes each. The child says the seconds of the export (the graph under the frozen names and its Turtle),
+of the graph as X5 builds it, of its N-Triples and of X5's check of that graph, the size of the Turtle, the
+violations X5 found, and its peak memory after the export and at its end (resident: Linux's VmHWM, Windows'
+peak working set); the parent the seconds on the clock from the child's start to its answer.
 
     python -m app.exports.measure_kern [nodes] [statements] [values]
 
@@ -164,6 +164,7 @@ class Measured(NamedTuple):
     seconds: float  # on the parent's clock, the child's start to its answer
     export_s: float  # the graph under the frozen names and its Turtle, as the export's child builds them
     graph_s: float  # the graph under the draft's names, as X5 builds it
+    triples_s: float  # that graph's N-Triples, as X5 hands them to its child (app/pipeline/shacl.py)
     x5_s: float  # X5's check of that graph
     turtle_bytes: int
     violations: int  # X5's
@@ -183,12 +184,15 @@ def _measured(rows: str, ontology: str, out: str) -> None:
     started = time.perf_counter()
     graph = kern_graph(read)
     graph_s, started = time.perf_counter() - started, time.perf_counter()
+    graph.serialize(format="nt")
+    triples_s, started = time.perf_counter() - started, time.perf_counter()
     found = validate_graph(Path(ontology), graph)
     x5_s = time.perf_counter() - started
     violations = sum(result.severity == "violation" for result in found)
     measured = {
-        "export_s": export_s, "graph_s": graph_s, "x5_s": x5_s, "turtle_bytes": size,
-        "violations": violations, "export_peak_mib": export_peak, "peak_mib": _peak_mib(),
+        "export_s": export_s, "graph_s": graph_s, "triples_s": triples_s, "x5_s": x5_s,
+        "turtle_bytes": size, "violations": violations, "export_peak_mib": export_peak,
+        "peak_mib": _peak_mib(),
     }  # fmt: skip
     (Path(out) / "measured.json").write_text(json.dumps(measured), encoding="ascii")
 
@@ -221,8 +225,9 @@ def main(arguments: list[str]) -> None:
     print(
         f"nodes={nodes} statements={statements} anchors={nodes + statements} values={values}: "
         f"{found.seconds:.1f} s in all; export {found.export_s:.1f} s, {found.turtle_bytes // 1024} KiB "
-        f"of Turtle, peak {found.export_peak_mib} MiB; X5 graph {found.graph_s:.1f} s, check "
-        f"{found.x5_s:.1f} s, {found.violations} violations, peak {found.peak_mib} MiB"
+        f"of Turtle, peak {found.export_peak_mib} MiB; X5 graph {found.graph_s:.1f} s, N-Triples "
+        f"{found.triples_s:.1f} s, check {found.x5_s:.1f} s, {found.violations} violations, "
+        f"peak {found.peak_mib} MiB"
     )
 
 

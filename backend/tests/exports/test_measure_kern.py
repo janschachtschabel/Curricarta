@@ -53,6 +53,6 @@ async def test_the_measurement_times_the_graph_x5_and_the_export() -> None:
     measured = await measure(2, 4, values=2)
 
     assert measured.statements == 4 and measured.values == 2
-    assert min(measured.graph_s, measured.x5_s, measured.export_s, measured.seconds) > 0
+    assert min(measured.graph_s, measured.triples_s, measured.x5_s, measured.export_s, measured.seconds) > 0
     assert measured.turtle_bytes > 0 and 0 < measured.export_peak_mib <= measured.peak_mib
     assert measured.violations == 0
