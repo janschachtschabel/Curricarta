@@ -2,16 +2,16 @@
 
 The rows (app/exports/kern_rows.py) are read by the caller, who lets its database connection go before the
 build: the graph under the document's stored IRIs, written as Turtle in a child process
-(app/exports/kern_child.py) within KERN_EXPORT_TIMEOUT_S, its rows handed over as a file - a pickle of a
-long document as an argument of the spawn would fill the pipe the child drains only once it has started
+(app/exports/kern_child.py) within KERN_EXPORT_TIMEOUT_S, its rows handed over as a file - a pickle of a long
+document as an argument of the spawn would fill the pipe the child drains only once it has started
 (app/pipeline/shacl.py). The Turtle is kept in the store under a key of the document, its revision and a
-fingerprint of what may change its output once the document is frozen: the builder's version and the
-graph's (KERN_EXPORT, KERN_GRAPH_VERSION), rdflib's, the rights status, the violations the editors
-accepted, where it came from and its regions (``_MAY_CHANGE``). Asked again, the kept bytes go out: a
-frozen revision's rows change no more. No SHACL check runs here: X5 checked the same graph under its draft
-names, and freezing asks for that check (plan M3a E6; test_kern_naming.py holds the two graphs alike) -
-under the graph's version it recorded, which the file and the answer name where it is not the builder's
-now (app/exports/kern_child.py, ``checked_under``).
+fingerprint of what may change its output once the document is frozen: the builder's version and the graph's
+(KERN_EXPORT, KERN_GRAPH_VERSION), rdflib's, the rights status, the violations the editors accepted, where it
+came from, its regions (``_MAY_CHANGE``) and its rules' units and requirements. Asked again, the kept bytes go
+out: a frozen revision's rows change no more. No SHACL check runs here: X5 checked the same graph under its
+draft names, and freezing asks for that check (plan M3a E6; test_kern_naming.py holds the two graphs alike) -
+under the graph's version it recorded, which the file and the answer name where it is not the builder's now
+(app/exports/kern_child.py, ``checked_under``).
 
 A document frozen before its specifications, variants or rules were named is ``ExportUnnamed`` until ``python
 -m app.db.name_frozen`` named them - one whose assessments or placements a replica of an earlier image left
@@ -50,7 +50,8 @@ MIN_WAIT_S = mem_export.MIN_WAIT_S
 _RDFLIB = version("rdflib")  # the serializer's: another may write other bytes
 build_child = run_child  # the child's target (a test starts another)
 # what a frozen revision's rows may still say otherwise: its rights status and an import's licence (migration
-# 0031), its register entry's address, the violations counted - and its regions, read off the vocabulary
+# 0031), its register entry's address, the violations counted - and its regions, read off the vocabulary, as
+# its rules' units and requirements are (``fingerprint``)
 _MAY_CHANGE = ("rights_status", "violations", "source_url", "mem_attribution", "mem_licence", "region_iris")
 
 
@@ -70,7 +71,9 @@ def unnamed(rows: KernRows) -> bool:
 def fingerprint(rows: KernRows) -> str:
     """What the export's output depends on beside the rows a frozen revision keeps, as a digest."""
     document = rows.document
-    parts = (KERN_EXPORT, str(KERN_GRAPH_VERSION), _RDFLIB, *(str(document[name]) for name in _MAY_CHANGE))
+    read_off = sorted(f"{rule.id} {rule.amount_unit} {rule.requirement_kind}" for rule in rows.rules)
+    may_change = (*(str(document[name]) for name in _MAY_CHANGE), *read_off)
+    parts = (KERN_EXPORT, str(KERN_GRAPH_VERSION), _RDFLIB, *may_change)
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
 

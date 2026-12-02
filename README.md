@@ -277,7 +277,8 @@ ungültig.
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis
     bleibt im Speicher unter `exports/<Dokument>/`, bis sich Revision, Version des Exports oder des
     Kern-Graphen, rdflib, Rechtestatus, Zahl der angenommenen Verstöße, Adresse des Eintrags, Lizenz oder
-    Namensnennung des Imports oder die Länder ändern; zwei Bauten ergeben dieselben Bytes. Wie lange ein Bau
+    Namensnennung des Imports, die Länder oder die Begriffe ändern, die das Vokabular zu Einheit und
+    Voraussetzungsart einer Regel nennt; zwei Bauten ergeben dieselben Bytes. Wie lange ein Bau
     dauert, misst `python -m app.exports.measure_kern [Knoten] [Aussagen] [Werte]` an einem synthetischen
     Dokument, X5 auf demselben daneben (`docs/uebergabe/konfiguration.md`).
   - **Weigerungen:** 409 `export_not_frozen`; 409 `export_unnamed` für ein Dokument, das vor der Vergabe der

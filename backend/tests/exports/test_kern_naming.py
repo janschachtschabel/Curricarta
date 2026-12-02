@@ -1,7 +1,7 @@
 """The Kern graph under its two namings (plan M3a A1): a draft names every row by its urn:uuid, as X5 checks
 it; a frozen document names its work, document, nodes and statements by the IRIs freezing stored, its
 anchors, its file and its values by blank nodes - one graph under other names, plus the time the document
-was frozen.
+was frozen, and with the review status of what was reviewed after the check.
 Either way the document says the work it is a version of, its revision and the file it is in."""
 
 from decimal import Decimal
@@ -16,6 +16,8 @@ from rdflib.namespace import DCTERMS, PROV
 
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
+from app.db.review import ReviewItem, set_review
+from app.db.runs import x5_owed
 from app.db.values import replace_values
 from app.domain.l2 import Holder, LevelDraft, TimeSpanDraft, ValueDrafts, WorkloadDraft
 from app.exports.kern_naming import draft_naming, frozen_naming
@@ -25,6 +27,7 @@ from app.pipeline.shacl_child import validate_graph
 from tests.db.test_editing import document
 from tests.db.test_freeze import BASE, DOC, checked, ready
 from tests.db.test_freeze_naming import specified
+from tests.db.test_names_under_document import KINDS, add
 from tests.db.test_nodes import CV, connection, owner, url
 from tests.db.test_supersedes import an_edition
 from tests.exports.test_kern_rdf import a_document
@@ -95,6 +98,33 @@ async def test_the_frozen_graph_is_the_draft_graph_under_other_names(
     assert stamped == [(URIRef(DOC), PROV.generatedAtTime, Literal(rows.document["frozen_at"]))]
     frozen.remove(stamped[0])
     assert_isomorphic(frozen, under_frozen_names(draft, rows))
+
+
+async def test_a_review_after_the_check_changes_the_status_alone_and_owes_no_check(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # the export's other difference: the status of a row reviewed (not rejected or taken back) after X5. The
+    # shapes ask only that it is of the list; one that asks more would need the review to owe a check
+    await ready(connection, document)
+    await specified(connection, document.id, "lp")
+    for kind in KINDS:
+        await add(connection, document, kind)
+    await checked(connection, document)
+    before = kern_graph(await read_document(connection, document.id))
+    cursor = await connection.execute(
+        "SELECT 'node', id, revision FROM node UNION ALL SELECT 'assessment', id, revision FROM assessment"
+        " UNION ALL SELECT 'placement', id, revision FROM placement UNION ALL"
+        " SELECT 'statement', id, revision FROM statement WHERE NOT review_status_iri ~ 'rejected$'"
+    )
+    items = [ReviewItem(*row) for row in await cursor.fetchall()]
+
+    await set_review(connection, document.id, CV + "rev_confirmed", items)
+
+    after = kern_graph(await read_document(connection, document.id))
+    assert {item.kind for item in items} == {"node", "statement", "assessment", "placement"}
+    assert {predicate for _, predicate, _ in after ^ before} == {CUR.reviewStatus}
+    assert len(after - before) == len(items)
+    assert await x5_owed(connection, document.id) is False
 
 
 async def test_the_frozen_graph_with_values_is_the_draft_graph_under_other_names(

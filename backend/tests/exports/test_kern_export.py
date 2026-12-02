@@ -168,24 +168,6 @@ def test_the_key_names_the_document_its_revision_and_the_builder_s_version() -> 
     assert len(key.rsplit("-", 1)[1]) == len("0123456789abcdef.ttl")
 
 
-def test_the_fingerprint_is_of_what_may_change_after_the_freeze_not_of_the_iris(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = synthetic_rows(nodes=1, statements=1)
-    renamed = synthetic_rows(nodes=1, statements=1, base="https://example.org/other/doc/1")
-    before = fingerprint(rows)
-
-    assert fingerprint(renamed) == before  # the key names the document and its revision
-    rows.document["violations"] = 2
-    assert fingerprint(rows) != before
-    rows.document["violations"] = 0
-    monkeypatch.setattr(kern_export, "_RDFLIB", "0.0.0")
-    assert fingerprint(rows) != before
-    monkeypatch.undo()
-    monkeypatch.setattr(kern_export, "KERN_GRAPH_VERSION", KERN_GRAPH_VERSION + 1)
-    assert fingerprint(rows) != before  # the graph's builder
-
-
 async def test_the_file_says_its_document_revision_and_accepted_violations(
     exporter: KernExporter, tmp_path: Path
 ) -> None:

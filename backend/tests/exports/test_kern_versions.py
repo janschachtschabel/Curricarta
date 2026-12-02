@@ -1,9 +1,10 @@
 """The versions of the Kern builders and of X5's check (plan M3a): KERN_GRAPH_VERSION, which X5 records
 with each check (app/db/runs.py) - the graph the builder writes and how X5 validates it -, and KERN_EXPORT,
-which names the kept exports (app/exports/kern_export.py). Each is pinned to a digest of what decides what
-it versions - the modules' syntax trees, without docstrings, comments and the version's own line; for the
-graph's version also the shape files and model files X5 validates by and the pinned pyshacl's version -,
-so a change of what is written or checked without a new version turns a test here red.
+which names the kept exports (app/exports/kern_export.py); beside them GATE_VERSION, the MEM export's gate's
+(app/exports/mem_gate.py). Each is pinned to a digest of what decides what it versions - the modules' syntax
+trees, without docstrings, comments and the version's own line; for the graph's version also the shape files
+and model files X5 validates by and the pinned pyshacl's version -, so a change of what is written or checked
+without a new version turns a test here red.
 
 A red test here: bump the version beside the builder, then pin the new digest under the new version.
 Never pin a version again: its checks (X5) and its kept files stand for the old source. A change of the
@@ -37,11 +38,13 @@ from app.exports import (
     kern_rules,
     kern_scope,
     kern_values,
+    mem_gate,
 )
 from app.exports.kern_child import KERN_EXPORT
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.pipeline import shacl_child
-from app.pipeline.shacl_child import SHAPE_FILES, model_paths
+from app.pipeline.shacl_child import MEM_MODEL, MEM_SHAPE_FILES, SHAPE_FILES, model_paths
+from app.sources.mem import tree
 from app.vocab.loader import MODEL_DIRS
 
 # what the graph X5 checks is made of: the rows read, and the triples written of them - of the values too
@@ -54,9 +57,12 @@ from app.vocab.loader import MODEL_DIRS
 # rdflib and owlrl, on which pyshacl runs (the kept exports' fingerprint holds rdflib's version)
 # assessment_rows, kern_assessments: the assessments read and stated (plan M3a J)
 # placement_rows, kern_placements: the placements read and stated (plan M3a K)
+# kern_naming: the draft naming, which X5's findings are read back by; tree: what becomes an IRI and what a
+# literal (storable_iri)
 GRAPH_MODULES = (
     kern_rows, value_rows, kern_rdf, kern_values, kern_scope, shacl_child, rule_rows, kern_rules,
     assessment_rows, kern_assessments, placement_rows, kern_placements,
+    kern_naming, tree,
 )  # fmt: skip
 ONTOLOGY = Path(__file__).resolve().parents[3] / "ontology"
 GRAPH_DIGESTS = {
@@ -73,7 +79,7 @@ GRAPH_DIGESTS = {
     # the shapes' queries bind $this first, a set reads its holder's values alone (plan M3a L)
     9: "1e34c5cce823cf682e640a2ad3d280e3b6c0e8536313ac03c72e9de635aaf819",
     # what the graph leaves out is asked in one place (plan M3a L)
-    10: "232d4e018709d187465a24da5aaaaa8dd00420f099718acbcfac5d59fca59567",
+    10: "0bcd7fc332188cfda83469ec88cdfee46118d1da308f1daa1ccd16e18e93dcf4",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {
@@ -86,7 +92,13 @@ EXPORT_DIGESTS = {
     "kern-ttl/7": "a81ac0f3f1d452ac61738f42886cef14f4d111771969c0273c330314fc2a2dce",  # placements by IRI
     "kern-ttl/8": "496698ee04f6133e27e0b434932bd0c93f66eff19afc52438376d585fea90e9b",  # one list of kinds
 }
-_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT"})
+# what the MEM export's gate refuses by: the gate, the check in its child - the Kern check's too, whose change
+# is one of both - and the MEM shapes over their model (the pinned pyshacl's version is a part of the MEM
+# export's fingerprint on its own, app/exports/mem_export.py)
+GATE_DIGESTS = {
+    "mem-gate/2": "3c8cade260f891b8467cd60546f036e36645b8c4146b2130f062995906455c69",
+}
+_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "GATE_VERSION"})
 
 
 def source_digest(*modules: ModuleType) -> str:
@@ -101,10 +113,24 @@ def check_digest() -> str:
     digest = hashlib.sha256(source_digest(*GRAPH_MODULES).encode())
     digest.update(b"\x00" + version("pyshacl").encode())
     names = {path.relative_to(ONTOLOGY).as_posix() for path in model_paths(ONTOLOGY)} | set(SHAPE_FILES)
+    digest.update(files_digest(names))
+    return digest.hexdigest()
+
+
+def gate_digest() -> str:
+    """The digest of what the MEM export's gate refuses by, as GATE_DIGESTS says."""
+    digest = hashlib.sha256(source_digest(mem_gate, shacl_child).encode())
+    digest.update(files_digest({*MEM_SHAPE_FILES, MEM_MODEL}))
+    return digest.hexdigest()
+
+
+def files_digest(names: set[str]) -> bytes:
+    """The digest of the ontology's files of these names, line ends as git keeps them."""
+    digest = hashlib.sha256()
     for name in sorted(names):  # by name, as on every system (a Windows path sorts without case)
         digest.update(b"\x00" + name.encode() + b"\x00")
         digest.update((ONTOLOGY / name).read_bytes().replace(b"\r\n", b"\n"))
-    return digest.hexdigest()
+    return digest.digest()
 
 
 def tree_digest(*sources: str) -> str:
@@ -130,6 +156,11 @@ def _versions(statement: ast.stmt) -> bool:
 def test_the_graph_s_version_names_the_builder_and_the_check_x5_records() -> None:
     assert max(GRAPH_DIGESTS) == KERN_GRAPH_VERSION
     assert check_digest() == GRAPH_DIGESTS[KERN_GRAPH_VERSION]
+
+
+def test_the_mem_gate_s_version_names_the_gate_and_the_check_in_its_child() -> None:
+    assert list(GATE_DIGESTS)[-1] == mem_gate.GATE_VERSION
+    assert gate_digest() == GATE_DIGESTS[mem_gate.GATE_VERSION]
 
 
 def test_another_pyshacl_or_another_shape_file_is_another_check(
