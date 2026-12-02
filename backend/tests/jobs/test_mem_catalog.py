@@ -59,7 +59,7 @@ class Endpoint:
         self.asked.append(graph)
         if self.status != 200 or graph == self.refused:
             return answer([], self.status if self.status != 200 else 400)
-        rows = sorted(self.plans.get(graph, []), key=lambda row: row["p"])
+        rows = sorted(self.plans.get(graph, []), key=lambda row: row.get("p", ""))
         if "COUNT" in query:
             return answer([{"count": str(len(rows))}])
         limit = int(query.rsplit("LIMIT ", 1)[1].split()[0])
@@ -199,6 +199,21 @@ async def test_a_refused_graph_ends_the_job_after_the_others_are_read(context: J
     async with context.pool.connection() as connection:
         found, _ = await find_plans(connection)
     assert [plan.title for plan in found] == ["Deutsch"]  # RP comes after the refused BY
+
+
+async def test_a_graph_whose_row_leaves_out_its_plan_is_refused_after_the_others_are_read(
+    context: JobContext,
+) -> None:
+    await run(context, Endpoint({GRAPHS[0]: [plan_row("Alt")]}))
+    endpoint = Endpoint({GRAPHS[0]: [plan_row("Neu"), {"label": "x"}], RP: [plan_row("Deutsch")]})
+
+    with pytest.raises(PermanentError) as ended:
+        await run(context, endpoint)
+
+    assert ended.value.code == "mem_refused" and f"{GRAPHS[0]}: " in ended.value.message
+    async with context.pool.connection() as connection:
+        found, _ = await find_plans(connection)
+    assert {plan.title for plan in found} == {"Alt", "Deutsch"}  # the refused graph keeps what it had
 
 
 async def test_a_graph_whose_every_plan_is_skipped_keeps_the_ones_it_had(context: JobContext) -> None:

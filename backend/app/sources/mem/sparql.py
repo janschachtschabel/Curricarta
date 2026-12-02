@@ -173,5 +173,5 @@ def _rows(body: bytes) -> list[dict[str, str]]:
     try:
         bindings = json.loads(body)["results"]["bindings"]
         return [{name: str(value["value"]) for name, value in row.items()} for row in bindings]
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise MemRefused("an answer that is no SPARQL result") from None

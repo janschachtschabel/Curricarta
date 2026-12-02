@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from app.sources.mem.sparql import MemRefused
-from app.sources.mem.tree import MemPart, build_tree
+from app.sources.mem.tree import MAX_DEPTH, MemPart, build_tree
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mem"
 
@@ -290,6 +290,54 @@ def test_a_position_or_number_of_another_shape_is_kept_as_text_or_left(
 def test_parts_in_a_cycle_are_refused_however_their_ancestors_are_stated(rows: list[dict[str, str]]) -> None:
     with pytest.raises(MemRefused, match="cycle"):
         build_tree(rows, [])
+
+
+HELD = {"x": "https://w3id.org/p/a", "v": "https://w3id.org/p/v"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "references"),
+    [
+        ([{"label": "a"}], []),
+        ([row("a")], [{"x": HELD["x"]}]),
+        ([row("a")], [{"v": HELD["v"]}]),
+    ],
+    ids=["part", "reference", "holder"],
+)
+def test_a_row_that_leaves_out_what_it_is_of_is_refused(
+    rows: list[dict[str, str]], references: list[dict[str, str]]
+) -> None:
+    with pytest.raises(MemRefused, match="leaves out"):
+        build_tree(rows, references)
+
+
+def chain(length: int) -> list[dict[str, str]]:
+    """A part below a part below a part, each stating the one above it alone."""
+    return [row(f"t{n}", *([f"t{n - 1}"] if n else [])) for n in range(length)]
+
+
+def test_a_tree_as_deep_as_its_bound_is_taken_and_a_deeper_one_refused() -> None:
+    assert len(build_tree(chain(MAX_DEPTH), []).parts) == MAX_DEPTH
+    with pytest.raises(MemRefused, match="deep"):
+        build_tree(chain(MAX_DEPTH + 1), [])
+
+
+def test_a_reference_counts_as_a_level_of_the_tree() -> None:
+    held = {"x": f"https://w3id.org/p/t{MAX_DEPTH - 1}", "v": "https://w3id.org/p/v"}
+
+    with pytest.raises(MemRefused, match="deep"):
+        build_tree(chain(MAX_DEPTH), [held])
+
+
+@pytest.mark.parametrize("land", ["rp", "sn", "by", "be", "kmk"])
+def test_the_bound_on_the_depth_stands_well_above_the_plans(land: str) -> None:
+    answers = frozen(land)
+    tree = build_tree(answers["closure"], answers["references"])
+
+    def deep(part: MemPart) -> int:
+        return 1 + max((deep(child) for child in part.children), default=0)
+
+    assert max(deep(root) for root in tree.roots) * 8 <= MAX_DEPTH  # 7 the deepest, sn's
 
 
 def test_a_number_with_a_sign_is_ordered_as_text_after_the_numbers() -> None:

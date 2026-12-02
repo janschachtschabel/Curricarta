@@ -38,7 +38,7 @@ from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, OpenJob, enqueue
 from app.sources.mem.queries import GERMAN, LABELS, LP, PREFIXES, SEPARATOR
 from app.sources.mem.sparql import GRAPHS, KMK_GRAPH, MemEndpoint, MemRefused, MemSparql, MemUnavailable
-from app.sources.mem.tree import UNSTORABLE, storable_iri
+from app.sources.mem.tree import UNSTORABLE, refuse_without, storable_iri
 
 KIND = "source.mem_catalog"
 log = logging.getLogger(__name__)
@@ -98,7 +98,8 @@ def plans_from(
     rows: Sequence[Mapping[str, str]], graph: str, attribution: str, licence: str | None = None
 ) -> tuple[list[MemPlan], int]:
     """The plans of a graph's rows (``catalog_page``), each with ``licence``, and how many were skipped for
-    their IRI."""
+    their IRI. MemRefused for a row that names no plan."""
+    refuse_without(rows, "p")
     plans, skipped = [], 0
     for row in rows:
         iri = row["p"]
@@ -151,6 +152,7 @@ async def read_catalog(
             rows = await sparql.select_pages(
                 partial(catalog_page, sparql, graph), catalog_count(sparql, graph)
             )
+            plans, skipped = plans_from(rows, graph, attribution, context.settings.mem_data_licence or None)
         except MemRefused as refusal:
             refused.append(f"{graph}: {refusal}")
             continue
@@ -161,7 +163,6 @@ async def read_catalog(
             raise PermanentError(
                 "mem_unavailable", f"the endpoint stayed out of reach - {graph}: {away}{before}"
             ) from None
-        plans, skipped = plans_from(rows, graph, attribution, context.settings.mem_data_licence or None)
         if odd := mismatched(plans):
             log.warning("%d plans of the graph %s: graph and class disagree on the KMK", odd, graph)
         async with context.pool.connection() as connection:

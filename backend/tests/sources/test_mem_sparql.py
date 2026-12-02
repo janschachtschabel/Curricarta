@@ -219,8 +219,8 @@ async def test_a_transfer_cut_inside_its_compression_is_unavailable_for_now() ->
 @pytest.mark.parametrize(
     "body",
     [b'{"results": {"bindings": [["n"]]}}', b'{"results": {"bindings": {"n": {"value": "x"}}}}',
-     b'{"results": {"bindings": [{"n": "x"}]}}', b"[]"],
-    ids=["row-a-list", "bindings-a-dict", "value-no-dict", "no-object"],
+     b'{"results": {"bindings": [{"n": "x"}]}}', b"[]", b"[" * 100_000],
+    ids=["row-a-list", "bindings-a-dict", "value-no-dict", "no-object", "nested-too-deep"],
 )  # fmt: skip
 async def test_bindings_of_another_shape_are_refused(body: bytes) -> None:
     with pytest.raises(MemRefused, match="SPARQL"):

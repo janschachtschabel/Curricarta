@@ -11,7 +11,9 @@ ones; the others are kept (``other_parents``).
 A reference (``hat Verweis``) is no part: it hangs under the part holding it, the first by label where
 parts share it, and names every holder (``holders``). A reference the closure holds as a part stays that
 part and names its holders all the same. A part or a reference the rows give twice is refused: the
-pages matched their count, so a row given twice stands for one that is missing.
+pages matched their count, so a row given twice stands for one that is missing. A row that leaves out its
+part, reference or holder is refused too, and a tree of more levels than MAX_DEPTH: what reads and writes
+the tree goes down it by recursion.
 
 Children follow the store's position, then their number, then the number in their IRI, then their
 label, so two imports of one plan agree; a part's references come after its parts. Parts joined in a
@@ -27,6 +29,7 @@ from app.sources.mem.queries import LP, SEPARATOR
 from app.sources.mem.sparql import MAX_IRI, MemRefused
 
 VERWEIS = LP + "LP_0030065"  # what hat Verweis points at is a Verweis, by the ontology's range
+MAX_DEPTH = 64  # levels a plan's tree may have; the deepest of the frozen plans has 7
 _NO_NUMBER = 10**18
 _WHOLE = re.compile(r"-?[0-9]{1,15}")  # a position or number int() takes, short of _NO_NUMBER
 # what the database cannot hold in text: a NUL, a lone surrogate (JSON may spell one); the catalogue too
@@ -70,7 +73,10 @@ class MemTree:
 
 def build_tree(rows: Sequence[Mapping[str, str]], references: Sequence[Mapping[str, str]]) -> MemTree:
     """The tree behind the closure's rows (queries.closure_page) with the references
-    (queries.reference_page) hung in; MemRefused for a row given twice or parts joined in a cycle."""
+    (queries.reference_page) hung in; MemRefused for a row given twice, one that leaves out what it is of,
+    parts joined in a cycle or more levels than MAX_DEPTH."""
+    refuse_without(rows, "n")
+    refuse_without(references, "x", "v")
     _refuse_twice(row["n"] for row in rows)
     _refuse_twice((row["x"], row["v"]) for row in references)
     parts = {row["n"]: _part(row) for row in rows}
@@ -102,6 +108,7 @@ def build_tree(rows: Sequence[Mapping[str, str]], references: Sequence[Mapping[s
     for part in parts.values():
         part.children.sort(key=_order)
     roots.sort(key=_order)
+    _refuse_deep(roots)
     return MemTree(parts, roots)
 
 
@@ -163,6 +170,23 @@ def _part(row: Mapping[str, str]) -> MemPart:
 def _refuse_twice(keys: Iterable[object]) -> None:
     if any(count > 1 for count in Counter(keys).values()):
         raise MemRefused("a row given twice: the plan's pages are not to be trusted")
+
+
+def refuse_without(rows: Iterable[Mapping[str, str]], *names: str) -> None:
+    """MemRefused where a row leaves out one of ``names``: what the row is of."""
+    for row in rows:
+        for name in names:
+            if name not in row:
+                raise MemRefused(f"a row that leaves out its ?{name}")
+
+
+def _refuse_deep(roots: Sequence[MemPart]) -> None:
+    level, depth = list(roots), 0
+    while level:
+        depth += 1
+        if depth > MAX_DEPTH:
+            raise MemRefused(f"a tree of parts more than {MAX_DEPTH} levels deep")
+        level = [child for part in level for child in part.children]
 
 
 def _order(part: MemPart) -> tuple[int, int, str, str, str]:

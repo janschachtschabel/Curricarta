@@ -170,6 +170,11 @@ def test_a_plan_whose_iri_the_table_cannot_take_is_skipped_and_counted(values: d
     assert skipped == 1
 
 
+def test_a_row_that_leaves_out_its_plan_is_refused() -> None:
+    with pytest.raises(MemRefused, match="leaves out"):
+        plans_from([row(), {"label": "Deutsch"}], RP, ATTRIBUTION)
+
+
 def test_no_projected_name_is_a_variable_of_the_pattern() -> None:
     # SPARQL 1.1, 18.2.1: (expr AS ?v) must not name a variable in scope - strict stores refuse it
     query = catalog_page(SPARQL, RP, 500, 0)

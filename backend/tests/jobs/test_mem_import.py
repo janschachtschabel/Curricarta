@@ -32,6 +32,7 @@ from app.pipeline.progress import ProgressCode, report
 from app.sources.mem import import_job
 from app.sources.mem.import_job import KIND, import_document
 from app.sources.mem.sparql import MemUnavailable
+from app.sources.mem.tree import MAX_DEPTH
 from app.vocab.store import load_vocabulary
 from tests.db.document_of import document_of
 from tests.pipeline.test_run import assert_checked, last_x5_check
@@ -280,6 +281,54 @@ async def test_a_plan_gone_or_an_answer_refused_ends_the_job_and_writes_nothing(
 
     assert ended.value.code == code
     assert await rows(connection, "SELECT id FROM node WHERE document_id = %s", document.id) == []
+
+
+def chain(length: int) -> dict[str, Any]:
+    """A plan whose every part lies below the one before."""
+    parts = [f"https://example.org/mem/deep/t{n}" for n in range(length)]
+    closure = [
+        {"n": part, "label": f"Teil {n}", "types": "", "ancestors": "|".join(parts[:n][-1:])}
+        for n, part in enumerate(parts)
+    ]
+    return {**FROZEN, "closure": closure, "references": []}
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [{**FROZEN, "closure": [{"label": "Teil"}]}, {**FROZEN, "references": [{"x": "https://example.org/mem/v"}]},
+     chain(MAX_DEPTH + 1)],
+    ids=["part-left-out", "reference-left-out", "too-deep"],
+)  # fmt: skip
+async def test_a_plan_s_malformed_answer_is_refused_at_the_first_attempt(
+    setup: Any, answers: dict[str, Any]
+) -> None:
+    context, connection = setup
+    document = await an_import(connection)
+    job = await a_job(connection, document)
+    assert job.attempts < job.max_attempts
+
+    with pytest.raises(PermanentError) as ended:
+        await run(context, job, Endpoint(frozen=answers))
+
+    assert ended.value.code == "mem_refused"
+    assert (await runs(connection, document))["IM"] == ("failed", {"failure": "mem_refused"})
+    assert await rows(connection, "SELECT id FROM node WHERE document_id = %s", document.id) == []
+
+
+async def test_a_plan_as_deep_as_the_bound_is_imported(in_process_shacl: None, setup: Any) -> None:
+    context, connection = setup
+    document = await an_import(connection)
+
+    await run(context, await a_job(connection, document), Endpoint(frozen=chain(MAX_DEPTH)))
+
+    [(written,)] = await rows(
+        connection,
+        "SELECT (SELECT count(*) FROM node WHERE document_id = %s)"
+        " + (SELECT count(*) FROM statement WHERE document_id = %s)",
+        document.id, document.id,
+    )  # fmt: skip
+    assert written == MAX_DEPTH
+    assert (await runs(connection, document))["X5"][0] == "done"
 
 
 @pytest.mark.parametrize("before_last", [2, 1], ids=["first", "second"])
