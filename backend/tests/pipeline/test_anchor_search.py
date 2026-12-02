@@ -9,7 +9,7 @@ import pytest
 
 from app.conversion.base import Block, BlockKind
 from app.pipeline.anchor_check import MAX_FUZZY
-from app.pipeline.anchor_search import Found, SearchText, estimated_page, find, search_text
+from app.pipeline.anchor_search import Found, SearchText, block_text, estimated_page, find, search_text
 
 
 def block(page: int, number: int, text: str, kind: BlockKind = "text") -> Block:
@@ -250,3 +250,47 @@ def test_of_two_fuzzy_passages_the_one_after_the_part_before_is_kept() -> None:
     found = find("Die Lernenden beschreiben Licht.", text, find("Anfang", text, None))
 
     assert found is not None and (found.block_ids, found.stage) == (("p3-b1",), "fuzzy")
+
+
+# the fuzzy stage's places aligned alone where merged ones hold no window (anchor_fuzzy._fuzzy_span): a
+# window that missed before may now find a place, and a normalized one after the part before wins
+
+
+def test_a_place_after_the_part_before_found_by_its_places_alone_beats_a_fuzzy_one_before() -> None:
+    wording = "Geräte sicher bedienen und Messwerte ordentlich notieren können"
+    searched = search_text(
+        [
+            block(1, 1, "Geräte sicher bedienen und Messwerte ordentlich notierten können."),
+            block(2, 1, "Kapitel 2"),
+            block(
+                2,
+                2,
+                "Messwerte ordentlich notieren und Regeln kennen. "
+                "Geräte sicher bedie- nen und Messwerte ordent- lich notieren können.",
+            ),
+        ],
+        frozenset(),
+    )
+
+    found = find(wording, searched, find("Kapitel 2", searched, None))
+
+    assert found is not None and (found.block_ids, found.stage) == (("p2-b2",), "normalized")
+
+
+def test_the_text_of_a_place_is_that_of_its_blocks_without_those_left_out_between() -> None:
+    searched = search_text(
+        [
+            block(1, 1, "Sie messen Kräfte und"),
+            block(1, 2, "Lehrplan Physik", "page_footer"),
+            block(2, 1, "Geschwindigkeiten."),
+            block(2, 2, "Zuletzt"),
+        ],
+        frozenset(),
+    )
+
+    found = find("Sie messen Kräfte und Geschwindigkeiten.", searched, None)
+    last = find("Zuletzt", searched, None)
+
+    assert found is not None and last is not None
+    assert block_text(found, searched) == "Sie messen Kräfte und" + chr(10) + "Geschwindigkeiten."
+    assert block_text(last, searched) == "Zuletzt"

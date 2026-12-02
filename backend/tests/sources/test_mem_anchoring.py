@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from app.conversion.base import Block
+from app.domain.l1 import MATCH_NOT_FOUND
 from app.pipeline.anchor_check import check_wording
 from app.pipeline.anchor_search import search_text
 from app.sources.mem.anchoring import anchor_rows
@@ -221,4 +222,4 @@ async def test_a_place_x5_would_not_find_the_wording_at_is_no_place() -> None:
 
     assert check_wording(title, [table]).kind == "notFound"
     assert (made.anchors["b"].block_ids, made.stage_of["b"]) == ((), "notFound")
-    assert made.anchors["b"].match_kind is not None
+    assert made.anchors["b"].match_kind == MATCH_NOT_FOUND
