@@ -9,9 +9,11 @@ the kept bytes go out unchecked: a frozen document's rows change no more. A stat
 export and leaves nothing but its violations, kept beside where the export would be - the state stays
 refused for its key, and is not checked again (``Invalid``); a check past its time or broken in its child
 is none (``ExportUnavailable``). One export of a key is made at a time in a process, two checks at most
-beside each other: the children take memory beside the API's workers. A request waits for its turn at most
-what the proxy leaves beside the check (REQUEST_S), else it is none either: an answer the API words, not
-the proxy's 504. The gate's version is part of the fingerprint, as the output's is.
+beside each other: the children take memory beside the API's workers. The Kern export counts its own two
+apart (app/exports/kern_export.py), so a process may run four export children at once. A
+request waits for its turn at most what the proxy leaves beside the check (REQUEST_S), else it is none
+either: an answer the API words, not the proxy's 504. The gate's version is part of the fingerprint, as
+the output's is.
 
 The class chain and the base-type table are read once a process: a deployment that changes them restarts
 it.
