@@ -44,7 +44,7 @@ _CURRENT = (
     "SELECT id, revision, review_status_iri FROM {table} WHERE document_id = %s AND id = ANY(%s){only}"
     " FOR UPDATE"
 )
-# a level at a rules frame part is the rules' (plan M3a I), which no reader shows yet: none reviews it
+# a level at a rule's frame part is none to review: none is written or shown (app/domain/l2.py)
 _ONLY = {"level_assignment": " AND frame_part_id IS NULL"}
 _SET = """
 UPDATE {table} SET review_status_iri = %s, revision = revision + 1, updated_at = now()

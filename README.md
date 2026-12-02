@@ -147,6 +147,12 @@ Migration 0037 legt die Geltungskontexte einer Spezifikation an (`applicability_
 und eigenem Niveau). Eine Replica des vorigen Images kopiert sie nicht: Die Entwurfskopie eines Dokuments,
 dessen Kontexte Zeit oder Niveau tragen, verweigert sie dann (`vocabulary_changed`), die eines Dokuments mit
 Kontexten ohne Werte kommt ohne sie. Darum alle Replicas aktualisieren, bevor Kontexte gesetzt werden.
+Migration 0038 legt die Verknüpfungen der Regeln an (`rule_link`, dazu die Spalten `iri` und `by_hand` an
+`frame_part`). Eine Replica des vorigen Images kopiert sie nicht: Die Entwurfskopie eines Dokuments mit
+verknüpften Regeln kommt dann ohne die Verknüpfungen, und jede Regel darin gilt als nicht von Hand angelegt
+(`by_hand` falsch: eine wird dann beim Entfernen verworfen statt gelöscht). Festgeschrieben bleiben die Regeln
+dort ohne IRI, bis `python -m app.db.name_frozen` ein weiteres Mal lief. Darum alle Replicas aktualisieren,
+bevor Regeln verknüpft oder von Hand angelegt werden.
 Migration 0039 legt die Prüfungen eines Dokuments an (`assessment`, `assessment_target`, dazu die Spalten
 `assessment_id` an `level_assignment` und `anchor`). Eine Replica des vorigen Images kopiert sie nicht: Die
 Entwurfskopie eines Dokuments mit Prüfungen kommt dann ohne sie, und ein Niveau an einer Prüfung verweigert

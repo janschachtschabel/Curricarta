@@ -34,6 +34,8 @@ TABLES = (
     "anchor_block",
     "extraction_run",
     "validation_finding",
+    "frame_part",
+    "rule_link",
     "specification",
     "variant",
     "document_profile",
@@ -72,8 +74,8 @@ def counts(connection: psycopg.Connection) -> dict[str, int]:
 
 
 def fill(connection: psycopg.Connection, made: dict[str, Any]) -> dict[str, uuid.UUID]:
-    """A run, a node and a statement it made, an anchor at a block, a finding of the run, and values at the
-    node, the statement and the specification."""
+    """A run, a node and a statement it made, an anchor at a block, a finding of the run, a rule that applies
+    to the node, and values at the node, the statement and the specification."""
     document = made["document"]
     run = add_run(connection, document)
     node = add_node(connection, document, run_id=run)
@@ -91,6 +93,18 @@ def fill(connection: psycopg.Connection, made: dict[str, Any]) -> dict[str, uuid
         "INSERT INTO validation_finding (id, document_id, run_id, rule, severity, focus_id, message)"
         " VALUES (gen_random_uuid(), %s, %s, 'rule', 'warning', %s, 'Hinweis')",
         (document, run, statement),
+    )
+    rule = add_entity(connection, "frame_part")
+    connection.execute(
+        "INSERT INTO frame_part (id, document_id, part_kind, content, origin_scheme, origin_iri,"
+        " review_status_scheme, review_status_iri, position)"
+        " VALUES (%s, %s, 'rules', '{}', %s, %s, %s, %s, 1)",
+        (rule, document, CV + "Origins", CV + "orig_human", CV + "ReviewStatuses", CV + "rev_proposed"),
+    )
+    connection.execute(
+        "INSERT INTO rule_link (document_id, frame_part_id, role, position, node_id)"
+        " VALUES (%s, %s, 'applies_to', 1, %s)",
+        (document, rule, node),
     )
     connection.execute("INSERT INTO document_profile (document_id) VALUES (%s)", (document,))
     specification = add_specification(connection, document)
@@ -120,6 +134,7 @@ def test_a_document_taken_away_takes_all_it_holds(
     connection: psycopg.Connection, made: dict[str, Any]
 ) -> None:
     fill(connection, made)
+    assert min(counts(connection).values()) > 0  # each table holds a row to take away
 
     connection.execute("DELETE FROM document WHERE id = %s", (made["document"],))
 

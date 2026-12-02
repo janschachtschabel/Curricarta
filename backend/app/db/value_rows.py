@@ -60,8 +60,8 @@ CONTENT: Final[dict[str, tuple[LiteralString, ...]]] = {
         "target_group_text",
     ),
 }  # fmt: skip
-# the holders' columns each table has: a level's at a frame part, a time span's at a workload and both at an
-# applicability context read too
+# the holders' columns each table has: a time span's at a workload and both at an applicability context read
+# too, and a level's at a frame part, which nothing writes (app/domain/l2.py)
 HOLDERS_OF: Final[dict[str, tuple[LiteralString, ...]]] = {
     "level_assignment": (
         "node_id", "statement_id", "specification_id", "frame_part_id", "applicability_context_id",

@@ -30,8 +30,9 @@ class FocusOut(BaseModel):
     id: UUID
     # its wording or title - a value's holder's -, cut to what a list shows; none for a row without
     label: str | None
-    # a value's ("level_assignment", "time_span", "workload"): the row that holds it - "node", "statement",
-    # "specification", "frame_part"; a period its workload's -, none for another row and a value gone
+    # a value's ("level_assignment", "time_span", "workload", "applicability_context"): the row that holds it
+    # - "node", "statement", "specification", "assessment", "placement"; a period's its workload's, a
+    # context's values' its specification -, none for another row and a value gone
     holder_kind: str | None
     holder_id: UUID | None
     # a placement's, or a value's at one: the node it places, which the tree counts it at (plan M3a K)

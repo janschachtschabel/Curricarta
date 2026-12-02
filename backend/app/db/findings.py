@@ -52,7 +52,7 @@ CROSS JOIN LATERAL (SELECT
         WHEN la.statement_id IS NOT NULL THEN 'statement'
         WHEN coalesce(la.specification_id, ts.specification_id, w.specification_id, ac.specification_id)
             IS NOT NULL THEN 'specification'
-        WHEN la.frame_part_id IS NOT NULL THEN 'frame_part'
+        WHEN la.frame_part_id IS NOT NULL THEN 'frame_part'  -- none is written (app/domain/l2.py)
         WHEN la.assessment_id IS NOT NULL THEN 'assessment'
         WHEN coalesce(ts.placement_id, w.placement_id) IS NOT NULL THEN 'placement' END AS kind,
     coalesce(la.node_id, ts.node_id, w.node_id, la.statement_id, la.specification_id, ts.specification_id,

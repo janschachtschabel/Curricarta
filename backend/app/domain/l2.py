@@ -9,7 +9,8 @@ numbers: which concepts the vocabularies hold, whether a level is a level, and t
 store checks (migrations l2_values, applicability). A number is one, not NaN nor the endless: a draft
 refuses those itself (ValueRefused, by the name of the store's check).
 
-A level at a rule's frame part has its column already; nothing writes it yet.
+A level at a rule's frame part has its column (migration l2_values), and where values are read and reviewed
+its holder is named with the others; nothing writes one, no reader shows one and the Kern graph states none.
 """
 
 from collections.abc import Mapping
