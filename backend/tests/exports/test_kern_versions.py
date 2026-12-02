@@ -72,6 +72,8 @@ GRAPH_DIGESTS = {
     8: "d896b308f62427eca3656f722ca498dc66710846add3f76bfda7aeb005ca000e",  # rejected ones out (plan M3a L)
     # the shapes' queries bind $this first, a set reads its holder's values alone (plan M3a L)
     9: "1e34c5cce823cf682e640a2ad3d280e3b6c0e8536313ac03c72e9de635aaf819",
+    # what the graph leaves out is asked in one place (plan M3a L)
+    10: "232d4e018709d187465a24da5aaaaa8dd00420f099718acbcfac5d59fca59567",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {
@@ -82,6 +84,7 @@ EXPORT_DIGESTS = {
     "kern-ttl/5": "6e4da7a2e72c3b406d16824ededcdf2079d9ab7c954a2558b35b17d419efee04",  # rules named by IRI
     "kern-ttl/6": "b4f86ca5b266acd78b682f4ff63ff58cd5a34c90d6b72695878a6f38c6b7ab18",  # assessments by IRI
     "kern-ttl/7": "a81ac0f3f1d452ac61738f42886cef14f4d111771969c0273c330314fc2a2dce",  # placements by IRI
+    "kern-ttl/8": "496698ee04f6133e27e0b434932bd0c93f66eff19afc52438376d585fea90e9b",  # one list of kinds
 }
 _VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT"})
 

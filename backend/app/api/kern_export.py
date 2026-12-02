@@ -3,13 +3,13 @@ Curriculum-Kern 1.0 graph as Turtle under the IRIs freezing gave (app/exports/ke
 document's as an import's from MEM-Schule, which keeps its MEM export beside it (app/api/exports.py) - by who
 may read the document and its entry's content (404 ``no_document``, 403 ``file_hidden``). Only a frozen
 document is exported (409 ``export_not_frozen``), only one whose rows all have their IRIs (409
-``export_unnamed``: frozen before its specifications were named, until ``python -m app.db.name_frozen``
-ran); a build that did not end in its time is no answer (503 ``export_unavailable``, try again), nor one gone
-from the store between its build and its reading. Exports of both kinds are counted together per account
-and minute (429 ``too_many_exports``, EXPORTS_PER_MINUTE). The violations the editors accepted when they
-froze it are counted in a header (``Curricarta-Accepted-Violations``), as in the file's head (plan M3a E7);
-where X5 checked it under another graph than is built now, ``Curricarta-Graph-Version`` names both
-(``checked=unknown; built=7``), as the file's head does.
+``export_unnamed``: frozen before its specifications or rules were named, until ``python -m
+app.db.name_frozen`` ran); a build that did not end in its time is no answer (503 ``export_unavailable``, try
+again), nor one gone from the store between its build and its reading. Exports of both kinds are counted
+together per account and minute (429 ``too_many_exports``, EXPORTS_PER_MINUTE). The violations the editors
+accepted when they froze it are counted in a header (``Curricarta-Accepted-Violations``), as in the file's
+head (plan M3a E7); where X5 checked it under another graph than is built now, ``Curricarta-Graph-Version``
+names both (``checked=unknown; built=<version>``), as the file's head does.
 
 The database connections are let go before the build: it runs in a child process for seconds.
 """
@@ -58,8 +58,9 @@ GRAPH_HEADER = "Curricarta-Graph-Version"
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {
             "model": ErrorBody,
-            "description": "export_not_frozen; export_unnamed: frozen before its specifications were named "
-            "(python -m app.db.name_frozen)",
+            "description": "export_not_frozen; export_unnamed: frozen before its specifications or rules "
+            "were named (python -m app.db.name_frozen), or its assessments or placements by an earlier image "
+            "(freeze a draft copy)",
         },
         429: {"model": ErrorBody, "description": "too_many_exports: wait and try again"},
         503: {"model": ErrorBody, "description": "export_unavailable: the build did not end, try again"},
@@ -83,8 +84,9 @@ async def export_kern(document_id: UUID, request: Request, who: Account) -> Obje
     except ExportUnnamed:
         raise Refusal(
             409, "export_unnamed",
-            "The document was frozen before its specifications were named: the operators name them with "
-            "python -m app.db.name_frozen.",
+            "The document was frozen before its specifications or rules were named: the operators name them "
+            "with python -m app.db.name_frozen. Its assessments and placements a draft copy names when it is "
+            "frozen.",
         ) from None  # fmt: skip
     except ExportUnavailable:
         raise Refusal(

@@ -13,11 +13,12 @@ names, and freezing asks for that check (plan M3a E6; test_kern_naming.py holds 
 under the graph's version it recorded, which the file and the answer name where it is not the builder's
 now (app/exports/kern_child.py, ``checked_under``).
 
-A document frozen before its specifications and variants were named is ``ExportUnnamed`` until
-``python -m app.db.name_frozen`` named them; a build past its time or broken in its child is
-``ExportUnavailable``. One build of a key at a time in a process, two children at most beside each other,
-a request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py). Two
-replicas building the same key write the same bytes.
+A document frozen before its specifications, variants or rules were named is ``ExportUnnamed`` until ``python
+-m app.db.name_frozen`` named them - one whose assessments or placements a replica of an earlier image left
+unnamed for good: a draft copy of it, frozen, is exported; a build past its time or broken in its child is
+``ExportUnavailable``. One build of a key at a time in a process, two children at most beside each other, a
+request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py). Two replicas
+building the same key write the same bytes.
 """
 
 import asyncio
@@ -37,6 +38,7 @@ from app.core.settings import Settings
 from app.core.storage_async import AsyncStorage
 from app.exports import mem_export
 from app.exports.kern_child import ANSWER, KERN_EXPORT, run_child
+from app.exports.kern_naming import named_by_iri
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.exports.kern_rows import KernRows
 from app.exports.mem_export import Exported, ExportUnavailable
@@ -53,7 +55,7 @@ _MAY_CHANGE = ("rights_status", "violations", "source_url", "mem_attribution", "
 
 
 class ExportUnnamed(Exception):
-    """A row of the frozen document has no IRI yet: python -m app.db.name_frozen gives it one."""
+    """A row of the frozen document the graph states has no IRI, as the module says."""
 
 
 class _Crashed(Exception):
@@ -62,8 +64,7 @@ class _Crashed(Exception):
 
 def unnamed(rows: KernRows) -> bool:
     """Whether a row the frozen naming names by its IRI has none (app/exports/kern_naming.py)."""
-    named = [rows.document, *filter(None, [rows.work]), *rows.specifications, *rows.variants]
-    return any(row["iri"] is None for row in [*named, *rows.nodes, *rows.statements])
+    return any(row["iri"] is None for row in named_by_iri(rows))
 
 
 def fingerprint(rows: KernRows) -> str:

@@ -126,8 +126,10 @@ der Dokumente, die schon vorher festgeschrieben waren, ihre IRIs (`<dokument>/sp
 `…/variant/<schlüssel>`), nach Migration 0038 ebenso ihren Regeln (`<dokument>/rule-<n>`), wie das
 Festschreiben sie heute gibt: eine Regel, die eine spätere Revision kopierte, heißt wie die, der sie
 entspricht, auch in einer inzwischen offenen Entwurfskopie, deren Festschreiben den Namen behält. Prüfungen
-und Verwendungen brauchen ihn nicht: Ihre Tabellen kamen erst mit Migration 0039 und 0040, ihre IRIs vergibt
-das Festschreiben. Ein zweiter Lauf ändert nichts. Er
+und Verwendungen benennt er nicht: Ihre Tabellen kamen erst mit Migration 0039 und 0040, ihre IRIs vergibt
+das Festschreiben. Hat eine Replica des vorigen Images einen Entwurf mit ihnen festgeschrieben, bleiben sie in
+dieser Revision ohne IRI; exportiert wird sie über eine Entwurfskopie, die – mit dem neuen Image – wieder
+festgeschrieben wird. Ein zweiter Lauf ändert nichts. Er
 läuft, wenn keine Replica des vorigen Images mehr läuft; hat eine solche inzwischen festgeschrieben, ist ein
 weiterer Lauf nötig und gefahrlos. Im
 Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.name_frozen`.
@@ -148,11 +150,13 @@ Kontexten ohne Werte kommt ohne sie. Darum alle Replicas aktualisieren, bevor Ko
 Migration 0039 legt die Prüfungen eines Dokuments an (`assessment`, `assessment_target`, dazu die Spalten
 `assessment_id` an `level_assignment` und `anchor`). Eine Replica des vorigen Images kopiert sie nicht: Die
 Entwurfskopie eines Dokuments mit Prüfungen kommt dann ohne sie, und ein Niveau an einer Prüfung verweigert
-die Kopie (`vocabulary_changed`). Darum alle Replicas aktualisieren, bevor Prüfungen angelegt werden.
+die Kopie (`vocabulary_changed`). Festgeschrieben bleiben sie dort ohne IRI. Darum alle Replicas
+aktualisieren, bevor Prüfungen angelegt oder festgeschrieben werden.
 Migration 0040 legt die Verwendungen der Knoten an (`placement`, dazu die Spalte `placement_id` an
 `time_span` und `workload`). Eine Replica des vorigen Images kopiert sie nicht: Die Entwurfskopie eines
 Dokuments mit Verwendungen kommt dann ohne sie, und Zeit oder Umfang an einer Verwendung verweigert die Kopie
-(`vocabulary_changed`). Darum alle Replicas aktualisieren, bevor Verwendungen gesetzt werden.
+(`vocabulary_changed`). Festgeschrieben bleiben sie dort ohne IRI. Darum alle Replicas aktualisieren, bevor
+Verwendungen angelegt oder festgeschrieben werden.
 Läuft ein Worker neben der API auf demselben Rechner, braucht er ein eigenes `INTERNAL_PORT`
 (etwa `INTERNAL_PORT=9001`): Sonst startet der zweite Prozess nicht, oder beide teilen sich den
 Port still (Windows).
@@ -262,12 +266,12 @@ ungültig.
   keine Lizenz eigener Angaben. Ein Import nennt dazu wie sein MEM-Export den MEM-Plan als Quelle und Herkunft
   (`prov:wasDerivedFrom`), die Namensnennung und, wo eingetragen, die Lizenz der MEM-Daten am Plan. Die Zahl der
   beim Festschreiben angenommenen Verstöße steht im Kopf `Curricarta-Accepted-Violations` und als
-  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 9) steigt mit jeder Änderung
+  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 10) steigt mit jeder Änderung
   dessen, was der Graph aus denselben Zeilen macht, oder wie X5 ihn prüft (Formen, Modell, pyshacl); jeder
   Lauf von X5 merkt sich die, unter der er prüfte.
   Hat X5 das Dokument unter einer anderen Version des Kern-Graphen geprüft, als die API jetzt baut – oder
   vor Migration 0036, dann `unknown` –, nennt der Kopf
-  `Curricarta-Graph-Version` beide (`checked=unknown; built=9`), ebenso eine Kommentarzeile; festgeschrieben
+  `Curricarta-Graph-Version` beide (`checked=unknown; built=10`), ebenso eine Kommentarzeile; festgeschrieben
   wird es nicht neu geprüft, die Zahl der angenommenen Verstöße bleibt die beim Festschreiben.
   - **Bau:** ein Kindprozess je Export, höchstens zwei je Prozess, innerhalb von `KERN_EXPORT_TIMEOUT_S`
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis
@@ -277,7 +281,9 @@ ungültig.
     dauert, misst `python -m app.exports.measure_kern [Knoten] [Aussagen] [Werte]` an einem synthetischen
     Dokument, X5 auf demselben daneben (`docs/uebergabe/konfiguration.md`).
   - **Weigerungen:** 409 `export_not_frozen`; 409 `export_unnamed` für ein Dokument, das vor der Vergabe der
-    Spezifikations- oder Regel-IRIs festgeschrieben wurde, bis `python -m app.db.name_frozen` lief; 503
+    Spezifikations- oder Regel-IRIs festgeschrieben wurde, bis `python -m app.db.name_frozen` lief, und für
+    eines, dessen Prüfungen oder Verwendungen eine Replica des vorigen Images ohne IRI festschrieb (Migration
+    0039, 0040): Exportiert wird dann seine Entwurfskopie, sobald sie festgeschrieben ist; 503
     `export_unavailable` mit `Retry-After`; 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt beide Exporte
     zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
   - **Oberfläche:** Die Dokumentseite bietet ihn nach dem Festschreiben unter „Export als Curriculum-Kern“

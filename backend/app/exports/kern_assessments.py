@@ -17,11 +17,10 @@ from rdflib import RDF, SKOS, XSD, Graph, Literal, Namespace, URIRef
 from app.domain.assessments import AssessmentRow
 from app.domain.l2 import Holder
 from app.exports.kern_naming import Naming, RowKind
-from app.exports.kern_rows import KernRows, Row
+from app.exports.kern_rows import KernRows, Row, stated_assessments
 from app.exports.kern_values import level_value
 
 CUR = Namespace("https://w3id.org/wlo/curriculum/core#")  # as app/exports/kern_rdf.py, which calls here
-_REJECTED = "https://w3id.org/wlo/curriculum/vocab#rev_rejected"
 
 
 def add_assessments(graph: Graph, rows: KernRows, naming: Naming) -> None:
@@ -32,11 +31,7 @@ def add_assessments(graph: Graph, rows: KernRows, naming: Naming) -> None:
         "statement": {row["id"]: row for row in rows.statements},
         "assessment": {row.id: _row(row) for row in rows.assessments},
     }
-    left_out: set[object] = set()
-    for assessment in rows.assessments:  # each part after its parent: a rejected one's parts follow it
-        if assessment.stated.review_status == _REJECTED or assessment.parent_id in left_out:
-            left_out.add(assessment.id)
-            continue
+    for assessment in stated_assessments(rows):
         subject = naming.of("assessment", held["assessment"][assessment.id])
         graph.add((subject, RDF.type, CUR.Assessment))
         graph.add((subject, CUR.assessmentKind, URIRef(assessment.assessment_kind)))

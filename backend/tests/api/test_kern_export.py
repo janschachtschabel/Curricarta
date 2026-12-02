@@ -23,6 +23,7 @@ from tests.api.test_documents import PUBLIC, an_account, client, hidden_from_its
 from tests.api.test_exports import DOC, PLAN, an_import
 from tests.api.test_exports import export as mem_export
 from tests.api.test_freeze import BASE, a_violation, freezing, ready
+from tests.api.test_rules import a_rule
 from tests.db.l1 import add_specification
 from tests.exports import kern_children
 from tests.support import make_settings, selector_client
@@ -185,6 +186,22 @@ def test_a_document_frozen_before_its_specifications_were_named_is_unnamed(
     assert "python -m app.db.name_frozen" in answer.json()["message"]
 
 
+def test_a_document_frozen_before_its_rules_were_named_is_unnamed(client: TestClient, url: str) -> None:
+    owner, header = an_account(url)
+    document = an_import(url, owner, frozen=False)
+    a_rule(url, document)  # no IRI: frozen before migration 0038
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE document SET iri = %s, frozen_at = %s WHERE id = %s",
+            ("https://example.org/kk/doc/de-sn/lp/1", datetime(2026, 11, 1, tzinfo=UTC), document),
+        )
+
+    answer = kern(client, document, header)
+
+    assert (answer.status_code, answer.json()["code"]) == (409, "export_unnamed"), answer.text
+    assert "rules" in answer.json()["message"]
+
+
 def test_a_build_that_did_not_end_answers_503_with_when_to_try_again(
     client: TestClient, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -240,5 +257,5 @@ def test_the_export_s_refusals_are_in_the_spec(client: TestClient) -> None:
 
     assert {"200", "403", "404", "409", "429", "503"} <= set(responses)
     assert "export_not_frozen" in responses["409"]["description"]
-    assert "export_unnamed" in responses["409"]["description"]
+    assert "export_unnamed: frozen before its specifications or rules" in responses["409"]["description"]
     assert "file_hidden" in responses["403"]["description"]

@@ -190,6 +190,24 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> KernR
     )
 
 
+def stated_assessments(rows: KernRows) -> list[AssessmentRow]:
+    """The assessments the graph states: a rejected one is left out with its parts - each part comes after its
+    parent -, as a rejected value is (plan M3a L)."""
+    left_out: set[UUID] = set()
+    stated = []
+    for assessment in rows.assessments:
+        if assessment.stated.review_status == _REJECTED or assessment.parent_id in left_out:
+            left_out.add(assessment.id)
+        else:
+            stated.append(assessment)
+    return stated
+
+
+def stated_placements(rows: KernRows) -> list[PlacementRow]:
+    """The placements the graph states: a rejected one is left out."""
+    return [row for row in rows.placements if row.stated.review_status != _REJECTED]
+
+
 def _kept(values: Values, statements: set[UUID]) -> Values:
     """The values the graph states: those of the holders read - a rejected statement's go with it -, each
     but a rejected one, a workload's periods and a context's values but the rejected ones."""

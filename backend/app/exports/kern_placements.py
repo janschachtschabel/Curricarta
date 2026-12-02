@@ -14,11 +14,10 @@ from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 from app.domain.l2 import Holder
 from app.domain.placements import PlacementRow
 from app.exports.kern_naming import Naming
-from app.exports.kern_rows import KernRows, Row
+from app.exports.kern_rows import KernRows, Row, stated_placements
 from app.exports.kern_values import time_span_value, workload_value
 
 CUR = Namespace("https://w3id.org/wlo/curriculum/core#")  # as app/exports/kern_rdf.py, which calls here
-_REJECTED = "https://w3id.org/wlo/curriculum/vocab#rev_rejected"
 
 
 def add_placements(graph: Graph, rows: KernRows, naming: Naming) -> None:
@@ -26,9 +25,7 @@ def add_placements(graph: Graph, rows: KernRows, naming: Naming) -> None:
     nodes: dict[object, Row] = {row["id"]: row for row in rows.nodes}
     specifications: dict[object, Row] = {row["id"]: row for row in rows.specifications}
     variants: dict[object, Row] = {row["id"]: row for row in rows.variants}
-    for placement in rows.placements:
-        if placement.stated.review_status == _REJECTED:
-            continue
+    for placement in stated_placements(rows):
         subject = naming.of("placement", _row(placement))
         graph.add((subject, RDF.type, CUR.Placement))
         graph.add((subject, CUR.placedUnit, naming.of("node", nodes[placement.node_id])))

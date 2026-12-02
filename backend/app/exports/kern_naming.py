@@ -12,20 +12,31 @@ workloads, applicability contexts; plan M3a E4, H1) have no identity beyond thei
 node, the same one for the same row throughout one build - a frozen naming serves one graph.
 """
 
+from collections.abc import Callable, Iterable, Iterator
 from typing import Literal, Protocol
 from uuid import UUID
 
 from rdflib import BNode, URIRef
 
-from app.exports.kern_rows import Row
+from app.exports.kern_rows import KernRows, Row, stated_assessments, stated_placements
 
 RowKind = Literal[
     "work", "document", "specification", "variant", "node", "statement", "anchor", "file", "level_assignment",
     "time_span", "workload", "applicability_context", "rule", "assessment", "placement",
 ]  # fmt: skip
-_NAMED_BY_IRI: frozenset[RowKind] = frozenset(
-    {"work", "document", "specification", "variant", "node", "statement", "rule", "assessment", "placement"}
-)
+# the kinds a frozen document names by IRI, each with its rows the graph states (``named_by_iri``): what the
+# naming refuses without an IRI the export asks for beforehand (app/exports/kern_export.py, ``unnamed``)
+_NAMED_BY_IRI: dict[RowKind, Callable[[KernRows], Iterable[Row]]] = {
+    "work": lambda rows: filter(None, [rows.work]),
+    "document": lambda rows: [rows.document],
+    "specification": lambda rows: rows.specifications,
+    "variant": lambda rows: rows.variants,
+    "node": lambda rows: rows.nodes,
+    "statement": lambda rows: rows.statements,
+    "rule": lambda rows: ({"id": row.id, "iri": row.iri} for row in rows.rules),
+    "assessment": lambda rows: ({"id": row.id, "iri": row.iri} for row in stated_assessments(rows)),
+    "placement": lambda rows: ({"id": row.id, "iri": row.iri} for row in stated_placements(rows)),
+}
 
 
 class Naming(Protocol):
@@ -59,6 +70,12 @@ class _FrozenNaming:
         if row["iri"] is None:
             raise ValueError(f"the {kind} {row['id']} has no IRI: a frozen document names each of its rows")
         return URIRef(row["iri"])
+
+
+def named_by_iri(rows: KernRows) -> Iterator[Row]:
+    """The rows a frozen document's graph names by their IRIs, of every kind it names so."""
+    for stated in _NAMED_BY_IRI.values():
+        yield from stated(rows)
 
 
 def draft_naming() -> Naming:
