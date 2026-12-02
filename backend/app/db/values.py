@@ -46,7 +46,9 @@ from app.db.value_plans import Planned, Standing, UnknownValue, planned
 from app.db.value_rows import COLUMN_OF, HOLDERS_OF, NESTED, TABLES, read_rows, row_content, values_of
 from app.domain.l2 import Holder, HolderKind, ValueDrafts, ValueRefused
 
-__all__ = ["DOCUMENT_OF_SPECIFICATION", "UnknownValue", "ValueRefused", "replace_values", "values_of"]
+__all__ = [
+    "DOCUMENT_OF_SPECIFICATION", "UnknownValue", "ValueRefused", "hold", "replace_values", "values_of",
+]  # fmt: skip
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 DOCUMENT_OF_SPECIFICATION = f"""
@@ -72,6 +74,23 @@ _PROPOSAL: Final = sql.SQL(
 )
 
 
+async def hold(
+    connection: psycopg.AsyncConnection, document_id: UUID, holder: Holder, expected_revision: int
+) -> bool:
+    """Hold the tree's lock and the document's holder, at its revision ``expected_revision``; False where it
+    is dropped. StaleRevision or a refusal of ``guard``. Within the caller's transaction: what is asked of
+    the set after - the form's checks (app/api/values.py) - is asked of the holder as it stands."""
+    await guard(connection, document_id)
+    cursor = await connection.execute(
+        sql.SQL("SELECT revision FROM {} WHERE id = %s FOR UPDATE").format(sql.Identifier(holder.kind)),
+        (holder.id,),
+    )
+    found = await cursor.fetchone()
+    if found is not None and found[0] != expected_revision:
+        raise StaleRevision(found[0])
+    return found is not None
+
+
 async def replace_values(
     connection: psycopg.AsyncConnection,
     reader: Reader,
@@ -88,15 +107,8 @@ async def replace_values(
         target = await target_of(connection, _DOCUMENT_OF[holder.kind], reader, holder.id)
         if target is None:
             return None
-        await guard(connection, target.document_id)
-        cursor = await connection.execute(
-            sql.SQL("SELECT revision FROM {} WHERE id = %s FOR UPDATE").format(table), (holder.id,)
-        )
-        found = await cursor.fetchone()
-        if found is None:  # dropped meanwhile
+        if not await hold(connection, target.document_id, holder, expected_revision):  # dropped meanwhile
             return None
-        if found[0] != expected_revision:
-            raise StaleRevision(found[0])
         current = await _current(connection, column, holder.id)
         wanted = planned(drafts, (column, holder.id), current)
         kept = {row.id for row in wanted if row.id is not None}

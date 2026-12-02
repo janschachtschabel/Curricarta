@@ -25,6 +25,7 @@ __all__ = ["client", "url"]  # the fixtures, shared with test_documents
 LVL = "https://w3id.org/wlo/curriculum/level/"
 HUMAN, PROPOSED = CV + "orig_human", CV + "rev_proposed"
 GRADE = {"time_kind": CV + "time_gradeLevel", "span_from": 5, "span_to": 6}
+FAULTY = {"time_kind": CV + "time_none"}  # a concept there is not
 LESSONS = {"amount": 40, "amount_to": 50, "unit": CV + "unit_lesson", "periods": [GRADE]}
 
 
@@ -213,7 +214,8 @@ def test_a_stale_revision_is_refused_with_the_holder_as_it_stands(client: TestCl
     path = f"/api/v1/nodes/{made}/values"
     client.put(path, headers=owner, json=values(level_assignments=[{"level": LVL + "EQF-4"}]))
 
-    answer = client.put(path, headers=owner, json=values(time_spans=[GRADE]))
+    # a fault of the form's too: what the holder is comes before what is wrong with the set
+    answer = client.put(path, headers=owner, json=values(time_spans=[FAULTY]))
 
     assert (answer.status_code, answer.json()["code"]) == (409, "stale_revision")
     current = answer.json()["details"]["current"]
@@ -234,9 +236,11 @@ def test_a_document_closed_to_change_refuses_values(client: TestClient, url: str
                 (document,),
             )
 
-    answer = client.put(f"/api/v1/nodes/{made}/values", headers=owner, json=values(time_spans=[GRADE]))
+    path = f"/api/v1/nodes/{made}/values"
 
-    assert (answer.status_code, answer.json()["code"]) == (409, closed)
+    answers = [client.put(path, headers=owner, json=values(time_spans=[each])) for each in (GRADE, FAULTY)]
+
+    assert [(answer.status_code, answer.json()["code"]) for answer in answers] == [(409, closed)] * 2
     assert rows(url, "SELECT count(*) FROM time_span") == [(0,)]
 
 

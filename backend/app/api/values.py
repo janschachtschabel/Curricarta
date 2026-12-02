@@ -29,7 +29,7 @@ from app.db.editing import DOCUMENT_OF_NODE, StaleRevision, target_of
 from app.db.placements import DOCUMENT_OF_PLACEMENT
 from app.db.statement_editing import DOCUMENT_OF_STATEMENT
 from app.db.value_rows import held_values_of
-from app.db.values import DOCUMENT_OF_SPECIFICATION, UnknownValue, ValueRefused, replace_values
+from app.db.values import DOCUMENT_OF_SPECIFICATION, UnknownValue, ValueRefused, hold, replace_values
 from app.domain.l2 import Holder, HolderKind, LevelDraft, TimeSpanDraft, ValueDrafts, WorkloadDraft
 from app.vocab.form_values import FieldError
 from app.vocab.value_checks import check_values, path_of, refused_field
@@ -167,6 +167,9 @@ async def set_values(
                     raise gone
                 document_id = target.document_id
                 await readable_document(connection, who, request.app.state.settings, document_id)
+                # what the holder is, then what is wrong with the set: closed or stale before a field's fault
+                if not await hold(connection, document_id, holder, body.expected_revision):
+                    raise gone
                 drafts = body.drafts()
                 held = await held_values_of(connection, holder)  # its own, not the document's
                 form, kind = await value_form_of(connection), await _type_of(connection, holder)
@@ -196,9 +199,8 @@ async def set_values(
 
 
 async def _type_of(connection: psycopg.AsyncConnection, holder: Holder) -> str | None:
-    """A statement's kind, which some levels ask of it (LEVEL_RULES): read before the set, which a change of
-    the kind meanwhile refuses as stale - it counts the statement's revision as the set does; a
-    specification's class, of its kind, which stays; an assessment's class (plan M3a J)."""
+    """A statement's kind, which some levels ask of it (LEVEL_RULES); a specification's class, of its kind,
+    which stays; an assessment's class (plan M3a J)."""
     if holder.kind == "assessment":
         return ASSESSMENT_TYPE
     if holder.kind == "specification":
