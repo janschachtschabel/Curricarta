@@ -268,6 +268,37 @@ def test_what_mem_said_beside_goes_back_out() -> None:
     assert (URIRef(PLAN + "/x"), HAS_PART, subject) in graph
 
 
+@pytest.mark.parametrize(
+    ("origin", "code", "properties", "number"),
+    [
+        (HUMAN, "9.9", {"number": "1.2"}, "9.9"),
+        (HUMAN, "9.9", {}, "9.9"),
+        (HUMAN, None, {"number": "1.2"}, "1.2"),
+        (IMPORTED, "9.9", {"number": "1.2"}, "1.2"),
+        (IMPORTED, "9.9", {}, None),
+    ],
+    ids=["changed", "changed-of-no-number", "changed-of-no-code", "unchanged", "unchanged-of-no-number"],
+)
+def test_a_changed_row_s_code_is_its_number_an_unchanged_row_s_number_mem_s(
+    origin: str, code: str | None, properties: dict[str, Any], number: str | None
+) -> None:
+    area = a_node("a", origin_iri=origin, code=code, mem_properties=properties)
+
+    export = exported([area], [])
+
+    numbers = list(export.graph.objects(None, URIRef(LP + "LP_0030057")))
+    assert numbers == ([] if number is None else [Literal(number)])
+    assert area["mem_properties"] == properties  # the row as it was read
+
+
+def test_a_row_the_editors_made_has_its_code_as_its_number() -> None:
+    made = a_node("a", origin_iri=HUMAN, code="9.9", mem_iri=None, mem_classes=None, mem_properties=None)
+
+    export = exported([made], [])
+
+    assert (URIRef(DOC + "/a"), URIRef(LP + "LP_0030057"), Literal("9.9")) in export.graph
+
+
 def test_a_changed_row_or_a_document_without_an_iri_of_its_own_is_no_export() -> None:
     exported([a_node("a", iri=None)], [])  # an unchanged row needs none: it goes out under its MEM IRI
     with pytest.raises(ValueError, match="frozen"):

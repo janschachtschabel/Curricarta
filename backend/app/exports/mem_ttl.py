@@ -25,7 +25,7 @@ shapes and hands out as Turtle.
   reference by its classes' bases. What MEM said beside - number,
   position, grades, hours, page, description, further parents (both ways, as the main one) - goes back
   out as MEM writes it; the description and the hours as the blank nodes MEM gives them, rebuilt from
-  their text.
+  their text. A changed or new node's code, where it has one, is its number.
 - **Rights (E14):** the attribution (``dcterms:bibliographicCitation``) and the rights status of the
   wordings (``dcterms:rights``) at the document; a licence recorded for the MEM data is the MEM plan's
   (``<plan> dcterms:license``), never the wordings' - none is written while none is recorded.
@@ -159,6 +159,8 @@ def _row(
         graph.add((parent, HAS_PART, subject))
     if row["mem_iri"] and not _unchanged(row):
         graph.add((subject, PROV.wasDerivedFrom, URIRef(row["mem_iri"])))
+    if row.get("code") and not _unchanged(row):  # the editors' number, not MEM's
+        properties = {**properties, "number": row["code"]}
     _beside(graph, subject, properties, by_mem, referring=referring)
     return referring
 
