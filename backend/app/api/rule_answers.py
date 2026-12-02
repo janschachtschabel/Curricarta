@@ -2,6 +2,7 @@
 fields, its links each with what the editors know its target by, its anchors; what a rule may name, the
 choices of a unit and a kind of requirement; an edit's fields and a new rule's."""
 
+from collections.abc import Mapping
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
@@ -65,7 +66,7 @@ class RuleOut(BaseModel):
 class TargetOut(BaseModel):
     id: UUID
     kind: TargetKind
-    label: str
+    label: str | None  # none of a node with neither code nor title
 
 
 class ChoiceOut(BaseModel):
@@ -113,11 +114,11 @@ def cut(text: str) -> str:
     return text if len(text) <= LABEL else text[: LABEL - 1] + "…"
 
 
-def links_out(links: tuple[Link, ...], labels: dict[UUID, str]) -> list[LinkOut]:
+def links_out(links: tuple[Link, ...], labels: Mapping[UUID, str | None]) -> list[LinkOut]:
     return [LinkOut(id=link.target, kind=link.kind, label=labels.get(link.target)) for link in links]
 
 
-def rule_out(rule: Rule, labels: dict[UUID, str]) -> RuleOut:
+def rule_out(rule: Rule, labels: Mapping[UUID, str | None]) -> RuleOut:
     return RuleOut(
         id=rule.id, iri=rule.iri, kind=rule.kind, verbatim=rule.verbatim, min_count=rule.min_count,
         max_count=rule.max_count, min_amount=rule.min_amount, max_amount=rule.max_amount,

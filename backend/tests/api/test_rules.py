@@ -128,6 +128,18 @@ def test_a_rule_s_values_and_links_are_set_on_its_revision(client: TestClient, u
     ]  # fmt: skip
 
 
+def test_a_node_of_no_code_and_title_is_offered_without_a_label(client: TestClient, url: str) -> None:
+    # no name is none, as the assessments' choices have it, not an empty one
+    document, owner = a_document(client, url)
+    with psycopg.connect(url, autocommit=True) as connection:
+        top = add_node(connection, uuid.UUID(document), original_title=None)
+        child = add_node(connection, uuid.UUID(document), top, original_title=None, code="1")
+
+    read = client.get(f"/api/v1/documents/{document}/rules", headers=owner).json()
+
+    assert [(each["id"], each["label"]) for each in read["targets"]] == [(str(top), None), (str(child), "1")]
+
+
 def test_a_rule_is_added_on_blocks_chosen_and_taken_away(client: TestClient, url: str) -> None:
     document, owner = a_document(client, url)
     _, editor = an_account(url, "Redaktion", ("redaktion",))

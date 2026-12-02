@@ -79,7 +79,7 @@ GRAPH_DIGESTS = {
     # the shapes' queries bind $this first, a set reads its holder's values alone (plan M3a L)
     9: "1e34c5cce823cf682e640a2ad3d280e3b6c0e8536313ac03c72e9de635aaf819",
     # what the graph leaves out is asked in one place (plan M3a L)
-    10: "0bcd7fc332188cfda83469ec88cdfee46118d1da308f1daa1ccd16e18e93dcf4",
+    10: "0b8ab543aef51c4f19901baaf094d31147c3c53edde89b73defe5a69e75bb490",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {

@@ -65,10 +65,10 @@ ORDER BY a.id
 # by their wording (a document's statements are too many to offer)
 _TARGETS = """
 WITH RECURSIVE tree (id, label, path) AS (
-    SELECT id, concat_ws(' ', code, original_title), ARRAY[position] FROM node
+    SELECT id, nullif(concat_ws(' ', code, original_title), ''), ARRAY[position] FROM node
     WHERE document_id = %(document)s AND parent_id IS NULL
     UNION ALL
-    SELECT n.id, concat_ws(' ', n.code, n.original_title), t.path || n.position FROM node n
+    SELECT n.id, nullif(concat_ws(' ', n.code, n.original_title), ''), t.path || n.position FROM node n
     JOIN tree t ON n.document_id = %(document)s AND n.parent_id = t.id
 )
 SELECT id, kind, label FROM (
@@ -92,7 +92,7 @@ WHERE l.document_id = %(document)s
 class Target:
     id: UUID
     kind: TargetKind
-    label: str
+    label: str | None  # none of a node with neither code nor title
 
 
 @dataclass(frozen=True)
