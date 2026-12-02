@@ -11,8 +11,8 @@ B2, cur:supersedes): a document the reader sees, frozen, of the same work and un
 whose own chain of editions, through any revision of their IRIs, comes back to this document's IRI -, else
 FieldError ``supersedes`` ``not_offered``, a document the reader does not see refused as one there is not;
 chosen under a lock of the work, so that two drafts do not choose each other at once. Chosen in its work, it
-goes when the work changes: a document of another work supersedes none of this one's editions. A change of the
-metadata owes X5 a check: the Kern export carries them.
+goes when the work changes: a document of another work supersedes none of this one's editions. A change of
+the work or the metadata owes X5 a check: the Kern graph says both.
 
 simplify: who sees a document edits its metadata, as its tree (app/db/editing.py); the work is the
 editors' alone, which the API asks (app/api/document_meta.py).
@@ -103,17 +103,12 @@ async def set_work(
             )
         # what it superseded was an edition of its work before: another work lets go of it (plan M3a B2)
         cursor = await connection.execute(
-            "SELECT work_id IS DISTINCT FROM %s AND supersedes_id IS NOT NULL FROM document WHERE id = %s",
-            (work_id, document_id),
+            "UPDATE document SET work_id = %(work)s, updated_at = now(), supersedes_id = NULL"
+            " WHERE id = %(document)s AND work_id IS DISTINCT FROM %(work)s",
+            {"work": work_id, "document": document_id},
         )
-        let_go = bool((await cursor.fetchone() or (False,))[0])
-        await connection.execute(
-            "UPDATE document SET work_id = %s, updated_at = now(),"
-            " supersedes_id = CASE WHEN %s THEN NULL ELSE supersedes_id END WHERE id = %s",
-            (work_id, let_go, document_id),
-        )
-        if let_go:
-            await mark_edited(connection, document_id)  # the Kern graph said it
+        if cursor.rowcount:
+            await mark_edited(connection, document_id)  # the Kern graph says it
         return work_id
 
 

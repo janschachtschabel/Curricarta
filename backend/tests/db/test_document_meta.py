@@ -1,7 +1,7 @@
 """A document's work and metadata set by the editors (plan M1 9.6, Paket 9b H3, H4): a work made or one
 there is, its issuer, edition and title - under the tree's lock, not beside an open job and not once it is
 frozen; issuer, edition and work no more once the document is named by its IRI, which is made of them. A
-change of the metadata owes X5 a check (the Kern export carries them)."""
+change of either owes X5 a check (the Kern graph says both)."""
 
 import uuid
 from typing import Any
@@ -94,6 +94,22 @@ async def test_no_work_is_set_on_a_named_or_frozen_document_or_beside_its_job(
     stranger = Reader(uuid.uuid4(), sees_all=False)
     assert await set_work(connection, stranger, document.id, PHYSICS) is None
     assert await one(connection, "SELECT count(*) FROM work") == (0,)
+
+
+async def test_another_work_owes_x5_a_check_and_the_same_again_none(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # the Kern graph says it, and X5 checks that graph
+    made = await set_work(connection, owner(document), document.id, PHYSICS)
+    assert made is not None
+    first = await edited_at(connection, document)
+
+    await set_work(connection, owner(document), document.id, ExistingWork(made))
+    again = await edited_at(connection, document)
+    await set_work(connection, owner(document), document.id, NewWork("Lehrplan Chemie", "DE-NW", "lp-chemie"))
+
+    assert first is not None and again == first
+    assert await edited_at(connection, document) > first
 
 
 async def test_the_metadata_set_owe_x5_a_check_and_the_same_again_changes_nothing(

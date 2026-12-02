@@ -181,6 +181,7 @@ async def test_works_of_two_countries_named_alike_freeze_their_documents_under_i
     await extracted(connection, other)
     await ready(connection, other)
     await set_work(connection, owner(document), other.id, NewWork("Lehrplan Physik", "DE-BY", "lp-physik"))
+    await checked(connection, other)
 
     first = await freeze(connection, document.id, BASE, accept_violations=False)
     second = await freeze(connection, other.id, BASE, accept_violations=False)
@@ -407,6 +408,7 @@ async def test_of_two_documents_frozen_at_once_under_one_iri_the_second_is_told_
             await connection.execute("SELECT work_id FROM document WHERE id = %s", (document.id,))
         ).fetchall()
         await set_work(connection, owner(document), second.id, ExistingWork(work))
+        await checked(connection, second)
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
         await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
