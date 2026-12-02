@@ -127,7 +127,7 @@ def test_the_key_names_the_document_the_exporter_s_version_and_what_may_change()
 
     key = export_key(rows.document["id"], fingerprint(rows.document, ONTOLOGY))
 
-    assert key.startswith(f"exports/{rows.document['id']}/mem-1-") and key.endswith(".ttl")
+    assert key.startswith(f"exports/{rows.document['id']}/mem-2-") and key.endswith(".ttl")
     assert len(key.rsplit("-", 1)[1]) == len("0123456789abcdef.ttl")
 
 

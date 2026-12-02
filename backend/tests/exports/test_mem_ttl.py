@@ -72,7 +72,7 @@ def types(export: Any, subject: str) -> set[str]:
 
 
 def test_the_exporter_says_its_version() -> None:
-    assert MEM_EXPORT == "mem-ttl/1"
+    assert MEM_EXPORT == "mem-ttl/2"
 
 
 def test_an_unchanged_imported_row_keeps_its_mem_iri_reviewed_or_not() -> None:
@@ -161,6 +161,25 @@ def test_a_reference_is_held_by_its_node_and_its_holders_and_points_at_its_targe
     # a reference MEM reaches by "hat Verweis" alone is no part in MEM: it is held, not had
     assert not list(export.graph.triples((URIRef(PLAN + "/v"), PART_OF, None)))
     assert not list(export.graph.triples((None, HAS_PART, URIRef(PLAN + "/v"))))
+
+
+@pytest.mark.parametrize("origin", [IMPORTED, HUMAN], ids=["unchanged-reference", "changed-reference"])
+def test_a_reference_points_at_a_row_of_the_document_under_that_row_s_subject(origin: str) -> None:
+    # the holder and the target are one row, changed: both go out under its own IRI
+    changed, kept = a_node("a", origin_iri=HUMAN), a_node("b")
+    reference = a_statement(
+        "v", kept["id"], origin_iri=origin, statement_kind_iri=CV + "kind_reference",
+        mem_classes=[LP + "LP_0030065"],
+        mem_properties={"holders": [PLAN + "/a"], "targets": [PLAN + "/a", PLAN + "/b", "Kapitel 3"]},
+    )  # fmt: skip
+
+    export = exported([changed, kept], [reference])
+
+    subject = URIRef((PLAN if origin == IMPORTED else DOC) + "/v")
+    assert set(export.graph.objects(subject, URIRef(LP + "LP_0030072"))) == {
+        URIRef(DOC + "/a"), URIRef(PLAN + "/b"), Literal("Kapitel 3"),
+    }  # fmt: skip
+    assert (URIRef(DOC + "/a"), URIRef(LP + "LP_0030071"), subject) in export.graph
 
 
 def test_a_reference_the_closure_holds_as_a_part_stays_a_part_of_it() -> None:

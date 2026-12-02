@@ -50,7 +50,7 @@ from app.sources.mem.classes import BASE_ORDER, MemModel, base_to_add, generic_c
 from app.sources.mem.queries import LP
 from app.sources.mem.tree import VERWEIS, storable_iri
 
-MEM_EXPORT = "mem-ttl/1"
+MEM_EXPORT = "mem-ttl/2"
 OBO = "http://purl.obolibrary.org/obo/"
 PART_OF, HAS_PART = URIRef(OBO + "BFO_0000050"), URIRef(OBO + "BFO_0000051")
 HOLDS, POINTS_AT = URIRef(LP + "LP_0030071"), URIRef(LP + "LP_0030072")
@@ -232,7 +232,7 @@ def _beside(
     for holder in _resolved(properties.get("holders", ()), by_mem):
         graph.add((holder, HOLDS, subject))
     for target in properties.get("targets", ()):
-        graph.add((subject, POINTS_AT, _value(target)))
+        graph.add((subject, POINTS_AT, by_mem.get(target) or _value(target)))
 
 
 def _value(value: str) -> Node:
