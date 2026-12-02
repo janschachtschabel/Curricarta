@@ -18,8 +18,8 @@ import { sayAnew } from "@/liveRegion";
 const props = defineProps<{
   label: string;
   /** What may be chosen. */
-  targets: readonly { id: string; label: string }[];
-  /** The words of a row chosen (rowNames.ts). */
+  targets: readonly { id: string }[];
+  /** The words of a row, offered or chosen (rowNames.ts). */
   nameOf: (row: string) => string;
   hint?: string;
   error?: string | null;
@@ -36,7 +36,10 @@ const said = ref("");
 const chosen = computed(() => model.value.map((target) => ({ id: target, label: props.nameOf(target) })));
 const matching = computed(() => {
   const words = query.value.trim().toLocaleLowerCase("de");
-  return props.targets.filter((target) => !model.value.includes(target.id) && target.label.toLocaleLowerCase("de").includes(words));
+  return props.targets
+    .filter((target) => !model.value.includes(target.id))
+    .map((target) => ({ id: target.id, label: props.nameOf(target.id) }))
+    .filter((target) => target.label.toLocaleLowerCase("de").includes(words));
 });
 const shown = computed(() => matching.value.slice(0, MOST_SHOWN));
 const more = computed(() => matching.value.length - shown.value.length);

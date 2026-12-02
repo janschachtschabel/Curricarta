@@ -52,11 +52,11 @@ export interface Rule {
   anchors: RuleAnchor[];
 }
 
-/** What a rule may name: a specification, a variant, a node. */
+/** What a rule may name: a specification, a variant, a node - one with neither code nor title without a label. */
 export interface RuleTarget {
   id: string;
   kind: RuleTargetKind;
-  label: string;
+  label: string | null;
 }
 
 export interface RuleChoice {
