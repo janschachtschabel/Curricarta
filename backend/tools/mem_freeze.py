@@ -18,7 +18,7 @@ from pathlib import Path
 from app.sources.mem.queries import closure_count, closure_page, reference_count, reference_page
 from app.sources.mem.sparql import MemEndpoint, MemSparql
 
-ENDPOINT = "https://sparql.mem.edufeed.org/sparql"
+ENDPOINT = "https://mem.bmi.fwu.de/sparql"
 
 
 async def freeze(graph: str, plan: str) -> dict[str, object]:
