@@ -277,7 +277,7 @@ ungültig.
   Lauf von X5 merkt sich die, unter der er prüfte.
   Hat X5 das Dokument unter einer anderen Version des Kern-Graphen geprüft, als die API jetzt baut – oder
   vor Migration 0036, dann `unknown` –, nennt der Kopf
-  `Curricarta-Graph-Version` beide (`checked=unknown; built=10`), ebenso eine Kommentarzeile; festgeschrieben
+  `Curricarta-Graph-Version` beide (`checked=unknown; built=11`), ebenso eine Kommentarzeile; festgeschrieben
   wird es nicht neu geprüft, die Zahl der angenommenen Verstöße bleibt die beim Festschreiben.
   - **Bau:** ein Kindprozess je Export, höchstens zwei je Prozess, innerhalb von `KERN_EXPORT_TIMEOUT_S`
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis

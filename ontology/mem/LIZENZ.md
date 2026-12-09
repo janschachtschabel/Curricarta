@@ -7,7 +7,8 @@ Bloes, Johann Bergh, Laura Junghanns, Winfried Prokert sowie <https://orcid.org/
 <https://orcid.org/0000-0001-7192-7143>. Lizenz laut `dcterms:license` der Ontologie: **CC BY-SA 4.0**
 (<https://creativecommons.org/licenses/by-sa/4.0/>).
 
-- `shapes/bereich.ttl`, `shapes/lehrplan.ttl`, `shapes/textual-entity.ttl` und `shapes/verweis.ttl` sind
+- `shapes/bereich.ttl`, `shapes/lehrplan.ttl`, `shapes/textual-entity.ttl`, `shapes/verweis.ttl`,
+  `shapes/titles.ttl` und `shapes/nonull.ttl` sind
   die Hand-Shapes des Repositorys (`shapes/<Name>/shape.ttl`), inhaltlich unverändert, nur umbenannt.
   Sie tragen selbst keine Lizenzangabe; die Lizenz ist die der Ontologie, deren Repository sie
   enthält. Eine eigene LICENSE-Datei des Repositorys ist noch zu prüfen (Plan M2, E14).

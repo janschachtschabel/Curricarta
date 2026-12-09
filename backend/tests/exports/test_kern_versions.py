@@ -80,6 +80,8 @@ GRAPH_DIGESTS = {
     9: "1e34c5cce823cf682e640a2ad3d280e3b6c0e8536313ac03c72e9de635aaf819",
     # what the graph leaves out is asked in one place (plan M3a L)
     10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
+    # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
+    11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {
@@ -98,7 +100,7 @@ EXPORT_DIGESTS = {
 GATE_DIGESTS = {
     "mem-gate/2": "3c8cade260f891b8467cd60546f036e36645b8c4146b2130f062995906455c69",
     # the shapes and class chain of the Lehrplan Ontology 1.0.0rc7
-    "mem-gate/3": "89389d294bf279079380a74aa5d24b8201dc0035cbfc66afa783b5437da05239",
+    "mem-gate/3": "35dd17b811a37eebec0f4fe80f9d36e59e8ed2f84090286f393a1ddaa2e9c9ac",
 }
 _VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "GATE_VERSION"})
 

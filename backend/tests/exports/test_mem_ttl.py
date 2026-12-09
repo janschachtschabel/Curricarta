@@ -27,6 +27,7 @@ PLAN = "https://lp-sachsen.org/resource/lehrplan-141-1"
 DOC = "https://example.org/kk/doc/de-sn/lp/1"
 IMPORTED, HUMAN, SOURCE = CV + "orig_import", CV + "orig_human", CV + "orig_source"
 SCHUL = "https://w3id.org/wlo/curriculum/profile/school#"
+IAO = "http://purl.obolibrary.org/obo/"
 
 
 @cache
@@ -71,8 +72,31 @@ def types(export: Any, subject: str) -> set[str]:
     return {str(found) for found in export.graph.objects(URIRef(subject), RDF.type)}
 
 
+def titles(export: Any, subject: str) -> list[Literal]:
+    """The words of the Title nodes about ``subject`` it is described by, as MEM writes a title."""
+    found = []
+    for title in export.graph.objects(URIRef(subject), URIRef(LP + "LP_0000024")):
+        if (title, RDF.type, URIRef(LP + "LP_0000346")) in export.graph:
+            assert (title, URIRef(IAO + "IAO_0000136"), URIRef(subject)) in export.graph
+            found.extend(export.graph.objects(title, URIRef(LP + "LP_0000344")))
+    return found
+
+
 def test_the_exporter_says_its_version() -> None:
-    assert MEM_EXPORT == "mem-ttl/2"
+    assert MEM_EXPORT == "mem-ttl/3"
+
+
+def test_the_document_and_each_row_are_described_by_a_title_of_their_label_s_words() -> None:
+    area = a_node("a")
+    changed = a_node("b", parent=area["id"], origin_iri=HUMAN, original_title="Neu", title_language=None)
+    export = exported([area, changed], [a_statement("s", area["id"])])
+
+    for subject, words in (
+        (DOC, Literal("Lehrplan Deutsch", lang="de")), (PLAN + "/a", Literal("Bereich a", lang="de")),
+        (DOC + "/b", Literal("Neu")), (PLAN + "/s", Literal("Die Lernenden s.", lang="de")),
+    ):  # fmt: skip
+        assert titles(export, subject) == [words]
+        assert list(export.graph.objects(URIRef(subject), RDFS.label)) == [words]
 
 
 def test_an_unchanged_imported_row_keeps_its_mem_iri_reviewed_or_not() -> None:
@@ -261,8 +285,8 @@ def test_what_mem_said_beside_goes_back_out() -> None:
         isinstance(description, BNode)
         and (description, DCTERMS.description, Literal("Beschreibung")) in graph
     )
-    [hours] = graph.objects(subject, URIRef(LP + "LP_0000024"))
-    assert (hours, RDF.type, URIRef(LP + "LP_0000508")) in graph
+    described = list(graph.objects(subject, URIRef(LP + "LP_0000024")))  # its title too
+    [hours] = [each for each in described if (each, RDF.type, URIRef(LP + "LP_0000508")) in graph]
     assert (hours, URIRef(LP + "LP_0000344"), Literal("12")) in graph
     assert (subject, PART_OF, URIRef(PLAN + "/x")) in graph
     assert (URIRef(PLAN + "/x"), HAS_PART, subject) in graph

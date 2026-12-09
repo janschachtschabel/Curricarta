@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from rdflib import RDF, Graph, Literal, URIRef
+from rdflib import RDF, RDFS, Graph, Literal, URIRef
 
 from app.pipeline.shacl_child import ShaclResult, validate_graph
 
@@ -31,7 +31,20 @@ def a_plan() -> Graph:
     graph.add((AREA, URIRef(LP + "LP_0030071"), REFERENCE))
     graph.add((REFERENCE, RDF.type, URIRef(LP + "LP_0030065")))  # Verweis
     graph.add((REFERENCE, URIRef(LP + "LP_0030072"), Literal("Lehrplan Deutsch")))
+    for subject, words in ((PLAN, "Lehrplan Informatik"), (AREA, "Ziele")):
+        titled(graph, subject, words)
     return graph
+
+
+def titled(graph: Graph, subject: URIRef, words: str) -> URIRef:
+    """The subject's label and a Title of the same words about it, as MEM writes them (Berlin's data)."""
+    title = URIRef(f"{subject}_title")
+    graph.add((subject, RDFS.label, Literal(words)))
+    graph.add((subject, URIRef(LP + "LP_0000024"), title))
+    graph.add((title, RDF.type, URIRef(LP + "LP_0000346")))
+    graph.add((title, URIRef(OBO + "IAO_0000136"), subject))
+    graph.add((title, URIRef(LP + "LP_0000344"), Literal(words)))
+    return title
 
 
 def shapes(results: list[ShaclResult]) -> set[str]:
@@ -40,6 +53,22 @@ def shapes(results: list[ShaclResult]) -> set[str]:
 
 def test_a_whole_plan_meets_the_mem_shapes() -> None:
     assert shapes(checked(a_plan())) == set()
+
+
+def test_an_area_and_a_plan_without_a_title_break_the_title_shapes() -> None:
+    graph = a_plan()
+    for subject in (PLAN, AREA):
+        graph.remove((URIRef(f"{subject}_title"), None, None))
+        graph.remove((subject, URIRef(LP + "LP_0000024"), None))
+
+    assert shapes(checked(graph)) == {"LehrplanHatTitelShape", "CE-ElementHatTitelShape"}
+
+
+def test_a_title_of_other_words_than_its_label_breaks_the_title_s_shape() -> None:
+    graph = a_plan()
+    graph.set((URIRef(f"{AREA}_title"), URIRef(LP + "LP_0000344"), Literal("Andere Ziele")))
+
+    assert shapes(checked(graph)) == {"TitelRequiresLabelShape"}
 
 
 def test_a_state_class_s_area_part_of_nothing_breaks_the_area_shape() -> None:

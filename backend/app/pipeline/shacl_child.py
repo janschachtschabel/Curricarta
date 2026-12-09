@@ -47,7 +47,8 @@ ShapeSet = typing.Literal["kern", "mem"]  # rdflib's Literal is the one imported
 MEM_DIR = "mem"  # in the image beside MODEL_DIRS (deploy/api.Dockerfile)
 # named, as SHAPE_FILES: a folder missing or emptied fails, rather than every graph conforming
 MEM_SHAPE_FILES = tuple(
-    f"{MEM_DIR}/shapes/{name}.ttl" for name in ("bereich", "lehrplan", "textual-entity", "verweis")
+    f"{MEM_DIR}/shapes/{name}.ttl"
+    for name in ("bereich", "lehrplan", "textual-entity", "verweis", "titles", "nonull")
 )
 MEM_MODEL = f"{MEM_DIR}/lp-klassen.ttl"
 _LEFT_OUT = ("-lexikon", "cur-alignments", "migration")  # no shape a document's row meets reads them
