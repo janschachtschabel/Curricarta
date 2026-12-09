@@ -1,8 +1,9 @@
 """The gate of a MEM export (app/exports/mem_gate.py, plan M2-6, E10): the MEM shapes' violations of the
 export's graph, each naming its row; a document of no class known refused, as no shape would target it.
 Saxony's frozen plan, imported as the import's drafts make it, meets the shapes; each shape has rows to
-check there. The KMK's frozen plan (plan M2-7) meets them too, though none targets a row of it; a
-competence area made up beside it shows the Bereich shape at work. The shapes run in this process, as the
+check there. The KMK's frozen plan (plan M2-7) meets them too: its standards are Kompetenzspezifikationen
+since 1.0.0rc7, each row's title a textual entity; a competence area made up beside it shows the Bereich
+shape at an area. The shapes run in this process, as the
 child runs them (app/pipeline/shacl_child.py)."""
 
 import json
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from rdflib import RDF, RDFS, Literal, URIRef
+from rdflib import RDF, RDFS, Graph, URIRef
 
 from app.domain.l1 import AnchorDraft, NodeDraft
 from app.exports.mem_gate import Violation, violations
@@ -27,6 +28,7 @@ from tests.sources.test_mem_classes import kmk_rules, rules
 from tests.support import ONTOLOGY
 
 LP = "https://w3id.org/lehrplan/ontology/"
+OBO = "http://purl.obolibrary.org/obo/"
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 DOC = "https://example.org/kk/doc/de-sn/lp/1"
 SAXONY: dict[str, Any] = json.loads(
@@ -93,14 +95,19 @@ def gated(rows: MemRows) -> tuple[MemExport, list[Violation]]:
     return export, violations(validate_graph(ONTOLOGY, export.graph, shapes="mem"), export)
 
 
+@cache
+def chain() -> Graph:
+    return mem_files(ONTOLOGY)[0]
+
+
 def targets(export: MemExport, base: str) -> int:
-    """How many subjects a shape of ``base`` targets: their types reach it through the chain."""
-    chain = model()
+    """How many subjects a shape of ``base`` targets: a type of theirs reaches it by rdfs:subClassOf* in the
+    class chain, as SHACL follows it."""
+    reaching = {klass for klass in chain().transitive_subjects(RDFS.subClassOf, URIRef(base))}
     return sum(
-        any(klass == base or base in chain.chain_bases.get(klass, frozenset()) for klass in
-            {str(found) for found in export.graph.objects(subject, RDF.type)})
+        any(klass in reaching for klass in export.graph.objects(subject, RDF.type))
         for subject in set(export.graph.subjects(RDF.type, None))
-    )  # fmt: skip
+    )
 
 
 def test_saxony_s_plan_as_exported_meets_the_mem_shapes() -> None:
@@ -110,13 +117,15 @@ def test_saxony_s_plan_as_exported_meets_the_mem_shapes() -> None:
     assert len(set(export.graph.subjects(RDFS.label, None))) == len(SAXONY["closure"]) + 20 + 1
 
 
-def test_each_shape_has_rows_to_check_and_the_textual_entity_none() -> None:
+def test_each_shape_has_rows_to_check_and_the_textual_entity_each_title() -> None:
     export, _ = gated(imported())
 
     assert targets(export, LP + "LP_0000349") > 0  # Bereich
+    assert targets(export, LP + "LP_0000263") > 0  # Kompetenzspezifikation, the Bereich shape's too
     assert targets(export, LP + "LP_0000438") == 1  # Lehrplan: the document
     assert targets(export, LP + "LP_0030065") == 20  # Verweis: the fixture's references
-    assert targets(export, "http://purl.obolibrary.org/obo/IAO_0000300") == 0  # known empty: lp: classes only
+    labelled = len(set(export.graph.subjects(RDFS.label, None)))
+    assert targets(export, OBO + "IAO_0000300") == targets(export, LP + "LP_0000346") == labelled
 
 
 def test_a_reference_mem_names_no_target_of_breaks_its_shape_at_its_row() -> None:
@@ -143,17 +152,28 @@ def test_a_plan_without_its_land_breaks_the_lehrplan_shape_at_the_document() -> 
     ]
 
 
-def test_a_label_null_breaks_the_no_null_shape_at_its_row() -> None:
+def test_a_part_mem_labels_null_untagged_breaks_the_no_null_shape_at_its_row() -> None:
     rows = imported()
-    export = mem_graph(rows, model())
     node = rows.nodes[1]
-    # the shape matches an untagged "null" alone, as the FWU publishes it; the export tags its labels
-    export.graph.add((URIRef(node["mem_iri"]), RDFS.label, Literal("null")))
+    node["original_title"], node["title_language"] = "null", None  # the export writes it untagged
 
-    found = violations(validate_graph(ONTOLOGY, export.graph, shapes="mem"), export)
+    _, found = gated(rows)
 
     assert [(each.row_kind, each.row_id, each.shape) for each in found] == [
         ("node", node["id"], "NoNullLabelShape")
+    ]
+
+
+def test_a_node_the_editors_left_without_a_title_has_no_title_and_breaks_the_title_shape() -> None:
+    rows = imported()
+    # an area: a reference or a fragment needs no title
+    node = next(row for row in rows.nodes if row["function_iri"] == CV + "fn_area")
+    node["original_title"], node["origin_iri"] = None, CV + "orig_human"
+
+    _, found = gated(rows)
+
+    assert [(each.row_kind, each.row_id, each.shape) for each in found] == [
+        ("node", node["id"], "CE-ElementHatTitelShape")
     ]
 
 
@@ -231,13 +251,14 @@ def test_the_kmk_s_plan_as_exported_meets_the_mem_shapes_as_a_standard_of_no_lan
     assert {str(klass) for klass in export.graph.objects(URIRef(DOC), RDF.type)} == {STANDARDS}
 
 
-def test_no_shape_targets_a_row_of_the_kmk_s_plan() -> None:
+def test_the_kmk_s_standards_are_checked_as_competence_specifications_and_by_their_titles() -> None:
     # known: a flat plan of standards, no area, no reference; the document is no Lehrplan
     export, _ = gated(kmk_imported())
 
     for base in ("LP_0000349", "LP_0000438", "LP_0030065"):
         assert targets(export, LP + base) == 0, base
-    assert targets(export, "http://purl.obolibrary.org/obo/IAO_0000300") == 0
+    assert targets(export, LP + "LP_0000263") > 0  # Standard (Bistas), since 1.0.0rc7
+    assert targets(export, OBO + "IAO_0000300") == len(set(export.graph.subjects(RDFS.label, None)))
 
 
 def test_a_kmk_competence_area_is_checked_by_the_bereich_shape() -> None:

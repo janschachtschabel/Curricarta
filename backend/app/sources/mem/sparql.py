@@ -2,12 +2,12 @@
 strings.
 
 Only a job asks it (Gesamtplan §7.2). It reads the graphs GRAPHS names - a Land's or the standards' graph
-with the three shared ones - and no other; the endpoint holds system graphs and older copies beside them.
-An IRI is written into a query only through ``mem_iri``, which refuses whatever could leave its angle
-brackets. An answer is read up to its limit and within its time, as a whole - httpx2's timeout bounds
-each read alone -, never past a redirect or through the environment's proxy. Virtuoso's anytime mode
-answers 200 with what it found in its time and says so in ``X-SQL-State`` alone; such an answer is not
-taken.
+alone, which holds the ontology, the school types and the subjects - and no other; the endpoint holds
+system graphs and older copies beside them. An IRI is written into a query only through ``mem_iri``,
+which refuses whatever could leave its angle brackets. An answer is read up to its limit and within its
+time, as a whole - httpx2's timeout bounds each read alone -, never past a redirect or through the
+environment's proxy. Virtuoso's anytime mode answers 200 with what it found in its time and says so in
+``X-SQL-State`` alone; such an answer is not taken.
 Virtuoso cuts an answer at its row limit without a word, so a plan's parts are read in pages
 (``select_pages``) and their number checked against a count.
 

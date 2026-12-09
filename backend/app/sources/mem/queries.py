@@ -3,7 +3,7 @@ endpoint: the parts of a plan collected along has-part (``BFO_0000051+``) - Bava
 Saxony only the direct parts, one path reads both - and everything the import reads about a part beside
 them; and the references a part holds, which are no parts.
 
-Each reads a Land's or the standards' graph with the shared ones (``MemSparql.from_clauses``), names the
+Each reads a Land's or the standards' graph alone (``MemSparql.from_clauses``), names the
 plan only through ``mem_iri``, and is read in pages: the parts or references in a subquery ordered by IRI,
 cut by LIMIT and OFFSET, the rest of the query joined to them - the store walks the path once a page, and
 a page's rows are the next ones. A count of each tells the client when it has all (MemSparql.select_pages).

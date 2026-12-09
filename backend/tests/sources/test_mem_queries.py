@@ -1,5 +1,5 @@
 """The queries of a plan's parts and references (app/sources/mem/queries.py, plan M2 E8/E11): each reads its
-Land's graph and the shared ones alone, names the plan only as a checked IRI, and reads in pages ordered so
+Land's graph alone, names the plan only as a checked IRI, and reads in pages ordered so
 that a page's rows are the next ones."""
 
 import re
