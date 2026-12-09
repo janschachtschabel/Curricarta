@@ -26,7 +26,7 @@ shapes and hands out as Turtle.
   position, grades, hours, page, description, further parents (both ways, as the main one) - goes back
   out as MEM writes it; the description and the hours as the blank nodes MEM gives them, rebuilt from
   their text. A changed or new node's code, where it has one, is its number. The document and every row
-  are described by (``LP_0000024``) a Title about them (``IAO_0000136``) of their label's words
+  with a label are described by (``LP_0000024``) a Title about them (``IAO_0000136``) of their label's words
   (``LP_0000344``), a blank node, as the FWU's titles shape asks since 1.0.0rc7.
 - **Rights (E14):** the attribution (``dcterms:bibliographicCitation``) and the rights status of the
   wordings (``dcterms:rights``) at the document; a licence recorded for the MEM data is the MEM plan's

@@ -27,7 +27,6 @@ PLAN = "https://lp-sachsen.org/resource/lehrplan-141-1"
 DOC = "https://example.org/kk/doc/de-sn/lp/1"
 IMPORTED, HUMAN, SOURCE = CV + "orig_import", CV + "orig_human", CV + "orig_source"
 SCHUL = "https://w3id.org/wlo/curriculum/profile/school#"
-IAO = "http://purl.obolibrary.org/obo/"
 
 
 @cache
@@ -77,7 +76,7 @@ def titles(export: Any, subject: str) -> list[Literal]:
     found = []
     for title in export.graph.objects(URIRef(subject), URIRef(LP + "LP_0000024")):
         if (title, RDF.type, URIRef(LP + "LP_0000346")) in export.graph:
-            assert (title, URIRef(IAO + "IAO_0000136"), URIRef(subject)) in export.graph
+            assert (title, URIRef(OBO + "IAO_0000136"), URIRef(subject)) in export.graph
             found.extend(export.graph.objects(title, URIRef(LP + "LP_0000344")))
     return found
 
