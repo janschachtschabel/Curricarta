@@ -16,7 +16,6 @@ import pytest
 from app.sources.mem.sparql import (
     GRAPHS,
     KMK_GRAPH,
-    SHARED_GRAPHS,
     MemEndpoint,
     MemRefused,
     MemSparql,
@@ -123,12 +122,12 @@ def test_an_iri_of_mem_is_written_in_its_brackets() -> None:
     )
 
 
-def test_a_query_reads_a_land_s_graph_and_the_shared_ones_alone() -> None:
+def test_a_query_reads_a_land_s_graph_alone() -> None:
     sparql = client(lambda request: answer([]))
 
     clauses = sparql.from_clauses(RP)
 
-    assert clauses.splitlines() == [f"FROM <{graph}>" for graph in (*SHARED_GRAPHS, RP)]
+    assert clauses.splitlines() == [f"FROM <{RP}>"]  # it holds the ontology, school types and subjects
     assert RP in GRAPHS
     with pytest.raises(MemRefused, match="graph"):
         sparql.from_clauses("https://w3id.org/lehrplan/rp/data")  # a part of the graph, not the graph

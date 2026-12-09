@@ -36,11 +36,11 @@ from app.sources.mem.iris import MAX_IRI
 from app.sources.url_fetch import HostNotResolved, UrlNotAllowed, pinned_transport
 
 USER_AGENT = "curricarta (MEM-Schule import)"
-ONTOLOGY_GRAPH = "https://w3id.org/lehrplan/ontology/1.0.0rc3"
-# the graphs a query reads beside a plan's: the ontology, the school types, the subjects
-SHARED_GRAPHS = (ONTOLOGY_GRAPH, "https://w3id.org/schulart/1.0.0", "https://w3id.org/schulfach/1.0.0")
 # a Land's or the standards' whole graph - its /data and /inferences graphs are parts of it (measured
 # 2026-11-09: Berlin's /data holds 4 of 68 parts); the endpoint names Berlin's and the KMK's graph/…
+# It holds the ontology, the school types and the subjects beside the plans (the FWU's endpoint
+# documentation; the newer endpoint has no graphs of their own for them, and a query reading the Land's
+# graph alone found the same plans and parts on both, 2026-12-09), so a query reads it alone.
 KMK_GRAPH = "https://w3id.org/lehrplan/graph/bista"  # the KMK's educational standards: of no Land
 GRAPHS = (
     "https://w3id.org/lehrplan/by",
@@ -85,10 +85,10 @@ class MemSparql:
         self._transport = transport
 
     def from_clauses(self, graph: str) -> str:
-        """``FROM <…>`` for the shared graphs and ``graph``, one of GRAPHS; MemRefused for any other."""
+        """``FROM <…>`` for ``graph``, one of GRAPHS; MemRefused for any other."""
         if graph not in GRAPHS:
             raise MemRefused("a graph the client does not read")
-        return "\n".join(f"FROM {mem_iri(name)}" for name in (*SHARED_GRAPHS, graph))
+        return f"FROM {mem_iri(graph)}"
 
     async def select(self, query: str) -> list[dict[str, str]]:
         """The rows of a SELECT, each binding's value as its string."""

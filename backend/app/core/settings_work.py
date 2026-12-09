@@ -100,7 +100,7 @@ class SourceSettings(BaseModel):
     # import alone; the client pins its address and refuses one inside the network. Host and path alone
     # (no @, ?, #): the address is written into every plan's attribution, so it carries no credentials
     mem_sparql_url: Annotated[str, Field(pattern=r'^https://[!-"$->A-~]+$', max_length=2000)] = (
-        "https://sparql.mem.edufeed.org/sparql"
+        "https://mem.bmi.fwu.de/sparql"
     )
 
 

@@ -30,7 +30,7 @@ SPARQL = MemSparql(MemEndpoint("https://sparql.example.invalid/sparql"))
     reference_count(SPARQL, RP, PLAN), reference_page(SPARQL, RP, PLAN, 500, 0),
 ])  # fmt: skip
 def test_a_query_reads_the_land_s_graph_and_names_the_plan_in_brackets(query: str) -> None:
-    assert f"FROM <{RP}>" in query and "FROM <https://w3id.org/lehrplan/ontology/1.0.0rc3>" in query
+    assert query.count("FROM <") == 1 and f"FROM <{RP}>" in query
     assert f"<{PLAN}> obo:BFO_0000051+" in query
     assert "FROM <https://w3id.org/lehrplan/rp/data>" not in query
 
