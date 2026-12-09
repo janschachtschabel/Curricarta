@@ -46,7 +46,7 @@ log = logging.getLogger(__name__)
 LEHRPLAN, BILDUNGSSTANDARD = LP + "LP_0000438", LP + "LP_0000571"
 MAX_TITLE = 2000  # as mem_plan.title takes one
 ATTRIBUTION = (
-    "MEM-Schule, SPARQL-Endpunkt {endpoint}; Struktur nach der Lehrplan Ontology 1.0.0rc3 (FWU), "
+    "MEM-Schule, SPARQL-Endpunkt {endpoint}; Struktur nach der Lehrplan Ontology 1.0.0rc7 (FWU), "
     "https://w3id.org/lehrplan/ontology"
 )
 _PLANS = (

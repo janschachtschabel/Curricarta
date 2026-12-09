@@ -69,5 +69,5 @@ python -I werkzeuge/erzeuge_lp_klassen.py .
 - `https://w3id.org/wlo/curriculum/kern#` ist der Namensraum des alten Andock-Entwurfs und erscheint nur in `migration.ttl`.
 - Kern, Vokabulare, Profile, Schemas, Prüfregeln und die Rechercheberichte stehen unter **CC BY 4.0** (© 2026 Jan Schachtschabel; Namensnennung „Curricarta, Jan Schachtschabel“ mit der Adresse des Repositorys), wie `ontologie/cur-kern.ttl` es erklärt (`dct:license`); die Werkzeuge unter `werkzeuge/` und `pruefung/` sind Code unter Apache-2.0. Übersicht je Pfad: [`../NOTICE`](../NOTICE).
 - `profile/schule-lexikon-fwu.ttl` und `werkzeuge/quellen/fwu-landesklassen.csv` sind aus der FWU-Lehrplan-Ontologie abgeleitet und stehen unter **CC BY-SA 4.0**.
-- `werkzeuge/quellen/lp.ttl` ist die FWU-Lehrplan-Ontologie selbst (1.0.0rc3, unverändert), `mem/` hält ihre Shapes, einen Auszug und eine abgeleitete Tabelle; beides **CC BY-SA 4.0**, Herkunft und Urheber in `mem/LIZENZ.md`.
+- `werkzeuge/quellen/lp.ttl` ist die FWU-Lehrplan-Ontologie selbst (1.0.0rc7, unverändert), `mem/` hält ihre Shapes, einen Auszug und eine abgeleitete Tabelle; beides **CC BY-SA 4.0**, Herkunft und Urheber in `mem/LIZENZ.md`.
 - Externe Wortlaute (Bildungspläne, Rahmen) sind nicht enthalten; die Beispiele sind fiktiv.

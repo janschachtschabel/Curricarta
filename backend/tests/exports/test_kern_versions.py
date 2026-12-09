@@ -97,6 +97,8 @@ EXPORT_DIGESTS = {
 # export's fingerprint on its own, app/exports/mem_export.py)
 GATE_DIGESTS = {
     "mem-gate/2": "3c8cade260f891b8467cd60546f036e36645b8c4146b2130f062995906455c69",
+    # the shapes and class chain of the Lehrplan Ontology 1.0.0rc7
+    "mem-gate/3": "89389d294bf279079380a74aa5d24b8201dc0035cbfc66afa783b5437da05239",
 }
 _VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "GATE_VERSION"})
 
