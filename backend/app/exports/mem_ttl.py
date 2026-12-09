@@ -25,7 +25,9 @@ shapes and hands out as Turtle.
   reference by its classes' bases. What MEM said beside - number,
   position, grades, hours, page, description, further parents (both ways, as the main one) - goes back
   out as MEM writes it; the description and the hours as the blank nodes MEM gives them, rebuilt from
-  their text. A changed or new node's code, where it has one, is its number.
+  their text. A changed or new node's code, where it has one, is its number. The document and every row
+  are described by (``LP_0000024``) a Title about them (``IAO_0000136``) of their label's words
+  (``LP_0000344``), a blank node, as the FWU's titles shape asks since 1.0.0rc7.
 - **Rights (E14):** the attribution (``dcterms:bibliographicCitation``) and the rights status of the
   wordings (``dcterms:rights``) at the document; a licence recorded for the MEM data is the MEM plan's
   (``<plan> dcterms:license``), never the wordings' - none is written while none is recorded.
@@ -51,10 +53,12 @@ from app.sources.mem.iris import storable_iri
 from app.sources.mem.queries import LP
 from app.sources.mem.tree import VERWEIS
 
-MEM_EXPORT = "mem-ttl/2"
+MEM_EXPORT = "mem-ttl/3"
 OBO = "http://purl.obolibrary.org/obo/"
 PART_OF, HAS_PART = URIRef(OBO + "BFO_0000050"), URIRef(OBO + "BFO_0000051")
 HOLDS, POINTS_AT = URIRef(LP + "LP_0030071"), URIRef(LP + "LP_0030072")
+DESCRIBED_BY, HAS_VALUE = URIRef(LP + "LP_0000024"), URIRef(LP + "LP_0000344")
+TITLE, IS_ABOUT = URIRef(LP + "LP_0000346"), URIRef(OBO + "IAO_0000136")
 LEHRPLAN, STANDARD = LP + "LP_0000438", LP + "LP_0000571"
 _IMPORTED = "https://w3id.org/wlo/curriculum/vocab#orig_import"
 _REFERENCE = "https://w3id.org/wlo/curriculum/vocab#kind_reference"
@@ -119,8 +123,7 @@ def _document(graph: Graph, row: Row) -> URIRef:
         graph.add((document, URIRef(LP + "LP_0000537"), _value(subject)))
     for school_type in row["mem_school_types"]:
         graph.add((document, URIRef(LP + "LP_0000812"), _value(school_type)))
-    if row["title"]:
-        graph.add((document, RDFS.label, Literal(row["title"], lang="de")))
+    _label(graph, document, row["title"], "de")
     graph.add((document, DCTERMS.source, plan))
     graph.add((document, PROV.wasDerivedFrom, plan))
     if row["mem_attribution"]:
@@ -247,5 +250,14 @@ def _resolved(iris: Iterable[str], by_mem: Mapping[str, URIRef]) -> list[URIRef]
 
 
 def _label(graph: Graph, subject: URIRef, text: str | None, language: str | None) -> None:
-    if text:
-        graph.add((subject, RDFS.label, Literal(text, lang=language) if language else Literal(text)))
+    """The subject's label and, as MEM writes one (the FWU's titles shape, 1.0.0rc7), a Title it is
+    described by, about it and of the same words."""
+    if not text:
+        return
+    words = Literal(text, lang=language) if language else Literal(text)
+    graph.add((subject, RDFS.label, words))
+    title = BNode()
+    graph.add((subject, DESCRIBED_BY, title))
+    graph.add((title, RDF.type, TITLE))
+    graph.add((title, IS_ABOUT, subject))
+    graph.add((title, HAS_VALUE, words))

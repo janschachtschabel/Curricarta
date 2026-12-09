@@ -1,0 +1,97 @@
+@prefix rdf:      <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix sh:       <http://www.w3.org/ns/shacl#> .
+@prefix xsd:      <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs:     <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex:       <http://www.example.org/#> .
+@prefix owl:      <http://www.w3.org/2002/07/owl#> .
+@prefix iao:      <http://purl.obolibrary.org/obo/> .
+
+#
+# Jeder Lehrplan und jedes CE-Element (ausser Verweis und Fragment) wird von mindestens einem Title beschrieben.
+#
+
+@prefix lehrplan: <https://w3id.org/lehrplan/ontology/LP_0000438> .
+@prefix is_about: <http://purl.obolibrary.org/obo/IAO_0000136> .
+@prefix title: <https://w3id.org/lehrplan/ontology/LP_0000346> .
+@prefix element: <https://w3id.org/lehrplan/ontology/LP_0000261> .
+
+ex:LehrplanHatTitelShape
+    a sh:NodeShape ;
+
+    # Alle Instanzen der Klasse Lehrplan validieren
+    sh:targetClass lehrplan: ;
+
+    sh:property [
+        # inverse Relation von is_about: ("is about")
+        # -> "wird beschrieben von"
+        sh:path [
+            sh:inversePath is_about:
+        ] ;
+
+        # Mindestens eine beschreibende Ressource
+        # muss vom Typ Title sein.
+        sh:qualifiedValueShape [
+            sh:class title:
+        ] ;
+        sh:qualifiedMinCount 1 ;
+
+        sh:message
+            "Jeder Lehrplan muss von mindestens einem Title beschrieben werden."@de ;
+    ] .
+
+
+ex:CE-ElementHatTitelShape  ## ausser Verweis und Fragment
+    a sh:NodeShape ;
+
+    # Alle Instanzen der Klasse CE-Element validieren
+    sh:targetClass <https://w3id.org/lehrplan/ontology/LP_0000349> ; # bereich
+    sh:targetClass <https://w3id.org/lehrplan/ontology/LP_0000852> ; # hinweis
+    sh:targetClass <https://w3id.org/lehrplan/ontology/LP_0000263> ; # kompetenzspezifikation
+    sh:targetClass <https://w3id.org/lehrplan/ontology/LP_0030325> ; # leitperspektive
+    sh:targetClass <https://w3id.org/lehrplan/ontology/LP_0000332> ; # lerninhalt
+
+    sh:property [
+        # inverse Relation von is_about: ("is about")
+        # -> "wird beschrieben von"
+        sh:path [
+            sh:inversePath is_about:
+        ] ;
+
+        # Mindestens eine beschreibende Ressource
+        # muss vom Typ Title sein.
+        sh:qualifiedValueShape [
+            sh:class title:
+        ] ;
+        sh:qualifiedMinCount 1 ;
+
+        sh:message
+            "Jedes CE-Element (ausser Verweis und Fragment) muss von mindestens einem Titel beschrieben werden."@de ;
+    ] .
+
+
+ex:TitelRequiresLabelShape
+
+    sh:targetClass title: ;    
+
+    # The thing the title is about must have
+    # an rdfs:label equal to its has_value
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The item that the title is about must have an rdfs:label equal to the title's has_value."@en ;
+
+        sh:select """
+            PREFIX rdfs:      <http://www.w3.org/2000/01/rdf-schema#>
+            PREFIX is_about:  <http://purl.obolibrary.org/obo/IAO_0000136>
+            PREFIX has_value: <https://w3id.org/lehrplan/ontology/LP_0000344>
+
+            SELECT $this ?item
+            WHERE {
+                $this is_about: ?item .
+
+                FILTER NOT EXISTS {
+                    $this has_value: ?value .
+                    ?item rdfs:label ?value .
+                }
+            }
+        """ ;
+    ] .

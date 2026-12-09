@@ -22,7 +22,8 @@ NO_CLASS = "DocumentClass"
 # pyshacl's focus list - nested shapes and blank nodes are checked, a blank node's result goes to its
 # holder (audit 2026-11-14) -, so an export or refusal kept under 1 is checked anew. 3: the shapes and the
 # class chain of the Lehrplan Ontology 1.0.0rc7 (a Kompetenzspezifikation needs its whole as a Bereich does,
-# a textual entity its text; Bista standards are Kompetenzspezifikationen)
+# a textual entity its text, a plan and an element a title of their label's words, no label is "null";
+# Bista standards are Kompetenzspezifikationen)
 GATE_VERSION = "mem-gate/3"
 
 

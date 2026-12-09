@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from rdflib import RDF, RDFS, URIRef
+from rdflib import RDF, RDFS, Literal, URIRef
 
 from app.domain.l1 import AnchorDraft, NodeDraft
 from app.exports.mem_gate import Violation, violations
@@ -140,6 +140,20 @@ def test_a_plan_without_its_land_breaks_the_lehrplan_shape_at_the_document() -> 
 
     assert [(each.focus, each.row_kind, each.shape) for each in found] == [
         (DOC, "document", "LPBundeslandShape")
+    ]
+
+
+def test_a_label_null_breaks_the_no_null_shape_at_its_row() -> None:
+    rows = imported()
+    export = mem_graph(rows, model())
+    node = rows.nodes[1]
+    # the shape matches an untagged "null" alone, as the FWU publishes it; the export tags its labels
+    export.graph.add((URIRef(node["mem_iri"]), RDFS.label, Literal("null")))
+
+    found = violations(validate_graph(ONTOLOGY, export.graph, shapes="mem"), export)
+
+    assert [(each.row_kind, each.row_id, each.shape) for each in found] == [
+        ("node", node["id"], "NoNullLabelShape")
     ]
 
 
