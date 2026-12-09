@@ -27,7 +27,8 @@ Lehrplan Ontology of FWU
   ontology/werkzeuge/quellen/lp.ttl (unchanged), ontology/werkzeuge/quellen/fwu-landesklassen.csv,
   ontology/mem/ (shapes renamed, an extract and a derived table), ontology/profile/schule-lexikon-fwu.ttl
   (derived)
-  "Lehrplan Ontology. Version 1.0.0rc3, https://w3id.org/lehrplan/ontology"
+  "Lehrplan Ontology. Version 1.0.0rc7, https://w3id.org/lehrplan/ontology" (fwu-landesklassen.csv,
+  ontology/mem/grundtypen.json and schule-lexikon-fwu.ttl derived from version 1.0.0rc3)
   https://github.com/FWU-DE/lehrplan-ontologie
   Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), as the ontology declares.
   https://creativecommons.org/licenses/by-sa/4.0/

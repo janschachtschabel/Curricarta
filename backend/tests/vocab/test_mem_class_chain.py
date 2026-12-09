@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from erzeuge_lp_klassen import HEADER, base_types, build
-from rdflib import RDFS, Graph, URIRef
+from rdflib import OWL, RDF, RDFS, Graph, URIRef
 
 ONTOLOGY = Path(__file__).resolve().parents[3] / "ontology"
 LP = "https://w3id.org/lehrplan/ontology/"
@@ -75,11 +75,16 @@ def test_a_base_type_the_table_derives_from_the_chain_the_chain_holds_but_three_
     # the table and lp.ttl agree, but for three Bista classes the table derives by a chain lp.ttl does not
     # give them (the KMK's are typed by a table of their own, plan M2 E13)
     chain = build(source())
+    classes = {str(each) for each in source().subjects(RDF.type, OWL.Class)}
 
     disagreeing = {
         row["iri"].removeprefix(LP) for row in rows()
         if row["basistyp"].startswith("CE-") and row["herleitung"] == "Oberklassenkette"
+        and row["iri"] in classes
         and not set(row["basistyp_iri"].split(" + ")) <= above(chain, row["iri"]) | {row["iri"]}
     }  # fmt: skip
+    # the table is derived from 1.0.0rc3: six Thuringian classes 1.0.0rc7 no longer has
+    gone = {row["iri"].removeprefix(LP) for row in rows() if row["iri"] not in classes}
 
     assert disagreeing == {"LP_0030264", "LP_0000268", "LP_0030265"}
+    assert gone == {"LP_0030032", "LP_0030286", "LP_0030291", "LP_0030293", "LP_0030294", "LP_0030296"}

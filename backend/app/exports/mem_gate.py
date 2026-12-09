@@ -20,8 +20,10 @@ NO_CLASS = "DocumentClass"
 # so that an export or a refusal kept under another gate is made and checked anew (app/exports/mem_export.py,
 # fingerprint; the pinned pyshacl's version is part of it on its own). 2: the child validates without
 # pyshacl's focus list - nested shapes and blank nodes are checked, a blank node's result goes to its
-# holder (audit 2026-11-14) -, so an export or refusal kept under 1 is checked anew
-GATE_VERSION = "mem-gate/2"
+# holder (audit 2026-11-14) -, so an export or refusal kept under 1 is checked anew. 3: the shapes and the
+# class chain of the Lehrplan Ontology 1.0.0rc7 (a Kompetenzspezifikation needs its whole as a Bereich does,
+# a textual entity its text; Bista standards are Kompetenzspezifikationen)
+GATE_VERSION = "mem-gate/3"
 
 
 @dataclass(frozen=True)

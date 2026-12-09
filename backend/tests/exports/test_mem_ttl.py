@@ -471,12 +471,13 @@ def a_standard(name: str, node: UUID, **columns: Any) -> dict[str, Any]:
     return a_statement(name, node, **(standard | columns))
 
 
-def test_an_unchanged_kmk_standard_keeps_its_classes_and_the_competence_specification_beside() -> None:
+def test_an_unchanged_kmk_standard_keeps_its_classes_alone() -> None:
     area = a_node("a")
 
     export = exported([area], [a_standard("s", area["id"])])
 
-    assert types(export, PLAN + "/s") == {*KMK_STANDARD, LP + "LP_0000263"}
+    # Standard (Bistas) is a competence specification by the ontology since 1.0.0rc7: none is added beside
+    assert types(export, PLAN + "/s") == set(KMK_STANDARD)
 
 
 def test_an_edited_kmk_standard_is_a_competence_specification_keeping_the_standard() -> None:

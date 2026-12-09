@@ -1,7 +1,7 @@
 """Generate the FWU Lehrplan-Ontologie's class chain and its state classes' base types (plan M2, E8/E9).
 
 Input:
-- werkzeuge/quellen/lp.ttl: the FWU Lehrplan-Ontologie (MEM-Schule) as published, version 1.0.0rc3,
+- werkzeuge/quellen/lp.ttl: the FWU Lehrplan-Ontologie (MEM-Schule) as published, version 1.0.0rc7,
   CC BY-SA 4.0 (https://github.com/FWU-DE/lehrplan-ontologie);
 - werkzeuge/quellen/fwu-landesklassen.csv: one row per state class, with its base type (column
   basistyp_iri), derived from its superclass chain or from its "hat Funktion" value.
@@ -31,7 +31,7 @@ from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 
 HEADER = (
     "# Generiert von werkzeuge/erzeuge_lp_klassen.py aus werkzeuge/quellen/lp.ttl - nicht von Hand ändern.\n"
-    "# Lehrplan Ontology, Version 1.0.0rc3, https://w3id.org/lehrplan/ontology (FWU), CC BY-SA 4.0:\n"
+    "# Lehrplan Ontology, Version 1.0.0rc7, https://w3id.org/lehrplan/ontology (FWU), CC BY-SA 4.0:\n"
     "# auf Klassen, Oberklassen und Labels gekürzt, nichts hinzugefügt (mem/LIZENZ.md).\n"
 )
 NOTE = (

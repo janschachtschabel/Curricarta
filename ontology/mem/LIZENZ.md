@@ -1,9 +1,9 @@
 # MEM-Schule: Herkunft und Lizenz
 
-Quelle: **Lehrplan Ontology. Version 1.0.0rc3, https://w3id.org/lehrplan/ontology** (so die
+Quelle: **Lehrplan Ontology. Version 1.0.0rc7, https://w3id.org/lehrplan/ontology** (so die
 Zitierangabe der Ontologie, `dcterms:bibliographicCitation`). Repository:
 <https://github.com/FWU-DE/lehrplan-ontologie>. Urheber laut `dcterms:creator`: Almut Steinlein, Cindy
-Bloes, Johann Bergh, Laura Junghanns sowie <https://orcid.org/0000-0001-6378-2618> und
+Bloes, Johann Bergh, Laura Junghanns, Winfried Prokert sowie <https://orcid.org/0000-0001-6378-2618> und
 <https://orcid.org/0000-0001-7192-7143>. Lizenz laut `dcterms:license` der Ontologie: **CC BY-SA 4.0**
 (<https://creativecommons.org/licenses/by-sa/4.0/>).
 
@@ -16,7 +16,8 @@ Bloes, Johann Bergh, Laura Junghanns sowie <https://orcid.org/0000-0001-6378-261
   hinzugefügt. Er wird von `werkzeuge/erzeuge_lp_klassen.py` aus `werkzeuge/quellen/lp.ttl` (der
   veröffentlichten Ontologie, unverändert) erzeugt. Nie von Hand ändern.
 - `grundtypen.json` ist keine Aussage der Ontologie. Es nennt die Grundtypen der curricularen
-  Landesklassen aus `werkzeuge/quellen/fwu-landesklassen.csv`, als Hilfe zur Typisierung beim Import.
+  Landesklassen aus `werkzeuge/quellen/fwu-landesklassen.csv` (abgeleitet aus Version 1.0.0rc3), als
+  Hilfe zur Typisierung beim Import.
   Für Klassen, deren Grundtyp aus ihrem Funktionswert folgt, folgt er nicht aus `lp.ttl`;
   `reasoned.ttl` folgert nur die Verweise. Er steht deshalb nicht als `rdfs:subClassOf` im
   FWU-Namensraum.
