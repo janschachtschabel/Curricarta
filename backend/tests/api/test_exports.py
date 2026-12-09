@@ -41,7 +41,9 @@ def an_import(url: str, owner: UUID, *, frozen: bool = True, reference: bool = F
             "title": "Lehrplan Deutsch", "mem_iri": PLAN, "mem_land_iri": LP + "LP_3000014",
             "mem_class_iri": LP + "LP_0000438", "mem_attribution": "MEM-Schule",
         } | columns)  # fmt: skip
+        # titled, as the import titles every part (the MEM shapes ask a title of an area, 1.0.0rc7)
         node = add_node(connection, document, iri=DOC + "/1", origin_iri=CV + "orig_import",
+                        original_title="Bereich 1", title_language="de",
                         mem_iri=PLAN + "/teil-1", mem_classes=[LP + "LP_0030050"])  # fmt: skip
         add_statement(connection, document, node, iri=DOC + "/1/s-1", origin_iri=CV + "orig_import",
                       mem_iri=PLAN + "/teil-2", mem_classes=[LP + "LP_0000263"])  # fmt: skip
