@@ -1,0 +1,166 @@
+"""The concepts documents speak of (plan M3b B1; migration concept): proposed in a document, one row a label
+there however many propose it (``propose``), followed to what the editors merged them into (``canonical``)
+and found by what names them (``by_label``). Reviewed - confirmed, rejected, merged - in
+app/db/concept_review.py.
+
+A document's proposals are its own: no read here names another document's to it.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Final, Literal
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import class_row
+
+from app.db.anchors import CV, new_entity
+from app.domain.concepts import label_key
+from app.domain.text import storable
+
+ConceptClass = Literal["content", "competency", "area"]
+LABEL_LIMIT: Final = 500  # signs of a label and bytes of its key, as the migration's checks have them
+KEY_LIMIT: Final = 2000
+
+_COMPETENCY = """
+SELECT id FROM concept WHERE home_document_id = %(document)s AND concept_class = 'competency'
+    AND operator_iri = %(operator)s AND content_concept_id = %(content)s
+"""
+_LABELLED = """
+SELECT id FROM concept WHERE home_document_id = %(document)s AND concept_class = %(class)s
+    AND language = %(language)s AND label_key = %(key)s AND qualifier = ''
+"""
+_PROPOSE = """
+INSERT INTO concept (id, home_document_id, concept_class, pref_label, language, label_key, granularity_scheme,
+    granularity_iri, operator_iri, content_concept_id, origin_scheme, origin_iri, rule_id, method_scheme,
+    method_iri, review_status_scheme, review_status_iri, confidence, run_id)
+VALUES (%(id)s, %(document)s, %(class)s, %(label)s, %(language)s, %(key)s,
+    CASE WHEN %(granularity)s::text IS NOT NULL THEN %(granularities)s END, %(granularity)s, %(operator)s,
+    %(content)s, %(origins)s, %(origin)s, %(rule)s, %(methods)s, %(method)s, %(statuses)s, %(proposed)s,
+    %(confidence)s, %(run)s)
+ON CONFLICT DO NOTHING
+"""
+_CANONICAL = """
+WITH RECURSIVE up (id, reached) AS (
+    SELECT id, id FROM concept WHERE id = ANY(%s)
+    UNION ALL
+    SELECT up.id, c.merged_into_id FROM up JOIN concept c ON c.id = up.reached
+    WHERE c.merged_into_id IS NOT NULL
+)
+SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
+"""
+_BY_LABEL = """
+WITH named (key, id) AS (
+    SELECT label_key, id FROM concept WHERE label_key = ANY(%(keys)s) AND language = %(language)s
+    UNION
+    SELECT label_key, concept_id FROM concept_label
+    WHERE label_key = ANY(%(keys)s) AND language = %(language)s AND role IN ('alt', 'hidden')
+)
+SELECT named.key AS found_by, c.id, c.concept_class, c.pref_label AS label, c.language, c.qualifier,
+    c.granularity_iri AS granularity, c.operator_iri, c.content_concept_id, c.origin_iri AS origin,
+    c.method_iri AS method, c.review_status_iri AS review_status, c.confidence, c.home_document_id,
+    c.merged_into_id, c.iri, c.revision
+FROM named JOIN concept c ON c.id = named.id
+WHERE c.home_document_id IS NULL OR c.home_document_id = %(document)s
+ORDER BY c.id
+"""
+
+
+@dataclass(frozen=True)
+class NewConcept:
+    """A concept as it is proposed: the values of lists by their IRIs. A competency has its operator and
+    its content, a content its granularity where it is known; ``rule_id`` names the rule where the origin is
+    one."""
+
+    concept_class: ConceptClass
+    label: str
+    origin: str
+    method: str
+    language: str = "de"
+    granularity: str | None = None
+    operator_iri: str | None = None
+    content_concept_id: UUID | None = None
+    rule_id: str | None = None
+    confidence: Decimal | None = None
+    run_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class ConceptRow:
+    """A concept as it stands, and the key it was found by; confirmed where it has no home document."""
+
+    found_by: str
+    id: UUID
+    concept_class: ConceptClass
+    label: str
+    language: str
+    qualifier: str
+    granularity: str | None
+    operator_iri: str | None
+    content_concept_id: UUID | None
+    origin: str
+    method: str
+    review_status: str
+    confidence: Decimal | None
+    home_document_id: UUID | None
+    merged_into_id: UUID | None
+    iri: str | None
+    revision: int
+
+
+async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept) -> UUID:
+    """The document's proposal of this concept, made where it has none: of a competency's operator and
+    content, else of the class, the language and the label's key, without a qualifier. One the editors
+    rejected or merged is returned too: the caller asks its status and follows ``canonical``. ValueError
+    where the label is none the table keeps - of signs alone, over ``LABEL_LIMIT``, with a NUL."""
+    label = concept.label
+    storable(label)
+    key = label_key(label)
+    if len(label) > LABEL_LIMIT or len(key.encode()) > KEY_LIMIT:
+        raise ValueError(f"a concept's label has at most {LABEL_LIMIT} signs, not {len(label)}")
+    values = {
+        "document": document_id, "class": concept.concept_class, "label": label, "language": concept.language,
+        "key": key, "granularity": concept.granularity, "granularities": CV + "ContentGranularities",
+        "operator": concept.operator_iri, "content": concept.content_concept_id, "origins": CV + "Origins",
+        "origin": concept.origin, "rule": concept.rule_id, "methods": CV + "Methods",
+        "method": concept.method, "statuses": CV + "ReviewStatuses", "proposed": CV + "rev_proposed",
+        "confidence": concept.confidence, "run": concept.run_id,
+    }  # fmt: skip
+    standing = _COMPETENCY if concept.concept_class == "competency" else _LABELLED
+    async with connection.transaction():
+        while True:
+            cursor = await connection.execute(standing, values)
+            if (found := await cursor.fetchone()) is not None:
+                return UUID(str(found[0]))
+            made = await new_entity(connection, "concept")
+            cursor = await connection.execute(_PROPOSE, values | {"id": made})
+            if cursor.rowcount:
+                return made
+            # another session proposed it meanwhile, and the insert waited for its commit: its row is read
+            # next. Where that one was confirmed by then the document has none again, and the next turn
+            # makes it
+            await connection.execute("DELETE FROM entity WHERE id = %s", (made,))
+
+
+async def canonical(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> dict[UUID, UUID]:
+    """What each concept of ``ids`` was merged into at last, itself where it was not; an id of no concept is
+    left out."""
+    cursor = await connection.execute(_CANONICAL, (list(ids),))
+    return dict(await cursor.fetchall())
+
+
+async def by_label(
+    connection: psycopg.AsyncConnection, document_id: UUID, keys: Collection[str], language: str = "de"
+) -> dict[str, list[ConceptRow]]:
+    """The concepts each key of ``keys`` (app/domain/concepts.py, ``label_key``) names in ``language``, none
+    where it names none: the confirmed ones and the document's own proposals, by their label or another that
+    names them alone - never by an ambiguous one, a context's or a counter term. As they stand, the rejected
+    and the merged ones among them: a proposal merged into the confirmed concept of its label is found beside
+    it, and ``canonical`` tells the two are one."""
+    named: dict[str, list[ConceptRow]] = {key: [] for key in keys}
+    async with connection.cursor(row_factory=class_row(ConceptRow)) as rows:
+        await rows.execute(_BY_LABEL, {"keys": list(named), "language": language, "document": document_id})
+        for row in await rows.fetchall():
+            named[row.found_by].append(row)
+    return named
