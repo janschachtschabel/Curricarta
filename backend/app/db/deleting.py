@@ -14,6 +14,8 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.concepts import lock_concepts
+
 # The two-key form of an advisory lock: its keys are apart from the one-key locks (the sweep's, the
 # migration's). The second key is the hash of the file's storage key - two files sharing it only wait
 FILE_LOCK = 0x736F_7572
@@ -87,6 +89,7 @@ async def drop_document(connection: psycopg.AsyncConnection, document_id: UUID) 
     ledger's bookings stay."""
     cursor = await connection.execute(_RUNS, (document_id,))
     places = [row[0] for row in await cursor.fetchall()] + [f"exports/{document_id}/"]
+    await lock_concepts(connection)  # its proposals go too: a review of them goes first, or after
     cursor = await connection.execute("DELETE FROM document WHERE id = %s", (document_id,))
     if cursor.rowcount == 0:
         return None

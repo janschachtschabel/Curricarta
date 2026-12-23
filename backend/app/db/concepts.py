@@ -9,7 +9,7 @@ A document's proposals are its own: no read here names another document's to it.
 from collections.abc import Collection
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 import psycopg
@@ -23,9 +23,11 @@ ConceptClass = Literal["content", "competency", "area"]
 LABEL_LIMIT: Final = 500  # signs of a label and bytes of its key, as the migration's checks have them
 KEY_LIMIT: Final = 2000
 
-_COMPETENCY = """
-SELECT id FROM concept WHERE home_document_id = %(document)s AND concept_class = 'competency'
-    AND operator_iri = %(operator)s AND content_concept_id = %(content)s
+# The document's competencies of an operator, those first the editors decided on: rejected, then merged
+_COMPETENCIES = """
+SELECT id, content_concept_id FROM concept
+WHERE home_document_id = %(document)s AND concept_class = 'competency' AND operator_iri = %(operator)s
+ORDER BY review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected', merged_into_id IS NULL, id
 """
 _LABELLED = """
 SELECT id FROM concept WHERE home_document_id = %(document)s AND concept_class = %(class)s
@@ -39,7 +41,6 @@ VALUES (%(id)s, %(document)s, %(class)s, %(label)s, %(language)s, %(key)s,
     CASE WHEN %(granularity)s::text IS NOT NULL THEN %(granularities)s END, %(granularity)s, %(operator)s,
     %(content)s, %(origins)s, %(origin)s, %(rule)s, %(methods)s, %(method)s, %(statuses)s, %(proposed)s,
     %(confidence)s, %(run)s)
-ON CONFLICT DO NOTHING
 """
 _CANONICAL = """
 WITH RECURSIVE up (id, reached) AS (
@@ -109,11 +110,20 @@ class ConceptRow:
     revision: int
 
 
+async def lock_concepts(connection: psycopg.AsyncConnection) -> None:
+    """Wait for, then hold until the transaction ends, the lock all writes to concepts share (migration
+    concept) - taken before any row of theirs is written, and after the tree's lock where both are held
+    (app/db/nodes.py, lock_tree); within a transaction alone."""
+    await connection.execute("SELECT lock_concepts()")
+
+
 async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept) -> UUID:
     """The document's proposal of this concept, made where it has none: of a competency's operator and
-    content, else of the class, the language and the label's key, without a qualifier. One the editors
-    rejected or merged is returned too: the caller asks its status and follows ``canonical``. ValueError
-    where the label is none the table keeps - of signs alone, over ``LABEL_LIMIT``, with a NUL."""
+    what its content was merged into at last, else of the class, the language and the label's key, without a
+    qualifier. One the editors rejected or merged is returned too: the caller asks its status and follows
+    ``canonical``. Where merging made several competencies one, a rejected one goes first, then a merged one,
+    then the oldest. Holds ``lock_concepts``: of two sessions proposing the same the second finds the first's.
+    ValueError where the label is none the table keeps - of signs alone, over ``LABEL_LIMIT``, with a NUL."""
     label = concept.label
     storable(label)
     key = label_key(label)
@@ -127,20 +137,28 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
         "method": concept.method, "statuses": CV + "ReviewStatuses", "proposed": CV + "rev_proposed",
         "confidence": concept.confidence, "run": concept.run_id,
     }  # fmt: skip
-    standing = _COMPETENCY if concept.concept_class == "competency" else _LABELLED
     async with connection.transaction():
-        while True:
-            cursor = await connection.execute(standing, values)
-            if (found := await cursor.fetchone()) is not None:
-                return UUID(str(found[0]))
-            made = await new_entity(connection, "concept")
-            cursor = await connection.execute(_PROPOSE, values | {"id": made})
-            if cursor.rowcount:
-                return made
-            # another session proposed it meanwhile, and the insert waited for its commit: its row is read
-            # next. Where that one was confirmed by then the document has none again, and the next turn
-            # makes it
-            await connection.execute("DELETE FROM entity WHERE id = %s", (made,))
+        await lock_concepts(connection)
+        if concept.content_concept_id is not None:
+            standing = await _competency(connection, values, concept.content_concept_id)
+        else:
+            cursor = await connection.execute(_LABELLED, values)
+            standing = found[0] if (found := await cursor.fetchone()) is not None else None
+        if standing is not None:
+            return standing
+        made = await new_entity(connection, "concept")
+        await connection.execute(_PROPOSE, values | {"id": made})
+        return made
+
+
+async def _competency(
+    connection: psycopg.AsyncConnection, values: dict[str, Any], content: UUID
+) -> UUID | None:
+    """The document's competency of the operator and of ``content``, or of one that is the same by now."""
+    cursor = await connection.execute(_COMPETENCIES, values)
+    rows: list[tuple[UUID, UUID]] = await cursor.fetchall()
+    ends = await canonical(connection, {content, *(of for _, of in rows)})
+    return next((row for row, of in rows if ends[of] == ends.get(content)), None)
 
 
 async def canonical(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> dict[UUID, UUID]:

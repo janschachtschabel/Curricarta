@@ -20,7 +20,8 @@ from app.db.deleting import drop_document
 from app.db.sources import StoredFile, record_upload
 from app.emptying import sweep_prefixes
 from app.retention import Swept, sweep
-from tests.db.l1 import add_conversion, add_document, add_run
+from tests.db.concept_rows import CONCEPT_VOCABULARY, add_concept
+from tests.db.l1 import add_conversion, add_document, add_run, seed_vocabulary
 from tests.db.retention_rows import add_job, garbage
 from tests.support import waiting_on_a_lock
 from tests.test_retention import POLICY, connection, files, keep_answers, kept, made, objects_root, setup
@@ -279,6 +280,34 @@ async def test_a_document_already_gone_is_none_to_take_away(
     async with connection.transaction():
         assert await drop_document(connection, uuid.uuid4()) is None
     assert garbage(setup) == []
+
+
+async def test_a_document_is_taken_away_after_the_review_of_its_concepts(
+    database_url: str, setup: psycopg.Connection, connection: psycopg.AsyncConnection, made: dict[str, Any]
+) -> None:
+    # the review holds the concepts' lock and one row, and goes on to another: a deletion that had that one
+    # locked already would wait for the first, and the two for each other
+    seed_vocabulary(setup, CONCEPT_VOCABULARY)
+    first, second = (add_concept(setup, made["document"], name) for name in ("Strom", "Spannung"))
+    change = "UPDATE concept SET revision = revision + 1 WHERE id = %s"
+
+    async def deleting() -> list[str] | None:
+        async with connection.transaction():
+            return await drop_document(connection, made["document"])
+
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as review,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as look,
+    ):
+        async with review.transaction():
+            await review.execute("SELECT lock_concepts()")
+            await review.execute(change, (second,))
+            taking = asyncio.create_task(deleting())
+            await waiting_on_a_lock(look, connection.info.backend_pid)
+            await review.execute(change, (first,))
+        assert await taking is not None
+
+    assert setup.execute("SELECT count(*) FROM concept").fetchone() == (0,)
 
 
 async def test_a_file_store_whose_folder_is_not_there_forgets_no_note(

@@ -6,8 +6,9 @@
 -- merges are taken back together. No row of these is a row of the document: a frozen document's concepts
 -- change, so no trigger keeps them (0022).
 -- Here: what a concept must have, one concept a label - of a document's among the proposals, of all among the
--- confirmed -, no ring, and that nothing points into a document from outside it, which would keep the document
--- from being deleted.
+-- confirmed -, no ring, an IRI that stays, and that no concept is made of, or merged into, another document's
+-- proposal, which would keep that document from being deleted; nor does one document's proposal lie under
+-- another's. A confirmed concept may lie under a proposal, or above one: that goes with the proposal.
 CREATE TABLE concept (
     id uuid PRIMARY KEY,
     kind text NOT NULL DEFAULT 'concept' CHECK (kind = 'concept'),
@@ -57,6 +58,9 @@ CREATE TABLE concept (
     ),
     CONSTRAINT concept_granularity_named CHECK ((granularity_scheme IS NULL) = (granularity_iri IS NULL)),
     CONSTRAINT concept_granularity_of_content CHECK (granularity_iri IS NULL OR concept_class = 'content'),
+    -- a qualifier nobody sees would make two concepts of one label
+    CONSTRAINT concept_qualifier_trimmed
+        CHECK (qualifier = btrim(qualifier) AND (qualifier = '' OR has_text(qualifier))),
     CONSTRAINT concept_no_self_merge CHECK (merged_into_id <> id),
     CONSTRAINT concept_merge_id_of_a_merge CHECK (merge_id IS NULL OR merged_into_id IS NOT NULL),
     CONSTRAINT concept_rule_named
@@ -148,9 +152,39 @@ CREATE TRIGGER concept_fits
     BEFORE INSERT OR UPDATE OF concept_class, operator_iri, content_concept_id, merged_into_id, home_document_id
     ON concept FOR EACH ROW EXECUTE FUNCTION concept_fits();
 
+-- An IRI once given stays, and names the same concept: so a confirmed concept is never a
+-- proposal again
+CREATE FUNCTION concept_iri_stays() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'concept % keeps its IRI', OLD.id
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'concept_iri_stays';
+END
+$$;
+CREATE TRIGGER concept_iri_stays BEFORE UPDATE OF iri ON concept
+    FOR EACH ROW WHEN (OLD.iri IS NOT NULL AND NEW.iri IS DISTINCT FROM OLD.iri)
+    EXECUTE FUNCTION concept_iri_stays();
+
+-- One document's proposal lies under none of another's: its readers would see the other's label. A confirmed
+-- concept may lie on either side, as either of the two may be confirmed first
+CREATE FUNCTION concept_broader_fits() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT FROM concept c JOIN concept b ON b.home_document_id <> c.home_document_id
+        WHERE c.id = NEW.concept_id AND b.id = NEW.broader_id
+    ) THEN
+        RAISE EXCEPTION 'concept % and concept % are proposals of two documents', NEW.concept_id, NEW.broader_id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'concept_broader_fits';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER concept_broader_fits BEFORE INSERT OR UPDATE ON concept_broader
+    FOR EACH ROW EXECUTE FUNCTION concept_broader_fits();
+
 -- The lock the writes that could close a ring between them share, held until their transaction ends: the
--- triggers below take it, and so does first whoever writes confirmed concepts or what is broader - taken here,
--- after a row's own lock, two of them could wait for each other the other way round (as lock_node_tree, 0014)
+-- triggers below take it, and so does first whoever writes concepts or deletes a document with its proposals
+-- (app/db/concepts.py, lock_concepts) - taken here, after a row's own lock, two of them could wait for each
+-- other the other way round (as lock_node_tree, 0014). A tree's lock comes before it
 CREATE FUNCTION lock_concepts() RETURNS void LANGUAGE sql AS $$
     SELECT pg_advisory_xact_lock(hashtextextended('concepts', 0))
 $$;
