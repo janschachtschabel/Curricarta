@@ -1,0 +1,303 @@
+"""Concepts proposed, followed to what they merged into and found by their labels (app/db/concepts.py; plan
+M3b B1): one row a label and document however many propose it, and no other document's proposals."""
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from decimal import Decimal
+
+import psycopg
+import pytest
+from psycopg import errors
+
+from app.db.concepts import NewConcept, by_label, canonical, propose
+from app.db.migrate import migrate
+from app.domain.concepts import label_key
+from tests.db.concept_rows import OP, add_competency, add_concept, confirm, merge, seed_concept_vocabulary
+from tests.db.l1 import CV, add_conversion, add_document, add_run
+from tests.db.test_nodes import waiting_for_a_lock
+
+pytestmark = [pytest.mark.pg, pytest.mark.anyio]
+
+CURRENT = NewConcept(
+    concept_class="content",
+    label="Die Stromstärke",
+    granularity=CV + "gran_concept",
+    origin=CV + "orig_model",
+    method=CV + "meth_llmChoice",
+    confidence=Decimal("0.5"),
+)
+
+
+@pytest.fixture
+def sync(database_url: str) -> psycopg.Connection:
+    migrate(database_url)
+    opened = psycopg.connect(database_url, autocommit=True)
+    seed_concept_vocabulary(opened)
+    return opened
+
+
+@pytest.fixture
+async def connection(sync: psycopg.Connection, database_url: str) -> AsyncIterator[psycopg.AsyncConnection]:
+    with sync:
+        async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as opened:
+            yield opened
+
+
+@pytest.fixture
+def document(sync: psycopg.Connection) -> uuid.UUID:
+    return add_document(sync, add_conversion(sync))
+
+
+@pytest.fixture
+def other(sync: psycopg.Connection) -> uuid.UUID:
+    return add_document(sync, add_conversion(sync, b"\x02" * 32))
+
+
+def label(sync: psycopg.Connection, concept: uuid.UUID, text: str, role: str, language: str = "de") -> None:
+    sync.execute(
+        "INSERT INTO concept_label (concept_id, label, language, label_key, role)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        (concept, text, language, label_key(text), role),
+    )
+
+
+async def test_a_proposal_says_what_was_proposed(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    run = add_run(sync, document)
+
+    made = await propose(connection, document, replace(CURRENT, run_id=run))
+
+    (row,) = (await by_label(connection, document, ["stromstärke"]))["stromstärke"]
+    assert (row.id, row.concept_class, row.label, row.language) == (made, "content", "Die Stromstärke", "de")
+    assert (row.granularity, row.origin, row.method) == (CURRENT.granularity, CURRENT.origin, CURRENT.method)
+    assert (row.review_status, row.confidence, row.revision) == (CV + "rev_proposed", Decimal("0.5"), 1)
+    assert (row.home_document_id, row.iri, row.merged_into_id) == (document, None, None)
+    assert sync.execute("SELECT run_id FROM concept").fetchone() == (run,)
+
+
+async def test_a_label_proposed_again_is_the_document_s_row(
+    connection: psycopg.AsyncConnection, document: uuid.UUID, other: uuid.UUID
+) -> None:
+    made = await propose(connection, document, CURRENT)
+
+    assert await propose(connection, document, replace(CURRENT, label="STROMSTÄRKE")) == made
+    assert await propose(connection, other, CURRENT) != made
+    assert await propose(connection, document, replace(CURRENT, language="en")) != made
+    area = replace(CURRENT, concept_class="area", granularity=None)
+    assert await propose(connection, document, area) != made
+
+
+async def test_a_competency_is_proposed_by_its_parts(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    content = await propose(connection, document, CURRENT)
+    competency = NewConcept(
+        concept_class="competency",
+        label="Stromstärke anwenden",
+        operator_iri=OP + "anwenden",
+        content_concept_id=content,
+        origin=CV + "orig_rule",
+        rule_id="n1.competency",
+        method=CV + "meth_pattern",
+    )
+
+    made = await propose(connection, document, competency)
+
+    # its content renamed by an editor, the competency is the same
+    assert await propose(connection, document, replace(competency, label="Strom anwenden")) == made
+    assert await propose(connection, document, replace(competency, operator_iri=OP + "beschreiben")) != made
+    # nor does its label stand in the way of a content of that name
+    assert await propose(connection, document, replace(CURRENT, label="Stromstärke anwenden")) != made
+    assert sync.execute("SELECT count(*) FROM entity WHERE kind = 'concept'").fetchone() == (4,)
+
+
+async def test_a_rejected_proposal_is_not_made_again(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    made = await propose(connection, document, CURRENT)
+    sync.execute("UPDATE concept SET review_status_iri = %s", (CV + "rev_rejected",))
+
+    assert await propose(connection, document, CURRENT) == made
+
+    (row,) = (await by_label(connection, document, ["stromstärke"]))["stromstärke"]
+    assert row.review_status == CV + "rev_rejected"
+
+
+# the last: 500 signs whose key, each folded to two letters, is too long for an index
+@pytest.mark.parametrize("unkeepable", ["\u2013", "Strom\x00", "Strom\ud800", "x" * 501, "\u1f80" * 500])
+async def test_a_label_the_table_does_not_keep_is_a_value_error(
+    connection: psycopg.AsyncConnection, document: uuid.UUID, unkeepable: str
+) -> None:
+    with pytest.raises(ValueError, match=r"label|text"):
+        await propose(connection, document, replace(CURRENT, label=unkeepable))
+
+
+async def test_two_replicas_proposing_one_label_keep_one_row(
+    database_url: str, sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as second,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
+        async with connection.transaction():
+            made = await propose(connection, document, CURRENT)
+            waiting = asyncio.create_task(propose(second, document, CURRENT))
+            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+        assert await waiting == made
+
+    assert sync.execute("SELECT count(*) FROM concept").fetchone() == (1,)
+    # the entity the second had made goes again: nothing else would ever take it away
+    assert sync.execute("SELECT count(*) FROM entity WHERE kind = 'concept'").fetchone() == (1,)
+
+
+async def test_a_proposal_whose_rival_came_to_nothing_is_made(
+    database_url: str, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as second,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
+        async with connection.transaction(force_rollback=True):
+            gone = await propose(connection, document, CURRENT)
+            waiting = asyncio.create_task(propose(second, document, CURRENT))
+            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+        made = await waiting
+
+    assert made != gone
+    assert await canonical(connection, [made]) == {made: made}
+
+
+async def test_a_proposal_confirmed_while_another_proposes_it_leaves_the_document_a_new_one(
+    database_url: str, sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    # the document's row of the key became everyone's: what the second made is a proposal of its own
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as second,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
+        async with connection.transaction():
+            first = await propose(connection, document, CURRENT)
+            waiting = asyncio.create_task(propose(second, document, CURRENT))
+            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+            await connection.execute(
+                "UPDATE concept SET review_status_iri = %s, home_document_id = NULL, iri = %s WHERE id = %s",
+                (CV + "rev_confirmed", "https://example.org/concept/1", first),
+            )
+        made = await waiting
+
+    assert made != first
+
+
+@pytest.mark.parametrize(
+    ("query", "constraint"),
+    [
+        (
+            "INSERT INTO concept_broader (concept_id, broader_id) VALUES (%s, %s)",
+            "concept_broader_without_ring",
+        ),
+        (
+            "UPDATE concept SET merged_into_id = pair.target FROM (VALUES (%s::uuid, %s::uuid))"
+            " AS pair (source, target) WHERE id = pair.source",
+            "concept_merge_without_ring",
+        ),
+    ],
+    ids=["broader", "merged"],
+)
+async def test_two_sessions_close_no_ring_between_them(
+    database_url: str,
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    query: str,
+    constraint: str,
+) -> None:
+    a, b = add_concept(sync, None, "A"), add_concept(sync, None, "B")
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as second,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
+        async with connection.transaction():
+            await connection.execute(query.encode(), (a, b))
+            waiting = asyncio.create_task(second.execute(query.encode(), (b, a)))
+            await waiting_for_a_lock(watcher, second.info.backend_pid)
+        with pytest.raises(errors.CheckViolation) as error:
+            await waiting
+
+    assert error.value.diag.constraint_name == constraint
+
+
+async def test_a_merged_concept_is_followed_to_its_end(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    end, middle = add_concept(sync, None, "Strom"), add_concept(sync, None)
+    start, alone = add_concept(sync, document), add_concept(sync, document, "Spannung")
+    merge(sync, start, middle, uuid.uuid4())
+    merge(sync, middle, end, uuid.uuid4())
+    unknown = uuid.uuid4()
+
+    found = await canonical(connection, [start, middle, end, alone, unknown])
+
+    assert found == {start: end, middle: end, end: end, alone: alone}
+    assert await canonical(connection, []) == {}
+
+
+async def test_another_document_s_proposal_is_not_found_by_its_label(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID, other: uuid.UUID
+) -> None:
+    foreign, own = add_concept(sync, other), add_concept(sync, document)
+    label(sync, foreign, "Strom", "alt")
+
+    found = await by_label(connection, document, ["stromstärke", "strom"])
+
+    assert {key: [row.id for row in rows] for key, rows in found.items()} == {
+        "stromstärke": [own],
+        "strom": [],
+    }
+    confirm(sync, foreign)
+    found = await by_label(connection, document, ["stromstärke", "strom"])
+    assert {key: {row.id for row in rows} for key, rows in found.items()} == {
+        "stromstärke": {own, foreign},
+        "strom": {foreign},
+    }
+
+
+async def test_a_concept_is_found_by_what_names_it_alone(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    concept = add_concept(sync, None)
+    roles = {
+        "Strom": "alt",
+        "Stromstaerke": "hidden",
+        "Fluss": "ambiguous",
+        "Ampere": "context",
+        "Meer": "counter",
+    }
+    for text, role in roles.items():
+        label(sync, concept, text, role)
+    label(sync, concept, "stromstärke", "hidden")  # by two labels it is found once
+    label(sync, concept, "current", "alt", "en")
+    keys = [label_key(text) for text in (*roles, "Stromstärke", "current")]
+
+    found = await by_label(connection, document, keys)
+    english = await by_label(connection, document, ["current", "strom"], "en")
+
+    assert {key for key, rows in found.items() if rows} == {"strom", "stromstaerke", "stromstärke"}
+    assert [row.id for row in found["stromstärke"]] == [concept]
+    assert {key: len(rows) for key, rows in english.items()} == {"current": 1, "strom": 0}
+
+
+async def test_a_competency_found_by_its_label_says_its_parts(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    content = add_concept(sync, None)
+    add_competency(sync, None, content, label_key="stromstärke anwenden")
+
+    (row,) = (await by_label(connection, document, ["stromstärke anwenden"]))["stromstärke anwenden"]
+
+    assert (row.concept_class, row.operator_iri, row.content_concept_id) == (
+        "competency",
+        OP + "anwenden",
+        content,
+    )
