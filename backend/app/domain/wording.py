@@ -66,6 +66,13 @@ def unparted(text: str) -> str:
     return _PARTED.sub("", unicodedata.normalize("NFC", text))  # type: ignore[no-any-return]
 
 
+def unbroken(text: str) -> str:
+    """Text as ``unparted`` has it, and a line's break gone after a hyphen or a dash that is the word's own,
+    the sign kept ("E-" / "Mail" is "E-Mail"): as a wording is shown on one line, so that a quote of what is
+    shown is found in it (``folded``)."""
+    return _BROKEN.sub(lambda found: found.group()[0], unparted(text))  # type: ignore[no-any-return]
+
+
 def _fold(text: str) -> str:
     """Everything ``normalized`` does but the numbering and the spaces."""
     text = _FORMAT.sub("", unicodedata.normalize("NFC", text))  # regex is untyped

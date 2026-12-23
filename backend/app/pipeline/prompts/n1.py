@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.domain.wording import unparted
+from app.domain.wording import unbroken
 from app.vocab.lookup import ConceptText
 
 PROMPT_VERSION = "n1-decompose/1"
@@ -35,8 +35,10 @@ Regeln:
 - actionText: das Verb der Handlung in der Form, in der es dasteht. Nur ein trennbares Verb, dessen Teile
   auseinanderstehen, schreibst du als „wählen … aus“, mit Leerzeichen vor und nach den Auslassungspunkten.
 - operatorLemma: das Lemma der Handlung, genau wie es in der Liste der Operatoren steht; steht es nicht in
-  der Liste, null. Trennbare Verben stehen dort zusammengezogen („auswählen“), „sich“ entfällt. Bei „haben“,
-  „kennen“ und „verfügen über die Kompetenz …“ zählt das Handlungsverb, das folgt.
+  der Liste, null. Trennbare Verben stehen dort zusammengezogen („auswählen“), „sich“ entfällt.
+- Bei „haben“, „kennen“, „besitzen“ und „verfügen über“ ist das Handlungsverb, das folgt, die Handlung
+  („verfügen über die Kompetenz, … zu messen“: messen). Folgt keines, ist dieses Verb selbst die Handlung:
+  „kennen“ mit dem Lemma „kennen“, die anderen mit null, wenn die Liste sie nicht nennt.
 - objectText: worauf sich die Handlung richtet; leer, wenn die Aussage keinen Gegenstand nennt.
 - conditionText: die Bedingung, das Mittel oder der Zusammenhang („mithilfe einer Tabelle“).
 - qualityCriterion: wie gut es geschehen soll („sachgerecht“).
@@ -90,14 +92,15 @@ def dimension_list(dimensions: Sequence[ConceptText]) -> tuple[str, dict[str, st
     """The competence dimensions as the question lists them, in the order given, and the IRIs of their
     keys (D1 …): two models may have a dimension of the same label."""
     lines = [
-        f"D{number}: {item.label}" + (f" — {item.definition}" if item.definition else "")
+        f"D{number}: {_one_line(item.label)}"
+        + (f" — {_one_line(item.definition)}" if item.definition else "")
         for number, item in enumerate(dimensions, start=1)
     ]
     return "\n".join(lines), {f"D{number}": item.iri for number, item in enumerate(dimensions, start=1)}
 
 
 def _one_line(wording: str) -> str:
-    """A wording of the document on one line, its spaces and line ends one space each - a later line of it
-    would stand where the task marks its parts -, a word parted at a line's end whole again: quoted as
-    "Licht- brechung" it would not be found in the statement."""
-    return " ".join(unparted(wording).split())
+    """A wording on one line, its spaces and line ends one space each - a later line of it would stand
+    where the task marks its parts -, a word parted or broken at a line's end whole again: quoted as
+    "Licht- brechung" or "E- Mail" it would not be found in the statement."""
+    return " ".join(unbroken(wording).split())
