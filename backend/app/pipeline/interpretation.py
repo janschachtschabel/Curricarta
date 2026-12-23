@@ -5,8 +5,17 @@ Without embedding models the chain leaves both embeds out.
 
 The keys are none of the extraction's (app/pipeline/extraction.py): an editor changes the document beside its
 interpretation, which drops what it read of a statement changed meanwhile; only the document's taking away
-waits (app/db/deleting.py). A step makes the next one's job before its own ends, so the chain is never seen
-without an open job between two steps. Apart from the steps, so the API starts them without importing them."""
+waits (app/api/deleting.py). A step makes the next one's job before its own ends, so the chain is never seen
+without an open job between two steps.
+
+What each step's handler owes (D1, E2 and E5 of the plan), in this order:
+1. ``unlocked``: the switch may have gone off while its job waited.
+2. ``next_made``: where an attempt before this one made the next step, end without new work - that step may
+   have ended, and none would follow what is written now.
+3. Its work, then ``enqueue_next`` while its job still runs; the link too where it proposed nothing, as an
+   attempt before may have.
+
+Apart from the steps, so the API starts them without importing them."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -17,12 +26,14 @@ import psycopg
 from app.core.settings import Settings
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, OpenJob, enqueue, hold_lease
+from app.pipeline.extraction import document_in
 from app.pipeline.progress import report
 
 RUN_KIND, EMBED_KIND, LINK_KIND = "interpret.run", "embed.run", "interpret.link"
 
 # The next step this very job made, whatever became of it: its key is free again once it has ended
-_MADE = "SELECT id FROM job WHERE unique_key = %s AND payload->>'made_by' = %s LIMIT 1"
+_MADE = "SELECT id FROM job WHERE unique_key = ANY(%s) AND payload->>'made_by' = %s LIMIT 1"
+_CANCELLED = "SELECT cancel_requested FROM job WHERE id = %s"
 # One statement, so one look at all steps: between two of them a step could end and the next be made.
 # A step tried again beside the one it made: the later one is how far the chain has come
 _OPEN = """
@@ -68,13 +79,23 @@ def unlocked(settings: Settings) -> None:
         raise PermanentError("interpretation_locked", "the interpretation is switched off")
 
 
+async def next_made(connection: psycopg.AsyncConnection, job: Job) -> UUID | None:
+    """The step an attempt of ``job`` made, waiting, running or ended; None where none did."""
+    if (document_id := document_in(job.payload)) is None:
+        return None
+    cursor = await connection.execute(_MADE, (interpretation_keys(document_id), str(job.id)))
+    found = await cursor.fetchone()
+    return None if found is None else UUID(str(found[0]))
+
+
 async def enqueue_next(
     connection: psycopg.AsyncConnection, settings: Settings, job: Job, document_id: UUID, after: str
 ) -> UUID | None:
     """The job of the step behind ``after``, which ``job`` - running still - has done; None where the chain
-    ends: behind the last embed, and behind the link without embedding models. The link asks only where it
-    proposed concepts. An attempt after one that made it finds that job, ended or not, and makes no second;
-    LeaseLost where the job is another attempt's by now."""
+    ends: behind the last embed, behind the link without embedding models, and where the job's cancel was
+    asked for. The link has its last embed made whatever it proposed: with nothing due, that ends at once.
+    An attempt after one that made the next finds that job, ended or not, and makes no second; LeaseLost
+    where the job is another attempt's by now."""
     payload: dict[str, Any] = {"document_id": str(document_id), "made_by": str(job.id)}
     if after == RUN_KIND and settings.embedding_model_list:
         kind, key = EMBED_KIND, interpretation_key(document_id, EMBED_KIND)
@@ -88,9 +109,11 @@ async def enqueue_next(
         return None
     async with connection.transaction():
         await hold_lease(connection, job)  # two attempts of one job take turns here
-        cursor = await connection.execute(_MADE, (key, str(job.id)))
-        if (made := await cursor.fetchone()) is not None:
-            return UUID(str(made[0]))
+        if (made := await next_made(connection, job)) is not None:
+            return made
+        cursor = await connection.execute(_CANCELLED, (job.id,))  # locked: no cancel comes between
+        if await cursor.fetchone() == (True,):
+            return None
         try:
             return await enqueue(connection, kind, job.lane, payload, unique_key=key)
         except OpenJob as open_one:

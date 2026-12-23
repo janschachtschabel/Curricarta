@@ -14,7 +14,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.db.migrate import migrate
 from app.jobs.outcome import PermanentError
-from app.jobs.queue import Job, LeaseLost, claim, complete, enqueue, release
+from app.jobs.queue import Job, LeaseLost, claim, complete, enqueue, release, request_cancel
 from app.jobs.worker import Worker
 from app.pipeline.interpretation import (
     EMBED_KIND,
@@ -24,12 +24,13 @@ from app.pipeline.interpretation import (
     enqueue_next,
     interpretation_key,
     interpretation_keys,
+    next_made,
     open_interpretation,
     report_step,
     unlocked,
 )
 from app.usage.admission import MODEL_JOB_KINDS
-from tests.support import make_settings
+from tests.support import make_settings, waiting_on_a_lock
 
 KINDS = (RUN_KIND, EMBED_KIND, LINK_KIND)
 PLAIN = make_settings(interpretation_enabled=True)
@@ -194,13 +195,51 @@ class TestChain:
         assert await after(db, job) == waiting
 
     async def test_two_workers_at_once_make_one_next_step(self, connect: Any) -> None:
-        db, *others = [await connect() for _ in range(5)]
+        # the second waits for the job's row before it looks: the key alone would let it make another,
+        # as the first one's next step has ended by the time it is seen
+        db, first, second = [await connect() for _ in range(3)]
         job = await started(db)
+        async with first.transaction():
+            made = await after(first, job)
+            other = asyncio.create_task(after(second, job))
+            await waiting_on_a_lock(db, second.info.backend_pid)
+            await first.execute("UPDATE job SET status = 'done', finished_at = now() WHERE id = %s", (made,))
 
-        made = await asyncio.gather(*(after(own, job) for own in others))
-
-        assert len(set(made)) == 1
+        assert await asyncio.wait_for(other, 10) == made
         assert await kinds_made(db) == [RUN_KIND, EMBED_KIND]
+
+    @pytest.mark.parametrize("step", KINDS)
+    async def test_a_step_cancelled_while_it_ran_makes_no_next(self, connect: Any, step: str) -> None:
+        # its handler came to its end before the beat that would have told it
+        db = await connect()
+        job = await started(db)
+        while job.kind != step:
+            await after(db, job)
+            await complete(db, job, None)
+            job = await running(db, EMBED_KIND if job.kind == RUN_KIND else LINK_KIND)
+        before = await kinds_made(db)
+        assert await request_cancel(db, job.id, "account-a")
+
+        assert await after(db, job) is None
+        assert await kinds_made(db) == before
+
+    async def test_a_step_tried_again_sees_what_it_made_ended_or_not(self, connect: Any) -> None:
+        # a handler asks before it works: what it wrote now, no step would follow
+        db = await connect()
+        job = await started(db)
+        for kind in (EMBED_KIND, LINK_KIND, EMBED_KIND):
+            assert await next_made(db, job) is None
+            made = await after(db, job)
+            assert await next_made(db, job) == made
+            following = await running(db, kind)
+            await complete(db, following, None)
+            await release(db, job)
+            again = await running(db, job.kind)
+            assert await next_made(db, again) == made
+            await complete(db, again, None)
+            await db.execute("UPDATE job SET status = 'queued', finished_at = NULL WHERE id = %s", (made,))
+            job = await running(db, kind)
+        assert await next_made(db, job) is None  # the last embed makes none
 
     async def test_an_attempt_that_lost_its_lease_makes_no_next_step(self, connect: Any) -> None:
         db = await connect()
