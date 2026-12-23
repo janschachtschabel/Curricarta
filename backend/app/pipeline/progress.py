@@ -19,6 +19,10 @@ ProgressCode = Literal[
     # extract.mem_import (app/sources/mem/import_job.py): the plan read, its wordings looked for
     "mem_read",
     "mem_anchor",
+    # the interpretation's steps (app/pipeline/interpretation.py report_step)
+    "interpret_decompose",
+    "interpret_embed",
+    "interpret_link",
 ]
 
 

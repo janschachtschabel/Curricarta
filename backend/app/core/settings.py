@@ -18,6 +18,7 @@ from app.core.settings_storage import StorageSettings
 from app.core.settings_work import (
     REPOSITORY_ONTOLOGY,
     ConversionSettings,
+    InterpretationSettings,
     LimitSettings,
     OntologySettings,
     PipelineSettings,
@@ -35,6 +36,7 @@ class Settings(
     OntologySettings,
     RetentionSettings,
     ConversionSettings,
+    InterpretationSettings,
     SourceSettings,
     PipelineSettings,
     LimitSettings,

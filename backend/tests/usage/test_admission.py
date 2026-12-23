@@ -17,7 +17,7 @@ from app.db.migrate import migrate
 from app.db.rate_limits import RateLimited
 from app.jobs.queue import account_lane, enqueue
 from app.llm.metering import FULL, Spent
-from app.usage.admission import NoBudget, TooManyJobs, admit_model_job
+from app.usage.admission import MODEL_JOB_KINDS, NoBudget, TooManyJobs, admit_model_job
 from app.usage.ledger import Charge, book, reserve
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
@@ -115,6 +115,27 @@ async def test_jobs_in_flight_are_counted_up_to_the_limit(connection: psycopg.As
     assert refused.value.retry_after_s == 60
     await connection.execute("UPDATE job SET status = 'done' WHERE id = %s", (first,))
     await start(connection, account, in_flight=2)  # beside the running one, the conversion takes no place
+
+
+async def test_the_interpretation_s_steps_that_ask_the_model_take_a_place(
+    connection: psycopg.AsyncConnection,
+) -> None:
+    # its chain makes them without an admission of their own; the next start counts them all the same
+    account = await an_account(connection)
+
+    async def admitted() -> None:
+        async with connection.transaction():
+            await admit_model_job(
+                connection, account, kinds=MODEL_JOB_KINDS, max_in_flight=1, starts_per_minute=10
+            )
+
+    await enqueue(connection, "embed.run", account_lane(account))  # asks no model
+    await admitted()
+    for kind in ("interpret.run", "interpret.link"):
+        job = await enqueue(connection, kind, account_lane(account))
+        with pytest.raises(TooManyJobs):
+            await admitted()
+        await connection.execute("UPDATE job SET status = 'done' WHERE id = %s", (job,))
 
 
 async def test_starts_beyond_the_minute_s_limit_wait(connection: psycopg.AsyncConnection) -> None:

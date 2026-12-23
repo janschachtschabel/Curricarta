@@ -21,6 +21,10 @@ export const JOB_PROGRESS: Readonly<Record<string, readonly string[]>> = {
   // extract.mem_import (backend app/sources/mem/import_job.py)
   mem_read: [],
   mem_anchor: [],
+  // interpret.run, embed.run and interpret.link (backend app/pipeline/interpretation.py)
+  interpret_decompose: ["done", "total"],
+  interpret_embed: ["done", "total"],
+  interpret_link: ["done", "total"],
 };
 
 /** The progress in the page's words; none for a code it has no words for, or numbers missing. */

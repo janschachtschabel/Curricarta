@@ -2,10 +2,10 @@
 /api/v1/sources/{id}, 204 with no body.
 
 A document goes with all it holds, by whom sees it - its owner, the editors, the admins (as the editor's
-routes; app/api/document_access.py) -, never frozen and never beside its job waiting or running. Its entry,
-its conversion, its jobs and the ledger's bookings stay. An entry goes by its owner, or by an editor or an
-admin where it has an owner; never a seed entry, one with documents, or one whose fetch or a conversion
-of its file waits or runs. Its file goes after, where no other entry holds it.
+routes; app/api/document_access.py) -, never frozen and never beside a job of it waiting or running, its
+interpretation's included. Its entry, its conversion, its jobs and the ledger's bookings stay. An entry goes
+by its owner, or by an editor or an admin where it has an owner; never a seed entry, one with documents, or
+one whose fetch or a conversion of its file waits or runs. Its file goes after, where no other entry holds it.
 
 The store's part follows the commit (app/emptying.py): a document's runs and exports are emptied by the
 request as far as the store lets it, the rest by the next sweep (python -m app.retention); a file's object
@@ -25,9 +25,10 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.db.deleting import EntryHeld, drop_document, drop_orphan_file, drop_source
-from app.db.editing import guard_document
+from app.db.editing import JobOpen, guard_document
 from app.db.source_queries import Reader, get_source
 from app.emptying import sweep_prefixes
+from app.pipeline.interpretation import open_interpretation
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", responses=AUTH_RESPONSES)
@@ -39,7 +40,7 @@ DOCUMENT_RESPONSES: Responses = {
     409: {
         "model": ErrorBody,
         "description": "frozen: a frozen document stays; job_open (details.job_id to the owner and the"
-        " admins): its job waits or runs",
+        " admins): a job of it - its interpretation's too - waits or runs",
     },
 }
 SOURCE_RESPONSES: Responses = {
@@ -66,6 +67,9 @@ async def delete_document(document_id: UUID, request: Request, who: Account) -> 
             async with connection.transaction():
                 document = await visible_document(connection, who, document_id)
                 await guard_document(connection, document_id)  # the tree's lock; frozen, job_open
+                # what an editor's change does not wait for, and so guard_document does not ask
+                if (step := await open_interpretation(connection, document_id)) is not None:
+                    raise JobOpen(step.job_id)
                 places = await drop_document(connection, document_id)
                 if places is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
