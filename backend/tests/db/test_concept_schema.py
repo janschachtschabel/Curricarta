@@ -97,6 +97,9 @@ REFUSED: dict[str, tuple[dict[str, Any], str]] = {
     ),
     "a granularity of no scheme": ({"granularity_iri": CV + "gran_topic"}, "concept_granularity_named"),
     "a merge without a target": ({"merge_id": uuid.uuid4()}, "concept_merge_id_of_a_merge"),
+    "a qualifier of a space": ({"qualifier": " "}, "concept_qualifier_trimmed"),
+    "a qualifier before a space": ({"qualifier": "Medizin "}, "concept_qualifier_trimmed"),
+    "a qualifier of a sign unseen": ({"qualifier": "\u00a0"}, "concept_qualifier_trimmed"),
     "an unknown class": ({"concept_class": "context"}, "concept_concept_class_check"),
     "a label of spaces": ({"pref_label": "\u00a0"}, "concept_pref_label_check"),
     "a confidence past one": ({"confidence": 1.1}, "concept_confidence_check"),
@@ -232,6 +235,43 @@ def test_a_ring_of_merged_concepts_is_refused(connection: psycopg.Connection) ->
         merge(connection, c, a, uuid.uuid4())
 
     assert refused(error) == "concept_merge_without_ring"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "iri = 'https://example.org/concept/2'",
+        "iri = NULL, review_status_iri = 'https://w3id.org/wlo/curriculum/vocab#rev_rejected',"
+        " home_document_id = (SELECT id FROM document)",
+    ],
+    ids=["another", "taken back"],
+)
+def test_an_iri_once_given_stays(connection: psycopg.Connection, document: uuid.UUID, change: str) -> None:
+    concept = add_concept(connection, document)
+    confirm(connection, concept)
+
+    with pytest.raises(errors.CheckViolation) as error:
+        connection.execute(f"UPDATE concept SET {change}".encode())  # noqa: S608 - the test's own
+
+    assert refused(error) == "concept_iri_stays"
+    connection.execute("UPDATE concept SET iri = iri, pref_label = 'Strom'")  # said again it stays
+
+
+def test_no_proposal_lies_under_another_document_s(
+    connection: psycopg.Connection, document: uuid.UUID, other: uuid.UUID
+) -> None:
+    own, foreign = add_concept(connection, document), add_concept(connection, other)
+    above, general = add_concept(connection, document, "Strom"), add_concept(connection, None)
+
+    with pytest.raises(errors.CheckViolation) as error:
+        broader(connection, own, foreign)
+    assert refused(error) == "concept_broader_fits"
+    broader(connection, own, above)
+    with pytest.raises(errors.CheckViolation) as moved:
+        connection.execute("UPDATE concept_broader SET broader_id = %s", (foreign,))
+    assert refused(moved) == "concept_broader_fits"
+    broader(connection, foreign, general)
+    broader(connection, general, above)  # confirming the narrower one first is no fault
 
 
 @pytest.mark.parametrize("isolation", ["REPEATABLE READ", "SERIALIZABLE"])

@@ -94,15 +94,7 @@ async def test_a_competency_is_proposed_by_its_parts(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
 ) -> None:
     content = await propose(connection, document, CURRENT)
-    competency = NewConcept(
-        concept_class="competency",
-        label="Stromstärke anwenden",
-        operator_iri=OP + "anwenden",
-        content_concept_id=content,
-        origin=CV + "orig_rule",
-        rule_id="n1.competency",
-        method=CV + "meth_pattern",
-    )
+    competency = applying(content)
 
     made = await propose(connection, document, competency)
 
@@ -112,6 +104,78 @@ async def test_a_competency_is_proposed_by_its_parts(
     # nor does its label stand in the way of a content of that name
     assert await propose(connection, document, replace(CURRENT, label="Stromstärke anwenden")) != made
     assert sync.execute("SELECT count(*) FROM entity WHERE kind = 'concept'").fetchone() == (4,)
+
+
+def applying(content: uuid.UUID) -> NewConcept:
+    return NewConcept(
+        concept_class="competency",
+        label="Stromstärke anwenden",
+        operator_iri=OP + "anwenden",
+        content_concept_id=content,
+        origin=CV + "orig_rule",
+        rule_id="n1.competency",
+        method=CV + "meth_pattern",
+    )
+
+
+@pytest.mark.parametrize("standing", ["rejected", "proposed", "merged"])
+async def test_a_competency_whose_content_was_merged_is_not_made_again(
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    document: uuid.UUID,
+    other: uuid.UUID,
+    standing: str,
+) -> None:
+    general, own = add_concept(sync, document), add_concept(sync, other)
+    competency = add_competency(sync, other, own)
+    confirm(sync, general)
+    merge(sync, own, general, uuid.uuid4())
+    if standing == "rejected":
+        sync.execute(
+            "UPDATE concept SET review_status_iri = %s WHERE id = %s", (CV + "rev_rejected", competency)
+        )
+    if standing == "merged":
+        merge(sync, competency, add_competency(sync, None, general), uuid.uuid4())
+
+    assert await propose(connection, other, applying(general)) == competency
+    assert await propose(connection, other, applying(own)) == competency
+    assert await propose(connection, document, applying(general)) != competency
+    assert await propose(connection, other, applying(add_concept(sync, None, "Spannung"))) != competency
+
+
+async def test_of_competencies_that_became_one_the_editors_word_goes_first(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    contents = [add_concept(sync, document, name) for name in ("A", "B", "C", "D")]
+    first, second, merged, rejected = (add_competency(sync, document, content) for content in contents)
+    for content in contents[1:]:
+        merge(sync, content, contents[0], uuid.uuid4())
+    merge(sync, merged, second, uuid.uuid4())
+    sync.execute("UPDATE concept SET review_status_iri = %s WHERE id = %s", (CV + "rev_rejected", rejected))
+
+    found = []
+    for gone in (rejected, merged, None):
+        found.append(await propose(connection, document, applying(contents[0])))
+        if gone is not None:
+            sync.execute("DELETE FROM concept WHERE id = %s", (gone,))
+
+    assert found == [rejected, merged, min(first, second)]
+
+
+async def test_two_replicas_proposing_a_competency_by_two_names_of_its_content_keep_one_row(
+    database_url: str, sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    general, own = add_concept(sync, None), add_concept(sync, document)
+    merge(sync, own, general, uuid.uuid4())
+    async with (
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as second,
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
+        async with connection.transaction():
+            made = await propose(connection, document, applying(own))
+            waiting = asyncio.create_task(propose(second, document, applying(general)))
+            await waiting_for_a_lock(watcher, second.info.backend_pid)
+        assert await waiting == made
 
 
 async def test_a_rejected_proposal_is_not_made_again(
@@ -145,11 +209,11 @@ async def test_two_replicas_proposing_one_label_keep_one_row(
         async with connection.transaction():
             made = await propose(connection, document, CURRENT)
             waiting = asyncio.create_task(propose(second, document, CURRENT))
-            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+            await waiting_for_a_lock(watcher, second.info.backend_pid)
         assert await waiting == made
 
     assert sync.execute("SELECT count(*) FROM concept").fetchone() == (1,)
-    # the entity the second had made goes again: nothing else would ever take it away
+    # nor did the second leave an entity without its concept: nothing would ever take it away
     assert sync.execute("SELECT count(*) FROM entity WHERE kind = 'concept'").fetchone() == (1,)
 
 
@@ -163,7 +227,7 @@ async def test_a_proposal_whose_rival_came_to_nothing_is_made(
         async with connection.transaction(force_rollback=True):
             gone = await propose(connection, document, CURRENT)
             waiting = asyncio.create_task(propose(second, document, CURRENT))
-            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+            await waiting_for_a_lock(watcher, second.info.backend_pid)
         made = await waiting
 
     assert made != gone
@@ -181,7 +245,7 @@ async def test_a_proposal_confirmed_while_another_proposes_it_leaves_the_documen
         async with connection.transaction():
             first = await propose(connection, document, CURRENT)
             waiting = asyncio.create_task(propose(second, document, CURRENT))
-            await waiting_for_a_lock(watcher, second.info.backend_pid, "transactionid")
+            await waiting_for_a_lock(watcher, second.info.backend_pid)
             await connection.execute(
                 "UPDATE concept SET review_status_iri = %s, home_document_id = NULL, iri = %s WHERE id = %s",
                 (CV + "rev_confirmed", "https://example.org/concept/1", first),
