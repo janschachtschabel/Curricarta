@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import csv
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import SKOS
+from rdflib.term import Node
 
 CUR = Namespace("https://w3id.org/wlo/curriculum/core#")
 CV = Namespace("https://w3id.org/wlo/curriculum/vocab#")
@@ -68,27 +70,27 @@ def region(code: str) -> tuple[URIRef, bool]:
     return LAND["DE-" + code], False
 
 
-def hand_coverage(schule: Path) -> set[tuple[str, URIRef | None]]:
+def hand_coverage(schule: Path) -> set[tuple[str, Node | None]]:
     """(surface form, region) pairs the hand-written school cues already cover."""
     hand = Graph()
     hand.parse(schule)
-    covered = set()
+    covered: set[tuple[str, Node | None]] = set()
     for cue in hand.subjects(RDF.type, CUR.LexicalCue):
         form = hand.value(cue, CUR.surfaceForm)
         if form is None:
             continue
-        regions = list(hand.objects(cue, CUR.scopeRegion)) or [None]
+        regions: list[Node | None] = list(hand.objects(cue, CUR.scopeRegion)) or [None]
         for r in regions:
             covered.add((str(form).casefold(), r))
     return covered
 
 
-def is_covered(covered, term: str, land: URIRef) -> bool:
+def is_covered(covered: set[tuple[str, Node | None]], term: str, land: URIRef) -> bool:
     key = term.casefold()
     return (key, land) in covered or (key, None) in covered
 
 
-def build(rows, covered) -> Graph:
+def build(rows: Iterable[Mapping[str, str]], covered: set[tuple[str, Node | None]]) -> Graph:
     g = Graph()
     for prefix, ns in [("cur", CUR), ("cv", CV), ("schul", SCHUL), ("land", LAND), ("skos", SKOS), ("xsd", XSD)]:
         g.bind(prefix, ns)
