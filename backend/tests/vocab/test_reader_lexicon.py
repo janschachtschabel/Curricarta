@@ -280,7 +280,7 @@ def test_two_profiles_of_one_sector_are_refused_with_both_named(tmp_path: Path) 
     assert SCHOOL + "Terminology" in str(raised.value)
 
 
-def test_the_ontology_s_lexicon_holds_five_profiles_their_1267_cues_and_the_research_s_1491() -> None:
+def test_the_ontology_s_lexicon_holds_five_profiles_their_1269_cues_and_the_research_s_1492() -> None:
     vocabulary = read_vocabulary(ONTOLOGY)
 
     def by_profile(cues: list[LexicalCue]) -> Counter[str]:
@@ -291,7 +291,7 @@ def test_the_ontology_s_lexicon_holds_five_profiles_their_1267_cues_and_the_rese
     own = [cue for cue in vocabulary.cues.values() if cue not in research]
     sectors = sorted(profile.sector.removeprefix(CV) for profile in vocabulary.profiles.values())
     assert sectors == ["sec_adult", "sec_elementary", "sec_higher", "sec_school", "sec_vocational"]
-    assert (len(own), len(research)) == (1269, 1491)
+    assert (len(own), len(research)) == (1269, 1492)
     assert by_profile(own) == {
         "school": 487,
         "early-childhood": 273,
@@ -300,7 +300,7 @@ def test_the_ontology_s_lexicon_holds_five_profiles_their_1267_cues_and_the_rese
         "adult-education": 36,
     }
     assert by_profile(research) == {
-        "school": 660,
+        "school": 661,
         "early-childhood": 580,
         "vocational": 118,
         "higher-education": 60,

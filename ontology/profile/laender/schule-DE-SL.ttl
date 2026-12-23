@@ -51,6 +51,7 @@ schul:Terminology cur:hasCue schul:re-DE-SL-00182cf4d484,
         schul:re-DE-SL-e52b00f44d39,
         schul:re-DE-SL-ed297fc06b35,
         schul:re-DE-SL-f4d9f39fdcd6,
+        schul:re-DE-SL-f9137789897c,
         schul:re-DE-SL-fb1222879710 .
 
 schul:re-DE-SL-00182cf4d484 a cur:LexicalCue ;
@@ -653,6 +654,22 @@ schul:re-DE-SL-f4d9f39fdcd6 a cur:LexicalCue ;
     cur:scopeRegion land:DE-SL ;
     cur:strength 0.7 ;
     cur:surfaceForm "Verkehrserziehung und Umwelterziehung in der Grundschule" ;
+    cur:verified false .
+
+schul:re-DE-SL-f9137789897c a cur:LexicalCue ;
+    dct:source "recherche-ergebnisse/01-schule-DE-SL.md" ;
+    skos:editorialNote "Korrekturvorschlag der Länderrecherche zu schul:fwu-LP_0030156"@de,
+        "Länderrecherche, Beleg E: Deutsch Gym 9 Seite 4"@de,
+        "Plangeneration laut Länderrecherche: 2020"@de ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Hinweis ;
+    cur:occursIn cv:occ_body ;
+    cur:positiveExample "Projektvorschlag: Erstellen einer Klassenzeitung" ;
+    cur:recognitionHint "Einleitung in rechter Spalte"@de ;
+    cur:scopeRegion land:DE-SL ;
+    cur:strength 0.7 ;
+    cur:surfaceForm "Projektvorschlag:" ;
     cur:verified false .
 
 schul:re-DE-SL-fb1222879710 a cur:LexicalCue ;

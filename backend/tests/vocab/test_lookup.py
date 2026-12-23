@@ -135,7 +135,7 @@ async def test_a_sector_s_cues_are_read_for_its_active_profile(connection: psyco
     named = {cue.iri for cue in held}
     kernlehrplan = next(cue for cue in cues if cue.iri == SCHOOL + "cue-dt-kernlehrplan")
 
-    assert len(cues) == 1147  # 487 own, 660 from the research (plan M1 10a)
+    assert len(cues) == 1148  # 487 own, 661 from the research (plan M1 10a)
     assert SCHOOL + "cue-dt-kernlehrplan" in named  # Nordrhein-Westfalen's
     assert SCHOOL + "cue-dt-lehrplanplus" not in named  # Bavaria's
     assert (kernlehrplan.maps_to, kernlehrplan.scope_regions, kernlehrplan.strength) == (
@@ -200,7 +200,7 @@ async def test_a_retired_cue_is_not_read(connection: psycopg.AsyncConnection) ->
 
     cues = await cues_for(connection, "school")
 
-    assert len(cues) == 1146
+    assert len(cues) == 1147
     assert SCHOOL + "cue-dt-kernlehrplan" not in {cue.iri for cue in cues}
 
 

@@ -47,7 +47,7 @@ def test_the_editors_see_a_tenth_of_each_stratum_rounded_up(client: TestClient, 
     found = review(client, an_editor(url))
 
     strata = found["strata"]
-    assert sum(stratum["cues"] for stratum in strata) == 1491
+    assert sum(stratum["cues"] for stratum in strata) == 1492
     assert all(stratum["sampled"] == math.ceil(stratum["cues"] / 10) for stratum in strata)
     assert all(stratum["decided"] == 0 for stratum in strata)
     assert len(found["items"]) == sum(stratum["sampled"] for stratum in strata)
