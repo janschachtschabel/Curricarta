@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "description": "Stufe N1, zweiter Aufruf: je Eintrag das Inhaltskonzept aus den nummerierten Kandidaten wählen oder eine neue Bezeichnung vorschlagen. Genau eines von candidate und newLabel ist gesetzt; beide null heißt „kein Konzept“. Die Konfidenz berechnet die Pipeline.",
+  "additionalProperties": false,
+  "required": [
+    "choices"
+  ],
+  "properties": {
+    "choices": {
+      "type": "array",
+      "description": "Je Eintrag eine oder mehrere Wahlen.",
+      "items": {
+        "type": "object",
+        "description": "Wahl",
+        "additionalProperties": false,
+        "required": [
+          "itemId",
+          "mentionText",
+          "candidate",
+          "newLabel",
+          "granularity",
+          "broader"
+        ],
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "description": "ID des Eintrags aus dem Prompt."
+          },
+          "mentionText": {
+            "type": "string",
+            "description": "Stelle, die das Konzept nennt, wörtlich aus dem Eintrag."
+          },
+          "candidate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Nummer des Kandidaten aus der Liste des Eintrags; null bei neuer Bezeichnung oder wenn der Eintrag kein Konzept nennt."
+          },
+          "newLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Neue Bezeichnung in Grundform, nur wenn kein Kandidat passt; sonst null."
+          },
+          "granularity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "concept",
+              "entity",
+              "topic",
+              null
+            ],
+            "description": "Körnung der neuen Bezeichnung; null ohne neue Bezeichnung.",
+            "x-cv-scheme": "ContentGranularities"
+          },
+          "broader": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Nummer des Kandidaten, der Oberbegriff der neuen Bezeichnung ist, oder null."
+          }
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/wlo/curriculum/schema/n1-konzeptwahl",
+  "title": "N1 Konzeptwahl"
+}
