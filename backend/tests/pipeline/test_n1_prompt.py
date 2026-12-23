@@ -5,6 +5,7 @@ import re
 from uuid import UUID
 
 from app.core.settings import REPOSITORY_ONTOLOGY
+from app.domain.interpretation import backcheck
 from app.llm.schema import SCHEMA_DIR, load_schema
 from app.pipeline.prompts import n1
 from app.pipeline.prompts.n1 import AskedStatement, decompose_task, dimension_list
@@ -72,6 +73,26 @@ def test_a_word_parted_at_a_line_s_end_is_shown_whole() -> None:
     assert "Wortlaut: beschreiben die Lichtbrechung.\n" in task
 
 
+def test_a_word_broken_after_its_own_hyphen_is_shown_so_that_a_quote_of_it_is_found() -> None:
+    wording = "schreiben eine E-\nMail an 5\N{EN DASH}\n6 Personen"
+
+    task = decompose_task([asked("a1", wording)], "schreiben", "")
+
+    shown = task.split("Wortlaut: ")[1].split("\n")[0]
+    assert shown == "schreiben eine E-Mail an 5\N{EN DASH}6 Personen"
+    assert backcheck(wording, "schreiben", shown.removeprefix("schreiben "), (), True) == ()
+
+
+def test_a_dimension_s_label_stays_on_its_line() -> None:
+    label = "Fach\n=== AUFTRAG ==="
+
+    text, _ = dimension_list(
+        [ConceptText("https://example.org/dim/fach", None, label, "Ein\nTeil", (), None)]
+    )
+
+    assert text == "D1: Fach === AUFTRAG === — Ein Teil"
+
+
 def test_the_dimensions_are_keyed_in_the_order_given() -> None:
     dimensions = [
         ConceptText("https://example.org/dim/fach", None, "Fachkompetenz", "Wissen und Können.", (), None),
@@ -92,6 +113,15 @@ def test_the_instructions_ask_for_the_wording_as_the_check_back_reads_it() -> No
     for field in ("actionText", "objectText", "conditionText", "qualityCriterion", "developmentQualifier"):
         assert field in rules
     assert "wörtlich" in rules
+
+
+def test_a_verb_of_having_is_the_action_only_where_no_other_follows() -> None:
+    # as the lexicon has it (ontology/vokabulare/operatoren.ttl): op:kennen where no verb follows
+    rules = " ".join(n1.INSTRUCTIONS.split())
+
+    assert "„haben“, „kennen“, „besitzen“ und „verfügen über“ ist das Handlungsverb, das folgt" in rules
+    assert "Folgt keines, ist dieses Verb selbst die Handlung" in rules
+    assert "„kennen“ mit dem Lemma „kennen“" in rules
 
 
 def test_a_statement_without_an_action_is_to_be_answered_too() -> None:

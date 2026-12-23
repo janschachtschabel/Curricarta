@@ -10,8 +10,15 @@ import pytest
 
 from app.core.settings import REPOSITORY_ONTOLOGY
 from app.db.decompositions import TEXT_LIMIT, NewDecomposition
+from app.domain.interpretation import backcheck
 from app.llm.schema import SCHEMA_DIR, load_schema, schema_errors
-from app.pipeline.n1_read import MOST_OF_A_STATEMENT, ReadDecompositions, read_decompositions
+from app.pipeline import n1_read
+from app.pipeline.n1_read import (
+    MOST_OF_A_STATEMENT,
+    ReadDecompositions,
+    operator_names,
+    read_decompositions,
+)
 from app.pipeline.prompts.n1 import AskedStatement
 
 OP = "https://example.org/operator/"
@@ -27,12 +34,15 @@ ASKED = [
     ),
     AskedStatement("a2", SECOND, "2" * 64, "Freude am Messen.", "developmentGoal", "Messen"),
 ]  # fmt: skip
-OPERATORS = {
-    "auswählen": OP + "auswaehlen",
-    "wählen … aus": OP + "auswaehlen",
-    "begründen": OP + "begruenden",
-    "Stellung nehmen": OP + "stellung-nehmen",
-}
+OPERATORS = operator_names(
+    {
+        OP + "auswaehlen": "auswählen",
+        OP + "begruenden": "begründen",
+        OP + "stellung-nehmen": "Stellung nehmen",
+    },
+    {},
+    {OP + "auswaehlen": ["wählen … aus"]},
+)
 SCHEMA = load_schema(REPOSITORY_ONTOLOGY / SCHEMA_DIR, "n1-zerlegung")
 
 
@@ -166,12 +176,33 @@ def test_an_empty_entry_beside_an_unreadable_one_answers_nothing() -> None:
     assert found.dropped == Counter(empty_beside_others=1, text_unstorable=1)
 
 
-def test_an_entry_without_an_action_says_there_is_none() -> None:
-    # left unanswered, the statement would be asked, and paid for, with every run
-    found = read(entry(actionText=" "), nothing("a2"), nothing("a2"))
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"operatorLemma": "begründen"},
+        {"objectText": "ihre Entscheidung"},
+        {"conditionText": "mithilfe einer Tabelle"},
+        {"qualityCriterion": "sachgerecht"},
+        {"developmentQualifier": "zunehmend selbstständig"},
+        {"autonomy": "independent"},
+        {"knowledgeType": "procedural"},
+        {"competenceDimension": "D1"},
+    ],
+    ids=lambda said: next(iter(said)),
+)
+def test_an_entry_that_lacks_its_action_alone_is_no_empty_answer(said: dict[str, str]) -> None:
+    found = read(nothing("a1") | said, nothing("a2"))
 
-    assert found.made == {FIRST: [], SECOND: []}
-    assert found.dropped == Counter(action_blank=1, duplicate=1)
+    assert found.made == {SECOND: []}
+    assert found.unanswered == [FIRST]
+    assert found.dropped == Counter(action_blank=1)
+
+
+def test_a_statement_said_twice_to_name_no_action_is_answered_once() -> None:
+    found = read(nothing("a2"), nothing("a2"))
+
+    assert found.made == {SECOND: []}
+    assert found.dropped == Counter(duplicate=1)
 
 
 def test_a_dimension_not_in_the_list_is_dropped_not_the_row() -> None:
@@ -202,6 +233,46 @@ def test_a_statement_keeps_a_sane_number_of_decompositions() -> None:
 
     assert len(found.made[FIRST]) == MOST_OF_A_STATEMENT
     assert found.dropped == Counter(too_many=7)
+
+
+def test_an_entry_dropped_is_counted_once_and_not_checked_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    checked: list[str] = []
+
+    def counted(verbatim: str, action: str, *others: Any) -> Any:
+        checked.append(action)
+        return backcheck(verbatim, action, *others)
+
+    monkeypatch.setattr(n1_read, "backcheck", counted)
+    unknown = {"operatorLemma": "rechtfertigen", "autonomy": "guided", "competenceDimension": "D9"}
+    rows = [entry(actionText=f"begründen {number}") for number in range(MOST_OF_A_STATEMENT - 1)]
+
+    found = read(entry(**unknown), entry(**unknown), *rows, entry(actionText="bewerten", **unknown))
+
+    assert len(checked) == len(found.made[FIRST]) == MOST_OF_A_STATEMENT
+    assert found.dropped == Counter(
+        unknown_lemma=1, unknown_autonomy=1, unknown_dimension=1, duplicate=1, too_many=1
+    )
+
+
+def test_a_name_of_two_lemmas_names_none_but_a_preferred_label_goes_before_a_hidden_one() -> None:
+    names = operator_names(
+        {"a": "Ordnen", "b": "maße", "c": "masse", "d": "prüfen", "e": "deuten"},
+        {"d": ["überprüfen", "ordnen"], "e": ["erwägen"]},
+        {"b": ["Prüfen", "legen … aus"], "c": ["legen … aus", "erwägen"], "e": ["deuten", ""]},
+    )
+
+    assert names == {
+        "prüfen": "d",  # b's hidden label gives way
+        "überprüfen": "d",
+        "deuten": "e",  # twice the same lemma's
+    }  # not "ordnen", "masse" (one with "maße"), "legen … aus", "erwägen"
+
+
+def test_a_scheme_the_caller_misspells_is_no_empty_list() -> None:
+    with pytest.raises(KeyError, match="KnowledgeTypes"):
+        read_decompositions(
+            {"decompositions": []}, ASKED, OPERATORS, dimensions={}, codes={"Autonomies": {}, "Knowledge": {}}
+        )
 
 
 def test_an_answer_with_nothing_at_an_optional_text_leaves_it_out() -> None:

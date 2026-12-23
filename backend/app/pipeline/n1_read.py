@@ -8,14 +8,14 @@ wordings are compared (``folded``: case, spacing), a key exactly but for its edg
 mended, and what is dropped is counted by its reason:
 
 - an entry: ``unknown_statement`` (a key not asked), ``text_unstorable`` and ``text_too_long`` (no text the
-  table keeps), ``action_blank`` (an object or another part, but no action), ``duplicate``, ``too_many``
+  table keeps), ``action_blank`` (anything said, but no action), ``duplicate``, ``too_many``
   (past ``MOST_OF_A_STATEMENT``), ``empty_beside_others`` (nothing said, beside entries that say more);
-- a value, its decomposition kept: ``unknown_lemma``, ``unknown_dimension``, ``unknown_autonomy``,
-  ``unknown_knowledge_type`` (in no list the caller gave).
+- a value of a decomposition that is kept: ``unknown_lemma``, ``unknown_dimension``, ``unknown_autonomy``,
+  ``unknown_knowledge_type`` (not in the caller's list, or a lemma's name that is two lemmas').
 
-A statement whose entries all name no action has an empty list: that is an answer. One the answer leaves
-out, or of which an entry could not be read and no decomposition is left, is unanswered: kept as empty, it
-would never be asked again.
+A statement whose entries say nothing at all has an empty list: that is an answer. One the answer leaves out,
+or of which an entry was dropped as unreadable or without its action and no decomposition is left, is
+unanswered: kept as empty, it would never be asked again.
 """
 
 from collections import Counter
@@ -41,6 +41,30 @@ class ReadDecompositions:
     unanswered: list[UUID]  # in the order asked
 
 
+def operator_names(
+    preferred: Mapping[str, str],
+    alternative: Mapping[str, Sequence[str]],
+    hidden: Mapping[str, Sequence[str]],
+) -> dict[str, str]:
+    """The lemmas' IRIs by every name an answer may give them, folded as ``read_decompositions`` looks them
+    up; each argument holds the lemmas' labels of its kind by IRI. A name of two lemmas names none of them,
+    but where it is the one's preferred label and only a hidden one of the others: then the one."""
+    kinds: list[dict[str, set[str]]] = []
+    for labels in ({iri: [label] for iri, label in preferred.items()}, alternative, hidden):
+        kinds.append({})
+        for iri, names in labels.items():
+            for name in filter(None, map(folded, names)):
+                kinds[-1].setdefault(name, set()).add(iri)
+    first, second, third = kinds
+    found = {}
+    for name in first | second | third:
+        shown = first.get(name, set()) | second.get(name, set())
+        named = shown if name in first and len(shown) == 1 else shown | third.get(name, set())
+        if len(named) == 1:
+            [found[name]] = named
+    return found
+
+
 def read_decompositions(
     answer: Mapping[str, Any],
     asked: Sequence[AskedStatement],
@@ -50,10 +74,11 @@ def read_decompositions(
     codes: Mapping[str, Mapping[str, str]],
 ) -> ReadDecompositions:
     """The decompositions of ``answer`` to the question about ``asked``. The values to choose from, each by
-    its IRI: ``operators`` by the lemmas' labels and hidden labels, ``dimensions`` by the question's keys
-    (prompts/n1.py, ``dimension_list``), ``codes`` the schemes Autonomies and KnowledgeTypes by notation."""
+    its IRI: ``operators`` as ``operator_names`` makes them, ``dimensions`` by the question's keys
+    (prompts/n1.py, ``dimension_list``), ``codes`` the schemes Autonomies and KnowledgeTypes by notation -
+    KeyError where one of the two is missing."""
     dropped: Counter[str] = Counter()
-    values = _Values({folded(name): iri for name, iri in operators.items()}, dimensions, codes, dropped)
+    lists = _Lists(operators, codes["Autonomies"], codes["KnowledgeTypes"], dimensions)
     entries: dict[str, list[Mapping[str, Any]]] = {statement.key: [] for statement in asked}
     for given in answer["decompositions"]:
         if (key := given["statementId"].strip()) in entries:
@@ -63,7 +88,7 @@ def read_decompositions(
     made: dict[UUID, list[NewDecomposition]] = {}
     unanswered = []
     for statement in asked:
-        if (read := _statement(statement, entries[statement.key], values)) is None:
+        if (read := _statement(statement, entries[statement.key], lists, dropped)) is None:
             unanswered.append(statement.statement_id)
         else:
             made[statement.statement_id] = read
@@ -71,63 +96,68 @@ def read_decompositions(
 
 
 @dataclass(frozen=True)
-class _Values:
-    """The lists to choose from, and the count of what is dropped."""
+class _Lists:
+    """The values to choose from, their IRIs by the names an answer gives them."""
 
-    operators: Mapping[str, str]  # by the folded name
+    operators: Mapping[str, str]
+    autonomies: Mapping[str, str]
+    knowledge_types: Mapping[str, str]
     dimensions: Mapping[str, str]
-    codes: Mapping[str, Mapping[str, str]]
-    dropped: Counter[str]
 
-    def chosen(self, name: str | None, values: Mapping[str, str], reason: str) -> str | None:
-        """The IRI of the value named; None where none is named or, counted, where the list has no such."""
-        if not name:
-            return None
-        if (iri := values.get(name)) is None:
-            self.dropped[reason] += 1
-        return iri
+    def chosen(self, given: Mapping[str, Any]) -> tuple[tuple[str | None, ...], list[str]]:
+        """The IRIs of the operator, autonomy, knowledge type and dimension an entry names, None where it
+        names none or none of the list; and the reasons of the latter."""
+        named = (
+            ("unknown_lemma", folded(given["operatorLemma"] or ""), self.operators),
+            ("unknown_autonomy", given["autonomy"], self.autonomies),
+            ("unknown_knowledge_type", given["knowledgeType"], self.knowledge_types),
+            ("unknown_dimension", _trimmed(given["competenceDimension"]), self.dimensions),
+        )
+        iris = tuple(values.get(name) if name else None for _, name, values in named)
+        return iris, [reason for reason, name, values in named if name and name not in values]
 
 
 def _statement(
-    asked: AskedStatement, entries: Sequence[Mapping[str, Any]], values: _Values
+    asked: AskedStatement, entries: Sequence[Mapping[str, Any]], lists: _Lists, dropped: Counter[str]
 ) -> list[NewDecomposition] | None:
     """The statement's decompositions, None where the entries hold no answer."""
     made: list[NewDecomposition] = []
+    seen: set[tuple[str | None, ...]] = set()
     unread = False  # an entry that may name an action
-    without_action = empty = 0  # the entries that name none, and those of them that say nothing else
+    empty = 0
     for given in entries:
+        if not any(_trimmed(value) for name, value in given.items() if name != "statementId"):
+            empty += 1
+            continue
         action, *parts = (_trimmed(given[name]) for name in _TEXTS)
-        if (reason := _unkept(action, *parts)) is not None:
-            values.dropped[reason] += 1
+        reason = _unkept(action, *parts)
+        if reason is not None or action is None:
+            dropped[reason or "action_blank"] += 1
             unread = True
-        elif action is None:
-            without_action += 1
-            if any(parts):
-                values.dropped["action_blank"] += 1
-            else:
-                empty += 1
-        elif (new := _decomposition(asked, given, action, parts, values)) in made:
-            values.dropped["duplicate"] += 1
+            continue
+        iris, unknown = lists.chosen(given)
+        if (said := (action, *parts, *iris)) in seen:
+            dropped["duplicate"] += 1
         elif len(made) == MOST_OF_A_STATEMENT:
-            values.dropped["too_many"] += 1
+            dropped["too_many"] += 1
         else:
-            made.append(new)
-    if made or unread or not without_action:
+            seen.add(said)
+            dropped.update(unknown)
+            made.append(_decomposition(asked, action, parts, iris))
+    if made or unread:
         if empty:
-            values.dropped["empty_beside_others"] += empty
+            dropped["empty_beside_others"] += empty
         return made or None
     if empty > 1:
-        values.dropped["duplicate"] += empty - 1
-    return []
+        dropped["duplicate"] += empty - 1
+    return [] if empty else None
 
 
 def _decomposition(
-    asked: AskedStatement, given: Mapping[str, Any], action: str, parts: Sequence[str | None], values: _Values
+    asked: AskedStatement, action: str, parts: Sequence[str | None], iris: Sequence[str | None]
 ) -> NewDecomposition:
     object_text, condition, quality, development = parts
-    lemma, dimension = given["operatorLemma"], _trimmed(given["competenceDimension"])
-    operator = values.chosen(None if lemma is None else folded(lemma), values.operators, "unknown_lemma")
-    autonomies, knowledge_types = (values.codes.get(name, {}) for name in ("Autonomies", "KnowledgeTypes"))
+    operator, autonomy, knowledge_type, dimension = iris
     said = [part for part in (condition, quality, development) if part is not None]
     checks = backcheck(asked.verbatim, action, object_text or "", said, operator is not None)
     return NewDecomposition(
@@ -137,9 +167,9 @@ def _decomposition(
         condition_text=condition,
         quality_criterion=quality,
         development_qualifier=development,
-        autonomy=values.chosen(given["autonomy"], autonomies, "unknown_autonomy"),
-        knowledge_type=values.chosen(given["knowledgeType"], knowledge_types, "unknown_knowledge_type"),
-        competence_dimension=values.chosen(dimension, values.dimensions, "unknown_dimension"),
+        autonomy=autonomy,
+        knowledge_type=knowledge_type,
+        competence_dimension=dimension,
         checks=checks,
         confidence=decomposition_confidence(checks),
     )
