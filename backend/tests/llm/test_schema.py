@@ -128,6 +128,31 @@ def test_a_stage_s_schema_is_read_by_its_name() -> None:
         load_schema(SCHEMAS, "../profile/schule")
 
 
+def test_the_concept_choice_takes_a_candidate_or_a_new_label() -> None:
+    # that it is one of the two the schema can only say in words: whoever reads the answer checks it
+    schema = load_schema(SCHEMAS, "n1-konzeptwahl")
+    candidate = {
+        "itemId": "t1",
+        "mentionText": "Stromstärke",
+        "candidate": 3,
+        "newLabel": None,
+        "granularity": None,
+        "broader": None,
+    }
+    new_label = candidate | {
+        "candidate": None,
+        "newLabel": "Stromstärke",
+        "granularity": "concept",
+        "broader": 1,
+    }
+    no_concept = candidate | {"candidate": None}
+
+    for choice in (candidate, new_label, no_concept):
+        assert schema_errors(schema, {"choices": [choice]}) == []
+    unquoted = {key: value for key, value in candidate.items() if key != "mentionText"}
+    assert schema_errors(schema, {"choices": [unquoted]}) == ["$.choices[0]: lacks mentionText"]
+
+
 def test_a_text_the_store_takes_not_is_made_storable_wherever_it_stands() -> None:
     # a NUL and a lone surrogate - half a pair, no character - each become the replacement sign
     nul, lone, sign = chr(0), chr(0xD800), chr(0xFFFD)

@@ -267,6 +267,23 @@ def n1() -> dict:
                                                competenceDimension=text("Dimension aus dem Kompetenzmodell des Dokuments (Liste im Prompt) oder null.", nullable=True)))))
 
 
+def n1_konzeptwahl() -> dict:
+    # that exactly one of candidate and newLabel is set stays in words: strict mode has no way to say it
+    return schema("n1-konzeptwahl", "N1 Konzeptwahl",
+                  "Stufe N1, zweiter Aufruf: je Eintrag das Inhaltskonzept aus den nummerierten Kandidaten wählen oder eine "
+                  "neue Bezeichnung vorschlagen. Genau eines von candidate und newLabel ist gesetzt; beide null heißt "
+                  "„kein Konzept“. Die Konfidenz berechnet die Pipeline.",
+                  obj("Konzeptwahl",
+                      choices=array("Je Eintrag eine oder mehrere Wahlen.",
+                                    obj("Wahl",
+                                        itemId=text("ID des Eintrags aus dem Prompt."),
+                                        mentionText=text("Stelle, die das Konzept nennt, wörtlich aus dem Eintrag."),
+                                        candidate=integer("Nummer des Kandidaten aus der Liste des Eintrags; null bei neuer Bezeichnung oder wenn der Eintrag kein Konzept nennt.", nullable=True),
+                                        newLabel=text("Neue Bezeichnung in Grundform, nur wenn kein Kandidat passt; sonst null.", nullable=True),
+                                        granularity=enum("ContentGranularities", "Körnung der neuen Bezeichnung; null ohne neue Bezeichnung.", nullable=True),
+                                        broader=integer("Nummer des Kandidaten, der Oberbegriff der neuen Bezeichnung ist, oder null.", nullable=True)))))
+
+
 def g1() -> dict:
     return schema("g1-kanten", "G1 Kantenentscheidung",
                   "Stufe G1: für jede Quelle aus höchstens 40 nummerierten Kandidaten (Retrieval + Rerank) die passende "
@@ -287,7 +304,7 @@ def main() -> None:
     VOCAB.parse(ergebnis / "ontologie" / "cur-vokabular.ttl")
     out = ergebnis / "schemas"
     out.mkdir(exist_ok=True)
-    for build in (x1, x1_gliederung, x3, x4, n1, g1):
+    for build in (x1, x1_gliederung, x3, x4, n1, n1_konzeptwahl, g1):
         sch = build()
         name = sch["$id"].rsplit("/", 1)[-1]
         (out / f"{name}.schema.json").write_bytes((json.dumps(sch, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))

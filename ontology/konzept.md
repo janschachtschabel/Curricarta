@@ -129,7 +129,7 @@ Lexikon         TerminologyProfile ─hasCue→ LexicalCue (Rolle, Art, Muster, 
 | `profile/hochschule.ttl` (+ `hochschule-lexikon.ttl`) | `hs:` 13 Knotentypen, 6 Unterarten, 21 Dokumenttypen, 19 Wertelisten, 21 + 395 Hinweise | |
 | `profile/erwachsenenbildung.ttl` | `eb:` 14 Knotentypen, 12 Unterarten, 12 Dokumenttypen, 36 Hinweise | |
 | `profile/profil-shapes.ttl` | Vollständigkeits- und Plausibilitätsregeln je Bereich (nur Warnung/Info) | 8 NodeShapes |
-| `schemas/*.schema.json` | Strikte JSON-Schemas für X1 (zwei), X3, X4, N1, G1 | 6 |
+| `schemas/*.schema.json` | Strikte JSON-Schemas für X1 (zwei), X3, X4, N1 (zwei), G1 | 7 |
 | `beispiele/*.ttl` | Ohm-Kette, Elementar, Erwachsenenbildung, Kompetenzrahmen, zwei Negativsätze | 6 |
 | `pruefung/pruefe.py`, `pruefung/abfragen/*.rq` | Prüfskript und Anwendungsfall-Abfragen | |
 | `werkzeuge/*.py` | Generatoren: Elementar-Lexikon, Hochschul-Lexikon, FWU-Schullexikon, JSON-Schemas; Export der Vorlisten | 5 |
@@ -564,7 +564,7 @@ Die Genauigkeit steigt, wenn das Modell mehr als den Ausschnitt sieht. Ob ein Sa
 | **X4** Aussagen je Einheit | Dokument im gecachten Präfix (13.1), Auftrag je Einheit mit ihrem Blockbereich; Aussagen als Blätter im Wortlaut mit Art, Unterart, Adressat, Verbindlichkeit, Layout, Wortlaut-Feldern | ⌈Einheiten/Bündel⌉ | `x4-aussagen` | Aussagen |
 | **X5** Prüfen | Wortlaut gegen Blöcke (Fundart), SHACL, Summen, Pflichtfelder | nein | – | Befunde |
 | **X6** Reparatur | nur fehlerhafte Einheiten erneut | 0–2 | wie X4 | |
-| **N1** Zerlegen und Normalisieren | Zerlegung; Hub-Kandidaten per Embedding, Wahl aus nummerierter Liste | ⌈Aussagen/50⌉ | `n1-zerlegung` | Zerlegungen, Konzeptbezüge |
+| **N1** Zerlegen und Normalisieren | Zerlegung; Hub-Kandidaten per Embedding, Wahl aus nummerierter Liste | ⌈Aussagen/25⌉ + ⌈Texte/10⌉ | `n1-zerlegung`, `n1-konzeptwahl` | Zerlegungen, Konzeptbezüge |
 | **N2** Anbinden | Hub-Konzepte gegen Normdaten (Wikidata, GND, ESCO) und Rahmen, einmal je Konzept | Reconciliation/Embedding; LLM höchstens als Wahl aus Liste | – | Zuordnungen an Konzepten |
 | **G1** Kanten | Retrieval + Rerank → höchstens 40 nummerierte Kandidaten → Wahl der Kantenart (10 erlaubte) mit Begründung; Konfidenz berechnet die Pipeline | ja, im Batch | `g1-kanten` | Zuordnungen (proposed) |
 
