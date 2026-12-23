@@ -84,7 +84,9 @@ class InterpretationSettings(BaseModel):
 
     @property
     def embedding_model_list(self) -> tuple[str, ...]:
-        return tuple(self.embedding_models.split(",")) if self.embedding_models else ()
+        """The models named, in the order they work in, however they were typed."""
+        named = self.embedding_models.split(",")
+        return tuple(model for model in EMBEDDING_MODELS if model in named)
 
     @field_validator("embedding_models")
     @classmethod

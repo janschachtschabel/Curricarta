@@ -1012,11 +1012,14 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
-- Deutung (im Aufbau, noch ohne Route und Worker-Schritte): `INTERPRETATION_ENABLED` (Standard `false`) schaltet
-  sie frei; ist sie aus, endet auch ein schon wartender Job mit `interpretation_locked`. Ihre Jobs folgen
-  aufeinander: `interpret.run`, `embed.run`, `interpret.link` und ein letztes `embed.run` für neue Konzepte.
-  `EMBEDDING_MODELS` nennt die Einbettungsmodelle, kommagetrennt (`m2v` oder `m2v,e5`; `e5` nur zusammen mit
-  `m2v`); leer (Standard) entfällt `embed.run`.
+- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet, und kein Worker führt ihre Schritte aus):
+  `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender
+  Job enden, mit `interpretation_locked`. Vorgesehen ist die Folge `interpret.run`, `embed.run`,
+  `interpret.link` und ein letztes `embed.run` für neue Konzepte. `EMBEDDING_MODELS` nennt die
+  Einbettungsmodelle, kommagetrennt (`m2v` und `e5`; `e5` nur zusammen mit `m2v`); leer (Standard) entfällt
+  `embed.run`. Wer Modelle nennt, braucht einen Worker, der `embed.run` ausführt: Ohne ihn wartet der Schritt,
+  und die Deutung bleibt offen (das Dokument lässt sich nicht löschen), bis jemand den Job abbricht oder ein
+  solcher Worker läuft.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher
