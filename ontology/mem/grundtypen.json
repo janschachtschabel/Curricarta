@@ -52,6 +52,9 @@
   "https://w3id.org/lehrplan/ontology/LP_0000459": [
    "https://w3id.org/lehrplan/ontology/LP_0000349"
   ],
+  "https://w3id.org/lehrplan/ontology/LP_0000564": [
+   "https://w3id.org/lehrplan/ontology/LP_0030065"
+  ],
   "https://w3id.org/lehrplan/ontology/LP_0001001": [
    "https://w3id.org/lehrplan/ontology/LP_0001015"
   ],
@@ -460,9 +463,6 @@
   ],
   "https://w3id.org/lehrplan/ontology/LP_0030031": [
    "https://w3id.org/lehrplan/ontology/LP_0000332"
-  ],
-  "https://w3id.org/lehrplan/ontology/LP_0030032": [
-   "https://w3id.org/lehrplan/ontology/LP_0000349"
   ],
   "https://w3id.org/lehrplan/ontology/LP_0030033": [
    "https://w3id.org/lehrplan/ontology/LP_0001015"
@@ -1188,9 +1188,6 @@
   "https://w3id.org/lehrplan/ontology/LP_0030285": [
    "https://w3id.org/lehrplan/ontology/LP_0000349"
   ],
-  "https://w3id.org/lehrplan/ontology/LP_0030286": [
-   "https://w3id.org/lehrplan/ontology/LP_0000349"
-  ],
   "https://w3id.org/lehrplan/ontology/LP_0030287": [
    "https://w3id.org/lehrplan/ontology/LP_0000332"
   ],
@@ -1203,23 +1200,11 @@
   "https://w3id.org/lehrplan/ontology/LP_0030290": [
    "https://w3id.org/lehrplan/ontology/LP_0000332"
   ],
-  "https://w3id.org/lehrplan/ontology/LP_0030291": [
-   "https://w3id.org/lehrplan/ontology/LP_0000332"
-  ],
   "https://w3id.org/lehrplan/ontology/LP_0030292": [
-   "https://w3id.org/lehrplan/ontology/LP_0000349"
-  ],
-  "https://w3id.org/lehrplan/ontology/LP_0030293": [
-   "https://w3id.org/lehrplan/ontology/LP_0000349"
-  ],
-  "https://w3id.org/lehrplan/ontology/LP_0030294": [
    "https://w3id.org/lehrplan/ontology/LP_0000349"
   ],
   "https://w3id.org/lehrplan/ontology/LP_0030295": [
    "https://w3id.org/lehrplan/ontology/LP_0000332"
-  ],
-  "https://w3id.org/lehrplan/ontology/LP_0030296": [
-   "https://w3id.org/lehrplan/ontology/LP_0000852"
   ],
   "https://w3id.org/lehrplan/ontology/LP_0030297": [
    "https://w3id.org/lehrplan/ontology/LP_0000349"
@@ -1269,6 +1254,18 @@
   "https://w3id.org/lehrplan/ontology/LP_0030318": [
    "https://w3id.org/lehrplan/ontology/LP_0030325"
   ],
+  "https://w3id.org/lehrplan/ontology/LP_0030321": [
+   "https://w3id.org/lehrplan/ontology/LP_0000349"
+  ],
+  "https://w3id.org/lehrplan/ontology/LP_0030322": [
+   "https://w3id.org/lehrplan/ontology/LP_0030325"
+  ],
+  "https://w3id.org/lehrplan/ontology/LP_0030323": [
+   "https://w3id.org/lehrplan/ontology/LP_0000263"
+  ],
+  "https://w3id.org/lehrplan/ontology/LP_0030324": [
+   "https://w3id.org/lehrplan/ontology/LP_0000349"
+  ],
   "https://w3id.org/lehrplan/ontology/LP_0030327": [
    "https://w3id.org/lehrplan/ontology/LP_0030325"
   ],
@@ -1298,6 +1295,12 @@
   ],
   "https://w3id.org/lehrplan/ontology/LP_0030336": [
    "https://w3id.org/lehrplan/ontology/LP_0030325"
+  ],
+  "https://w3id.org/lehrplan/ontology/LP_0030337": [
+   "https://w3id.org/lehrplan/ontology/LP_0000349"
+  ],
+  "https://w3id.org/lehrplan/ontology/LP_4e0f5fbc_4bc4_4eae_bbf3_3d692ba59a4b": [
+   "https://w3id.org/lehrplan/ontology/LP_0030065"
   ]
  }
 }
