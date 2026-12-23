@@ -17,7 +17,7 @@ CONCEPT = UUID("01a16940-29e3-7bf4-86d3-421b72698f8e")
         "Stromstärke ",
         "STROMSTÄRKE",
         "Stromsta\N{COMBINING DIAERESIS}rke",  # decomposed
-        "einer\n Stromstärke",
+        "der\n Stromstärke",
         "Strom-\nstärke",  # parted at a line's end
     ],
 )
@@ -43,6 +43,38 @@ def test_one_leading_article_and_nothing_else_is_dropped(label: str, key: str) -
 def test_a_label_of_signs_alone_has_no_key(label: str) -> None:
     with pytest.raises(ValueError, match="no key"):
         label_key(label)
+
+
+@pytest.mark.parametrize("article", ["der", "die", "das", "des", "dem", "den"])
+def test_a_definite_article_is_dropped(article: str) -> None:
+    assert label_key(f"{article.capitalize()} Kraft") == "kraft"
+
+
+@pytest.mark.parametrize("article", ["ein", "eine", "eines", "einer", "einem", "einen"])
+def test_an_indefinite_article_is_kept(article: str) -> None:
+    assert label_key(f"{article.capitalize()} Kraft") == f"{article} kraft"
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("Eine Welt", "Welt"), ("Maße", "Masse"), ("MA\N{LATIN CAPITAL LETTER SHARP S}E", "MASSE")],
+)
+def test_labels_of_two_concepts_have_two_keys(one: str, other: str) -> None:
+    # equal keys are linked by rule, no model asked: what German tells apart stays apart
+    assert label_key(one) != label_key(other)
+
+
+@pytest.mark.parametrize(
+    ("label", "key"),
+    [
+        ("Maße", "maße"),
+        ("MA\N{LATIN CAPITAL LETTER SHARP S}E", "maße"),
+        ("Ma-\nße", "maße"),  # parted before the ß
+        ("MASSE", "masse"),
+    ],
+)
+def test_a_sharp_s_is_kept_in_any_case(label: str, key: str) -> None:
+    assert label_key(label) == key
 
 
 def test_a_competency_is_labelled_by_its_content_and_its_operator() -> None:

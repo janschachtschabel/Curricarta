@@ -28,7 +28,7 @@
           },
           "mentionText": {
             "type": "string",
-            "description": "Stelle, die das Konzept nennt, wörtlich aus dem Eintrag."
+            "description": "Stelle, die das Konzept nennt, wörtlich aus dem Eintrag; ohne Konzept der Text des Eintrags, wie er dasteht."
           },
           "candidate": {
             "type": [

@@ -277,7 +277,7 @@ def n1_konzeptwahl() -> dict:
                       choices=array("Je Eintrag eine oder mehrere Wahlen.",
                                     obj("Wahl",
                                         itemId=text("ID des Eintrags aus dem Prompt."),
-                                        mentionText=text("Stelle, die das Konzept nennt, wörtlich aus dem Eintrag."),
+                                        mentionText=text("Stelle, die das Konzept nennt, wörtlich aus dem Eintrag; ohne Konzept der Text des Eintrags, wie er dasteht."),
                                         candidate=integer("Nummer des Kandidaten aus der Liste des Eintrags; null bei neuer Bezeichnung oder wenn der Eintrag kein Konzept nennt.", nullable=True),
                                         newLabel=text("Neue Bezeichnung in Grundform, nur wenn kein Kandidat passt; sonst null.", nullable=True),
                                         granularity=enum("ContentGranularities", "Körnung der neuen Bezeichnung; null ohne neue Bezeichnung.", nullable=True),

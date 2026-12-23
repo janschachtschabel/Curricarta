@@ -144,3 +144,9 @@ def test_a_link_is_as_sure_as_its_candidate_s_rank(
 def test_a_rank_counts_from_one() -> None:
     with pytest.raises(ValueError, match="rank"):
         link_confidence(0, 2)
+
+
+@pytest.mark.parametrize("channels", [0, -1])
+def test_a_rank_no_channel_gave_is_refused(channels: int) -> None:
+    with pytest.raises(ValueError, match="channel"):
+        link_confidence(1, channels)
