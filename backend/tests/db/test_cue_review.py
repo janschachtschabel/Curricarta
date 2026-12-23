@@ -39,7 +39,7 @@ async def test_the_research_cues_are_the_active_ones_the_research_gave_by_sector
     cues = await research_cues(connection)
 
     assert Counter(cue.sector for cue in cues) == {
-        "school": 660,
+        "school": 661,
         "elementary": 580,
         "vocational": 118,
         "higher": 60,

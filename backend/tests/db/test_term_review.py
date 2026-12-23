@@ -277,6 +277,6 @@ async def test_the_cues_that_may_hold_a_term_are_the_active_ones_own_or_research
     assert (own.surface_form, own.pattern, list(own.maps_to), own.role) == stored
     assert SCHOOL + "cue-dt-bildungsplan" not in cues
     researched = [cue for cue in cues.values() if not cue.own]
-    assert (len(cues), len(researched)) == (2760, 1492)
+    assert (len(cues), len(researched)) == (2761, 1493)
     assert cues[SCHOOL + "re-probe"].regions == (REGION + "DE-BY", REGION + "DE-NW")
     assert all(cue.regions == tuple(sorted(cue.regions)) and cue.regions for cue in researched)

@@ -73,7 +73,7 @@ def test_the_ontology_s_profiles_and_cues_load_in_its_release(migrated: str) -> 
         " (SELECT count(*) FROM lexical_cue WHERE retired_in IS NULL),"
         " (SELECT count(*) FROM vocab_release)",
     )
-    assert (profiles, cues, releases) == (5, 2760, 1)
+    assert (profiles, cues, releases) == (5, 2761, 1)
     assert result.changed
 
 
@@ -105,7 +105,7 @@ def test_a_second_load_of_the_same_files_changes_nothing(migrated: str) -> None:
     again = load_vocabulary(migrated, vocabulary)
 
     assert not again.changed
-    assert fetch(migrated, "SELECT count(*) FROM lexical_cue WHERE retired_in IS NULL") == [(2760,)]
+    assert fetch(migrated, "SELECT count(*) FROM lexical_cue WHERE retired_in IS NULL") == [(2761,)]
 
 
 def test_a_cue_the_files_change_is_written_anew(migrated: str, tmp_path: Path) -> None:
