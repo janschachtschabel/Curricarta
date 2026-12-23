@@ -562,6 +562,13 @@ export const messages = {
       mem_read: "Der Lehrplan wird bei MEM-Schule abgefragt.",
       mem_anchor:
         "Die Wortlaute des Lehrplans werden im Dokument gesucht. Bei einem langen Dokument kann das einige Minuten dauern.",
+      // the interpretation: statements decomposed, texts embedded (no language model), concepts chosen
+      interpret_decompose:
+        "Das Sprachmodell zerlegt die Aussagen in Handlung und Gegenstand: {done} von {total} {total|Aussage|Aussagen} fertig.",
+      interpret_embed:
+        "Die Texte werden für die Suche nach ähnlichen Konzepten vorbereitet: {done} von {total} {total|Text|Texten} fertig.",
+      interpret_link:
+        "Den Texten des Dokuments werden Konzepte zugeordnet: {done} von {total} {total|Text|Texten} fertig.",
     },
     trouble: "Der Server antwortet gerade nicht; der Stand wird weiter abgefragt.",
     // why there is nothing left to ask (jobWatch.ts, JobGone); for a fetch and the seed's check alike
@@ -682,6 +689,10 @@ export const messages = {
       node_gone:
         "Ein Knoten wurde gelöscht, an dem die Stufe noch schreiben wollte. Eine neue Reparatur " +
         "lässt ihn aus; bleibt die Extraktion daran hängen, melde es der Administration.",
+      // a step of the interpretation that still waited when the operators switched it off
+      interpretation_locked:
+        "Die Deutung ist auf diesem Server ausgeschaltet; der Auftrag wurde nicht ausgeführt. Einschalten kann sie " +
+        "nur die Administration.",
       // the catalogue of MEM-Schule's plans: the other graphs were read, the job names the refused ones
       mem_refused:
         "Der MEM-Endpunkt hat eine Antwort gegeben, die sich nicht lesen ließ; Näheres steht in der " +

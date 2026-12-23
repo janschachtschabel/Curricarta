@@ -70,6 +70,36 @@ class PipelineSettings(BaseModel):
     child_memory_limit_mb: Annotated[int, Field(ge=256, le=262144)] | None = None
 
 
+# The embedding models the interpretation knows (plan M3b V6, V7): m2v finds the candidates, e5 sorts them
+EMBEDDING_MODELS = ("m2v", "e5")
+
+
+class InterpretationSettings(BaseModel):
+    # Whether documents are interpreted - statements decomposed and linked to concepts, by the model (plan
+    # M3b V2): off, none is started and a job still waiting ends (interpretation_locked)
+    interpretation_enabled: bool = False
+    # The embedding models of the search for candidates, comma-separated: m2v, or m2v,e5; none leaves
+    # the embedding out, and the words alone find the candidates
+    embedding_models: str = ""
+
+    @property
+    def embedding_model_list(self) -> tuple[str, ...]:
+        return tuple(self.embedding_models.split(",")) if self.embedding_models else ()
+
+    @field_validator("embedding_models")
+    @classmethod
+    def _known_models(cls, value: str) -> str:
+        names = value.split(",") if value else []
+        unknown = [name for name in names if name not in EMBEDDING_MODELS]
+        if unknown:
+            raise ValueError(f"names no model {unknown[0]!r}; the models are {', '.join(EMBEDDING_MODELS)}")
+        if len(set(names)) < len(names):
+            raise ValueError("names a model twice")
+        if "e5" in names and "m2v" not in names:
+            raise ValueError("names e5, which is taken only together with m2v")
+        return value
+
+
 class SourceSettings(BaseModel):
     # Who the register's requests say they are (source.fetch, source.check): the product token
     # robots.txt knows us by, then where to reach the operators; printable ASCII, as a header

@@ -82,8 +82,9 @@ async def drop_document(connection: psycopg.AsyncConnection, document_id: UUID) 
     """Take the document away with all it holds - its tree, runs, findings, units, gold samples cascade -
     and note the places of its runs' raw answers and of its exports; the places, None where there is no
     such document. Within the caller's transaction, which holds the tree's lock (app/db/editing.py
-    guard_document): no job of the document waits or runs, none is started meanwhile. Its entry, its
-    conversion, its jobs and the ledger's bookings stay."""
+    guard_document) and saw no step of its interpretation open (app/pipeline/interpretation.py): no job of
+    the document waits or runs, none is started meanwhile. Its entry, its conversion, its jobs and the
+    ledger's bookings stay."""
     cursor = await connection.execute(_RUNS, (document_id,))
     places = [row[0] for row in await cursor.fetchall()] + [f"exports/{document_id}/"]
     cursor = await connection.execute("DELETE FROM document WHERE id = %s", (document_id,))

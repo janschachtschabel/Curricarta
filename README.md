@@ -668,7 +668,8 @@ ungültig.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes
-  Dokument (409 `frozen`), eines, dessen Job wartet oder läuft (`job_open`); fremde 404 `no_document`.
+  Dokument (409 `frozen`), eines, dessen Job wartet oder läuft (`job_open`, auch ein Schritt seiner Deutung,
+  neben der das Bearbeiten möglich bleibt); fremde 404 `no_document`.
   `DELETE /api/v1/sources/{id}` (Eigentümer; Redaktion und Admin bei Einträgen mit Konto; 204) nimmt einen
   Eintrag und, hält kein anderer sie, seine Datei mit ihren Konvertierungen; das Objekt geht beim nächsten
   Aufräumen. Abgewiesen: ein Eintrag ohne Konto (409 `seed_entry`), einer mit Dokumenten (`has_documents`,
@@ -1007,10 +1008,15 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `MAX_JOBS_IN_FLIGHT` (Standard 20) dürfen warten oder laufen, sonst 429 `too_many_jobs` mit
   `Retry-After: 60`. Höchstens `MODEL_STARTS_PER_MINUTE` (Standard 10) Starts je Minute, sonst 429
   `too_many_starts`.
-- Modelljob ist `extract.run`. Endet ein Versuch eines Jobs (fertig, gescheitert, abgebrochen,
-  zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
+- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run` und `interpret.link`. Endet ein Versuch
+  eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
+- Deutung (im Aufbau, noch ohne Route und Worker-Schritte): `INTERPRETATION_ENABLED` (Standard `false`) schaltet
+  sie frei; ist sie aus, endet auch ein schon wartender Job mit `interpretation_locked`. Ihre Jobs folgen
+  aufeinander: `interpret.run`, `embed.run`, `interpret.link` und ein letztes `embed.run` für neue Konzepte.
+  `EMBEDDING_MODELS` nennt die Einbettungsmodelle, kommagetrennt (`m2v` oder `m2v,e5`; `e5` nur zusammen mit
+  `m2v`); leer (Standard) entfällt `embed.run`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher

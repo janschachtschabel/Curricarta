@@ -20,9 +20,11 @@ from app.db.rate_limits import take
 from app.jobs.queue import account_lane
 from app.usage.ledger import usage_of
 
-# The job kinds that call the model (app/pipeline/run.py, x6_repair.py; literals, as the default binds
-# at import)
-MODEL_JOB_KINDS: frozenset[str] = frozenset({"extract.run", "extract.repair"})
+# The job kinds that call the model (app/pipeline/run.py, x6_repair.py, interpretation.py; literals, as the
+# default binds at import)
+MODEL_JOB_KINDS: frozenset[str] = frozenset(
+    {"extract.run", "extract.repair", "interpret.run", "interpret.link"}
+)
 # The old app's answer to a client starting too many: come back in a minute
 JOBS_RETRY_AFTER_S = 60
 _READ_COMMITTED = "SELECT read_committed_alone('a model job''s admission')"

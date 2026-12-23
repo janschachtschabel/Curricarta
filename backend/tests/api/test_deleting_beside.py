@@ -1,6 +1,7 @@
 """Taking away beside another request on the same rows, two sessions at once: a conversion asked for beside
 the entry's taking away either stands - and the entry stays, 409 ``job_open`` - or finds no entry; two
-takings away of one document or entry take it once. Each request is held in its transaction by a step that
+takings away of one document or entry take it once; a document whose interpretation waits or runs stays,
+whichever step of its chain (plan M3b C1). Each request is held in its transaction by a step that
 waits (``held_at``) while the other comes to wait for its lock. Fixtures: test_deleting_sources.py."""
 
 import asyncio
@@ -16,10 +17,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import conversions, deleting
+from app.pipeline.interpretation import EMBED_KIND, LINK_KIND, RUN_KIND, interpretation_key
 from tests.api.test_deleting_sources import made, path
 from tests.api.test_sources_edit import until_waiting
 from tests.api.test_sources_upload import client, client_for, migrated, owner, rows, store
 from tests.db.l1 import add_document
+from tests.db.retention_rows import add_job
 
 pytestmark = pytest.mark.pg
 __all__ = ["client", "made", "migrated", "owner", "store"]  # the fixtures, taken over
@@ -159,3 +162,51 @@ def test_two_takings_away_of_a_document_take_it_once(
                      for answer in (*firsts, *seconds))  # fmt: skip
     assert answers == [(204, None), (404, "no_document")]
     assert rows(migrated, "SELECT count(*) FROM audit_log WHERE action = 'document.delete'") == [(1,)]
+
+
+@pytest.mark.parametrize("kind", [RUN_KIND, EMBED_KIND, LINK_KIND])
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_document_being_interpreted_is_not_deleted_under_it(
+    client: TestClient,
+    migrated: str,
+    owner: tuple[UUID, dict[str, str]],
+    made: dict[str, Any],
+    kind: str,
+    status: str,
+) -> None:
+    # answered as beside its extraction: 409 job_open, the job named to the owner
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        document = add_document(connection, made)
+        job = add_job(connection, status=status, key=interpretation_key(document, kind))
+        other = add_job(connection, key=f"extract.run:{document}")  # ended: none in the way
+
+    answer = client.delete(f"/api/v1/documents/{document}", headers=owner[1])
+
+    assert (answer.status_code, answer.json()["code"]) == (409, "job_open")
+    assert answer.json()["details"] == {"job_id": str(job)}
+    assert rows(migrated, "SELECT count(*) FROM document") == [(1,)]
+    assert rows(migrated, "SELECT count(*) FROM storage_garbage") == [(0,)]
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        connection.execute("DELETE FROM job WHERE id = ANY(%s)", ([job, other],))
+    assert client.delete(f"/api/v1/documents/{document}", headers=owner[1]).status_code == 204
+
+
+def test_an_interpretation_started_first_keeps_the_document_it_reads(
+    client: TestClient,
+    migrated: str,
+    owner: tuple[UUID, dict[str, str]],
+    made: dict[str, Any],
+) -> None:
+    # the start holds the tree's lock (app/api/interpretation.py), the taking away waits for it and looks then
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        document = add_document(connection, made)
+    with psycopg.connect(migrated) as starting:
+        starting.execute("SELECT lock_node_tree(%s)", (document,))
+        taking, taken = in_thread(lambda: client.delete(f"/api/v1/documents/{document}", headers=owner[1]))
+        until_waiting(migrated, 1)
+        add_job(starting, status="queued", key=interpretation_key(document, RUN_KIND))
+        starting.commit()
+        taking.join(30)
+
+    assert (taken[0].status_code, taken[0].json()["code"]) == (409, "job_open")
+    assert rows(migrated, "SELECT count(*) FROM document") == [(1,)]
