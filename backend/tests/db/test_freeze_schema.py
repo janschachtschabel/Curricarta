@@ -243,6 +243,31 @@ def test_the_rows_of_a_document_not_frozen_change_as_before(
         change(connection, made, name)
 
 
+# The tables of a document's rows that change though it is frozen, and why
+CHANGING = {
+    "extraction_run": "how it was read, not what it says: a run may end after",
+    "extraction_unit": "a run's work packages",
+    "validation_finding": "what the checks found on it",
+    "gold_sample": "the gold standard's judgements on a revision",
+    "decomposition": "N1's reading beside the document, run again and reviewed at any time (plan M3b V1)",
+    "concept_link": "as a decomposition: what it, a title or a content statement names (plan M3b V1)",
+}
+
+
+def test_each_table_of_a_document_s_rows_is_kept_or_named_with_its_reason(
+    connection: psycopg.Connection,
+) -> None:
+    found = connection.execute(
+        "SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t"
+        " USING (table_schema, table_name) WHERE c.column_name = 'document_id'"
+        " AND t.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND NOT EXISTS ("
+        " SELECT FROM pg_trigger g WHERE g.tgrelid = c.table_name::regclass"
+        " AND g.tgfoid = 'keep_frozen_rows'::regproc)"
+    ).fetchall()
+
+    assert {table for (table,) in found} == CHANGING.keys()
+
+
 def test_a_frozen_document_s_rights_status_changes_still(connection: psycopg.Connection) -> None:
     made = filled(connection)
     connection.execute(FROZEN, (IRI, made["document"]))

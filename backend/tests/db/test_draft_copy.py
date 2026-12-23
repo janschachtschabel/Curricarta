@@ -48,8 +48,12 @@ LEFT_OUT = {
 }  # fmt: skip
 # The tables naming a document or a row the copy takes whose own rows it does not take: the runs, their
 # units and findings; the gold standard's samples, drawn of the revision they name; the concepts proposed in
-# it, no row of the document but of the interpretation beside it (plan M3b V1, V3)
-NOT_COPIED = {"extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept"}
+# it and what N1 read of its statements - no rows of the document but of the interpretation beside it (plan
+# M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py)
+NOT_COPIED = {
+    "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
+    "concept_link",
+}  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"
 LP = "https://w3id.org/lehrplan/ontology/"
