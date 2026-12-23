@@ -11,7 +11,8 @@ which terms a state uses, not how they look in a given document.
 
 Rows without a state term (generic classes, school leaving levels) and terms
 that a reviewed hand cue in schule.ttl already covers for the same state are
-skipped; combined base types become homonyms with a rule text.
+skipped, as is a term too common to recognise anything by (WORDS);
+combined base types become homonyms with a rule text.
 
 Usage: python -I erzeuge_schul_lexikon_fwu.py <ergebnis-dir>
 """
@@ -37,7 +38,7 @@ BASE = {
     "CE-Hinweis": SCHUL.Hinweis,
     "CE-Verweis": SCHUL.Verweis,
     "CE-Fragment": SCHUL.Rahmenteil,
-    "CE-Leitperspektive": SCHUL.Querschnittsbereich,
+    "CE-Querschnittsthema": SCHUL.Querschnittsbereich,
 }
 COMBINED = {
     "CE-Lerninhalt + CE-Hinweis": (SCHUL.Inhalt, SCHUL.Hinweis,
@@ -48,6 +49,12 @@ COMBINED = {
         "Spalte mit Lernzielen und Inhalten: Sätze mit Operator → Kompetenzerwartung, Stichworte → Inhalt."),
 }
 GENERIC_TERMS = {"Element", "Curriculares Element"}
+# Classes whose own term is too common to be a recognition word - the prompt's excerpt finds a word within
+# longer ones, "Ziel" in "erzielen" too: a narrower word, or "" for no cue
+WORDS: dict[str, str] = {
+    "LP_0030050": "Allgemeines fachliches Ziel",  # Ziel (SN), under this name until 1.0.0rc3
+    "LP_0030337": "",  # Prinzip (TH)
+}
 
 
 def cue_name(iri: str) -> str:
@@ -88,6 +95,7 @@ def build(rows, covered) -> Graph:
     g.bind("lp", "https://w3id.org/lehrplan/ontology/")
     for row in rows:
         base, term, code = row["basistyp"], row["term"].strip(), row["land"].strip()
+        term = WORDS.get(row["iri"].rsplit("/", 1)[-1], term)
         if base == "Curriculares Element" and term not in GENERIC_TERMS:
             targets, alt, hint = [CV.kind_unclassified], None, "FWU-Basistyp nur „Curriculares Element“; Art am Dokument bestimmen."
         elif base in BASE:

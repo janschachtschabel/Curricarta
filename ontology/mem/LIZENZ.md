@@ -17,8 +17,7 @@ Bloes, Johann Bergh, Laura Junghanns, Winfried Prokert sowie <https://orcid.org/
   hinzugefügt. Er wird von `werkzeuge/erzeuge_lp_klassen.py` aus `werkzeuge/quellen/lp.ttl` (der
   veröffentlichten Ontologie, unverändert) erzeugt. Nie von Hand ändern.
 - `grundtypen.json` ist keine Aussage der Ontologie. Es nennt die Grundtypen der curricularen
-  Landesklassen aus `werkzeuge/quellen/fwu-landesklassen.csv` (abgeleitet aus Version 1.0.0rc3), als
-  Hilfe zur Typisierung beim Import.
+  Landesklassen aus `werkzeuge/quellen/fwu-landesklassen.csv`, als Hilfe zur Typisierung beim Import.
   Für Klassen, deren Grundtyp aus ihrem Funktionswert folgt, folgt er nicht aus `lp.ttl`;
   `reasoned.ttl` folgert nur die Verweise. Er steht deshalb nicht als `rdfs:subClassOf` im
   FWU-Namensraum.

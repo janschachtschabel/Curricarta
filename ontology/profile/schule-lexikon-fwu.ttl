@@ -32,6 +32,7 @@ schul:Terminology cur:hasCue schul:fwu-LP_0000328,
         schul:fwu-LP_0000450,
         schul:fwu-LP_0000451,
         schul:fwu-LP_0000459,
+        schul:fwu-LP_0000564,
         schul:fwu-LP_0001001,
         schul:fwu-LP_0001003,
         schul:fwu-LP_0001006,
@@ -360,17 +361,12 @@ schul:Terminology cur:hasCue schul:fwu-LP_0000328,
         schul:fwu-LP_0030282,
         schul:fwu-LP_0030284,
         schul:fwu-LP_0030285,
-        schul:fwu-LP_0030286,
         schul:fwu-LP_0030287,
         schul:fwu-LP_0030288,
         schul:fwu-LP_0030289,
         schul:fwu-LP_0030290,
-        schul:fwu-LP_0030291,
         schul:fwu-LP_0030292,
-        schul:fwu-LP_0030293,
-        schul:fwu-LP_0030294,
         schul:fwu-LP_0030295,
-        schul:fwu-LP_0030296,
         schul:fwu-LP_0030297,
         schul:fwu-LP_0030298,
         schul:fwu-LP_0030299,
@@ -384,13 +380,17 @@ schul:Terminology cur:hasCue schul:fwu-LP_0000328,
         schul:fwu-LP_0030309,
         schul:fwu-LP_0030310,
         schul:fwu-LP_0030318,
+        schul:fwu-LP_0030322,
+        schul:fwu-LP_0030323,
+        schul:fwu-LP_0030324,
         schul:fwu-LP_0030329,
         schul:fwu-LP_0030330,
         schul:fwu-LP_0030331,
         schul:fwu-LP_0030332,
         schul:fwu-LP_0030333,
         schul:fwu-LP_0030335,
-        schul:fwu-LP_0030336 .
+        schul:fwu-LP_0030336,
+        schul:fwu-LP_4e0f5fbc_4bc4_4eae_bbf3_3d692ba59a4b .
 
 schul:fwu-LP_0000328 a cur:LexicalCue ;
     skos:exactMatch lp:LP_0000328 ;
@@ -459,7 +459,7 @@ schul:fwu-LP_0000424 a cur:LexicalCue ;
     cur:mapsTo schul:Verweis ;
     cur:scopeRegion land:DE-BE ;
     cur:strength 0.6 ;
-    cur:surfaceForm "Verweis auf vernetzte Kompetenzen" ;
+    cur:surfaceForm "Verweis auf Inhalt" ;
     cur:verified false .
 
 schul:fwu-LP_0000425 a cur:LexicalCue ;
@@ -553,6 +553,16 @@ schul:fwu-LP_0000459 a cur:LexicalCue ;
     cur:scopeRegion land:DE-BB ;
     cur:strength 0.6 ;
     cur:surfaceForm "Kompetenzbereich" ;
+    cur:verified false .
+
+schul:fwu-LP_0000564 a cur:LexicalCue ;
+    skos:exactMatch lp:LP_0000564 ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Verweis ;
+    cur:scopeRegion land:DE-BE ;
+    cur:strength 0.6 ;
+    cur:surfaceForm "Verweis auf vernetzte Kompetenzen" ;
     cur:verified false .
 
 schul:fwu-LP_0001001 a cur:LexicalCue ;
@@ -1583,7 +1593,7 @@ schul:fwu-LP_0030029 a cur:LexicalCue ;
     cur:mapsTo schul:Inhaltsbereich ;
     cur:scopeRegion land:DE-TH ;
     cur:strength 0.6 ;
-    cur:surfaceForm "Thema" ;
+    cur:surfaceForm "Themenfeld" ;
     cur:verified false .
 
 schul:fwu-LP_0030031 a cur:LexicalCue ;
@@ -2405,7 +2415,7 @@ schul:fwu-LP_0030131 a cur:LexicalCue ;
     cur:recognitionHint "FWU führt den Begriff als Kompetenzspezifikation und Hinweis: Sätze mit Operator → Erwartung, Anregungen → Hinweis."@de ;
     cur:scopeRegion land:DE-SL ;
     cur:strength 0.6 ;
-    cur:surfaceForm "Begegnungssituaton" ;
+    cur:surfaceForm "Begegnungssituation" ;
     cur:verified false .
 
 schul:fwu-LP_0030132 a cur:LexicalCue ;
@@ -3629,7 +3639,7 @@ schul:fwu-LP_0030257 a cur:LexicalCue ;
     cur:mapsTo schul:Verweis ;
     cur:scopeRegion land:DE-BB ;
     cur:strength 0.6 ;
-    cur:surfaceForm "Verweis auf vernetzte Kompetenzen" ;
+    cur:surfaceForm "Verweis auf Inhalt" ;
     cur:verified false .
 
 schul:fwu-LP_0030259 a cur:LexicalCue ;
@@ -3871,16 +3881,6 @@ schul:fwu-LP_0030285 a cur:LexicalCue ;
     cur:surfaceForm "Thema und Kommunikationsbereich" ;
     cur:verified false .
 
-schul:fwu-LP_0030286 a cur:LexicalCue ;
-    skos:exactMatch lp:LP_0030286 ;
-    cur:cueKind cv:ck_term ;
-    cur:cueRole cv:role_cue ;
-    cur:mapsTo schul:Inhaltsbereich ;
-    cur:scopeRegion land:DE-TH ;
-    cur:strength 0.6 ;
-    cur:surfaceForm "Einblick in andere Kulturen" ;
-    cur:verified false .
-
 schul:fwu-LP_0030287 a cur:LexicalCue ;
     skos:exactMatch lp:LP_0030287 ;
     cur:cueKind cv:ck_term ;
@@ -3921,16 +3921,6 @@ schul:fwu-LP_0030290 a cur:LexicalCue ;
     cur:surfaceForm "Wesentlicher inhaltlicher Schwerpunkt" ;
     cur:verified false .
 
-schul:fwu-LP_0030291 a cur:LexicalCue ;
-    skos:exactMatch lp:LP_0030291 ;
-    cur:cueKind cv:ck_term ;
-    cur:cueRole cv:role_cue ;
-    cur:mapsTo schul:Inhalt ;
-    cur:scopeRegion land:DE-TH ;
-    cur:strength 0.6 ;
-    cur:surfaceForm "Wesentlicher inhaltlicher Aspekt" ;
-    cur:verified false .
-
 schul:fwu-LP_0030292 a cur:LexicalCue ;
     skos:exactMatch lp:LP_0030292 ;
     cur:cueKind cv:ck_term ;
@@ -3941,26 +3931,6 @@ schul:fwu-LP_0030292 a cur:LexicalCue ;
     cur:surfaceForm "Sprachliches Mittel" ;
     cur:verified false .
 
-schul:fwu-LP_0030293 a cur:LexicalCue ;
-    skos:exactMatch lp:LP_0030293 ;
-    cur:cueKind cv:ck_term ;
-    cur:cueRole cv:role_cue ;
-    cur:mapsTo schul:Inhaltsbereich ;
-    cur:scopeRegion land:DE-TH ;
-    cur:strength 0.6 ;
-    cur:surfaceForm "Structure" ;
-    cur:verified false .
-
-schul:fwu-LP_0030294 a cur:LexicalCue ;
-    skos:exactMatch lp:LP_0030294 ;
-    cur:cueKind cv:ck_term ;
-    cur:cueRole cv:role_cue ;
-    cur:mapsTo schul:Inhaltsbereich ;
-    cur:scopeRegion land:DE-TH ;
-    cur:strength 0.6 ;
-    cur:surfaceForm "Themenkomplex" ;
-    cur:verified false .
-
 schul:fwu-LP_0030295 a cur:LexicalCue ;
     skos:exactMatch lp:LP_0030295 ;
     cur:cueKind cv:ck_term ;
@@ -3969,16 +3939,6 @@ schul:fwu-LP_0030295 a cur:LexicalCue ;
     cur:scopeRegion land:DE-TH ;
     cur:strength 0.6 ;
     cur:surfaceForm "Schülerexperiment" ;
-    cur:verified false .
-
-schul:fwu-LP_0030296 a cur:LexicalCue ;
-    skos:exactMatch lp:LP_0030296 ;
-    cur:cueKind cv:ck_term ;
-    cur:cueRole cv:role_cue ;
-    cur:mapsTo schul:Hinweis ;
-    cur:scopeRegion land:DE-TH ;
-    cur:strength 0.6 ;
-    cur:surfaceForm "Projektvorschlag" ;
     cur:verified false .
 
 schul:fwu-LP_0030297 a cur:LexicalCue ;
@@ -4111,6 +4071,36 @@ schul:fwu-LP_0030318 a cur:LexicalCue ;
     cur:surfaceForm "Schlüsselkompetenz" ;
     cur:verified false .
 
+schul:fwu-LP_0030322 a cur:LexicalCue ;
+    skos:exactMatch lp:LP_0030322 ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Querschnittsbereich ;
+    cur:scopeRegion land:DE-TH ;
+    cur:strength 0.6 ;
+    cur:surfaceForm "Querschnittsaufgabe" ;
+    cur:verified false .
+
+schul:fwu-LP_0030323 a cur:LexicalCue ;
+    skos:exactMatch lp:LP_0030323 ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Kompetenzerwartung ;
+    cur:scopeRegion land:DE-TH ;
+    cur:strength 0.6 ;
+    cur:surfaceForm "Lernausgangslage" ;
+    cur:verified false .
+
+schul:fwu-LP_0030324 a cur:LexicalCue ;
+    skos:exactMatch lp:LP_0030324 ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Inhaltsbereich ;
+    cur:scopeRegion land:DE-TH ;
+    cur:strength 0.6 ;
+    cur:surfaceForm "Wahlbereich" ;
+    cur:verified false .
+
 schul:fwu-LP_0030329 a cur:LexicalCue ;
     skos:exactMatch lp:LP_0030329 ;
     cur:cueKind cv:ck_term ;
@@ -4180,5 +4170,15 @@ schul:fwu-LP_0030336 a cur:LexicalCue ;
     cur:scopeRegion land:DE-HH ;
     cur:strength 0.6 ;
     cur:surfaceForm "Aufgabengebiet" ;
+    cur:verified false .
+
+schul:fwu-LP_4e0f5fbc_4bc4_4eae_bbf3_3d692ba59a4b a cur:LexicalCue ;
+    skos:exactMatch lp:LP_4e0f5fbc_4bc4_4eae_bbf3_3d692ba59a4b ;
+    cur:cueKind cv:ck_term ;
+    cur:cueRole cv:role_cue ;
+    cur:mapsTo schul:Verweis ;
+    cur:scopeRegion land:DE-BB ;
+    cur:strength 0.6 ;
+    cur:surfaceForm "Verweis auf vernetzte Kompetenzen" ;
     cur:verified false .
 
