@@ -63,6 +63,8 @@ def link_confidence(best_rank: int | None, channels: int) -> Decimal:
         return _OPEN
     if best_rank < 1:
         raise ValueError(f"a rank counts from 1, not {best_rank}")
+    if channels < 1:
+        raise ValueError(f"a rank comes from a channel at least, not from {channels}")
     if best_rank == 1 and channels >= 2:
         return _SURE
     return _LIKELY if best_rank <= 3 else _OPEN
