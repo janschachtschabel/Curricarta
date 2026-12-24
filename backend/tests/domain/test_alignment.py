@@ -1,10 +1,11 @@
-"""The key authority data is found by whatever its qualifier (plan M3c A1)."""
+"""The key authority data is found by whatever its qualifier, and what an entry is linked to by (plan M3c A1,
+C1)."""
 
 import time
 
 import pytest
 
-from app.domain.alignment import base_key
+from app.domain.alignment import System, base_key, target_iri
 from app.domain.concepts import label_key
 
 
@@ -64,3 +65,19 @@ def test_no_label_takes_long_to_key(part: str) -> None:
 def test_a_label_without_a_letter_or_digit_has_no_base_key() -> None:
     with pytest.raises(ValueError, match="no key"):
         base_key("?!")
+
+
+@pytest.mark.parametrize(
+    ("system", "entry", "iri"),
+    [
+        ("wikidata", "Q900000001", "http://www.wikidata.org/entity/Q900000001"),
+        ("gnd", "90000000-X", "https://d-nb.info/gnd/90000000-X"),
+        (
+            "esco",
+            "http://data.europa.eu/esco/skill/00000000-0000-0000-0000-000000000001",
+            "http://data.europa.eu/esco/skill/00000000-0000-0000-0000-000000000001",
+        ),
+    ],
+)
+def test_an_entry_is_linked_to_by_its_system_s_own_iri(system: System, entry: str, iri: str) -> None:
+    assert target_iri(system, entry) == iri
