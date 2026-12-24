@@ -88,6 +88,7 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
         if key in keys[concept]:
             of_text.same_label.add(concept)
     for each_text in judged.values():  # one concept by two links: chosen is chosen
+        each_text.offered |= each_text.free & each_text.confirmed
         each_text.confirmed -= each_text.free
     return Judgements(tuple(judged.values()), left_out)
 
