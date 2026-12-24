@@ -13,6 +13,7 @@ export * from "./interpretation";
 export * from "./jobs";
 export * from "./lexicon";
 export * from "./mem";
+export * from "./occupations";
 export * from "./placements";
 export * from "./service";
 export * from "./sources";

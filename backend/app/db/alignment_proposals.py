@@ -9,7 +9,7 @@ from typing import Any, Final, LiteralString, get_args
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import class_row, dict_row
 
 from app.db.alignment_source import SOURCES, SourceClass
 from app.db.concept_standing import CONFIRMED
@@ -83,6 +83,9 @@ FROM page p
     LEFT JOIN active n ON n.system = p.system
     LEFT JOIN LATERAL (SELECT true AS found, e.description FROM ({_ENTRY}) AS e) AS entry ON true
 ORDER BY p.place, p.item, p.system COLLATE "C"
+"""  # noqa: S608 - fixed parts
+_CONCEPT = f"""
+SELECT id, revision, pref_label AS label, qualifier, definition, concept_class FROM {SOURCES} c WHERE id = %s
 """  # noqa: S608 - fixed parts
 _COUNTS = f"""
 {_WAITING}
@@ -166,6 +169,13 @@ async def alignments_to_review(
         await rows.execute(_NO_JIT)
         await rows.execute(_TO_REVIEW, values)
         return [_item(row) for row in await rows.fetchall()]
+
+
+async def concept_to_review(connection: psycopg.AsyncConnection, concept_id: UUID) -> ReviewConcept | None:
+    """The concept itself, whatever it was merged into, or the occupation with its IRI; None for no such."""
+    async with connection.cursor(row_factory=class_row(ReviewConcept)) as rows:
+        await rows.execute(_CONCEPT, (concept_id,))
+        return await rows.fetchone()
 
 
 async def review_counts(connection: psycopg.AsyncConnection) -> dict[System, ReviewCounts]:

@@ -6,7 +6,7 @@
  */
 import { computed, onMounted, shallowRef, useId } from "vue";
 
-import { getConcept, type Alignment, type AlignmentSystem, type Concept } from "@/api";
+import { getConceptAlignments, type Alignment, type AlignmentSystem, type ConceptAlignments } from "@/api";
 import { EXACT } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AppIcon from "@/components/AppIcon.vue";
@@ -22,7 +22,7 @@ const emit = defineEmits<{ reject: [alignment: Alignment, at: string] }>();
 
 const id = useId();
 
-const concept = shallowRef<Concept | null>(null);
+const concept = shallowRef<ConceptAlignments | null>(null);
 const failure = shallowRef<Notice | null>(null);
 const rivals = computed(() =>
   (concept.value?.alignments ?? []).filter(
@@ -34,7 +34,7 @@ const rivals = computed(() =>
 async function load(): Promise<void> {
   failure.value = null;
   try {
-    concept.value = await getConcept(props.rival.concept);
+    concept.value = await getConceptAlignments(props.rival.concept);
   } catch (error) {
     failure.value = failureNotice(error, t("alignments.rival.loadFailed"));
   }

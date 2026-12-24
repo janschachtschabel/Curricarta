@@ -215,13 +215,14 @@ def test_the_head_counts_what_is_generated_and_what_nobody_reviewed() -> None:
 
     assert counted == {
         "generated": 3, "unreviewed": 2, "links": 4, "unreviewed-links": 4, "alignments": 0,
-        "unreviewed-alignments": 0, "exact-as-close": 0,
+        "unreviewed-alignments": 0, "exact-as-close": 0, "occupations": 0, "unreviewed-occupations": 0,
     }  # fmt: skip
-    assert text.splitlines()[1:7] == [
+    assert text.splitlines()[1:8] == [
         f"# document: <{DOC}>", "# revision: 2", "# generated decompositions: 3, not reviewed: 2",
         "# links to concepts: 4, left out as not reviewed: 4",
         "# alignments to authority data: 0, left out as not reviewed: 0",
         "# exact matches told as close ones, as only one of a system can hold: 0",
+        "# occupations: 0, left out as not reviewed: 0",
     ]  # fmt: skip
     other = replace(rows, decompositions=(by_a_person, *rows.decompositions[1:]))
     assert (other.counted()["generated"], other.counted()["unreviewed"]) == (2, 1)

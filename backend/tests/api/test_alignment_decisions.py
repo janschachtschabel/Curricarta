@@ -350,3 +350,48 @@ def test_an_occupation_is_decided_on_as_a_concept_is(
     taken_back = review(client, editor, UUID(answer.json()["id"]), "rejected")
     assert (taken_back.status_code, taken_back.json()["revision"]) == (200, 2)
     assert client.get(REVIEW, headers=editor).json()["items"] == []
+
+
+def test_what_a_concept_or_an_occupation_is_aligned_to_is_read_alike(
+    client: TestClient, editor: dict[str, str], stranger: dict[str, str], db: psycopg.Connection,
+    concept: UUID,
+) -> None:  # fmt: skip
+    occupation = add_entity(db, "occupation")
+    db.execute(
+        "INSERT INTO occupation (id, name, label_key, kldb_code, kldb_version, iri)"
+        " VALUES (%s, 'Glimmerfalter/in', 'glimmerfalter', '99998', '2020', 'https://example.org/o/1')",
+        (occupation,),
+    )
+    nameless = add_entity(db, "occupation")
+    db.execute(
+        "INSERT INTO occupation (id, name, label_key, kldb_code, kldb_version)"
+        " VALUES (%s, 'Glimmerknicker/in', 'glimmerknicker', '99999', '2020')",
+        (nameless,),
+    )
+    confirmed = add_alignment(
+        db, occupation, system="esco", target_iri=iri(1, "occupation"), review_status_iri=CONFIRMED
+    )
+    add_alignment(db, occupation, system="esco", target_iri=iri(2, "occupation"), review_status_iri=REJECTED)
+    proposed = add_alignment(db, concept)
+    merged = add_concept(db, None, "Reihung")
+    own = add_alignment(db, merged, target_iri=OTHER_ITEM, review_status_iri=CONFIRMED)
+    merge(db, merged, concept, uuid4())
+
+    def read(of: UUID, header: dict[str, str] = editor) -> Any:
+        return client.get(f"/api/v1/concepts/{of}/alignments", headers=header)
+
+    told = read(occupation).json()
+    assert [each["id"] for each in told.pop("alignments")] == [str(confirmed)]
+    assert told == {
+        "id": str(occupation), "revision": 1, "concept_class": "occupation", "label": "Glimmerfalter/in",
+        "qualifier": "", "definition": None,
+    }  # fmt: skip
+    told = read(concept).json()
+    assert (told["concept_class"], told["definition"]) == ("content", "Erfundene Reihung.")
+    assert {each["id"] for each in told["alignments"]} == {str(proposed), str(own)}
+    # one merged is told as itself, as an alignment that stands in the way is read there
+    told = read(merged).json()
+    assert (told["id"], [each["id"] for each in told["alignments"]]) == (str(merged), [str(own)])
+    for none in (nameless, uuid4()):
+        assert refusal(read(none)) == (404, "no_concept", {})
+    assert refusal(read(concept, stranger)) == (403, "not_editor", {})

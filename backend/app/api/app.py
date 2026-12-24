@@ -37,6 +37,7 @@ from app.api import (
     lexicon_terms,
     mem,
     node_editing,
+    occupations,
     placements,
     profiles,
     review,
@@ -126,6 +127,8 @@ def create_app(
         app.state.kern_exporter = KernExporter(app.state.storage, settings)  # its kept exports, its builds
         # the uploads this process takes at once: each spools its file to /tmp (app/api/sources.py)
         app.state.upload_slots = asyncio.Semaphore(settings.max_concurrent_uploads)
+        # each may start a child process (app/api/occupations.py)
+        app.state.occupation_comparisons = asyncio.Semaphore(occupations.COMPARISONS_AT_ONCE)
         # Opened without waiting: the process starts and answers /health while the database
         # is away; /ready says so
         pool = create_pool(settings, name="curricarta-api", statement_timeout=True)
@@ -186,6 +189,7 @@ def create_app(
     app.include_router(interpretation.router)
     app.include_router(interpretation_next.router)
     app.include_router(interpretation_rows.router)
+    app.include_router(occupations.router)
     app.include_router(concept_proposals.router)  # before concepts: /concepts/review is no concept's id
     app.include_router(concept_decisions.router)
     app.include_router(concepts.router)

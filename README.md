@@ -314,12 +314,19 @@ ungültig.
     aufgegangenen Konzepte. Vom Ziel stehen IRI, System und Fassung darin, nie Bezeichnung oder Beschreibung.
     Brachte eine Zusammenlegung zwei bestätigte `exactMatch` desselben Systems zusammen, kann nur einer gelten:
     Die Datei gibt beide als `closeMatch` aus, gespeichert bleiben sie, wie sie sind. Nennt die Datei Einträge
-    aus ESCO, steht deren Pflichtsatz in den Kommentarzeilen und als `dcterms:source` am Schema der Konzepte.
+    aus ESCO, steht deren Pflichtsatz in den Kommentarzeilen und als `dcterms:source` am Schema der Konzepte
+    (führt ein Beruf dorthin, an diesem).
+  - **Berufe:** die bestätigten Berufe der Spezifikationen (`cur:occupation`, `cur:Occupation`) mit dem Code der
+    KldB (`beruf:kldbCode`) und den Worten des Dokuments als `rdfs:label`; nennt das Dokument den Beruf nicht
+    wörtlich, fehlt das Label. Die Benennung der Bundesagentur steht nie darin, ihre Quelle in den
+    Kommentarzeilen und als `dcterms:source` am Beruf. Bestätigte Verknüpfungen eines Berufs mit ESCO stehen
+    darin wie die der Konzepte.
   - **Zählung:** Der Kopf `Curricarta-Generated` und die Kommentarzeilen der Datei nennen die erzeugten
     Zerlegungen, die ungeprüften davon, die Bezüge, die als ungeprüft ausgelassenen, ebenso die Verknüpfungen
-    und die ausgelassenen davon, dazu die als `closeMatch` ausgegebenen `exactMatch` (`generated=3;
-    unreviewed=2; links=1; unreviewed-links=4; alignments=2; unreviewed-alignments=1; exact-as-close=0`). Ein
-    nie gedeutetes Dokument gibt einen leeren Graphen mit Nullen.
+    und die ausgelassenen davon, dazu die als `closeMatch` ausgegebenen `exactMatch`, die Berufe und die
+    ausgelassenen davon (`generated=3; unreviewed=2; links=1; unreviewed-links=4; alignments=2;
+    unreviewed-alignments=1; exact-as-close=0; occupations=1; unreviewed-occupations=0`). Ein nie gedeutetes
+    Dokument gibt einen leeren Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
     Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
     anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
@@ -455,6 +462,25 @@ ungültig.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
   wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
   Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.
+- Berufe: `GET /api/v1/documents/{id}/occupations` nennt zu jeder Spezifikation eines Dokuments die Berufe, für die
+  sie ausbildet, mit Code und Benennung der KldB, den Worten des Dokuments, Prüfstand und den bestätigten
+  Verknüpfungen mit ESCO, auch Vorschläge und verworfene; lesen darf das, wer das Dokument mit Inhalt lesen darf.
+  Alles Weitere dürfen nur Redaktion/Admin (sonst 403 `not_editor`), auch am festgeschriebenen Dokument.
+  `POST /api/v1/documents/{id}/occupations/{link_id}/review` bestätigt, verwirft oder nimmt zurück.
+  `PUT /api/v1/documents/{id}/occupations` setzt einen Beruf aus dem Verzeichnis (`code` und `name`) und bestätigt
+  ihn im selben Schritt; mit `replaces` verwirft das den bisherigen. `seen` nennt alle gezeigten Verknüpfungen der
+  Spezifikation mit ihrer Revision. Verworfen ist immer nur dieser eine Beruf; ein anderer wird weiter
+  vorgeschlagen. Abgelehnt wird mit 404 `no_specification`, 409 `stale_revision`, `no_such_target` (das Verzeichnis
+  hat die Benennung nicht unter diesem Code) und `no_iri_base`.
+  `GET /api/v1/occupations?q=` sucht Benennungen im Verzeichnis (höchstens 20).
+  `GET /api/v1/documents/{id}/occupations/open` nennt die Spezifikationen, deren Text einen Beruf nennt, aber nicht
+  eindeutig, mit den infrage kommenden Benennungen (höchstens zehn). Das wird jedes Mal neu verglichen, bei vielen
+  Benennungen in einem Kindprozess, je Prozess der API höchstens zwei Vergleiche zugleich; reicht die Zeit nicht, 503
+  `occupations_unavailable` mit `Retry-After`. In der Oberfläche steht das im Abschnitt „Beruf“ auf der Seite eines
+  Dokuments der beruflichen Bildung.
+  Wer den Dienst betreibt, prüft vor dem Laden der KldB die Nutzungsbedingungen der Bundesagentur für Arbeit: Das
+  Verzeichnis wird nicht mitgeliefert. Wo Benennungen oder Codes daraus erscheinen, nennt der Dienst die Quelle:
+  „© Statistik der Bundesagentur für Arbeit“.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
   seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
@@ -490,6 +516,8 @@ ungültig.
   `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
   mit `kind` nur eine Art; bei ESCO lassen sich Kompetenzen nur mit `skill` verknüpfen, Berufe nur mit
   `occupation`).
+  `GET /api/v1/concepts/{id}/alignments` liest zu einem Konzept oder einem Beruf, wie sie heißen und womit sie
+  verknüpft sind (404 `no_concept`),
   `POST /api/v1/alignments/{id}/review` bestätigt, verwirft oder nimmt zurück,
   `POST /api/v1/concepts/{id}/alignments` verknüpft von Hand (201; 200, wenn es die Verknüpfung schon gab),
   `POST /api/v1/concepts/{id}/alignments/close` schließt einen offenen Fall, zu dem kein Eintrag passt (204).

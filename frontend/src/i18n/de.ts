@@ -973,7 +973,7 @@ export const messages = {
     heading: "Verknüpfungen prüfen",
     intro:
       "Bestätigte Konzepte lassen sich mit Einträgen aus Normdaten verknüpfen: Inhalte mit Wikidata und der GND, " +
-      "Kompetenzen mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
+      "Kompetenzen und die Berufe beruflicher Dokumente mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
     means: "Nur bestätigte Verknüpfungen gelten und stehen in Exporten.",
     systems: { wikidata: "Wikidata", gnd: "GND", esco: "ESCO", kldb: "Klassifikation der Berufe (KldB)" },
     // the dumps loaded, the start of a run and how far it is (AlignmentRun.vue)
@@ -1044,7 +1044,7 @@ export const messages = {
       title: "Passt wirklich kein Eintrag?",
       message:
         "Der Fall „{name}“ ({system}) verschwindet dann aus der Liste, und du kannst das nicht zurücknehmen. Er kommt erst " +
-        "wieder, wenn das Konzept umbenannt oder ein neuer Abzug geladen wird.",
+        "wieder, wenn der Name geändert oder ein neuer Abzug geladen wird.",
       confirm: "Kein Eintrag passt",
     },
     // an entry looked up and linked by hand (AuthorityPicker.vue, AlignmentChoice.vue)
@@ -1297,12 +1297,58 @@ export const messages = {
     no_such_target:
       "Diesen Eintrag gibt es im geladenen Abzug nicht, oder er lässt sich nicht verknüpfen. Wähle einen anderen.",
     exact_match_exists:
-      "Das Konzept ist schon mit einem anderen Eintrag als gleichwertig verknüpft, und nur einer kann gleichwertig " +
-      "sein. Wähle hier eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
+      "Hier ist schon ein anderer Eintrag als gleichwertig verknüpft, und nur einer kann gleichwertig " +
+      "sein. Wähle eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
+    occupations_unavailable:
+      "Das Vergleichen der Berufe hat zu lange gedauert. Versuch es in einer halben Minute noch einmal, oder such den " +
+      "Beruf selbst.",
     no_open_case: "Hier ist kein Fall mehr offen.",
-    proposal_waiting: "Zu diesem Konzept wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
+    proposal_waiting: "Hier wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
     nothing_to_ask:
       "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Lauf „Nach Regeln verknüpfen“, wenn Konzepte dazukommen.",
+  },
+  // the occupation a vocational document trains for (plan M3c F2; DocumentOccupation.vue and what stands in it)
+  occupations: {
+    heading: "Beruf",
+    intro: "Der Beruf, für den das Dokument ausbildet. Nur ein bestätigter Beruf steht in Exporten.",
+    loading: "Der Beruf wird geladen …",
+    loadFailed: "Der Beruf wurde nicht geladen.",
+    noneTitle: "Noch kein Beruf",
+    noneBody: "Das Dokument hat noch keine Spezifikation, zu der ein Beruf gehört. Die Extraktion legt sie an.",
+    noLink: "Noch kein Beruf zugeordnet.",
+    release: "KldB {code}, Fassung {version}",
+    code: "KldB {code}",
+    nameAndCode: "{name} ({code})",
+    linkedWith: "Verknüpft mit",
+    confirm: "Bestätigen",
+    reject: "Verwerfen",
+    takeBack: "Zurücknehmen",
+    other: "Anderen Beruf wählen",
+    choose: "Beruf wählen",
+    oneMore: "Weiteren Beruf wählen",
+    // names the text may mean, each a button that chooses it
+    open: "Der Text sagt nicht eindeutig, welcher Beruf gemeint ist. Infrage kommen zum Beispiel:",
+    openFailed: "Welche Berufe infrage kommen, wurde nicht geladen.",
+    notLoaded:
+      "Das Verzeichnis der Berufe (KldB) ist auf diesem Server nicht geladen. Wählen lässt sich deshalb zurzeit kein Beruf. " +
+      "Laden kann es nur die Administration.",
+    source: "Benennungen und Codes der Klassifikation der Berufe (KldB): © Statistik der Bundesagentur für Arbeit.",
+    picker: {
+      label: "Beruf suchen",
+      list: "Gefundene Berufe",
+      found: "{count} {count|Benennung|Benennungen} gefunden.",
+      foundMost: "Mindestens {count} {count|Benennung|Benennungen} gefunden. Tippe mehr, um sie einzugrenzen.",
+      foundNone: "Kein Beruf gefunden. Versuch es mit einem anderen Wort.",
+      saving: "Der Beruf wird gespeichert …",
+    },
+    said: {
+      confirmed: "„{name}“ ist als Beruf bestätigt.",
+      rejected: "„{name}“ ist als Beruf verworfen.",
+      proposed: "Die Entscheidung zu „{name}“ ist zurückgenommen.",
+      set: "„{name}“ ist als Beruf gewählt und damit bestätigt.",
+    },
+    failed: "Das wurde nicht gespeichert.",
+    noSuchName: "Das Verzeichnis der Berufe hat diese Benennung nicht mehr. Such noch einmal.",
   },
   // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
   // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand
@@ -1479,7 +1525,7 @@ export const messages = {
     concepts: {
       heading: "Konzepte",
       // a link's concept by its class and by how it stands itself
-      classes: { content: "Inhalt", competency: "Kompetenz", area: "Bereich" },
+      classes: { content: "Inhalt", competency: "Kompetenz", area: "Bereich", occupation: "Beruf" },
       states: {
         proposed: "Vorschlag aus diesem Dokument",
         confirmed: "bestätigtes Konzept",

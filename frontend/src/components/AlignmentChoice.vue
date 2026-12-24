@@ -5,7 +5,7 @@
  */
 import { nextTick, ref, useId } from "vue";
 
-import type { AlignmentSystem, AuthorityEntry } from "@/api";
+import type { AlignedClass, AlignmentSystem, AuthorityEntry } from "@/api";
 import type { RelationFacts } from "@/alignmentList";
 import { CLOSE, entryIri } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
@@ -13,7 +13,7 @@ import AlignmentRelation from "@/components/AlignmentRelation.vue";
 import AuthorityPicker from "@/components/AuthorityPicker.vue";
 import { t } from "@/i18n/de";
 
-const props = defineProps<{ system: AlignmentSystem; facts: RelationFacts; /** The id of the row's heading. */ heading: string; busy: boolean }>();
+const props = defineProps<{ system: AlignmentSystem; conceptClass: AlignedClass; facts: RelationFacts; /** The id of the row's heading. */ heading: string; busy: boolean }>();
 const emit = defineEmits<{ link: [entry: AuthorityEntry, relation: string]; cancel: [] }>();
 
 const id = useId();
@@ -37,7 +37,7 @@ defineExpose({ relation, focusSubmit });
 
 <template>
   <div class="alignment-choice">
-    <AuthorityPicker v-if="!entry" v-model="words" :system="system" @choose="choose" @cancel="emit('cancel')" />
+    <AuthorityPicker v-if="!entry" v-model="words" :system="system" :concept-class="conceptClass" @choose="choose" @cancel="emit('cancel')" />
     <template v-else>
       <p>{{ t("alignments.picker.chosen") }}</p>
       <AlignmentEntry

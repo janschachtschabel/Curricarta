@@ -26,7 +26,8 @@ def names_esco(rows: Sequence[ExportedAlignment]) -> bool:
 
 def add_alignments_to(graph: Graph, rows: Sequence[ExportedAlignment]) -> None:
     """Add ``rows`` to the graph, which states their concepts already. Where one leads to ESCO, the scheme its
-    concept lies in names ESCO as a source, by its notice: the concepts do, not the curriculum."""
+    concept lies in names ESCO as a source, by its notice: the concepts do, not the curriculum. An occupation
+    lies in none and names it itself."""
     for row in rows:
         subject, source, target = URIRef(row.iri), URIRef(row.source), URIRef(row.target)
         graph.add((subject, RDF.type, CUR.Alignment))
@@ -45,5 +46,5 @@ def add_alignments_to(graph: Graph, rows: Sequence[ExportedAlignment]) -> None:
         if row.shortcut is not None:
             graph.add((source, URIRef(row.shortcut), target))
         if row.system == "esco":
-            for scheme in list(graph.objects(source, SKOS.inScheme)):
-                graph.add((scheme, DCTERMS.source, Literal(ESCO_NOTICE)))
+            for named in list(graph.objects(source, SKOS.inScheme)) or [source]:
+                graph.add((named, DCTERMS.source, Literal(ESCO_NOTICE)))

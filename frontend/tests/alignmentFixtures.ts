@@ -7,10 +7,9 @@ import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { vi } from "vitest";
 
 import * as api from "@/api";
-import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AuthorityEntry, Concept } from "@/api";
+import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AuthorityEntry, ConceptAlignments } from "@/api";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
 
-import { conceptRead } from "./conceptReviewFixtures";
 import { CV } from "./treeFixtures";
 
 export const EXACT = CV + "rel_exactMatch";
@@ -67,7 +66,16 @@ export const entryOf = (id: string, label: string, changes: Partial<AuthorityEnt
   ...changes,
 });
 
-export const conceptWith = (id: string, label: string, alignments: Alignment[]): Concept => conceptRead(id, label, { alignments });
+/** What a concept is linked with, read at the concept. */
+export const conceptWith = (id: string, label: string, alignments: Alignment[]): ConceptAlignments => ({
+  id,
+  revision: 3,
+  concept_class: "content",
+  label,
+  qualifier: "",
+  definition: null,
+  alignments,
+});
 
 export function jobOf(changes: Partial<AlignmentJob> = {}): AlignmentJob {
   return {

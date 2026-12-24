@@ -6,16 +6,16 @@
  */
 import { computed, onMounted } from "vue";
 
-import { MOST_ENTRIES, findEntries, type AlignmentSystem, type AuthorityEntry } from "@/api";
+import { MOST_ENTRIES, findEntries, type AlignedClass, type AlignmentSystem, type AuthorityEntry } from "@/api";
 import SearchPicker from "@/components/SearchPicker.vue";
 import { t } from "@/i18n/de";
 import { useWordSearch } from "@/wordSearch";
 
-const props = defineProps<{ system: AlignmentSystem }>();
+const props = defineProps<{ system: AlignmentSystem; /** Of what is to be aligned. */ conceptClass: AlignedClass }>();
 const emit = defineEmits<{ choose: [entry: AuthorityEntry]; cancel: [] }>();
 
 const words = defineModel<string>({ default: "" });
-const { hits, searching, failure, ask } = useWordSearch(words, (asked) => findEntries(props.system, asked), t("alignments.picker.failed"));
+const { hits, searching, failure, ask } = useWordSearch(words, (asked) => findEntries(props.system, asked, props.conceptClass), t("alignments.picker.failed"));
 const status = computed(() => {
   const count = hits.value?.length;
   if (count === undefined) return "";

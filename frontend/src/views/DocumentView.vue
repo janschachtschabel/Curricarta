@@ -5,6 +5,7 @@
  * found on it with the repair offered to its owner (DocumentFindings) and the runs of its stages (DocumentRuns).
  * The page reads the document again when its extraction has moved on or a repair was started, its work packages
  * and findings at each progress too, and how its interpretation stands (DocumentInterpretation, plan M3b H1).
+ * One of vocational education says what occupation it trains for (DocumentOccupation, plan M3c F2).
  * No repair is offered while a job of the document waits or runs: one followed under the extraction, or one just
  * started and not yet read with the document. Which revision it is stands at
  * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy); where it comes from
@@ -28,6 +29,7 @@ import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
 import DocumentKernExport from "@/components/DocumentKernExport.vue";
 import DocumentRuns from "@/components/DocumentRuns.vue";
 import DocumentSource from "@/components/DocumentSource.vue";
+import DocumentOccupation from "@/components/DocumentOccupation.vue";
 import DocumentMemOrigin from "@/components/DocumentMemOrigin.vue";
 import DocumentUnits from "@/components/DocumentUnits.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
@@ -262,6 +264,8 @@ watch(
         @started="repairing()"
       />
       <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead" />
+      <DocumentOccupation v-if="document_.sector === 'vocational'" :key="document_.id" class="document__section"
+        :document-id="document_.id" :refresh="unitsRead" />
       <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="frozen" @changed="load()" />
       <DocumentKernExport

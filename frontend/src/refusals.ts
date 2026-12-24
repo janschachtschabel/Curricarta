@@ -124,6 +124,8 @@ export const REFUSAL_CODES = [
   "no_open_case",
   "proposal_waiting",
   "nothing_to_ask",
+  // a document's occupations (occupations.py)
+  "occupations_unavailable",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];

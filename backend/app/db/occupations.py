@@ -94,11 +94,11 @@ class SpecificationSaid:
 @dataclass(frozen=True)
 class NewOccupationLink:
     """A link as it is proposed, the values of lists by their IRIs; ``mention_text`` are the specification's
-    words for the occupation."""
+    words for the occupation, none where a person chose one it does not say."""
 
     specification_id: UUID
     occupation_id: UUID
-    mention_text: str
+    mention_text: str | None
     origin: str
     rule_id: str | None
     method: str

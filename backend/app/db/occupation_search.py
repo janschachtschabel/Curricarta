@@ -1,12 +1,13 @@
 """Occupations in the authority data (plan M3c F1), read as app/db/authority_search.py reads: the names of the
-KldB's directory a text may say (``directory_names``), and ESCO's occupations for one of the KldB
-(``esco_occupations``).
+KldB's directory a text may say (``directory_names``) or an editor may mean (``names_like``), and ESCO's
+occupations for one of the KldB (``esco_occupations``).
 
 The KldB's key leads from a code to groups of ISCO, in which ESCO has its occupations: those are the
 candidates, the main group's first, in each as they fit the name by words. Where it leads to none - a code
 without a key, a release without the code, or none loaded - all occupations are, as they fit.
 """
 
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
@@ -14,10 +15,11 @@ from typing import Final
 import psycopg
 
 from app.db.authority import Source
-from app.db.authority_search import NAMES, NO_JIT, SHOWN, Found, found_by, worded
+from app.db.authority_search import LIKENED, NAMES, NO_JIT, SHOWN, Found, found_by, worded
 from app.domain.occupation import OccupationName, occupation_keys, search_words
 
 ALIKE: Final = 1_000  # occupations whose place by words is asked for: more than any group of ISCO has
+_SIGNS = re.compile(r"[%_\\]")  # what a pattern of LIKE reads as no letter
 
 _HAVING = f"""
 SELECT DISTINCT l.entry_id, l.label, r.version FROM unnest(%(parts)s::text[]) AS p (part)
@@ -25,6 +27,12 @@ SELECT DISTINCT l.entry_id, l.label, r.version FROM unnest(%(parts)s::text[]) AS
     JOIN authority_release r ON r.id = l.release_id
 ORDER BY l.entry_id, l.label
 """  # noqa: S608 - fixed parts
+# Those most like the words before the longer ones that have them, too
+_LIKE = """
+SELECT l.entry_id, l.label, r.version FROM {names} AS l JOIN authority_release r ON r.id = l.release_id
+GROUP BY l.entry_id, l.label, r.version
+ORDER BY similarity(l.label, %(words)s) DESC, l.label COLLATE "C", l.entry_id LIMIT %(limit)s
+"""
 _OF_GROUPS = f"""
 SELECT a.n AS asked, {SHOWN}, k.rank
 FROM unnest(%(codes)s::text[]) WITH ORDINALITY AS a (code, n)
@@ -62,6 +70,26 @@ async def directory_names(connection: psycopg.AsyncConnection, texts: Collection
     )
 
 
+async def names_like(connection: psycopg.AsyncConnection, words: str, *, limit: int) -> Directory:
+    """The names of the KldB that have every one of the words, as a part and in any of its forms - of many
+    words the first LIKENED -, those most like them first."""
+    wanted = [parts for word in words.split() if (parts := _parts(word))][:LIKENED]
+    if not wanted:
+        return Directory((), "")
+    match = " AND ".join(f"l.label ILIKE ANY(%(word{n})s)" for n in range(len(wanted)))
+    query = _LIKE.format(names=NAMES.format(match=f"l.source IN ('esco', 'kldb') AND {match}"))
+    values = {f"word{n}": parts for n, parts in enumerate(wanted)}
+    async with connection.transaction():
+        await connection.execute(NO_JIT)
+        cursor = await connection.execute(
+            query.encode(), {"source": "kldb", "words": words, "limit": limit, **values}, prepare=False
+        )
+        found = await cursor.fetchall()
+    return Directory(
+        tuple(OccupationName(code, name) for code, name, _ in found), found[0][2] if found else ""
+    )
+
+
 async def esco_occupations(
     connection: psycopg.AsyncConnection, asked: Sequence[OccupationName]
 ) -> list[EscoOccupations]:
@@ -85,6 +113,13 @@ async def esco_occupations(
         named = frozenset(each.id for each in by_words if wanted & keys.get(each.id, set()))
         made.append(EscoOccupations(tuple(by_words), named))
     return made
+
+
+def _parts(word: str) -> list[str]:
+    """What a name may have that says the word; none of one that tells nothing, as "für" or a hyphen."""
+    if not occupation_keys(word):
+        return []
+    return [f"%{_SIGNS.sub(r'\\\g<0>', part)}%" for part in sorted({word} | search_words(word))]
 
 
 async def _having(

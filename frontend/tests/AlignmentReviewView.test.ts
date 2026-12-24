@@ -410,12 +410,12 @@ describe("a refusal", () => {
       new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
     );
     const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED, revision: 6 });
-    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [structuredClone(other), alignmentOf("8", "anderer")])));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [structuredClone(other), alignmentOf("8", "anderer")])));
 
     await press(items(wrapper)[0], CONFIRM);
 
     const [item] = items(wrapper);
-    expect(api.getConcept).toHaveBeenCalledWith("k7");
+    expect(api.getConceptAlignments).toHaveBeenCalledWith("k7");
     expect(item.get("[role=alert]").text()).toContain(refusalText("exact_match_exists"));
     const way = item.get("[data-test=alignment-rival]");
     expect(way.text()).toContain("Strom (alt)");
@@ -438,7 +438,7 @@ describe("a refusal", () => {
       new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
     );
     const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED, revision: 6 });
-    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [structuredClone(other)])));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [structuredClone(other)])));
     await press(items(wrapper)[0], CONFIRM);
     await press(items(wrapper)[0].get("[data-test=alignment-rival]"), "Diese Verknüpfung verwerfen");
 
@@ -454,7 +454,7 @@ describe("a refusal", () => {
       new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k1" }),
     );
     const same = (id: string, label: string) => alignmentOf(id, label, { relation: EXACT, review_status: CONFIRMED });
-    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [same("9", "Alt A"), same("8", "Alt B")])));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [same("9", "Alt A"), same("8", "Alt B")])));
 
     await press(items(wrapper)[0], CONFIRM);
 
@@ -464,6 +464,31 @@ describe("a refusal", () => {
     expect(way.text()).toContain("Nur einer kann gleichwertig sein");
   });
 
+  it("names an occupation as one, looks it up as one and reads its links after a lost answer", async () => {
+    const occupation = { id: "k1", revision: 3, concept_class: "occupation" as const, label: "Elektroniker/in", qualifier: "", definition: null };
+    const server = serve([proposalOf("1", "Elektroniker/in", { system: "esco", concept: occupation, alignment: alignmentOf("1", "Elektroniker", { system: "esco" }) })]);
+    const found = vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([]));
+    const looked = vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
+      Promise.resolve({ ...occupation, id, alignments: [alignmentOf("1", "Elektroniker", { system: "esco", review_status: CONFIRMED, revision: 2 })] }),
+    );
+    const wrapper = await page();
+    expect(items(wrapper)[0].get("h3").text()).toMatch(/Beruf · ESCO$/);
+
+    await press(items(wrapper)[0], OTHER);
+    await wrapper.get("[role=combobox]").setValue("Elektro");
+    await vi.waitFor(() => expect(found.mock.calls).toEqual([["esco", "Elektro", "occupation"]]));
+    await press(items(wrapper)[0], t("interpretation.picker.cancel"));
+    vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+      server.items = [];
+      return Promise.reject(new ApiError("network", 0));
+    });
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(looked).toHaveBeenCalledWith("k1");
+    expect(items(wrapper)).toHaveLength(0);
+    expect(said(wrapper)).toContain("„Elektroniker/in“ ist mit „Elektroniker“ verknüpft.");
+  });
+
   it("without an answer looks what became of the decision before it says anything", async () => {
     const server = serve(three());
     const wrapper = await page();
@@ -471,7 +496,7 @@ describe("a refusal", () => {
       server.items = server.items.slice(1); // it took effect, its answer was lost
       return Promise.reject(new ApiError("network", 0));
     });
-    vi.spyOn(api, "getConcept").mockImplementation((id) =>
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
       Promise.resolve(conceptWith(id, "Strom", [alignmentOf("1", "Strom (Eintrag)", { review_status: CONFIRMED, revision: 2 })])),
     );
 
@@ -490,7 +515,7 @@ describe("a refusal", () => {
       server.items = server.items.slice(1);
       return Promise.reject(new ApiError("network", 0));
     });
-    const looked = vi.spyOn(api, "getConcept").mockRejectedValueOnce(new ApiError("network", 0));
+    const looked = vi.spyOn(api, "getConceptAlignments").mockRejectedValueOnce(new ApiError("network", 0));
     await press(items(wrapper)[0], REJECT);
     expect(items(wrapper)[0].get("[role=alert]").text()).toContain(t("conceptReview.failed.unknown"));
 
@@ -579,7 +604,7 @@ describe("an entry chosen by hand", () => {
   it("stands where no answer tells whether the proposal was rejected, and says that this is not known", async () => {
     const server = serve(three());
     vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Anderer Strom")]));
-    vi.spyOn(api, "getConcept").mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getConceptAlignments").mockRejectedValue(new ApiError("network", 0));
     const wrapper = await page();
     vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
       server.items = server.items.slice(1);
@@ -775,7 +800,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
   it("takes the concept's new revision where that changed between the two", async () => {
     const { wrapper } = await chosen();
     vi.mocked(api.setAlignment).mockRejectedValueOnce(stale("concept"));
-    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
 
     await press(items(wrapper)[0], LINK);
     expect(items(wrapper)[0].get("h3").text()).toContain("Stromstärke");
@@ -791,7 +816,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
     ["a later one", 1],
   ])("comes back at the concept's new revision, where %s was refused for the old one", async (_, before) => {
     const { wrapper } = await chosen();
-    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
     if (before) {
       vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
       await press(items(wrapper)[0], LINK);
@@ -829,7 +854,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
 
   it("is never offered as its own rival, where another made it exact meanwhile", async () => {
     const { server, wrapper } = await chosen(CLOSE);
-    const looked = vi.spyOn(api, "getConcept");
+    const looked = vi.spyOn(api, "getConceptAlignments");
     vi.mocked(api.setAlignment).mockRejectedValueOnce(
       new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "1", concept_id: "k1" }),
     );

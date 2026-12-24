@@ -1,6 +1,6 @@
 """The alignments a document's concepts export states (plan M3c D3; the graph: app/exports/alignments_rdf.py):
-the confirmed ones of the concepts it names, those of what was merged into a concept among them
-(app/db/alignments.py, ``alignments_of``). What nobody decided on yet is counted alone.
+the confirmed ones of the concepts and occupations it names, those of what was merged into a concept among
+them (app/db/alignments.py, ``alignments_of``). What nobody decided on yet is counted alone.
 
 Of a target there are its IRI, its system and that system's version: its label and an alignment's rationale
 are not read on, so no text of ESCO is in an export. A target the graph cannot hold as an IRI is left out and
@@ -39,7 +39,10 @@ _SHORTCUTS = """
 SELECT iri, properties -> 'https://w3id.org/wlo/curriculum/core#shortcut' -> 0 ->> 'iri'
 FROM vocab_concept WHERE iri = ANY(%s)
 """
-_IRIS = "SELECT id, iri FROM concept WHERE id = ANY(%s)"
+_IRIS = """
+SELECT id, iri FROM concept WHERE id = ANY(%(ids)s)
+UNION ALL SELECT id, iri FROM occupation WHERE id = ANY(%(ids)s)
+"""
 log = logging.getLogger(__name__)
 
 
@@ -71,7 +74,7 @@ class ExportedAlignments:
 async def read_alignments(
     connection: psycopg.AsyncConnection, concepts: Mapping[UUID, str]
 ) -> ExportedAlignments:
-    """Those of ``concepts``, none of them merged, each with its IRI."""
+    """Those of ``concepts``, none of them merged, and occupations, each with its IRI."""
     slices = []
     for concepts_read in batched(concepts.items(), SLICE, strict=False):
         slices.append(await _read_slice(connection, dict(concepts_read)))
@@ -92,7 +95,7 @@ async def _read_slice(
     cursor = await connection.execute(_SHORTCUTS, ([_CLOSE, *{row.relation for row in confirmed}],))
     shortcuts: dict[str, str | None] = dict(await cursor.fetchall())
     # of the concept each was made of: a merge, or one taken back, gives an alignment no other name
-    cursor = await connection.execute(_IRIS, (list({row.source_id for row in confirmed}),))
+    cursor = await connection.execute(_IRIS, {"ids": list({row.source_id for row in confirmed})})
     made_of: dict[UUID, str] = dict(await cursor.fetchall())
     stated = []
     loosened = 0

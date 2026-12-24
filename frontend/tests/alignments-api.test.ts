@@ -5,6 +5,7 @@ import {
   findEntries,
   getAlignmentCounts,
   getAlignmentRun,
+  getConceptAlignments,
   listAlignments,
   reviewAlignment,
   setAlignment,
@@ -70,15 +71,23 @@ describe("the requests of the editors' review of alignments", () => {
     expect(closing()).toEqual([["POST", "/api/v1/concepts/k%2F1/alignments/close", { system: "gnd", revision: 3 }]]);
   });
 
-  it("look up entries, of ESCO the skills alone", async () => {
+  it("read what a concept or an occupation is linked with", async () => {
+    const asked = answering({});
+    await getConceptAlignments("k/1");
+    expect(asked()).toEqual([["GET", "/api/v1/concepts/k%2F1/alignments"]]);
+  });
+
+  it("look up entries, of ESCO the occupations for an occupation and the skills for a competency", async () => {
     const asked = answering([]);
 
-    await findEntries("wikidata", "Maß & Zahl");
-    await findEntries("esco", "messen");
+    await findEntries("wikidata", "Maß & Zahl", "content");
+    await findEntries("esco", "messen", "competency");
+    await findEntries("esco", "Elektro", "occupation");
 
     expect(asked()).toEqual([
       ["GET", "/api/v1/authority/wikidata?q=Ma%C3%9F+%26+Zahl"],
       ["GET", "/api/v1/authority/esco?q=messen&kind=skill"],
+      ["GET", "/api/v1/authority/esco?q=Elektro&kind=occupation"],
     ]);
   });
 });

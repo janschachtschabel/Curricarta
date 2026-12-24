@@ -15,8 +15,8 @@ const ENTRIES = () => [
   entryOf("Q900000003", "<b>Folge</b>"),
 ];
 
-function picker(system: api.AlignmentSystem = "wikidata"): VueWrapper {
-  shown = mount(AuthorityPicker, { props: { system }, attachTo: document.body });
+function picker(system: api.AlignmentSystem = "wikidata", conceptClass: api.AlignedClass = "content"): VueWrapper {
+  shown = mount(AuthorityPicker, { props: { system, conceptClass }, attachTo: document.body });
   return shown;
 }
 
@@ -59,9 +59,9 @@ describe("an entry to choose", () => {
     expect(wrapper.emitted("cancel")).toHaveLength(1);
   });
 
-  it("is searched in its system once the typing rests", async () => {
+  it("is searched in its system for the class of what it is to be linked with, once the typing rests", async () => {
     const asked = vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([]));
-    const wrapper = picker("esco");
+    const wrapper = picker("esco", "competency");
 
     await input(wrapper).setValue("mes");
     await vi.advanceTimersByTimeAsync(299);
@@ -71,7 +71,7 @@ describe("an entry to choose", () => {
     await vi.advanceTimersByTimeAsync(1);
     await flushPromises();
 
-    expect(asked.mock.calls).toEqual([["esco", "messen"]]);
+    expect(asked.mock.calls).toEqual([["esco", "messen", "competency"]]);
     expect(wrapper.get("[role=status]").text()).toContain("Kein Eintrag gefunden.");
   });
 

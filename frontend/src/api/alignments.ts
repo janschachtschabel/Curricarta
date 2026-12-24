@@ -1,4 +1,4 @@
-// The alignment of the confirmed concepts to authority data - Wikidata, the GND, ESCO - for the editors alone (plan
+// The alignment of the confirmed concepts, and occupations, to authority data - Wikidata, the GND, ESCO - for the editors alone (plan
 // M3c D4; 403 `not_editor`): its run and what there is to do (backend app/api/alignments.py), and the decisions on
 // what it proposes (alignment_decisions.py). A decision names each row at the revision it was seen at.
 import { apiFetch, send } from "./http";
@@ -111,18 +111,33 @@ export interface Alignment {
   review_status: string;
 }
 
+export type AlignedClass = "content" | "competency" | "area" | "occupation";
+
+/** What is aligned: a concept, or an occupation, which goes the same ways. */
+export interface AlignedConcept {
+  id: string;
+  revision: number;
+  concept_class: AlignedClass;
+  label: string;
+  qualifier: string;
+  definition: string | null;
+}
+
+export interface ConceptAlignments extends AlignedConcept {
+  /** Rejected ones are not among them. */
+  alignments: Alignment[];
+}
+
+/** What a concept or an occupation is aligned to, itself, whatever it was merged into. 404 `no_concept`. */
+export function getConceptAlignments(id: string): Promise<ConceptAlignments> {
+  return apiFetch<ConceptAlignments>(`/api/v1/concepts/${encodeURIComponent(id)}/alignments`);
+}
+
 /** What waits for a decision: an alignment, or a case the look-up left open, which has none. */
 export interface AlignmentReviewItem {
   system: AlignmentSystem;
   /** As it is called now, at the revision a decision names. */
-  concept: {
-    id: string;
-    revision: number;
-    concept_class: "content" | "competency" | "area";
-    label: string;
-    qualifier: string;
-    definition: string | null;
-  };
+  concept: AlignedConcept;
   alignment: Alignment | null;
   /** The entry's, in the present release. */
   description: string | null;
@@ -212,9 +227,9 @@ export interface AuthorityEntry {
 /** The most entries one search answers. */
 export const MOST_ENTRIES = 20;
 
-/** The entries that fit the words, up to `MOST_ENTRIES`; of ESCO the skills alone, as nothing else can be set. */
-export function findEntries(system: AlignmentSystem, words: string): Promise<AuthorityEntry[]> {
+/** The entries that fit the words, up to `MOST_ENTRIES`; of ESCO the kind alone that can be set for the class. */
+export function findEntries(system: AlignmentSystem, words: string, conceptClass: AlignedClass): Promise<AuthorityEntry[]> {
   const asked = new URLSearchParams({ q: words });
-  if (system === "esco") asked.set("kind", "skill");
+  if (system === "esco") asked.set("kind", conceptClass === "occupation" ? "occupation" : "skill");
   return apiFetch<AuthorityEntry[]>(`/api/v1/authority/${system}?${asked.toString()}`);
 }

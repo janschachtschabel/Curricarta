@@ -260,7 +260,7 @@ describe("accessibility of the pages", () => {
       proposalOf("4", "Masse", { alignment: alignmentOf("4", "Masse (alt)", { review_status: TREE_CV + "rev_confirmed" }), target_gone: true }),
       caseOf("5", "Folge"),
     ]);
-    vi.spyOn(api, "getConcept").mockImplementation((id) =>
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
       Promise.resolve(conceptWith(id, "Kraft", [alignmentOf("9", "Kraft (alt)", { relation: EXACT, review_status: TREE_CV + "rev_confirmed" })])),
     );
     const wrapper = await show("/verknuepfungen");

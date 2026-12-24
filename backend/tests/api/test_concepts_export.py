@@ -27,7 +27,8 @@ from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 CV = "https://w3id.org/wlo/curriculum/vocab#"
-NONE = "alignments=0; unreviewed-alignments=0; exact-as-close=0"  # no alignment to count
+TRAINED = "occupations=0; unreviewed-occupations=0"  # no occupation to count
+NONE = f"alignments=0; unreviewed-alignments=0; exact-as-close=0; {TRAINED}"  # and no alignment
 __all__ = ["client", "one_a_minute", "url"]  # the fixtures, shared with test_documents and test_kern_export
 
 
@@ -73,7 +74,7 @@ def test_the_export_is_made_anew_after_a_review(client: TestClient, url: str) ->
     assert (
         after.headers["curricarta-generated"]
         == "generated=1; unreviewed=1; links=1; unreviewed-links=0; alignments=1; "
-        "unreviewed-alignments=0; exact-as-close=0"
+        f"unreviewed-alignments=0; exact-as-close=0; {TRAINED}"
     )
     graph = Graph().parse(data=after.content, format="turtle")
     assert list(graph.objects(None, CUR.decomposes)) == [URIRef(DOC + "/1/s-1")]

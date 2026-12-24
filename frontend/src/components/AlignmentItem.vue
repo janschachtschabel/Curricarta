@@ -147,6 +147,7 @@ async function letGo(): Promise<void> {
       v-if="choosing && !closed"
       ref="choice"
       :system="item.system"
+      :concept-class="item.concept.concept_class"
       :facts="facts"
       :heading="heading"
       :busy="busy"

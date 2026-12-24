@@ -61,6 +61,20 @@ describe("the column heads of a stacked table", () => {
   });
 });
 
+describe("a document's occupation on a narrow screen", () => {
+  it("lets names break anywhere, and its buttons wrap one under another", () => {
+    const rules = cssRules(stylesOf(source("components/SpecificationOccupations.vue")));
+    const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
+    expect(body(".trained p")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(body(".trained__actions")).toMatch(/flex-wrap:\s*wrap/);
+    expect(body(".trained__names .btn")).toMatch(/white-space:\s*normal/);
+    expect(body(".trained__names .btn")).toMatch(/max-inline-size:\s*100%/);
+    // the line that says what was done holds a name too: seen in a browser to widen the page
+    const section = cssRules(stylesOf(source("components/DocumentOccupation.vue")));
+    expect(section.find(({ selectors }) => selectors.includes(".occupation p"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
 describe("a deep tree row on a narrow screen", () => {
   // Levels 4 to 7 shared one indent at 320 px (browser check 2, defect 3): every level is told apart by a step of
   // at least 6 px, and a level-7 row (depth 6) keeps 60 % of 320 px for its text. Measured at 320 px, the text

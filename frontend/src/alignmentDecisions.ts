@@ -6,7 +6,7 @@ import { computed, reactive, ref } from "vue";
 
 import {
   closeAlignmentCase,
-  getConcept,
+  getConceptAlignments,
   reviewAlignment,
   setAlignment,
   type Alignment,
@@ -132,7 +132,7 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
    */
   function judge(id: string, verdict: AlignmentVerdict, concept: string, lookOnly: boolean): Promise<AtRevision> {
     const look = async (): Promise<AtRevision | null> => {
-      const now = (await getConcept(concept)).alignments.find((one) => one.id === id);
+      const now = (await getConceptAlignments(concept)).alignments.find((one) => one.id === id);
       if (!now) return verdict.status === "rejected" ? { id, revision: verdict.revision + 1 } : null;
       const { relation = now.relation } = verdict;
       const stands = now.review_status === statusIri(verdict.status) && now.relation === relation && now.revision > verdict.revision;
@@ -193,7 +193,7 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
       say(error instanceof NoAnswer ? t("alignments.said.rejected", words) : t("alignments.said.rejectedAlone", words), rejected);
     }
     if (isOutdated(error, row)) {
-      const now = await getConcept(row.concept.id).catch(() => null); // unread, the row stays as it is
+      const now = await getConceptAlignments(row.concept.id).catch(() => null); // unread, the row stays as it is
       if (now) {
         const { id, revision, concept_class, label, qualifier, definition } = now;
         list.hold({ ...row, concept: { id, revision, concept_class, label, qualifier, definition } });

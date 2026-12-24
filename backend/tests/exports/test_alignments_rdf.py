@@ -12,10 +12,11 @@ from uuid import UUID
 
 import psycopg
 import pytest
-from rdflib import RDF, SKOS, Graph, Literal, URIRef
+from rdflib import RDF, RDFS, SKOS, Graph, Literal, URIRef
 from rdflib.namespace import DCTERMS
 
 from app.db.alignments import alignments_of
+from app.db.occupations import OccupationLink, occupations_of, review_occupation
 from app.domain.alignment import target_iri
 from app.exports import alignments_rows, concepts_rows
 from app.exports.alignments_rdf import ESCO_NOTICE
@@ -24,9 +25,11 @@ from app.exports.concepts_rows import read_concepts
 from app.exports.kern_child import turtle
 from app.exports.kern_rdf import CUR
 from app.exports.kern_rows import read_document
+from app.exports.occupations_rdf import BERUF, KLDB_SOURCE
 from app.pipeline.shacl_child import validate_graph
 from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_concept, merge
+from tests.db.occupation_rows import BASE, FALTER, a_link
 from tests.db.test_decompositions import CONFIRMED, REJECTED, sync
 from tests.db.test_editing import document
 from tests.db.test_freeze import DOC
@@ -304,10 +307,78 @@ async def test_the_esco_notice_stands_where_esco_is_named(
 
 
 @pytest.mark.parametrize("name", ["NOTICE", "README.md"])
-def test_the_notice_is_the_one_the_repository_gives(name: str) -> None:
+@pytest.mark.parametrize("notice", [ESCO_NOTICE, KLDB_SOURCE], ids=["esco", "kldb"])
+def test_the_notice_is_the_one_the_repository_gives(name: str, notice: str) -> None:
     text = " ".join((REPOSITORY / name).read_text(encoding="utf-8").split())
 
-    assert (ESCO_NOTICE in text) is True  # no diff of the file where it is not
+    assert (notice in text) is True  # no diff of the file where it is not
+
+
+async def trained(connection: psycopg.AsyncConnection, document: Any, mention: str | None) -> OccupationLink:
+    """The frozen document's specification linked to the occupation by its words ``mention``, confirmed."""
+    cursor = await connection.execute("SELECT id FROM specification WHERE document_id = %s", (document.id,))
+    [(of,)] = await cursor.fetchall()
+    link = await a_link(connection, document.id, of)
+    await connection.execute("UPDATE occupation_link SET mention_text = %s WHERE id = %s", (mention, link))
+    await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
+    [made] = await occupations_of(connection, document.id)
+    return made
+
+
+async def test_the_export_names_the_occupation_in_the_document_s_words(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    link = await trained(connection, document, "Glimmerfalterin")
+    target = "http://data.europa.eu/esco/occupation/00000000-0000-4000-8000-000000000001"
+    confirmed(sync, link.occupation_id, target, system="esco", target_label="Erfundener Beruf")
+    kern = Graph().parse(data=turtle(await read_document(connection, document.id)), format="turtle")
+
+    rows = await read_concepts(connection, document.id)
+    text = concepts_turtle(rows).decode()
+    graph = Graph().parse(data=text, format="turtle")
+
+    occupation = URIRef(f"{BASE}occupation/{link.occupation_id}")
+    [specification] = kern.objects(URIRef(DOC), CUR.represents)
+    assert set(graph.subject_objects(CUR.occupation)) == {(specification, occupation)}
+    assert set(graph.predicate_objects(occupation)) == {
+        (RDF.type, CUR.Occupation), (BERUF.kldbCode, Literal(FALTER.code)),
+        (RDFS.label, Literal("Glimmerfalterin")), (SKOS.closeMatch, URIRef(target)),
+        (DCTERMS.source, Literal(KLDB_SOURCE)), (DCTERMS.source, Literal(ESCO_NOTICE)),
+    }  # fmt: skip
+    [alignment] = graph.subjects(RDF.type, CUR.Alignment)
+    assert graph.value(alignment, CUR.source) == occupation
+    assert str(alignment).startswith(f"{BASE}alignment/")
+    # neither the directory's word for it nor ESCO's; both sources are named in the head
+    assert FALTER.name not in text and "Erfundener" not in text
+    head = [line for line in text.splitlines() if line.startswith("#")]
+    assert f"# {ESCO_NOTICE}" in head and f"# KldB: {KLDB_SOURCE}" in head
+    counted = rows.counted()
+    assert (counted["occupations"], counted["unreviewed-occupations"], counted["alignments"]) == (1, 0, 1)
+    severities = {each.severity for each in validate_graph(ONTOLOGY, kern + graph)}
+    assert "violation" not in severities
+
+
+async def test_an_occupation_nobody_confirmed_is_counted_alone(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    link = await trained(connection, document, None)
+
+    # a word the document does not say is not made up for it
+    graph = concepts_graph(await read_concepts(connection, document.id))
+    occupation = URIRef(f"{BASE}occupation/{link.occupation_id}")
+    assert (occupation, RDF.type, CUR.Occupation) in graph
+    assert graph.value(occupation, RDFS.label) is None
+
+    for status, unreviewed in (("rev_proposed", 1), ("rev_rejected", 0)):
+        sync.execute("UPDATE occupation_link SET review_status_iri = %s", (CV + status,))
+        rows = await read_concepts(connection, document.id)
+        text = concepts_turtle(rows).decode()
+        counted = rows.counted()
+        assert (counted["occupations"], counted["unreviewed-occupations"]) == (0, unreviewed)
+        assert f"# occupations: 0, left out as not reviewed: {unreviewed}\n" in text
+        assert "occupation/" not in text and KLDB_SOURCE not in text
 
 
 async def test_a_target_that_is_no_iri_is_left_out(

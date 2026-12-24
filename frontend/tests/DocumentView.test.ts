@@ -17,6 +17,7 @@ import { assessmentsOf } from "./assessmentFixtures";
 import { violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { noInterpretation } from "./interpretationFixtures";
+import { serveOccupations } from "./occupationFixtures";
 import { detail } from "./registerEntries";
 import { rulesOf } from "./ruleFixtures";
 import { SCOPE_FORM, specificationsOf, valuedSpecification } from "./scopeFixtures";
@@ -90,6 +91,7 @@ beforeEach(() => {
   vi.spyOn(api, "getAssessments").mockResolvedValue(assessmentsOf());
   vi.spyOn(api, "getForm").mockResolvedValue(SCOPE_FORM);
   vi.spyOn(api, "getRules").mockResolvedValue(rulesOf({ rules: [] }));
+  serveOccupations([]);
 });
 
 /** The extraction's job running at a step it reports. */
@@ -163,6 +165,7 @@ describe("a document's page", () => {
       ["document-mem", "document-freeze", "document-export"],
       ["document-units"],
     ],
+    ["an editor's vocational document", { sector: "vocational" as const }, ["document-interpretation", "document-occupation", "document-freeze"], ["document-mem"]],
   ])("leads to each section of %s with the keyboard, the tab and the address as they were", async (_, changes, has, hasNot) => {
     setSession({ id: "r", name: "Redaktion", roles: ["redaktion"] });
     vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(document_(changes)));

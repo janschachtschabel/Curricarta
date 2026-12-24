@@ -7,10 +7,11 @@ under them inherits it by the tree.
 Each decomposition is a blank node that says where it came from, whether it was reviewed and how sure the
 pipeline is of it. A concept lies in the scheme its IRI was given under, ``<base>concept/`` - read off the IRI
 (app/domain/concepts.py, ``concept_iri``), so it stays with it whatever the service's base is now. What tells
-homonyms apart is a concept's scope note, its label the one it has. The concepts' confirmed alignments to
-authority data stand beside them (app/exports/alignments_rdf.py). The file's comment lines count what is
-generated, and what of it nobody reviewed (``ConceptExportRows.counted``), and give ESCO's notice where the
-file names an entry of it.
+homonyms apart is a concept's scope note, its label the one it has. The occupations the document trains for
+stand at its specifications (app/exports/occupations_rdf.py), and the confirmed alignments to authority data
+beside concepts and occupations (app/exports/alignments_rdf.py). The file's comment lines count what is
+generated, and what of it nobody reviewed (``ConceptExportRows.counted``), and give ESCO's notice and the
+KldB's source where the file names an entry of theirs.
 """
 
 from rdflib import RDF, SKOS, XSD, BNode, Graph, Literal, Namespace, URIRef
@@ -19,6 +20,7 @@ from app.db.concepts import ConceptClass
 from app.exports.alignments_rdf import ESCO_NOTICE, add_alignments_to, names_esco
 from app.exports.concepts_rows import ConceptExportRows, StatedConcept, StatedDecomposition
 from app.exports.kern_rdf import CUR, CV
+from app.exports.occupations_rdf import BERUF, KLDB_SOURCE, add_occupations_to
 
 ELEM = Namespace("https://w3id.org/wlo/curriculum/profile/early-childhood#")
 _CLASSES: dict[ConceptClass, URIRef] = {
@@ -41,7 +43,11 @@ def concepts_turtle(rows: ConceptExportRows) -> bytes:
         f"{counted['unreviewed-alignments']}\n"
         "# exact matches told as close ones, as only one of a system can hold: "
         f"{counted['exact-as-close']}\n"
+        f"# occupations: {counted['occupations']}, left out as not reviewed: "
+        f"{counted['unreviewed-occupations']}\n"
     )
+    if rows.occupations.stated:
+        head += f"# KldB: {KLDB_SOURCE}\n"
     if names_esco(rows.alignments.stated):
         head += f"# {ESCO_NOTICE}\n"
     return head.encode() + concepts_graph(rows).serialize(format="turtle", encoding="utf-8")
@@ -50,7 +56,9 @@ def concepts_turtle(rows: ConceptExportRows) -> bytes:
 def concepts_graph(rows: ConceptExportRows) -> Graph:
     """The graph of ``rows``, its namespaces bound; empty where nothing was interpreted."""
     graph = Graph()
-    for prefix, namespace in (("cur", CUR), ("cv", CV), ("elem", ELEM), ("skos", SKOS), ("xsd", XSD)):
+    for prefix, namespace in (
+        ("cur", CUR), ("cv", CV), ("beruf", BERUF), ("elem", ELEM), ("skos", SKOS), ("xsd", XSD),
+    ):  # fmt: skip
         graph.bind(prefix, namespace)
     for number, decomposition in enumerate(rows.decompositions):
         # labelled by the order read: the serializer sorts by it, so the same rows give the same bytes
@@ -59,6 +67,7 @@ def concepts_graph(rows: ConceptExportRows) -> Graph:
         graph.add((URIRef(holder), CUR[relation], URIRef(concept)))
     for stated in rows.concepts:
         _concept(graph, stated)
+    add_occupations_to(graph, rows.occupations.stated)
     add_alignments_to(graph, rows.alignments.stated)
     return graph
 

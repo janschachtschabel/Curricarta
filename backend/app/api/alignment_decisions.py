@@ -2,7 +2,8 @@
 waits for them page by page, a proposal confirmed, rejected or that taken back, an entry set by hand, and a
 case closed that no entry fits.
 
-An occupation with its IRI (app/db/alignment_source.py) is decided on under the same paths, by its own id.
+An occupation with its IRI (app/db/alignment_source.py) is read and decided on under the same paths, by its
+own id.
 
 By the editors (Redaktion, Admin) alone: the role is asked before anything is read. A row is named with the
 revision it was seen at, and whoever aligns a concept names the concept's, too. A decision is all or nothing,
@@ -25,6 +26,7 @@ from app.api.alignment_answers import (
     REFUSED,
     AlignmentOut,
     alignment_of,
+    alignment_out,
     alignment_refusal,
 )
 from app.api.concept_answers import (
@@ -35,6 +37,7 @@ from app.api.concept_answers import (
     RevisionOut,
     SeenRow,
     editors_only,
+    no_concept,
 )
 from app.api.concept_decisions import INVALID
 from app.api.deps import require_account
@@ -42,9 +45,11 @@ from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody
 from app.core.auth import Principal
 from app.db.alignment_cases import close_case
-from app.db.alignment_proposals import ReviewItem, alignments_to_review, read_key
+from app.db.alignment_proposals import ReviewItem, alignments_to_review, concept_to_review, read_key
 from app.db.alignment_review import Verdict, offered_relations, review_alignment, set_alignment
 from app.db.alignment_source import SourceClass
+from app.db.alignments import alignments_of
+from app.db.decompositions import REJECTED
 from app.domain.alignment import System
 from app.vocab.lookup import labels
 
@@ -62,6 +67,11 @@ class AlignedConceptOut(BaseModel):
     label: str
     qualifier: str
     definition: str | None
+
+
+class ConceptAlignmentsOut(AlignedConceptOut):
+    # with those of all that was merged into it; no rejected one
+    alignments: list[AlignmentOut]
 
 
 class ReviewItemOut(BaseModel):
@@ -167,6 +177,25 @@ async def review_one(
                 details["relation"] = body.relation
             await audit(connection, who, "alignment.review", f"alignment:{alignment_id}", details)
     return RevisionOut(id=alignment_id, revision=revision)
+
+
+@router.get(
+    "/concepts/{concept_id}/alignments",
+    summary="What a concept, or an occupation, is aligned to - the editors alone",
+    responses=NOT_EDITOR | NO_CONCEPT,
+)
+async def read_aligned(concept_id: UUID, request: Request, who: Account) -> ConceptAlignmentsOut:
+    """Either as it is itself: one merged is not followed, as its alignments may be read there alone."""
+    editors_only(who)
+    async with request.app.state.pool.connection() as connection, connection.transaction():
+        await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
+        if (concept := await concept_to_review(connection, concept_id)) is None:
+            raise no_concept()
+        aligned = (await alignments_of(connection, [concept_id]))[concept_id]
+        return ConceptAlignmentsOut(
+            **vars(concept),
+            alignments=[alignment_out(each) for each in aligned if each.review_status != REJECTED],
+        )
 
 
 @router.post(
