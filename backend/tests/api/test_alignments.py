@@ -130,16 +130,25 @@ def test_the_request_says_whether_a_model_is_asked(interpreting: TestClient, edi
         assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
 
 
-def left_open(url: str, label: str, release: UUID, *, asked: str | None = None) -> UUID:
-    """A confirmed concept whose case the rules left open in Wikidata, ``asked`` the model that was asked."""
+def left_open(
+    url: str, label: str, release: UUID, *, asked: str | None = None, content: UUID | None = None
+) -> UUID:
+    """A confirmed concept whose case the rules left open in Wikidata, ``asked`` the model that was asked; a
+    competency of ``content`` in ESCO, where that is given."""
     with psycopg.connect(url, autocommit=True) as connection:
-        concept = add_concept(connection, None, label)
+        if content is None:
+            concept = add_concept(connection, None, label)
+        else:
+            concept = add_competency(connection, None, content, pref_label=label, label_key=label.casefold())
         connection.execute(
             "INSERT INTO alignment_lookup"
             " (source_id, system, source_hash, release_id, outcome, asked_model, asked_prompt)"
-            " VALUES (%s, 'wikidata', %s, %s, 'open', %s, %s)",
-            (concept, source_hash(label, ""), release, asked, asked and n2.PROMPT_VERSION),
-        )
+            " VALUES (%s, %s, %s, %s, 'open', %s, %s)",
+            (
+                concept, "wikidata" if content is None else "esco", source_hash(label, ""), release, asked,
+                asked and n2.PROMPT_VERSION,
+            ),
+        )  # fmt: skip
     return concept
 
 
@@ -151,8 +160,9 @@ def test_the_editors_start_the_model_at_their_own_cost(interpreting: TestClient,
 
     assert (started.status_code, started.json()["kind"]) == (202, CHOOSE_KIND)
     job = started.json()["job_id"]
-    assert rows(url, "SELECT id::text, kind, lane, unique_key FROM job") == [
-        (job, CHOOSE_KIND, str(owner), ALIGNMENT_KEY)
+    # the job names the model the cases were counted for: a worker with another asks nothing
+    assert rows(url, "SELECT id::text, kind, lane, unique_key, payload FROM job") == [
+        (job, CHOOSE_KIND, str(owner), ALIGNMENT_KEY, {"model": DEFAULT_MODEL})
     ]
     audited = "SELECT subject, details FROM audit_log WHERE action = 'alignment.start'"
     assert rows(url, audited) == [("alignments", {"job": job, "kind": CHOOSE_KIND})]
@@ -174,6 +184,51 @@ def test_the_model_is_admitted_as_every_job_that_asks_it(interpreting: TestClien
     assert int(refused.headers["Retry-After"]) > 0
     assert rows(url, "SELECT count(*) FROM job WHERE kind = 'align.choose'") == [(0,)]
     assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(0,)]
+
+
+def test_an_open_case_of_esco_alone_is_asked_about(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        content = add_concept(connection, None, "Folge")
+    release = load(url, "esco", entry(iri(1), "Folgen erfinden", kind="skill"))
+    left_open(url, "Folgen bilden", release, content=content)
+
+    told = interpreting.get(COUNTS, headers=editor).json()
+
+    assert [(each["system"], each["to_ask"]) for each in told] == [("wikidata", 0), ("gnd", 0), ("esco", 1)]
+    assert start(interpreting, editor, True).status_code == 202
+
+
+@pytest.mark.parametrize("starts_a_minute", [100, 1])
+def test_a_second_start_at_the_limit_follows_the_first(
+    url: str, tmp_path: Path, starts_a_minute: int
+) -> None:
+    left_open(url, "Folge", load(url, "wikidata", entry(FIRST, "Folge")))
+    owner, header = an_account(url, "Redaktion", ("redaktion",))
+    if starts_a_minute > 1:  # else the minute's limit refuses the second
+        for _ in range(MAX_IN_FLIGHT - 1):
+            waiting(url, "extract.run", str(owner), unique_key=None)
+    settings = make_settings(
+        database_url=url, storage_dir=tmp_path, interpretation_enabled=True,
+        model_starts_per_minute=starts_a_minute,
+    )  # fmt: skip
+    answers: list[Any] = []
+    with selector_client(create_app(settings), base_url=PUBLIC) as service:
+        starting = [
+            threading.Thread(target=lambda: answers.append(start(service, header, True))) for _ in range(2)
+        ]
+        # the one has made its job and waits to audit it, the other waits for the admission
+        with lock_held(url, "LOCK TABLE audit_log IN SHARE ROW EXCLUSIVE MODE", at_most_s=30):
+            for each in starting:
+                each.start()
+            until_waiting(url, 2)
+        for each in starting:
+            each.join(30)
+
+    assert sorted(answer.status_code for answer in answers) == [200, 202]
+    assert len({answer.json()["job_id"] for answer in answers}) == 1
+    assert rows(url, "SELECT count(*) FROM job WHERE kind = 'align.choose'") == [(1,)]
 
 
 def test_with_nothing_to_ask_the_model_no_job_is_made(interpreting: TestClient, url: str) -> None:

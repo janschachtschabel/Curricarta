@@ -20,6 +20,9 @@ No case comes back for ever:
   run looks at it, and asks once a release brings a candidate. Where all are too long and the model never
   answered, the window is set too small, and the run fails as ``prefix_too_long``.
 
+The job's payload may name the ``model`` the cases were counted for (app/api/alignments.py): a worker that has
+another asks nothing, reserves nothing and ends the job as ``other_model``, without a run.
+
 A run the account's budget will not hold (app/pipeline/n2_reckoned.py) ends before its first request, as
 ``run_over_budget``, and leaves no run. A model silent, a budget spent and a provider's error end the run as
 they end interpret.link's; what is written stays, and the next start goes on with the rest.
@@ -84,6 +87,8 @@ async def choose_entries(context: JobContext, job: Job) -> None:
     async with context.pool.connection() as connection:
         await startable(connection, settings)
     model, model_name = model_of(context)
+    if job.payload.get("model", model_name) != model_name:  # as the API names it, which counted the cases
+        raise PermanentError("other_model", "OPENAI_MODEL of the API and of this worker differ")
     assert llm is not None  # noqa: S101 - it has its model (model_of)
     asker = asker_for(llm, n2.PROMPT_VERSION)
     async with context.pool.connection() as connection:

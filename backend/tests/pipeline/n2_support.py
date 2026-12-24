@@ -106,12 +106,13 @@ async def homonyms(
 
 
 async def chosen(
-    db: psycopg.AsyncConnection, context: JobContext, account: uuid.UUID | None = None
-) -> tuple[str, dict[str, Any]]:
+    db: psycopg.AsyncConnection, context: JobContext, account: uuid.UUID | None = None, *,
+    payload: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:  # fmt: skip
     """How a start of the choice ended, and the result of its run, {} where it left none; its job is done
     with."""
     lane = account_lane(account or await an_account(db, None))
-    await enqueue(db, CHOOSE_KIND, lane, unique_key=ALIGNMENT_KEY)
+    await enqueue(db, CHOOSE_KIND, lane, payload or {}, unique_key=ALIGNMENT_KEY)
     job = await claimed(db, CHOOSE_KIND)
     ended = "done"
     try:

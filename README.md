@@ -1172,7 +1172,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   Fassung der Frage einmal, zehn Fälle je Anfrage, und bucht auf das Konto, das ihn startet (Zweck `n2.choose`,
   Rohantworten unter `runs/<Lauf>/n2/`). Vorher rechnet `docker compose -f deploy/docker-compose.yml exec -T
   worker python -m app.pipeline.n2_reckoned <Konto-ID>`, was er fragen wird: Das Konto braucht `left_needed`
-  übrig, sonst endet der Job vor der ersten Anfrage mit `run_over_budget`.
+  übrig, sonst endet der Job vor der ersten Anfrage mit `run_over_budget`. Nennt `OPENAI_MODEL` des Workers ein
+  anderes Modell als das der API, endet er ungefragt mit `other_model`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher

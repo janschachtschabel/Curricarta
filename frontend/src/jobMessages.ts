@@ -48,6 +48,8 @@ export const JOB_FAILURE_CODES = [
   "not_interpretable",
   // align.run and align.choose (backend app/pipeline/alignment.py, n2_batches.py)
   "authority_not_loaded",
+  // align.choose (backend app/pipeline/n2_choose.py)
+  "other_model",
   // source.mem_catalog and extract.mem_import (backend app/sources/mem/catalog.py, import_job.py)
   "mem_refused",
   "mem_unknown_plan",

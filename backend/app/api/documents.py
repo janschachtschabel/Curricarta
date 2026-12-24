@@ -29,7 +29,6 @@ A document imported from MEM-Schule (app/api/mem.py) holds its plan's tree: it i
 repaired (409 ``not_extractable``), as a draft copy is not.
 """
 
-from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -42,10 +41,9 @@ from app.api.deps import require_account
 from app.api.document_access import readable_content, readable_document, reader, visible_document
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
-from app.api.limits import admit_model_start
+from app.api.limits import admit_beside
 from app.core.auth import Principal
 from app.core.logging import current_request_id
-from app.core.settings import Settings
 from app.db.accounts import record_audit
 from app.db.documents import (
     Document,
@@ -207,7 +205,7 @@ async def make_document(
                     )
                 except DocumentError as refused:
                     raise _refusal(refused) from None
-                await _admit(
+                await admit_beside(
                     connection,
                     owner,
                     settings,
@@ -267,7 +265,7 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
                 await _open(connection, key)  # following the one waiting or running reads no content
                 await _extractable(connection, document)
                 await readable_content(connection, who, settings, document)
-                await _admit(connection, who.account_id, settings, lambda: _open(connection, key))
+                await admit_beside(connection, who.account_id, settings, lambda: _open(connection, key))
                 job_id = await _enqueue(connection, who.account_id, document.id, KIND)
                 await record_audit(
                     connection,
@@ -330,7 +328,7 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
                         "The document is being interpreted: repair it once that has ended.",
                         details={"job_id": str(step.job_id)},  # its owner's
                     )
-                await _admit(connection, who.account_id, settings, lambda: _open(connection, key))
+                await admit_beside(connection, who.account_id, settings, lambda: _open(connection, key))
                 job_id = await _enqueue(connection, who.account_id, document.id, REPAIR_KIND)
                 await record_audit(
                     connection,
@@ -425,23 +423,6 @@ class _BeingExtracted(Exception):
         super().__init__(f"document {document.id} is being extracted")
         self.document = document
         self.job_id = job_id
-
-
-async def _admit(
-    connection: psycopg.AsyncConnection,
-    account_id: UUID,
-    settings: Settings,
-    look: Callable[[], Awaitable[None]],
-) -> None:
-    """Admit the start as a model job, then ``look`` for an extraction it would stand beside -
-    under the admission's lock, so one started in another request is seen; where the admission
-    refuses too, so following one waiting or running asks for nothing (``look`` raises)."""
-    try:
-        await admit_model_start(connection, account_id, settings)
-    except Refusal:
-        await look()
-        raise
-    await look()
 
 
 async def _extractable(connection: psycopg.AsyncConnection, document: Document) -> None:

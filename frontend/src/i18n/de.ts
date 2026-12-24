@@ -717,6 +717,11 @@ export const messages = {
       authority_not_loaded:
         "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO); es wurde nichts verknüpft. " +
         "Laden kann sie nur die Administration.",
+      // the worker's model is not the one the API counted the open cases for (backend app/pipeline/n2_choose.py)
+      other_model:
+        "Für API und Worker sind verschiedene Sprachmodelle eingestellt; es wurde nichts gefragt und nichts gebucht. " +
+        "Die Administration muss OPENAI_MODEL für beide auf denselben Wert setzen und beide neu starten; danach " +
+        "starte den Auftrag noch einmal.",
       // the catalogue of MEM-Schule's plans: the other graphs were read, the job names the refused ones
       mem_refused:
         "Der MEM-Endpunkt hat eine Antwort gegeben, die sich nicht lesen ließ; Näheres steht in der " +

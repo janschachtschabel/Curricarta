@@ -12,12 +12,16 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db.alignment_open import any_open, count_open, note_asked, open_cases
+from app.db.decompositions import REJECTED
 from app.db.snapshot import snapshot
 from app.jobs.context import JobContext
 from app.pipeline import n2_batches
+from app.pipeline.n1_requests import asker_for
 from app.pipeline.n2_reckoned import choice_estimate
+from app.pipeline.prompts import n2
 from tests.db.alignment_rows import add_alignment
-from tests.db.concept_rows import add_competency
+from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.test_authority_search import load, skill
 from tests.pipeline.n1_link_support import sync
 from tests.pipeline.n1_support import n1_context
@@ -73,6 +77,48 @@ async def test_the_reckoned_requests_are_the_ones_asked(
     assert found["left_needed"] == found["charged_expected"] + found["room"]
     assert (found["tokens_left"], found["job_ends_as"]) == (10**6, None)
     assert found["assumptions"] == {"answer_tokens_per_entry": 60, "reasoning_tokens_per_request": 800}
+
+
+async def test_count_estimate_and_job_agree_on_what_is_open(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, db = setup
+    context = n1_context(pool, tmp_path, Chooser(), database_url)
+    labels = (
+        "offen", "vorgeschlagen", "verworfen", "bestätigt", "geschlossen", "gefragt", "zusammengeführt",
+        "geerbt", "überstimmt", "anderswo",
+    )  # fmt: skip
+    of = dict(zip(labels, await homonyms(db, sync, context, *labels), strict=True))
+    assert context.llm is not None
+    asker = asker_for(context.llm, n2.PROMPT_VERSION)
+    here, there = (f"http://www.wikidata.org/entity/Q90000009{n}" for n in (1, 2))
+    add_alignment(sync, of["vorgeschlagen"], target_iri=here)
+    add_alignment(sync, of["verworfen"], target_iri=here, review_status_iri=REJECTED)
+    add_alignment(sync, of["bestätigt"], target_iri=here, **CONFIRMED)
+    sync.execute("UPDATE alignment_lookup SET outcome = 'none' WHERE source_id = %s", (of["geschlossen"],))
+    [asked] = await open_cases(db, "wikidata", asker, [of["gefragt"]])
+    await note_asked(db, "wikidata", asker, [asked.source])
+    # what a merge brings along counts: an entry confirmed there settles the case, but not where the concept
+    # itself rejects that entry, be that the older word
+    add_alignment(sync, of["überstimmt"], target_iri=there, review_status_iri=REJECTED)
+    for name in ("geerbt", "überstimmt"):
+        merged = add_concept(sync, None, f"{name} von")
+        add_alignment(sync, merged, target_iri=there, **CONFIRMED)
+        merge(sync, merged, of[name], uuid.uuid4())
+    merge(sync, of["zusammengeführt"], of["offen"], uuid.uuid4())
+    # confirmed in another system
+    add_alignment(
+        sync, of["anderswo"], system="gnd", target_iri="https://d-nb.info/gnd/900000001", **CONFIRMED
+    )
+    still_open = {"offen", "vorgeschlagen", "verworfen", "überstimmt", "anderswo"}
+
+    cases = await open_cases(db, "wikidata", asker)
+    assert {case.source.label for case in cases} == still_open
+    assert (await count_open(db, "wikidata", asker), await any_open(db, "wikidata", asker)) == (5, True)
+    account = await an_account(db)
+    assert (await estimated(context, account, database_url))["cases"] == 5
+    assert (await chosen(db, context, account))[1]["cases"] == 5
+    assert (await count_open(db, "wikidata", asker), await any_open(db, "wikidata", asker)) == (0, False)
 
 
 async def test_the_watch_lets_pass_what_the_estimate_says_is_needed(

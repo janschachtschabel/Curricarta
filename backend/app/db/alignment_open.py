@@ -1,22 +1,23 @@
 """The cases the rules left open for the model to choose in (plan M3c C4; migration alignment,
-alignment_lookup): what is to be asked (``open_cases``), and that it was (``note_asked``).
+alignment_lookup): what is to be asked (``open_cases``; how many, ``count_open``), and that it was
+(``note_asked``).
 
 A case is asked once by a model and a version of the question: a new release alone asks nothing again
 (app/db/alignment_lookup.py, ``note_lookups``), another label does, once the rules have looked that up."""
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Final, LiteralString
+from typing import Any, Final, LiteralString
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app.db.alignment_lookup import NAMES, SOURCE_HASH, DueSource
-from app.db.alignments import AlignmentRow, alignments_of
+from app.db.alignments import SETTLED, AlignmentRow, alignments_of
 from app.db.concept_standing import CONFIRMED
 from app.db.decompose_notes import Asker
-from app.db.decompositions import REJECTED
+from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.domain.alignment import System
 
 # Of what is broader the confirmed ones alone, as a proposal's label is its document's; followed to what it
@@ -37,8 +38,14 @@ WHERE k.system = %(system)s AND k.outcome = 'open' AND k.source_hash = {SOURCE_H
     AND (k.asked_model IS DISTINCT FROM %(model)s OR k.asked_prompt IS DISTINCT FROM %(prompt)s)
     AND c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.language = 'de'
     AND (%(ids)s::uuid[] IS NULL OR c.id = ANY(%(ids)s))
-ORDER BY c.id
+    AND NOT {SETTLED}
 """  # noqa: S608 - fixed parts
+# The planner takes the walk through the merges of each concept for costly and compiles it, which takes longer
+# than the walk
+_NO_JIT: Final = "SET LOCAL jit = off"
+_CASES: Final[LiteralString] = f"{_OPEN} ORDER BY c.id"
+_COUNT: Final[LiteralString] = f"SELECT count(*) FROM ({_OPEN}) AS open"  # noqa: S608 - fixed parts
+_ANY: Final[LiteralString] = f"SELECT EXISTS ({_OPEN})"
 _ASKED = """
 UPDATE alignment_lookup k SET asked_model = %(model)s, asked_prompt = %(prompt)s
 FROM unnest(%(sources)s::uuid[], %(hashes)s::text[]) AS asked (source_id, source_hash)
@@ -72,12 +79,9 @@ async def open_cases(
     """The cases of ``system`` that ``asker`` was not asked about, of the concepts ``ids`` or of all, by the
     concepts' ids: looked up under the label the concept has, not closed by an editor, and without any entry
     confirmed. Under ``lock_concepts`` it stays so."""
-    values = {
-        "system": system, "model": asker.model, "prompt": asker.prompt_version,
-        "ids": None if ids is None else list(ids),
-    }  # fmt: skip
-    async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_OPEN, values)
+    async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
+        await rows.execute(_NO_JIT)
+        await rows.execute(_CASES, _values(system, asker, ids))
         found = await rows.fetchall()
     standing = await alignments_of(connection, [row["id"] for row in found])
     cases = []
@@ -85,9 +89,37 @@ async def open_cases(
         definition, broader = row.pop("definition"), row.pop("broader")
         source = DueSource(**row | {"alternatives": tuple(row["alternatives"])})
         there = tuple(each for each in standing[source.id] if each.system == system)
-        if all(each.review_status != CONFIRMED for each in there):
-            cases.append(OpenCase(system, source, definition, broader, there))
+        cases.append(OpenCase(system, source, definition, broader, there))
     return cases
+
+
+async def count_open(connection: psycopg.AsyncConnection, system: System, asker: Asker) -> int:
+    """How many ``open_cases`` there are, counted in the database."""
+    return int(await _said(connection, _COUNT, system, asker))
+
+
+async def any_open(connection: psycopg.AsyncConnection, system: System, asker: Asker) -> bool:
+    """Whether there is any of ``open_cases``."""
+    return bool(await _said(connection, _ANY, system, asker))
+
+
+async def _said(
+    connection: psycopg.AsyncConnection, query: LiteralString, system: System, asker: Asker
+) -> int | bool:
+    async with connection.transaction():
+        await connection.execute(_NO_JIT)
+        cursor = await connection.execute(query, _values(system, asker))
+        found = await cursor.fetchone()
+    assert found is not None  # noqa: S101 - an aggregate always has its row
+    return found[0]  # type: ignore[no-any-return]
+
+
+def _values(system: System, asker: Asker, ids: Collection[UUID] | None = None) -> dict[str, Any]:
+    return {
+        "system": system, "model": asker.model, "prompt": asker.prompt_version,
+        "ids": None if ids is None else list(ids),
+        "human": HUMAN, "proposed": PROPOSED, "confirmed": CONFIRMED,
+    }  # fmt: skip
 
 
 async def note_asked(

@@ -32,13 +32,31 @@ _SCHEMES: Final = {
 # An alignment a person decided on, by hand or in a review
 _DECIDED: Final[LiteralString] = "(a.origin_iri = %(human)s OR a.review_status_iri <> %(proposed)s)"
 # Each source asked for, and with it all that was merged into it
-_SAME: Final[LiteralString] = """
-WITH RECURSIVE same (asked, id) AS (
-    SELECT id, id FROM unnest(%(sources)s::uuid[]) AS asked (id)
+_MERGED: Final[LiteralString] = """
     UNION
     SELECT same.asked, c.id FROM concept c JOIN same ON c.merged_into_id = same.id
-)
 """
+_SAME: Final[LiteralString] = f"""
+WITH RECURSIVE same (asked, id) AS (
+    SELECT id, id FROM unnest(%(sources)s::uuid[]) AS asked (id) {_MERGED}
+)
+"""  # noqa: S608 - fixed parts
+# Of those the row that tells of a target: as a person decided on it before as it was proposed, then the
+# source's own, then the latest
+_TOLD_ONCE: Final[LiteralString] = "SELECT DISTINCT ON (same.asked, a.system, a.target_iri)"
+_TOLD_FIRST: Final[LiteralString] = f"""
+FROM same JOIN alignment a ON a.source_id = same.id
+ORDER BY same.asked, a.system, a.target_iri, {_DECIDED} DESC, a.source_id = same.asked DESC,
+    a.updated_at DESC, a.id
+"""
+# Whether any row ``alignments_of`` tells of the concept c in %(system)s is confirmed
+SETTLED: Final[LiteralString] = f"""EXISTS (
+    SELECT FROM (
+        WITH RECURSIVE same (asked, id) AS (SELECT c.id, c.id {_MERGED})
+        {_TOLD_ONCE} a.system, a.review_status_iri {_TOLD_FIRST}
+    ) AS told
+    WHERE told.system = %(system)s AND told.review_status_iri = %(confirmed)s
+)"""
 # Nobody has seen these: a decision taken back leaves its row proposed, but at a later revision
 _DROP_OUTDATED = """
 DELETE FROM alignment a USING unnest(%(sources)s::uuid[], %(systems)s::text[], %(hashes)s::text[])
@@ -71,14 +89,11 @@ VALUES (%(id)s, %(source_id)s, %(system)s, %(target_iri)s, %(target_label)s, %(t
 """
 _OF = f"""
 {_SAME}
-SELECT DISTINCT ON (same.asked, a.system, a.target_iri) same.asked AS read_at, a.id, a.source_id, a.system,
+{_TOLD_ONCE} same.asked AS read_at, a.id, a.source_id, a.system,
     a.target_iri, a.target_label, a.target_version, a.relation_iri AS relation, a.origin_iri AS origin,
     a.rule_id, a.method_iri AS method, a.review_status_iri AS review_status, a.confidence, a.candidate_rank,
     a.rationale, a.reviewed_by_role, a.source_hash, a.revision
-FROM same JOIN alignment a ON a.source_id = same.id
-ORDER BY same.asked, a.system, a.target_iri, {_DECIDED} DESC, a.source_id = same.asked DESC,
-    a.updated_at DESC, a.id
-"""  # noqa: S608 - fixed parts
+{_TOLD_FIRST}"""
 _START = """
 INSERT INTO alignment_run (id, job_id, attempt, model, prompt_version, raw_response_key)
 VALUES (%(id)s, %(job)s, %(attempt)s, %(model)s, %(prompt)s, %(raw)s)

@@ -296,7 +296,9 @@ ein Test schlägt an, wenn sie veraltet.
   Aufräumen des Handlers, bis zu 5 s für zurückgegebene Reservierungen, 1 s Reserve.
 - `OPENAI_MODEL` und `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide
   neu starten: Die API bietet eine Reparatur und die Auswahl unter Normdaten durch das Modell nur an, wo die
-  Worker mit diesen Werten fragen würden.
+  Worker mit diesen Werten fragen würden. Nennen beide verschiedene Modelle, endet die Auswahl mit `other_model`,
+  bevor etwas gefragt wird. Wurde das Modell nur am Worker gewechselt, bleibt ihr Start bei 409 `nothing_to_ask`,
+  solange die API noch das alte nennt und zu diesem alle Fälle gefragt sind.
 - `IRI_BASE`: die Basis der IRIs, die ein Dokument beim Festschreiben bekommt (Werk, Dokument,
   Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen, Verwendungen; http(s), mit Schrägstrich
   am Ende; Werte, Geltungskontexte und Fundstellen bleiben leere Knoten). Ohne sie schreibt der

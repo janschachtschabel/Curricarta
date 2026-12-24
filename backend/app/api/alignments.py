@@ -32,11 +32,11 @@ from app.api.deps import require_account
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import Progress
-from app.api.limits import admit_model_start
+from app.api.limits import admit_beside
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.alignment_lookup import count_due
-from app.db.alignment_open import open_cases
+from app.db.alignment_open import any_open, count_open
 from app.db.alignment_proposals import review_counts
 from app.db.authority import KINDS, Kind, Release, Source, active_release
 from app.db.authority_search import entries_like
@@ -138,22 +138,24 @@ async def start_run(body: RunIn, request: Request, response: Response, who: Acco
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     settings = request.app.state.settings
     kind, systems = (CHOOSE_KIND, CHOSEN_IN) if body.model else (ALIGN_KIND, SYSTEMS)
+    payload: dict[str, str] = {}
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
                 closed = _closed(settings, await _releases(connection), systems)
                 if closed == "interpretation_locked":
                     raise Refusal(409, "interpretation_locked", "The interpretation is switched off here.")
-                if (waiting := await open_job(connection, ALIGNMENT_KEY)) is not None:
-                    raise OpenJob(waiting)
+                await _follow(connection)
                 if closed == "authority_not_loaded":
                     raise Refusal(409, "authority_not_loaded", "No authority data are loaded here.")
                 if body.model:
-                    if not any([await _to_ask(connection, request, system) for system in systems]):
+                    asker = _asker(request)
+                    if not any([await any_open(connection, system, asker) for system in systems]):
                         raise Refusal(409, "nothing_to_ask", "There is no case to ask the model about.")
-                    await admit_model_start(connection, who.account_id, settings)
+                    await admit_beside(connection, who.account_id, settings, lambda: _follow(connection))
+                    payload = {"model": asker.model}  # a worker of another model asks nothing
                 job_id = await enqueue(
-                    connection, kind, account_lane(who.account_id), unique_key=ALIGNMENT_KEY
+                    connection, kind, account_lane(who.account_id), payload, unique_key=ALIGNMENT_KEY
                 )
                 details = {"job": str(job_id), "kind": kind}
                 await audit(connection, who, "alignment.start", "alignments", details)
@@ -198,7 +200,7 @@ async def read_counts(request: Request, who: Account) -> list[CountsOut]:
         for system in SYSTEMS:
             release = await active_release(connection, system)
             due = 0 if release is None else await count_due(connection, system, release.id)
-            to_ask = await _to_ask(connection, request, system)
+            to_ask = await count_open(connection, system, _asker(request)) if system in CHOSEN_IN else 0
             counts.append(CountsOut(system=system, due=due, to_ask=to_ask, **vars(waiting[system])))
         return counts
 
@@ -237,12 +239,14 @@ async def _releases(connection: psycopg.AsyncConnection) -> Releases:
     return {source: await active_release(connection, source) for source in get_args(Source)}
 
 
-async def _to_ask(connection: psycopg.AsyncConnection, request: Request, system: System) -> int:
-    """The cases of ``system`` the workers' model would be asked about, as its job reads them."""
-    if system not in CHOSEN_IN:
-        return 0
-    asker = Asker(request.app.state.model, n2.PROMPT_VERSION, request.app.state.output_cap)
-    return len(await open_cases(connection, system, asker))
+def _asker(request: Request) -> Asker:
+    """What the workers ask with, as far as the API knows (app/api/app.py)."""
+    return Asker(request.app.state.model, n2.PROMPT_VERSION, request.app.state.output_cap)
+
+
+async def _follow(connection: psycopg.AsyncConnection) -> None:
+    if (waiting := await open_job(connection, ALIGNMENT_KEY)) is not None:
+        raise OpenJob(waiting)
 
 
 def _closed(settings: Settings, releases: Releases, systems: Collection[System]) -> Closed | None:

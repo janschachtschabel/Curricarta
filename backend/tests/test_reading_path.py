@@ -19,8 +19,11 @@ from psycopg.conninfo import conninfo_to_dict
 from app.api.app import create_app
 from app.api.internal import INTERNAL_PATHS
 from app.core.storage import FileSystemStorage
+from tests.api.test_alignments import load
 from tests.api.test_concepts_export import interpreted
 from tests.api.test_documents import PUBLIC, an_account, url
+from tests.db.authority_rows import entry
+from tests.db.test_authority_search import iri
 from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
@@ -148,9 +151,10 @@ def reading_routes(app: Any) -> list[tuple[str, list[str]]]:
 
 def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
     """A value of every parameter a GET route takes: a frozen import, which every export takes, interpreted,
-    its entry's file in the store, and a job."""
+    its entry's file in the store, a job, and authority data with an entry for the words asked."""
     owner, _ = an_account(url)
     document, link = interpreted(url, owner)
+    load(url, "esco", entry(iri(1), "Strom messen", kind="skill"))
     with psycopg.connect(url, autocommit=True) as connection:
 
         def one(query: str, value: object = document) -> str:
@@ -170,5 +174,5 @@ def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
             "node_id": one("SELECT id FROM node WHERE document_id = %s"),
             "statement_id": one("SELECT id FROM statement WHERE document_id = %s"),
             "concept_id": one("SELECT concept_id FROM concept_link WHERE id = %s", link),
-            "sector": "school", "page": "1", "q": "Strom", "kind": "unreviewed",
+            "sector": "school", "system": "esco", "page": "1", "q": "Strom", "kind": "unreviewed",
         }  # fmt: skip

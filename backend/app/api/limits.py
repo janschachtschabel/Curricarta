@@ -2,7 +2,7 @@
 for a model job's start, its budget and its jobs in flight too (app/usage/admission.py), and for a
 conversion by an engine that costs, its pages."""
 
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from uuid import UUID
 
 import psycopg
@@ -50,6 +50,23 @@ async def admit_model_start(
         raise Refusal(429, "too_many_jobs", TOO_MANY, {"Retry-After": str(refused.retry_after_s)}) from None
     except RateLimited as limited:
         raise Refusal(429, "too_many_starts", TOO_MANY, {"Retry-After": str(limited.retry_after_s)}) from None
+
+
+async def admit_beside(
+    connection: psycopg.AsyncConnection,
+    account_id: UUID,
+    settings: Settings,
+    look: Callable[[], Awaitable[None]],
+) -> None:
+    """Admit the start as a model job, then ``look`` for one waiting or running it would stand beside -
+    under the admission's lock, so one started in another request is seen; where the admission
+    refuses too, so following one waiting or running asks for nothing (``look`` raises)."""
+    try:
+        await admit_model_start(connection, account_id, settings)
+    except Refusal:
+        await look()
+        raise
+    await look()
 
 
 async def admit_pages(connection: psycopg.AsyncConnection, account_id: UUID) -> None:

@@ -423,6 +423,24 @@ async def test_a_case_of_the_gnd_is_not_asked(
     assert model.asked == []
 
 
+async def test_a_worker_of_another_model_than_the_start_was_counted_for_asks_nothing(
+    db: psycopg.AsyncConnection, sync: psycopg.Connection, context_of: ContextOf
+) -> None:
+    model = Chooser()
+    context = context_of(model)
+    await homonyms(db, sync, context, "Folge")
+    assert context.llm is not None
+    account = await an_account(db)
+
+    ended = await chosen(db, context, account, payload={"model": "another-model"})
+
+    assert (ended, model.asked) == (("other_model", {}), [])
+    assert await rows(db, "SELECT count(*) FROM usage_reservation") == [(0,)]
+    # as it is after both have the same name
+    assert (await chosen(db, context, account, payload={"model": context.llm.openai_model}))[0] == "done"
+    assert len(model.asked) == 1
+
+
 async def test_without_the_authority_data_no_model_is_asked(
     db: psycopg.AsyncConnection, context_of: ContextOf
 ) -> None:
