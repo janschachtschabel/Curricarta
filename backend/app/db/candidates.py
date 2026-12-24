@@ -21,7 +21,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.candidate_words import BY_TEXT, OFFERED, SEEN, offered_to, words_of
+from app.db.candidate_words import BY_BEGINNING, BY_TEXT, OFFERED, SEEN, beginning, offered_to, words_of
 from app.db.concepts import ConceptClass
 
 Variant = Literal["text", "m2v", "text_m2v", "text_m2v_moz"]
@@ -197,18 +197,26 @@ async def candidates_for(
 
 
 async def search_concepts(
-    connection: psycopg.AsyncConnection, words: str, *, document_id: UUID | None, limit: int = 20
-) -> list[ConceptHit]:
-    """The concepts of every class whose names share words, or parts of them, with ``words``, the best fitting
-    first: the confirmed ones, and the document's own proposals where one is named - whether the caller may
-    read it is for the caller to ask. What is past ``SEARCHED_SIGNS`` signs of ``words`` is dropped."""
-    values = (
-        offered_to(document_id, get_args(ConceptClass)) | words_of([words[:SEARCHED_SIGNS]]) | {"pool": limit}
-    )
+    connection: psycopg.AsyncConnection, words: str, *, document_id: UUID | None, limit: int = 20,
+    concept_class: ConceptClass | None = None,
+) -> list[ConceptHit]:  # fmt: skip
+    """The concepts of ``concept_class``, of every class where none is named, whose names have a word that
+    begins as ``words`` do, as somebody types them, then those that share words, or parts of them, with
+    ``words``, the best fitting first: the confirmed ones, and the document's own proposals where one is named
+    - whether the caller may read it is for the caller to ask. What is past ``SEARCHED_SIGNS`` signs of
+    ``words`` is dropped."""
+    words = words[:SEARCHED_SIGNS]
+    classes = get_args(ConceptClass) if concept_class is None else [concept_class]
+    values = offered_to(document_id, classes) | words_of([words]) | {"pool": limit}
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_NO_JIT)
-        await rows.execute(_BY_WORDS, values, prepare=_PREPARED)
-        found = [row["id"] for row in await rows.fetchall()]
+        found: list[UUID] = []
+        if (typed := beginning(words)) is not None:
+            await rows.execute(BY_BEGINNING, values | {"typed": typed}, prepare=_PREPARED)
+            found = [row["id"] for row in await rows.fetchall()]
+        if len(found) < limit:
+            await rows.execute(_BY_WORDS, values, prepare=_PREPARED)
+            found = list(dict.fromkeys([*found, *(row["id"] for row in await rows.fetchall())]))[:limit]
         shown = await _shown(rows, document_id, found)
     return [
         ConceptHit(

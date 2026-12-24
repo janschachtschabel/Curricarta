@@ -18,14 +18,16 @@ What each step's handler owes (D1, E2 and E5 of the plan), in this order:
 Apart from the steps, so the API starts them without importing them."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg.rows import class_row
 
 from app.core.settings import Settings
 from app.jobs.outcome import PermanentError
-from app.jobs.queue import Job, OpenJob, enqueue, hold_lease
+from app.jobs.queue import Job, JobStatus, OpenJob, enqueue, hold_lease
 from app.pipeline.extraction import document_in
 from app.pipeline.progress import report
 
@@ -40,6 +42,21 @@ _OPEN = """
 SELECT kind, id FROM job WHERE unique_key = ANY(%s) AND status IN ('queued', 'running')
 ORDER BY created_at DESC, id DESC LIMIT 1
 """
+# The same, or the one that ended last where none is open
+_LAST = """
+SELECT id, kind, status, CASE WHEN status = 'failed' THEN error->>'code' END AS error_code, created_at
+FROM job WHERE unique_key = ANY(%s)
+ORDER BY status IN ('queued', 'running') DESC, created_at DESC, id DESC LIMIT 1
+"""
+
+
+@dataclass(frozen=True)
+class LastStep:
+    id: UUID
+    kind: str
+    status: JobStatus
+    error_code: str | None  # why it failed, where it did
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -71,6 +88,14 @@ async def open_interpretation(connection: psycopg.AsyncConnection, document_id: 
     cursor = await connection.execute(_OPEN, (interpretation_keys(document_id),))
     found = await cursor.fetchone()
     return None if found is None else OpenStep(*found)
+
+
+async def last_step(connection: psycopg.AsyncConnection, document_id: UUID) -> LastStep | None:
+    """The chain's step waiting or running as ``open_interpretation`` names it, else its latest job, whatever
+    became of it; None before the first."""
+    async with connection.cursor(row_factory=class_row(LastStep)) as rows:
+        await rows.execute(_LAST, (interpretation_keys(document_id),))
+        return await rows.fetchone()
 
 
 def unlocked(settings: Settings) -> None:

@@ -11,6 +11,9 @@ from app import __version__
 from app.api import (
     accounts,
     assessments,
+    concept_decisions,
+    concept_proposals,
+    concepts,
     concepts_export,
     conversions,
     deleting,
@@ -23,6 +26,8 @@ from app.api import (
     exports,
     freeze,
     internal,
+    interpretation,
+    interpretation_rows,
     jobs,
     kern_export,
     lexicon_review,
@@ -78,6 +83,8 @@ TAGS = [
     {"name": "sources", "description": "The register of curriculum documents: uploads and their files."},
     {"name": "conversions", "description": "A register file converted into named blocks (X0), page by page."},
     {"name": "documents", "description": "Documents of a conversion and their extraction, one at a time."},
+    {"name": "interpretation", "description": "What the model read of a document's statements, reviewed."},
+    {"name": "concepts", "description": "What documents speak of: concepts looked up, proposed, decided on."},
     {"name": "profiles", "description": "A sector's profile as the editor offers it: its form and values."},
     {"name": "lexicon", "description": "The editors' review of the research cues: a sample, the decisions."},
 ]
@@ -167,6 +174,11 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
     app.include_router(document_meta.router)
     app.include_router(freeze.router)
     app.include_router(deleting.router)
+    app.include_router(interpretation.router)
+    app.include_router(interpretation_rows.router)
+    app.include_router(concept_proposals.router)  # before concepts: /concepts/review is no concept's id
+    app.include_router(concept_decisions.router)
+    app.include_router(concepts.router)
     app.include_router(profiles.router)
     app.include_router(lexicon_review.router)
     app.include_router(lexicon_terms.router)

@@ -18,6 +18,7 @@ from app.domain.wording import folded
 # notations of cv:StatementKinds: those the shape of cur:Decomposition allows
 DECOMPOSED_KINDS: Final = frozenset({"learningOutcome", "developmentGoal", "standard"})
 
+ConfidenceLevel = Literal["high", "middle", "low"]
 Check = Literal["object_not_verbatim", "action_not_verbatim", "part_not_verbatim", "lemma_unknown"]
 
 _SURE: Final = Decimal("0.9")
@@ -68,3 +69,11 @@ def link_confidence(best_rank: int | None, channels: int) -> Decimal:
     if best_rank == 1 and channels >= 2:
         return _SURE
     return _LIKELY if best_rank <= 3 else _OPEN
+
+
+def confidence_level(confidence: Decimal | None) -> ConfidenceLevel | None:
+    """The confidence as it is shown: a step, as no measurement stands behind the number (plan M3b V12). None
+    where there is none, as of what a person decided."""
+    if confidence is None:
+        return None
+    return "high" if confidence >= _SURE else "middle" if confidence >= _LIKELY else "low"

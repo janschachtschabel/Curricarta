@@ -418,6 +418,33 @@ ungültig.
   gibt diese zurück (200), in beide Richtungen. `findings` nennt dem Eigentümer nach X5 in
   `repairable` die Pakete, die eine Reparatur fragen würde; `extraction.kind` sagt jedem Leser,
   welcher Art der letzte Job ist.
+- Deutung: `POST /api/v1/documents/{id}/interpretation` startet den Job `interpret.run` – nur durch den
+  Eigentümer und solange er den Inhalt lesen darf, zugelassen als Modelljob, auch an einem festgeschriebenen
+  Dokument. Wartet oder läuft schon ein Schritt der Folge, kommt dieser zurück (200). Sonst 409
+  `interpretation_locked` (`INTERPRETATION_ENABLED` aus), `not_checked` (X5 hat das Dokument nicht so geprüft,
+  wie es jetzt ist) oder `not_interpretable` (Import aus MEM-Schule). `GET /api/v1/documents/{id}/interpretation`
+  nennt jedem Leser des Inhalts den Schalter (`enabled`), warum ein Start gerade nicht geht (`closed`), den
+  offenen, sonst den letzten Schritt (`step`; `job_id` nur für Eigentümer und Admin, abgebrochen wird über
+  `POST /api/v1/jobs/{id}/cancel`), Aussagen nach ihrem Stand (`decomposed`, `due`, `stale`, `unreviewed`) und
+  je Teil den letzten Lauf mit seinen Zahlen (`runs`, darunter `cut`, `unformed`, `unanswered`, `too_long`).
+  `GET /api/v1/documents/{id}/interpretation/statements/{statement_id}` liest die Zerlegungen einer Aussage
+  mit ihren Verknüpfungen, Herkunft, Prüfstand, `stale`, `checks` und der Sicherheit als Stufe (`high`,
+  `middle`, `low`). `POST /api/v1/documents/{id}/interpretation/review` setzt den Prüfstand von bis zu 2.000
+  Zerlegungen und Verknüpfungen, `PUT /api/v1/documents/{id}/interpretation/links` verknüpft eine Stelle mit
+  einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
+  bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
+- Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
+  Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
+  seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
+  Beides fragt weder ein Modell noch das Netz. Nur Redaktion/Admin (sonst 403 `not_editor`):
+  `GET /api/v1/concepts/review` nennt die offenen Vorschläge aller Dokumente nach Gruppen (weiter mit `after`),
+  `POST /api/v1/concepts/confirm` macht aus einer Gruppe ein Konzept für alle, `POST /api/v1/concepts/reject`
+  und `POST /api/v1/concepts/reopen` verwerfen Vorschläge und nehmen das zurück, `POST /api/v1/concepts/merge`
+  und `POST /api/v1/concepts/undo-merge` führen zusammen und trennen wieder (`keeping`: bestätigte Kompetenzen,
+  die beim Ziel bleiben), `PATCH /api/v1/concepts/{id}` ändert Namen, Oberbegriffe, Granularität und
+  Definition. Jede Änderung nennt gelesene Revisionen und gilt ganz oder gar nicht. Abgelehnt wird mit 409, etwa
+  `concept_exists` (`details.concept_id`), `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das
+  Audit-Protokoll hält IDs fest, keine Wortlaute.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;
@@ -1035,7 +1062,7 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
-- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet; ihre Schritte führt ein Worker aus:
+- Deutung (im Aufbau: Gestartet wird sie über die API; ihre Schritte führt ein Worker aus:
   `interpret.run`, die Zerlegung der Aussagen, `embed.run`, die Vektoren – der Dienst dafür steht unter
   „Compose“ –, und `interpret.link`, die Verknüpfung mit Konzepten):
   `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender

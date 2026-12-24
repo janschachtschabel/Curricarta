@@ -94,6 +94,24 @@ export const REFUSAL_CODES = [
   "no_term",
   "not_a_node_type",
   "too_short",
+  // a document's interpretation (backend app/api/interpretation.py, interpretation_rows.py) and the concepts
+  // (concepts.py, concept_decisions.py; their refusals in concept_answers.py)
+  "interpretation_locked",
+  "not_interpretable",
+  "holder_unfit",
+  "link_unfit",
+  "no_link",
+  "no_concept",
+  "concept_exists",
+  "concept_decided",
+  "content_not_confirmed",
+  "not_one_group",
+  "merge_ring",
+  "merge_unfit",
+  "not_merged",
+  "merge_built_upon",
+  "broader_ring",
+  "broader_unfit",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];

@@ -776,7 +776,7 @@ export const messages = {
     no_such_page: "Diese Seite gibt es in der Datei nicht.",
     // a document and its extraction (backend app/api/documents.py), and a model job's admission (limits.py)
     no_document: "Dieses Dokument gibt es nicht, oder dein Konto sieht es nicht.",
-    not_owner: "Extraktion und Reparatur startet nur, wer das Dokument angelegt hat.",
+    not_owner: "Extraktion, Reparatur und Deutung startet nur, wer das Dokument angelegt hat.",
     unknown_sector: "Diesen Bildungsbereich kennt die Anwendung nicht.",
     unknown_region: "Eines der gewählten Länder kennt die Anwendung nicht.",
     no_budget: "Dein Konto hat kein Token-Budget mehr für das Sprachmodell. Bitte die Administration um mehr Budget.",
@@ -784,7 +784,7 @@ export const messages = {
     too_many_starts: "Zu viele Starts in kurzer Zeit. Versuch es in einer Minute noch einmal.",
     not_checked:
       "Das Dokument ist noch nicht bis zur Prüfung gekommen. Setze seine Extraktion erst fort – bei einem " +
-      "Import aus MEM-Schule: Starte den Import erneut.",
+      "Import aus MEM-Schule: Starte den Import erneut. Wurde es seit der Prüfung geändert, prüfe es noch einmal.",
     nothing_to_repair: "Kein Arbeitspaket hat mehr Befunde, die eine Reparatur angeht.",
     // an editor's change to a document's nodes and statements (backend app/api/edit_answers.py and its routes)
     no_node: "Diesen Knoten gibt es nicht mehr, oder dein Konto sieht ihn nicht.",
@@ -814,7 +814,8 @@ export const messages = {
     incomplete:
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
       "(beide mit mindestens einem lateinischen Buchstaben oder einer Ziffer).",
-    no_iri_base: "Der Dienst hat keine IRI-Basis (IRI_BASE). Ohne sie lässt sich nichts festschreiben.",
+    no_iri_base: "Der Dienst hat keine IRI-Basis (IRI_BASE). Ohne sie lässt sich nichts festschreiben und " +
+      "kein Konzept bestätigen. Bitte die Administration, sie zu setzen.",
     check_owed:
       "Die Prüfung steht aus: Das Dokument wurde noch nicht geprüft, nicht seit den letzten Änderungen " +
       "oder nicht seit die Prüfung erweitert wurde. " +
@@ -865,6 +866,32 @@ export const messages = {
     not_a_node_type: "Das Ziel ist kein Knotentyp im Profil dieses Bereichs. Wähle einen aus der Liste.",
     too_short:
       "Ein Wort unter vier Zeichen gibt keinen Hinweis: Der Lexikonauszug fände es mitten in anderen Wörtern.",
+    // a document's interpretation, and the concepts it is linked to
+    interpretation_locked: "Die Deutung ist auf diesem Server ausgeschaltet. Vorhandenes kannst du lesen und prüfen.",
+    not_interpretable: "Ein Import aus MEM-Schule wird nicht gedeutet.",
+    holder_unfit:
+      "Hier lässt sich nichts mehr verknüpfen: Die Stelle ist gelöscht, verworfen oder ihr Wortlaut hat sich " +
+      "geändert. Lade die Seite neu.",
+    link_unfit:
+      "Dieses Konzept passt nicht an diese Stelle. Wähle eines der passenden Art; Kompetenzen gehören nur an " +
+      "Aussagen, die sich an Lernende richten.",
+    no_link: "Diese Verknüpfung gibt es nicht mehr. Lade die Seite neu.",
+    no_concept: "Dieses Konzept gibt es nicht, oder dein Konto sieht es nicht.",
+    concept_exists:
+      "Dieses Konzept gibt es schon. Führe beide zusammen, oder unterscheide sie durch einen Zusatz zum Namen.",
+    concept_decided: "Über dieses Konzept wurde schon entschieden. Lade die Liste neu.",
+    content_not_confirmed: "Der Inhalt dieser Kompetenz ist noch nicht bestätigt. Bestätige zuerst ihn.",
+    not_one_group: "Diese Vorschläge meinen nicht dasselbe Konzept. Bestätige sie einzeln.",
+    merge_ring: "So würde das Konzept in sich selbst aufgehen. Wähle ein anderes Ziel.",
+    merge_unfit:
+      "Diese beiden lassen sich nicht zusammenführen. Das Ziel muss von derselben Art sein und bestätigt oder " +
+      "aus demselben Dokument.",
+    not_merged: "Dieses Konzept ist mit keinem anderen zusammengeführt. Lade die Seite neu.",
+    merge_built_upon:
+      "Seitdem wurden Kompetenzen zusammengeführt, die darauf aufbauen. Trenne zuerst diese wieder.",
+    broader_ring: "So stünde das Konzept über sich selbst. Wähle einen anderen Oberbegriff.",
+    broader_unfit:
+      "Ein Vorschlag kann nur unter einem bestätigten Konzept stehen oder unter einem aus demselben Dokument.",
   },
   // MEM-Schule: its catalogue, the import of its plans and their export (plan M2-8)
   mem: {
