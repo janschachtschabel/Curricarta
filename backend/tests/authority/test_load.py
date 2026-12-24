@@ -145,8 +145,8 @@ def test_each_source_is_loaded_from_its_files(
         ("ISCOGroups_de.csv", f"{head},code\n{iri}/isco/C9998,Glimmerberufe,,,9998\n"),
     ):
         (tmp_path / name).write_text(text, encoding="utf-8")
-    workbook(tmp_path / "systematic.xlsx", [["Schlüssel", "Bezeichnung"], ["99998", "Glimmerkunde"]])
-    workbook(tmp_path / "names.xlsx", [["Benennung", "KldB"], ["Glimmerer/in", "99998"]])
+    workbook(tmp_path / "systematic.xlsx", [["KldB", "Langbezeichnung"], ["99998", "Glimmerkunde"]])
+    workbook(tmp_path / "names.xlsx", [["Berufsbenennung", "KldB"], ["Glimmerer/in", "99998"]])
     workbook(tmp_path / "key-isco08.xlsx", [["KldB", "ISCO", "Schwerpunkt"], ["99998", "9998", 1]])
     dumps = subjects(tmp_path, "Glimmer") | items(tmp_path, "Glimmerstein") | {
         "esco": pinned(tmp_path, dump("esco", "skills_de.csv", "occupations_de.csv", "ISCOGroups_de.csv")),

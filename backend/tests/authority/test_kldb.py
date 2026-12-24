@@ -1,5 +1,5 @@
 """The KldB's codes, the names of occupations and the key to ISCO out of three spreadsheets (plan M3c B3).
-Every code and name is invented; the frames around the tables are, but for the key's, a guess."""
+Every code and name is invented; the heads are those of the files as they are pinned."""
 
 import logging
 from collections.abc import Sequence
@@ -22,7 +22,9 @@ DUMP = Dump(
     tuple(DumpFile(f"kldb/{table.file}", 1, "0" * 64, None) for table in (SYSTEMATIC, NAMES, KEY)),
 )
 Rows = Sequence[Sequence[Cell]]
-SYSTEMATIC_HEAD: Rows = [["Systematisches Verzeichnis"], [], ["Schlüssel\nKldB 2010", "Ebene", "Bezeichnung"]]
+SYSTEMATIC_HEAD: Rows = [
+    ["Systematisches Verzeichnis"], [], ["KldB 2010", "Ebene", "Langbezeichnungen der Systematikpositionen"]
+]  # fmt: skip
 NAMES_HEAD: Rows = [["Berufsbenennungen und ihre KldB 2010"], ["Berufsbenennungen", "KldB 2010\n(5-Steller)"]]
 KEY_HEAD: Rows = [
     [None, None, None, None, None, None, None, "Klassifikation der Berufe 2010"],
@@ -69,6 +71,26 @@ def test_a_code_has_the_names_of_the_directory(tmp_path: Path) -> None:
         Entry("99999", "kldb", "Sonst", None, "99999", None, False, ()),
     ]  # fmt: skip
     assert list(relations) == [Relation("99998", "9998", 1)]
+
+
+def test_the_long_names_are_read_and_the_sheet_of_short_ones_passed_by(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    title: Rows = [[None, None, "Klassifikation der Berufe 2010"], [], ["Systematik der Klassifikation"], []]
+    level = "Filter zur Auswahl der Ebenen"
+    workbook(
+        folder / "kldb" / SYSTEMATIC.file,
+        [["Impressum"], ["Titel:", None, "Klassifikation der Berufe"]],
+        [["Tabellenblatt", "Inhalt"], ["Blatt 2: Langbezeichnungen", "Blatt 2 hat die KldB 2010"]],
+        [["Berufsbereich", "Anzahl"], [None, "Berufsgruppen", "Berufsgattungen"], [9, 1, 1]],
+        [*title, ["KldB 2010", "Langbezeichnungen der Systematikpositionen", level],
+         ["9", "Glimmer", "1-Steller"], ["99998", "Berufe im Glimmern", "5-Steller"]],
+        [*title, ["KldB 2010", "Kurzbezeichnungen der Systematikpositionen", level],
+         ["9", "Gl.", "1-Steller"], ["99998", "Ber. Glimmern", "5-Steller"]],
+    )  # fmt: skip
+
+    assert [(entry.id, entry.label) for entry in read_kldb(folder, DUMP)[0]] == [
+        ("99998", "Berufe im Glimmern")
+    ]
 
 
 def test_a_code_keeps_its_leading_zeros(tmp_path: Path) -> None:
@@ -154,7 +176,7 @@ def test_another_table_with_the_words_is_no_part_of_the_names(tmp_path: Path) ->
         folder / "kldb" / NAMES.file,
         [*NAMES_HEAD, ["Glimmerfalter/in", "99998"]],
         [["Hinweise"]],
-        [["Gelöschte: Schlüssel", "Benennung"], ["99998", "Geheimwort"]],
+        [["KldB, gelöscht", "Berufsbenennung"], ["99998", "Geheimwort"]],
     )
 
     with pytest.raises(DumpUnreadable, match=rf"^{NAMES.file}, sheet 3: its head is not that") as refused:
@@ -166,9 +188,9 @@ def test_the_last_head_before_a_code_counts(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
     workbook(
         folder / "kldb" / SYSTEMATIC.file,
-        [["Klassifikation (KldB 2010)", None, "Bezeichnungen"], [2010],
-         ["KldB 2010", "Bezeichnung", "Erläuterung"], ["9", "Glimmer", "Alles"],
-         ["99998", "Glimmerberufe", "Alle"], ["Schlüssel", "x", "Bezeichnung"], ["99997", "Sonst", "Rest"]],
+        [["KldB 2010", None, "Langbezeichnungen"], [2010],
+         ["KldB 2010", "Langbezeichnung", "Erläuterung"], ["9", "Glimmer", "Alles"],
+         ["99998", "Glimmerberufe", "Alle"], ["KldB", "x", "Langbezeichnung"], ["99997", "Sonst", "Rest"]],
     )  # fmt: skip
 
     assert [entry.label for entry in read_kldb(folder, DUMP)[0]] == ["Glimmerberufe", "Sonst"]
@@ -243,7 +265,7 @@ def test_what_is_left_out_is_counted_not_named(tmp_path: Path, caplog: pytest.Lo
 def test_a_table_is_found_by_its_head_or_refused(tmp_path: Path, table: Table) -> None:
     path = _folder(tmp_path) / "kldb" / table.file
     headless: Rows = [["Geheimwort"], ["99998", 5, "Glimmer"]]
-    empty: Rows = [[words[0] for words in table.columns], ["Geheimwort"]]
+    empty: Rows = [[*table.columns], ["Geheimwort"]]
 
     for sheet, reason in ((headless, "no row that heads its columns"), (empty, "no code of five digits")):
         workbook(path, sheet)

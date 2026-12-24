@@ -5,11 +5,13 @@ parser of all Turtle would hold the whole graph. A literal over several lines is
 as unreadable. What stands in brackets, a node within the record, is passed over.
 
 The GND writes a qualifier in angle brackets, "Wort <Zusatz>"; here it is in parentheses, as Wikipedia
-has it and the labels are compared (app/domain/alignment.py).
+has it and the labels are compared (app/domain/alignment.py). It writes umlauts in two signs and marks what
+sorting passes by, an article mostly, with two control signs: here they are composed, and without the marks.
 """
 
 import logging
 import re
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +43,7 @@ _ESCAPED: Final = {
     "t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f", '"': '"', "'": "'", "\\": "\\",
 }  # fmt: skip
 _QUALIFIER = re.compile(r" <([^<>]+)>")
+_UNSORTED: Final = {0x98: None, 0x9C: None}  # the marks around what sorting passes by
 
 # A limit above any literal to be expected: quotes that open none pass over all up to the next such ones
 LITERAL_LINES: Final = 1000
@@ -185,7 +188,8 @@ def _names(text: bytes) -> list[str]:
 
 
 def _unescaped(text: str) -> str:
-    """What a Turtle string says; ValueError for an escape Turtle has not, or a sign the store takes not."""
+    """What a Turtle string says, composed and without the marks of sorting; ValueError for an escape Turtle
+    has not, or a sign the store takes not."""
 
     def one(found: re.Match[str]) -> str:
         code = found[1]
@@ -195,6 +199,6 @@ def _unescaped(text: str) -> str:
             raise ValueError("no escape of Turtle")
         return _ESCAPED[code]
 
-    text = _ESCAPE.sub(one, text)
+    text = unicodedata.normalize("NFC", _ESCAPE.sub(one, text).translate(_UNSORTED))
     storable(text)
     return text

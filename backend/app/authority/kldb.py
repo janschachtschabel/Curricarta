@@ -28,17 +28,18 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Table:
     """A file by its name, in whatever folder the list has it, and its columns, the code first: each is the
-    first cell of the head, not taken yet, that has one of its words in it, in small letters."""
+    first cell of the head, not taken yet, that begins with its word, in small letters: a sheet of contents
+    has the words within its sentences."""
 
     file: str
-    columns: tuple[tuple[str, ...], ...]
+    columns: tuple[str, ...]
 
 
-# The one place that says how the files are laid out. The key's words are those of its edition of August 2021;
-# the other two are a guess, to be matched with the files as they are pinned (plan M3c K1), under these names
-SYSTEMATIC: Final = Table("systematic.xlsx", (("kldb", "schlüssel"), ("bezeichnung", "titel", "benennung")))
-NAMES: Final = Table("names.xlsx", (("kldb", "schlüssel"), ("benennung", "bezeichnung", "tätigkeit")))
-KEY: Final = Table("key-isco08.xlsx", (("kldb",), ("isco",), ("schwerpunkt",)))
+# The one place that says how the files are laid out, under these names in the list. The systematic directory
+# has the same codes twice, with long names on one sheet and short ones on the next: the long are read
+SYSTEMATIC: Final = Table("systematic.xlsx", ("kldb", "langbezeichnung"))
+NAMES: Final = Table("names.xlsx", ("kldb", "berufsbenennung"))
+KEY: Final = Table("key-isco08.xlsx", ("kldb", "isco", "schwerpunkt"))
 
 _KLDB = re.compile(r"[0-9]{5}")
 _ISCO = re.compile(r"[0-9]{4}")
@@ -164,7 +165,7 @@ def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
             first = _same_head(path, sheet, first, head)
             yield from before
     if first is None:
-        wanted = ", ".join(" or ".join(words) for words in table.columns)
+        wanted = ", ".join(table.columns)
         raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
 
 
@@ -181,9 +182,9 @@ def _same_head(
 def _places(row: tuple[str, ...], table: Table) -> list[int] | None:
     """Where the table's columns are, if ``row`` is its head."""
     places: list[int] = []
-    for words in table.columns:
+    for word in table.columns:
         for place, cell in enumerate(row):
-            if place not in places and any(word in cell.casefold() for word in words):
+            if place not in places and cell.casefold().startswith(word):
                 places.append(place)
                 break
         else:

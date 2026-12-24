@@ -50,6 +50,17 @@ def test_angle_brackets_become_a_qualifier(tmp_path: Path) -> None:
     assert subjects(tmp_path, text) == [subject("Wort (Erfindung)", "Wörter (A, B)", "a < b")]
 
 
+def test_a_name_is_composed_and_without_the_marks_of_sorting(tmp_path: Path) -> None:
+    # as the GND writes them: an umlaut in two signs, and U+0098, U+009C around what sorting passes by
+    text = record(
+        ONE,
+        preferred("Wo\u0308rter"),
+        'gndo:variantNameForTheSubjectHeading "\x98Das\x9c Wort" , "\\u0098Ein\\u009C Wort"',
+    )
+
+    assert subjects(tmp_path, text) == [subject("W\u00f6rter", "Das Wort", "Ein Wort")]
+
+
 def test_a_statement_parted_across_blocks_is_joined(tmp_path: Path) -> None:
     # a list wrapped over lines, and the record's own block parted by the one about it
     text = (
