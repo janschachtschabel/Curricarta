@@ -1021,9 +1021,11 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   Einbettungsmodelle, kommagetrennt (`m2v` und `moz`; `moz` nur zusammen mit `m2v`); leer (Standard) entfällt
   `embed.run`. Wer Modelle nennt, braucht einen Worker, der `embed.run` ausführt: Ohne ihn wartet der Schritt,
   und die Deutung bleibt offen (das Dokument lässt sich nicht löschen), bis jemand den Job abbricht oder ein
-  solcher Worker läuft. `interpret.run` fragt je 25 Aussagen und schreibt jedes Paket sofort; ein neuer Start
-  fragt nur den Rest. Der Job endet mit `document_not_checked`, wo X5 aussteht oder seit einer Bearbeitung
-  geschuldet ist, und mit `not_interpretable` bei einem Import aus MEM-Schule.
+  solcher Worker läuft. `interpret.run` fragt höchstens 25 Aussagen je Anfrage und schreibt jedes Paket
+  sofort; ein neuer Start fragt nur den Rest. Eine Aussage, deren Antwort auch allein an
+  `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze wieder gefragt.
+  Der Job endet mit `document_not_checked`, wo X5 aussteht oder seit einer Bearbeitung geschuldet ist, und
+  mit `not_interpretable` bei einem Import aus MEM-Schule.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher

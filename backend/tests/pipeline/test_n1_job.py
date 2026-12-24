@@ -7,11 +7,12 @@ from uuid import uuid4
 
 import pytest
 
+from app.db import decompositions
 from app.jobs.handlers import make_handlers
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import complete, enqueue, release
 from app.jobs.worker import Worker
-from app.pipeline import n1_decompose
+from app.pipeline import n1_batches
 from app.pipeline.interpretation import EMBED_KIND, LINK_KIND, RUN_KIND, interpretation_key
 from app.pipeline.n1_decompose import interpret_document
 from app.usage.admission import MODEL_JOB_KINDS
@@ -54,6 +55,25 @@ async def test_the_next_step_is_made_once_and_an_attempt_after_it_does_no_new_wo
     await interpret_document(n1_context(pool, tmp_path, model, database_url, embedding_models=models), again)
 
     assert (again.id, model.asked, await jobs_made(connection, following)) == (job.id, [], 1)
+
+
+async def test_what_is_due_is_read_once_the_taking_over_is_committed(
+    setup: Any, tmp_path: Path, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool, connection = setup
+    document = await a_plan(connection, "Sie messen Strom.")
+    job = await n1_job(connection, document)
+    real, free = decompositions.due_statements, []
+
+    async def looked(*given: Any) -> Any:
+        # a cancel would wait for the lock on the job's row, an editor for the tree's
+        free.append(await rows(connection, "SELECT id FROM job WHERE id = %s FOR UPDATE NOWAIT", job.id))
+        return await real(*given)
+
+    monkeypatch.setattr("app.pipeline.n1_decompose.due_statements", looked)
+    await interpret_document(n1_context(pool, tmp_path, Decomposer(), database_url), job)
+
+    assert free == [[(job.id,)]]
 
 
 class TestRefusals:
@@ -117,4 +137,4 @@ async def test_a_job_that_waited_when_the_switch_went_off_ends_locked(
 async def test_the_decomposition_is_a_model_job_the_worker_has_a_handler_for() -> None:
     assert RUN_KIND in make_handlers(context=None)  # type: ignore[arg-type]
     assert RUN_KIND in MODEL_JOB_KINDS
-    assert n1_decompose.STATEMENTS_PER_REQUEST == 25
+    assert n1_batches.STATEMENTS_PER_REQUEST == 25

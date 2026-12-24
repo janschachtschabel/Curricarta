@@ -8,24 +8,22 @@ from typing import Any
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
-from pydantic_ai.usage import RequestUsage
 
-from app.db.decompositions import due_statements
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import LeaseLost, complete, release
-from app.pipeline import n1_decompose
-from app.pipeline.interpretation import LINK_KIND
+from app.pipeline import n1_batches
 from app.pipeline.n1_decompose import interpret_document
 from app.usage.ledger import usage_of
+from tests.llm.test_client import llm_settings
 from tests.pipeline.n1_support import (
     Decomposer,
     a_plan,
-    answered,
     asked_in,
+    cut,
     decomposed,
-    jobs_made,
+    due,
     n1_context,
     n1_job,
     n1_runs,
@@ -39,20 +37,16 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["provider_failed", "setup", "waited"]  # the fixtures, shared with test_run and provider_support
 
 
-def cut(info: AgentInfo) -> ModelResponse:
-    """An answer cut at the output cap, mid-way."""
-    part = ToolCallPart(info.output_tools[0].name, '{"decompositions": [')
-    usage = RequestUsage(input_tokens=1_000, output_tokens=4_000)
-    return ModelResponse(parts=[part], usage=usage, finish_reason="length")
+# what a run notes as it begins
+NOTHING = {
+    "part": "decompose", "cap": llm_settings().llm_max_output_tokens, "answered": False,
+    "empty": [], "cut": [], "unformed": [],
+}  # fmt: skip
 
 
 @pytest.fixture
 def in_twos(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(n1_decompose, "STATEMENTS_PER_REQUEST", 2)
-
-
-async def due(connection: Any, document: Any) -> list[str]:
-    return [found.verbatim for found in await due_statements(connection, document.id)]
+    monkeypatch.setattr(n1_batches, "STATEMENTS_PER_REQUEST", 2)
 
 
 async def test_a_batch_cut_off_is_asked_in_halves(setup: Any, tmp_path: Path, database_url: str) -> None:
@@ -73,50 +67,6 @@ async def test_a_batch_cut_off_is_asked_in_halves(setup: Any, tmp_path: Path, da
     [(outcome, result)] = await n1_runs(connection, document)
     assert (outcome, result["asked"], result["made"]) == ("done", 5, 5)
     assert len(await usage_rows(connection, job, "n1.decompose")) == 6  # every request booked, none held
-
-
-async def test_one_statement_whose_answer_is_cut_ends_the_run_once_the_others_are_written(
-    setup: Any, tmp_path: Path, database_url: str
-) -> None:
-    pool, connection = setup
-    said = wordings(3)
-    document = await a_plan(connection, *said)
-    model = Decomposer()
-
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return cut(info) if said[0] in asked_in(messages) else model(messages, info)
-
-    with pytest.raises(PermanentError) as ended:
-        await interpret_document(
-            n1_context(pool, tmp_path, answer, database_url), await n1_job(connection, document)
-        )
-
-    assert ended.value.code == "answer_cut"
-    assert await decomposed(connection, document) == said[1:]
-    assert await n1_runs(connection, document) == [
-        ("failed", {"part": "decompose", "empty": [], "failure": "answer_cut"})
-    ]
-    assert await jobs_made(connection, LINK_KIND) == 0
-
-
-async def test_a_batch_whose_answers_never_take_the_form_ends_the_run_once_the_others_are_written(
-    setup: Any, tmp_path: Path, database_url: str, in_twos: None
-) -> None:
-    pool, connection = setup
-    said = wordings(4)
-    document = await a_plan(connection, *said)
-    model = Decomposer()
-
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return answered({}, info) if said[0] in asked_in(messages) else model(messages, info)
-
-    with pytest.raises(PermanentError) as ended:
-        await interpret_document(
-            n1_context(pool, tmp_path, answer, database_url), await n1_job(connection, document)
-        )
-
-    assert ended.value.code == "model_unanswered"
-    assert await decomposed(connection, document) == said[2:]
 
 
 async def test_the_budget_ends_the_run_and_keeps_what_is_written(
@@ -148,7 +98,7 @@ async def test_the_budget_ends_the_run_and_keeps_what_is_written(
     statement, _, text_hash = await statement_named(connection, document, said[0])
     assert (outcome, result) == (
         "budget_exhausted",
-        {"part": "decompose", "empty": [{"statement": str(statement), "text_hash": text_hash}]},
+        NOTHING | {"answered": True, "empty": [{"statement": str(statement), "text_hash": text_hash}]},
     )
 
     await connection.execute("UPDATE quota SET token_limit = NULL")
@@ -287,7 +237,5 @@ async def test_a_lease_lost_while_the_model_answers_writes_none_of_it(
     with pytest.raises(LeaseLost):
         await interpret_document(n1_context(pool, tmp_path, answer, database_url), job)
 
-    assert await n1_runs(connection, document) == [
-        ("failed", {"part": "decompose", "empty": [], "failure": "LeaseLost"})
-    ]
+    assert await n1_runs(connection, document) == [("failed", NOTHING | {"failure": "LeaseLost"})]
     assert len(await due(connection, document)) == 2

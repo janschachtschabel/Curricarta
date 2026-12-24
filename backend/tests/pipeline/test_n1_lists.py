@@ -128,6 +128,12 @@ class TestStore:
         assert len(found.dimension_iris) == 8
         assert all(iri.startswith(ADULT + "act-") for iri in found.dimension_iris.values())
 
+        await connection.execute(
+            "UPDATE level_assignment SET review_status_iri = %s",
+            ("https://w3id.org/wlo/curriculum/vocab#rev_rejected",),
+        )
+        assert (await choices_of(connection, document.id)).dimension_iris == {}
+
 
 @pytest.mark.pg
 @pytest.mark.anyio

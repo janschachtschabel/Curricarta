@@ -6,8 +6,8 @@ X3 keeps a document's model as it is worded (a frame part), and a decomposition 
 vocabulary by its IRI. So the vocabulary's model is offered whose dimensions, by any of their labels, hold
 every label of the document's, two at least (``model_named``); one of the document's own - a subject's areas
 the vocabulary does not hold - is not offered, as nothing could be stored of it. Offered too is a model a
-dimension of which an editor set at one of the document's levels. Whole models only, as long as they come to
-no more than ``MOST_DIMENSIONS``."""
+dimension of which an editor set at one of the document's levels, unless the level is rejected. Whole models
+only, as long as they come to no more than ``MOST_DIMENSIONS``."""
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -16,6 +16,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.decompositions import REJECTED
 from app.db.frame_parts import frame_parts_of
 from app.domain.wording import folded
 from app.pipeline.n1_read import operator_names
@@ -39,7 +40,7 @@ ORDER BY c.scheme_iri, c.iri
 _MODELS_SET = """
 SELECT DISTINCT c.scheme_iri
 FROM level_assignment l JOIN vocab_concept c ON c.iri = l.competence_dimension_iri
-WHERE l.document_id = %s
+WHERE l.document_id = %s AND l.review_status_iri <> %s
 """
 
 
@@ -83,7 +84,7 @@ async def choices_of(connection: psycopg.AsyncConnection, document_id: UUID) -> 
 
 async def _dimensions(connection: psycopg.AsyncConnection, document_id: UUID) -> list[ConceptText]:
     """The dimensions offered for the document, model by model."""
-    cursor = await connection.execute(_MODELS_SET, (document_id,))
+    cursor = await connection.execute(_MODELS_SET, (document_id, REJECTED))
     models = {model for (model,) in await cursor.fetchall()}
     named = [
         {folded(given["label"]) for given in part.content["dimensions"]}

@@ -650,11 +650,11 @@ export const messages = {
         "Versuch es später noch einmal.",
       result_not_storable: "Das Ergebnis ließ sich nicht speichern. Melde das bitte der Administration.",
       lease_lost: "Der Auftrag wurde unterbrochen, weil sein Dienst ausfiel. Versuch es noch einmal.",
-      // extract.run (backend app/pipeline/run.py, asking.py, unit_question.py)
+      // extract.run and interpret.run (backend app/pipeline/run.py, asking.py, unit_question.py)
       // charged to the document's owner, whoever started it; a new start goes on from the last stage done
       budget_exhausted:
-        "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; die Extraktion ist beendet. " +
-        "Was schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo sie endete. " +
+        "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; der Auftrag ist beendet. " +
+        "Was schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget.",
       // the watch after X2 (backend app/pipeline/watch.py): neither the frame nor a part was asked or charged
       run_over_budget:
@@ -663,8 +663,8 @@ export const messages = {
         "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo sie endete. " +
         "Bitte die Administration um mehr Budget.",
       model_unanswered:
-        "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte die " +
-        "Extraktion später noch einmal; scheitert sie wieder, melde es der Administration.",
+        "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +
+        "Auftrag später noch einmal; scheitert er wieder, melde es der Administration.",
       // an answer cut at the output cap (backend app/pipeline/asking.py); the operator raises the limit
       answer_cut:
         "Eine Antwort des Sprachmodells wurde an der Längengrenze für Antworten abgeschnitten; dieser Teil " +
