@@ -14,7 +14,8 @@ GND and ESCO held before the editors (plan M3c G1), as counts alone.
   one it was merged into is asked for, by its own label and alternatives: a merge brings it no names.
 - ``coverage``: the confirmed concepts a system is for, each once: ``linked`` by a confirmed alignment, else
   ``open`` - a proposal waits, or a look-up left a case open -, else ``without`` where it was looked up, and
-  ``not looked up`` where it was not, or is to be again.
+  ``not looked up`` where no look-up is noted: there was none, or a decision took it back. One to be looked
+  up again for a new label or release counts by what the last look-up came to.
 
 An alignment is read as the editors see it (app/db/alignments.py, ``alignments_of``): a merged concept is the
 one it was merged into, and an entry both have counts once. A rate of no case is a dash.

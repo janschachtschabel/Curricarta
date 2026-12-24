@@ -10,11 +10,14 @@ from typing import Any
 import psycopg
 import pytest
 
-from app.db.alignment_lookup import SOURCE_HASH
+from app.db.alignment_lookup import SOURCE_HASH, due_sources, note_lookups
+from app.db.authority import active_release
+from app.db.authority_search import skills_like
 from app.db.migrate import migrate
 from app.db.snapshot import snapshot
 from app.domain import alignment
 from app.domain.alignment import System, target_iri
+from app.pipeline.n2_rules import decide_skill
 from app.quality import alignment_report as module
 from app.quality.alignment_report import RULES, alignment_report, main
 from app.quality.alignment_sections import Coverage, Found, Precision, Report, printed
@@ -183,8 +186,10 @@ def test_the_hints_say_what_the_numbers_are_good_for() -> None:
     assert "the GND goes by the line n2.item/n2.name" in told
     # neither bound decides on vectors
     assert "recall@40 is a lower bound" in told
-    assert "50 concepts" in told
-    assert "after align.run and before align.choose" in told
+    # the sample holds the search's sure misses, too, and nothing chosen before
+    assert "by chance from the concepts open and without together" in told
+    assert "after align.run, before align.choose and before anyone sets or closes anything in ESCO" in told
+    assert 'until "set by hand" is 50 or more' in told
     assert "searched as the model is offered candidates now" in told
     assert "a concept merged into another by that one's label and alternatives alone" in told
     assert "ESCO is searched by" not in told
@@ -345,6 +350,28 @@ async def test_the_coverage_tells_what_became_of_each_concept(
         "gnd": Coverage(linked=0, open=0, without=0, not_looked_up=6),
         "esco": Coverage(linked=0, open=0, without=0, not_looked_up=1),
     }
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_a_competency_esco_has_no_candidate_for_is_without(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    await load(connection, "esco", skill(1, "Brot backen"))
+    for content, label in (("Netz", "Netze planen"), ("Brot", "Brot kaufen")):
+        add_competency(sync, None, add_concept(sync, None, content), pref_label=label)
+    release = await active_release(connection, "esco")
+    assert release is not None
+    due = await due_sources(connection, "esco", release.id, after=None, limit=10)
+    alike = await skills_like(connection, [source.label for source in due])
+    looked = [
+        (source, decide_skill(source, (), like).outcome) for source, like in zip(due, alike, strict=True)
+    ]
+    await note_lookups(connection, "esco", release.id, looked)
+
+    coverage = (await alignment_report(connection)).coverage["esco"]
+
+    assert coverage == Coverage(linked=0, open=1, without=1, not_looked_up=0)
 
 
 @pytest.mark.pg
