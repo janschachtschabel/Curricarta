@@ -5,7 +5,8 @@ with the document that is read there alone, and what the sweep takes."""
 import asyncio
 import hashlib
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
+from functools import partial
 from typing import Any
 
 import psycopg
@@ -13,7 +14,7 @@ import pytest
 from psycopg import errors
 
 from app.db.deleting import drop_document
-from app.db.embeddings import DueText, due_texts, halfvec_literal, store_vectors, sweep_vectors
+from app.db.embeddings import DueText, due_count, due_texts, halfvec_literal, store_vectors, sweep_vectors
 from app.db.nodes import lock_tree, write_subtree
 from app.domain.wording import text_hash
 from tests.db.concept_rows import add_competency, add_concept, confirm, merge
@@ -256,11 +257,29 @@ async def test_a_vector_of_no_direction_is_refused(
     assert refused.value.diag.constraint_name == "embedding_has_a_direction"
 
 
-async def test_what_is_due_is_looked_for_without_compiling(connection: psycopg.AsyncConnection) -> None:
+async def test_what_is_due_is_counted_as_it_is_read(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    add_concept(sync, None, "Widerstand")
+    first, *_ = await content_of(connection, document, "Strom", "Spannung")
+
+    async def counted(document_id: uuid.UUID | None, version: str = VERSION) -> int:
+        return await due_count(connection, M2V, version, document_id=document_id)
+
+    assert (await counted(document.id), await counted(None)) == (3, 1)
+    await embed(connection, first)
+    assert await counted(document.id) == len(await due(connection, document.id)) == 2
+    assert await counted(document.id, "0123456789ab/2") == 3
+
+
+@pytest.mark.parametrize("asked", [due_count, partial(due_texts, limit=9)], ids=["count", "texts"])
+async def test_what_is_due_is_looked_for_without_compiling(
+    connection: psycopg.AsyncConnection, asked: Callable[..., Awaitable[Any]]
+) -> None:
     before = await one(connection, "SHOW jit")
 
     async with connection.transaction():
-        await due(connection, None)
+        await asked(connection, M2V, VERSION, document_id=None)
         assert await one(connection, "SHOW jit") == ("off",)
 
     assert before == await one(connection, "SHOW jit") == ("on",)

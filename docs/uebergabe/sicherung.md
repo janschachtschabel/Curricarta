@@ -1,6 +1,6 @@
 # Sicherung, Wiederherstellung, Rollback
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 26.11.2026
+[Antworten für das IT-Team](anforderungen.md) · Stand 24.12.2026
 
 Curricarta hält keinen Zustand im Prozess: Was zählt, liegt in PostgreSQL und im Objektspeicher,
 dazu in den Geheimnissen, mit denen der Dienst beides liest. Diese Seite sagt, was davon zu sichern
@@ -21,6 +21,18 @@ gelten für Compose (`deploy/docker-compose.yml`); im Cluster nimmt der Betrieb 
 | Geheimnis `DATABASE_URL` | Zugang zur Datenbank; in Compose dazu `db_password`, mit dem der Container die Rolle anlegt |
 | Geheimnisse `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Zugang zum Bucket (fehlen sie, gilt die Standardkette von boto3) |
 | Geheimnis `OPENAI_API_KEY` | der Schlüssel des Sprachmodells, nur im Worker |
+
+Im Abzug der Datenbank steckt auch die Deutung der Dokumente; für sie ist nichts eigens zu sichern oder
+zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
+
+- **Nicht wiederherstellbar** sind die Entscheidungen der Redaktion: welche Konzepte sie bestätigt,
+  umbenannt, abgelehnt oder zusammengelegt hat, mit den IRIs der bestätigten, und welche Zerlegungen und
+  Bezüge sie geprüft hat. Sie stehen nur in der Datenbank; ein neuer Lauf ersetzt sie nicht.
+- **Vorschläge des Sprachmodells** entstehen in einem neuen Lauf der Deutung neu. Er kostet Token und kann
+  anders ausfallen.
+- **Vektoren** (`embedding`) sind aus den Texten berechnet. Fehlen sie, rechnet der Job `embed.run`
+  sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
+  Konzepten nur über die Wörter.
 
 Nicht zu sichern: das Volume mit den Modellen des Konverters (ein Lauf von
 `app.conversion.fetch_models` holt und prüft sie neu) und `/tmp` der Container (ein `tmpfs`, das
@@ -215,6 +227,9 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Reservierungen: `usage_reservation` | sobald gebucht oder zurückgegeben | Worker | – |
 | Zähler: `rate_event`, `auth_failure` | beim Schreiben, was aus dem Zeitfenster gefallen ist | selbst | – |
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
+| Deutung eines Dokuments: `decomposition`, `concept_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
+| Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
+| Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte und früherer Modellversionen bleiben. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}` | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
 | Exporte unter `exports/<Dokument>/` (Kern und MEM) | mit ihrem Dokument, nie von selbst: Ein festgeschriebenes bleibt, und das Präfix wächst je exportierter Revision und Version des Erbauers (und je Änderung dessen, was der Schlüssel sonst hält, etwa des Rechtestatus) um eine Datei; ältere liest nichts mehr. Ein wiedererzeugbarer Zwischenspeicher: Das Präfix darf jederzeit von Hand geleert werden, ein Export entsteht beim nächsten Abruf neu | Löschen des Dokuments; Lauf; von Hand | – |
 | Register: `source`, `acquisition` | mit dem Eintrag (Eigentümer; Redaktion und Admin bei Einträgen mit Konto); nie ein Eintrag ohne Konto (Saat), nie einer mit Dokumenten, nie neben seinem Abruf oder einer wartenden Konvertierung seiner Datei | `DELETE /api/v1/sources/{id}` | – |

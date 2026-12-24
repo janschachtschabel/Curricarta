@@ -14,7 +14,7 @@ from itertools import batched
 from typing import Final
 
 from app.db.documents import document_for_job
-from app.db.embeddings import BATCH, due_texts, store_vectors
+from app.db.embeddings import BATCH, due_count, due_texts, store_vectors
 from app.embedding.base import EMBEDDERS, EmbedderModel
 from app.embedding.child import embed_in_child as embed_in_child  # a test counts the rounds here
 from app.jobs.context import JobContext
@@ -41,19 +41,22 @@ async def embed_document(
             return
         if document_id is None or await document_for_job(connection, document_id) is None:
             raise PermanentError("document_gone", "the document to embed is gone")
+        total = 0
+        for name in context.settings.embedding_model_list:
+            total += await due_count(connection, name, models[name].version, document_id=document_id)
     done = 0
     for name in context.settings.embedding_model_list:
         model = models[name]
         while True:
             async with context.pool.connection() as connection:
                 due = await due_texts(connection, name, model.version, document_id=document_id, limit=ROUND)
-                if due:  # the total as far as it is read: it grows with each round and model
-                    await report_step(connection, job, done=done, total=done + len(due))
+                if due:
+                    total = max(total, done + len(due))  # texts changed or added since they were counted
+                    await report_step(connection, job, done=done, total=total)
             if not due:
                 break
             vectors = await embed_in_child(context.settings, name, [text.text for text in due], models=models)
             rows = list(zip(due, vectors, strict=True))
-            total = done + len(rows)
             for batch in batched(rows, KEPT_AT_ONCE, strict=False):
                 async with context.pool.connection() as connection, connection.transaction():
                     await hold_lease(connection, job)
