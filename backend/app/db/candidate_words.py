@@ -63,17 +63,13 @@ _ENDING = _named("to_tsvector('german', {}) @@ w.query", "o.words @@ w.query")
 _SHARING = _named("to_tsvector('german', {}) @@ a.query", "o.words @@ a.query")
 _BEGUN = _named("{} ~* %(typed)s", "o.label ~* %(typed)s")
 
-# Each concept by the label that fits best, then by how many of its words the text says. A label fits by the
-# share of its words the text says, in any form; by its likeness to one word of the text; or by the share of
-# its words that a word of the text ends with, as "Primzahlen" is said of "Zahl", which it is too little
-# like. That counts nearly as much as the word itself, more where the end is longer: a compound is what its
-# end says, and is no kin to the many that begin as it does. Word by word, as a whole phrase is like none of
-# its words, and each word once for all texts; a stop word only of a text that says nothing else. The words
-# are split before (``words_of``): split here, the planner took them for a hundred times as many and read
-# every label for each. The queries are written of lexemes, quoted: no sign of the text is an operator. A
-# merged concept's fit counts for the one at its chain's end, if that is offered and none on the way was
-# rejected: nothing is copied at a merge, so taking one back needs nothing here
-BY_TEXT = rf"""
+# What texts say, as ``words_of`` gives them: their lexemes and a query of any of these (asked), their words,
+# each with the stems of its ends (word), and which text says which (saying); of labels nothing yet. Word by
+# word, as a whole phrase is like none of its words, and each word once for all texts; a stop word only of a
+# text that says nothing else. The words are split before: split here, the planner took them for a hundred
+# times as many and read every label for each. The queries are written of lexemes, quoted: no sign of the text
+# is an operator
+SAID = r"""
 asked AS MATERIALIZED (
     SELECT a.n, said.lexemes, said.query
     FROM unnest(%(wordings)s::text[]) WITH ORDINALITY AS a (text, n) CROSS JOIN LATERAL (
@@ -100,7 +96,16 @@ asked AS MATERIALIZED (
         FROM unnest(%(said_by)s::bigint[], %(said)s::bigint[]) AS s (n, number) JOIN word w USING (number)
     ) AS each
     WHERE only_stops OR NOT is_stop
-), {_OWN}, alike AS MATERIALIZED (
+)"""
+
+# Each concept by the label that fits best, then by how many of its words the text says. A label fits by the
+# share of its words the text says, in any form; by its likeness to one word of the text; or by the share of
+# its words that a word of the text ends with, as "Primzahlen" is said of "Zahl", which it is too little
+# like. That counts nearly as much as the word itself, more where the end is longer: a compound is what its
+# end says, and is no kin to the many that begin as it does. A merged concept's fit counts for the one at
+# its chain's end, if that is offered and none on the way was rejected: nothing is copied at a merge, so
+# taking one back needs nothing here
+BY_TEXT = rf"""{SAID}, {_OWN}, alike AS MATERIALIZED (
     SELECT w.number, c.id, similarity(c.label, w.word) AS fit
     FROM word w CROSS JOIN LATERAL {_ALIKE} AS c
     WHERE w.number IN (SELECT number FROM saying)

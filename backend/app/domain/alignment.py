@@ -5,12 +5,16 @@ Wikipedia and the GND tell homonyms apart by a closing parenthesis: "Folge (Math
 several. Whoever looks for "Folge" has to see them all, or a word of two meanings seems to have one.
 """
 
+import hashlib
 import re
+from decimal import Decimal
 from typing import Final, Literal
 
 from app.domain.concepts import folded_label, label_key
 
 System = Literal["wikidata", "gnd", "esco"]
+# What is proposed: exact matches are transitive, an error in one spreads, so a person alone sets them
+PROPOSED_RELATION: Final = "https://w3id.org/wlo/curriculum/vocab#rel_closeMatch"
 
 # What stands before an entry's id in its system's IRIs; an ESCO entry's id is its IRI
 _NAMESPACE: Final[dict[System, str]] = {
@@ -18,6 +22,11 @@ _NAMESPACE: Final[dict[System, str]] = {
     "gnd": "https://d-nb.info/gnd/",
     "esco": "",
 }
+# The steps a link's confidence has (app/domain/interpretation.py, link_confidence), so that both are shown
+# alike: assumed, not calibrated
+_SURE: Final = Decimal("0.9")
+_LIKELY: Final = Decimal("0.7")
+_RULES: Final = frozenset({"n2.title", "n2.item", "n2.name", "n2.skill"})
 # After a space: "Schüler(innen)" has a part of the word in parentheses, not a qualifier. It may hold pairs of
 # its own, one deep
 _QUALIFIER = re.compile(r" \((?:[^()]|\([^()]*\))*\)\Z")
@@ -40,3 +49,17 @@ def base_key(label: str) -> str:
         return label_key(text[: qualifier.start()])
     except ValueError:
         return key
+
+
+def source_hash(label: str, qualifier: str) -> str:
+    """The SHA-256 of what a concept is looked up by, as 64 hex digits; in SQL app/db/alignment_lookup.py,
+    SOURCE_HASH. A NUL parts the two: no text of the database holds one."""
+    return hashlib.sha256(f"{label}\0{qualifier}".encode()).hexdigest()
+
+
+def alignment_confidence(rule_id: str, *, item_confirmed: bool = False) -> Decimal:
+    """How sure what a rule links is: likely, and sure only for a GND record of the item a person confirmed.
+    ValueError for a rule there is not."""
+    if rule_id not in _RULES:
+        raise ValueError(f"no rule of an alignment: {rule_id}")
+    return _SURE if rule_id == "n2.item" and item_confirmed else _LIKELY

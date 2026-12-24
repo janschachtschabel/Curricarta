@@ -2,11 +2,13 @@
 C1)."""
 
 import time
+from decimal import Decimal
 
 import pytest
 
-from app.domain.alignment import System, base_key, target_iri
+from app.domain.alignment import System, alignment_confidence, base_key, source_hash, target_iri
 from app.domain.concepts import label_key
+from app.domain.interpretation import confidence_level, link_confidence
 
 
 @pytest.mark.parametrize(
@@ -81,3 +83,25 @@ def test_a_label_without_a_letter_or_digit_has_no_base_key() -> None:
 )
 def test_an_entry_is_linked_to_by_its_system_s_own_iri(system: System, entry: str, iri: str) -> None:
     assert target_iri(system, entry) == iri
+
+
+def test_a_confidence_is_one_of_the_steps_a_link_has() -> None:
+    sure, likely = link_confidence(1, 2), link_confidence(1, 1)
+
+    assert alignment_confidence("n2.item", item_confirmed=True) == sure == Decimal("0.9")
+    for rule in ("n2.title", "n2.item", "n2.name", "n2.skill"):
+        assert alignment_confidence(rule) == likely == Decimal("0.7")
+    # what a person confirmed makes a record sure, no name
+    assert alignment_confidence("n2.title", item_confirmed=True) == likely
+    assert (confidence_level(sure), confidence_level(likely)) == ("high", "middle")
+
+
+def test_an_unknown_rule_has_no_confidence() -> None:
+    with pytest.raises(ValueError, match="no rule"):
+        alignment_confidence("n1.label")
+
+
+def test_a_source_hash_tells_the_label_from_the_qualifier() -> None:
+    assert source_hash("Folge", "") == source_hash("Folge", "")
+    several = [("Folge", ""), ("Folge", "Mathematik"), ("FolgeMathematik", ""), ("Folge Mathematik", "")]
+    assert len({source_hash(*each) for each in several}) == len(several)
