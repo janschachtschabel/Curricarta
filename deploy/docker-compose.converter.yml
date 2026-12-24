@@ -13,7 +13,7 @@
 # The interpretation's embedder (plan M3b), a second worker of the same image, stays out of all this until
 # its profile is asked for. The converter is set up first, as above, its models with it: `up` starts it too,
 # and the API waits for it. Then the two values of the interpretation are set in deploy/docker-compose.yml
-# (x-app) and the embedder's models (~220 MB) fetched once into the same volume; the build, as an image from
+# (x-app) and the embedder's model (~125 MB) fetched once into the same volume; the build, as an image from
 # before the embedding cannot fetch them. Every later `up` names the profile as well (README, "Compose"):
 #
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
@@ -114,9 +114,9 @@ services:
       WORKER_KINDS: embed.run
       # the same as the API and the workers have (docker-compose.yml, x-app)
       INTERPRETATION_ENABLED: "true"
-      EMBEDDING_MODELS: m2v,moz
+      EMBEDDING_MODELS: moz
     volumes: ["models:/models:ro"]
-    # it reads its models' files whole and compares their hashes before /health answers; without them it ends
+    # it reads its model's files whole and compares their hashes before /health answers; without them it ends
     healthcheck:
       start_period: 15m
     restart: unless-stopped
@@ -125,12 +125,12 @@ services:
       migrate: {condition: service_completed_successfully}
       bucket: {condition: service_completed_successfully}
 
-  # The embedding models' fetch, by hand: `run --rm embedding-models`, while no embedder runs - it compares
+  # The embedding model's fetch, by hand: `run --rm embedding-models`, while no embedder runs - it compares
   # the files at its start alone. Beside Docling's in the volume, under embedding/; the converter may run on
   embedding-models:
     <<: *convert
     profiles: [embedding-models]
-    command: [python, -m, app.embedding.fetch_models, /models, m2v, moz]
+    command: [python, -m, app.embedding.fetch_models, /models]
     mem_limit: 1g             # a fetch ran within it
     environment: *fetch-env
     volumes: ["models:/models"]

@@ -120,7 +120,7 @@ async def _link(
         return projected, _texts("projected_from_statements", plan, texts, 0)
     batches, too_long = await asyncio.to_thread(n1_link_batches.batches_of, plan.to_ask, llm)
     reckoned = await link_requests(
-        lambda: nullcontext(connection), batches, document.id, n1_link_batches.versions_of(settings),
+        lambda: nullcontext(connection), batches, document.id, n1_link_batches.version_of(settings),
         llm, model, settings.ontology_dir, purpose=n1_link.PURPOSE,
     )  # fmt: skip
     return reckoned, _texts("reckoned", plan, len(plan.to_ask) - too_long, too_long)

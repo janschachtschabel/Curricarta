@@ -28,7 +28,7 @@ env:                          # for every container of the service
   # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
   # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
-  # EMBEDDING_MODELS: m2v,moz        # alike; the models only with the embedder enabled and its models fetched
+  # EMBEDDING_MODELS: moz            # alike; the model only with the embedder enabled and its model fetched
   # RETENTION_JOBS_DAYS: "90"        # here or under retention, never under the API or the worker alone:
   # RETENTION_AUDIT_DAYS: "365"      # the sweep reads them (0 keeps everything)
   # RETENTION_RAW_ANSWERS_DAYS: "30"
@@ -168,7 +168,7 @@ converter:
     keys: [DATABASE_URL, S3_ACCESS_KEY, S3_SECRET_KEY]
 
 # The interpretation's vectors (embed.run), in convertImage: on together with INTERPRETATION_ENABLED and
-# EMBEDDING_MODELS (env above), once embeddingModelsFetch has run. It does not start while a file of its models
+# EMBEDDING_MODELS (env above), once embeddingModelsFetch has run. It does not start while a file of its model
 # is missing or not as pinned. A claim that is ReadWriteOnce holds it to the converter's node. No pepper, no
 # model's key.
 embedder:
@@ -178,7 +178,7 @@ embedder:
   podLabels: { curricarta/role: worker }
   command: [python, -m, app.jobs.worker]
   probes:
-    # up to 15 min for its start: it reads the models' files whole (~220 MB) and compares their hashes before
+    # up to 15 min for its start: it reads the model's files whole (~125 MB) and compares their hashes before
     # /health answers. Liveness counts from the first answer on
     startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 90 }
     liveness: { port: 9000, path: /health, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
@@ -214,14 +214,14 @@ modelsFetch:
   resources:                  # not measured
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "1", memory: 1Gi }
-# The same for the embedder's models, started by hand: before the embedder is enabled, and again when an image
-# brings other revisions - then scale the embedder to 0, fetch, scale it up: it compares the files at its
+# The same for the embedder's model, started by hand: before the embedder is enabled, and again when an image
+# brings another revision - then scale the embedder to 0, fetch, scale it up: it compares the files at its
 # start alone. The converter may run on where the claim can be mounted beside it.
 embeddingModelsFetch:
   image: convertImage
   backoffLimit: 0
   activeDeadlineSeconds: 1800
-  command: [python, -m, app.embedding.fetch_models, /models, m2v, moz]
+  command: [python, -m, app.embedding.fetch_models, /models]
   env:                        # as modelsFetch
     HF_HUB_OFFLINE: "0"
     HF_HOME: /tmp/huggingface

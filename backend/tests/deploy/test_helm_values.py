@@ -11,7 +11,6 @@ from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
 from app.embedding import base as embedding
-from app.embedding.models import EMBEDDING_FILES
 from app.jobs import handlers
 from app.jobs.context import JobContext
 from app.pipeline.interpretation import EMBED_KIND
@@ -183,7 +182,7 @@ def test_the_embedder_is_not_restarted_while_it_reads_its_models() -> None:
     ("part", "command"),
     [
         ("modelsFetch", ["app.conversion.fetch_models", MODELS_DIR.as_posix()]),
-        ("embeddingModelsFetch", ["app.embedding.fetch_models", MODELS_DIR.as_posix(), *EMBEDDING_FILES]),
+        ("embeddingModelsFetch", ["app.embedding.fetch_models", MODELS_DIR.as_posix()]),
     ],
 )
 def test_models_are_fetched_by_jobs_that_alone_may_ask_the_net_and_write_them(

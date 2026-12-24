@@ -261,13 +261,13 @@ async def test_a_vector_being_stored_follows_its_concept_when_it_is_confirmed(
 ) -> None:
     # confirmed beside the storing, the vector would stay with the document, and go with it
     concept = add_concept(sync, document.id)
-    found = await due_texts(connection, "m2v", "v/1", document_id=document.id, limit=9)
+    found = await due_texts(connection, "moz", "v/1", document_id=document.id, limit=9)
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as storing,
         await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
     ):
         async with storing.transaction():
-            assert await store_vectors(storing, "m2v", "v/1", 2, [(each, (0.6, 0.8)) for each in found]) == 1
+            assert await store_vectors(storing, "moz", "v/1", 2, [(each, (0.6, 0.8)) for each in found]) == 1
             waiting = asyncio.create_task(confirmed(connection, concept))
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
         await waiting

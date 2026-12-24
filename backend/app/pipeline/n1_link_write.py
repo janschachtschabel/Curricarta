@@ -291,8 +291,7 @@ def _by_kind(held: Sequence[tuple[Failure, LinkEntry]]) -> Counter[str]:
 
 
 def _confidence(candidate: Candidate | None) -> Decimal:
-    """By the search's channels alone: moz only orders again what they found."""
     if candidate is None:
         return link_confidence(None, 0)
-    ranks = [rank for channel, rank in candidate.ranks.items() if channel != "moz"]
+    ranks = list(candidate.ranks.values())
     return link_confidence(min(ranks), ranks.count(min(ranks)))

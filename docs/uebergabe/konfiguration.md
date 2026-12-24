@@ -108,10 +108,10 @@ ein Test schlägt an, wenn sie veraltet.
   Konvertierung mit einem Job je Pod; leer nimmt er alle, die er kennt. Eine Art ohne Handler
   beendet den Start mit Code 1. Im Konverter-Image heißt „alle“ auch `source.convert_docling` und
   `embed.run`: Ohne deren Modelldateien startet ein solcher Worker nicht (die von `embed.run` prüft er,
-  sobald `EMBEDDING_MODELS` Modelle nennt). Dort also immer die Art nennen.
+  sobald `EMBEDDING_MODELS` das Modell nennt). Dort also immer die Art nennen.
 - `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` gelten für API, Worker und Einbetter gemeinsam und stehen
   für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
-  Dienst `embedder`). `EMBEDDING_MODELS` erst setzen, wenn die Modelle geladen sind, und zusammen mit dem
+  Dienst `embedder`). `EMBEDDING_MODELS` (`moz` oder leer) erst setzen, wenn das Modell geladen ist, und zusammen mit dem
   Einbetter: Er braucht den Wert selbst, und ohne ihn wartet `embed.run`.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin

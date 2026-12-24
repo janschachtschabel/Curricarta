@@ -13,7 +13,6 @@ import pytest
 from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
-from app.embedding.models import EMBEDDING_FILES
 from app.jobs.worker import RELEASE_WAIT_S
 from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, INTERPRETATION, ROOT, TMP, embedder_start_s
@@ -181,7 +180,7 @@ def test_the_embedder_and_the_other_services_are_switched_on_by_the_same_values(
     embedder = SERVICES["embedder"]["environment"]
 
     assert embedder["INTERPRETATION_ENABLED"] == "true"
-    assert set(embedder["EMBEDDING_MODELS"].split(",")) == set(EMBEDDING_FILES)
+    assert embedder["EMBEDDING_MODELS"] == "moz"
     for name in INTERPRETATION:
         [offered] = re.findall(rf"(?m)^    # {name}: (.+)$", anchor)
         assert offered.strip('"') == embedder[name], name
@@ -236,7 +235,7 @@ def test_the_embedding_s_models_are_fetched_by_hand_as_docling_s_are() -> None:
     # beside Docling's in one volume: the embedder reads it, the fetch writes it
     assert SERVICES["embedder"]["volumes"] == [f"models:{folder}:ro"]
     assert fetch["volumes"] == [f"models:{folder}"]
-    assert fetch["command"] == ["python", "-m", "app.embedding.fetch_models", folder, *EMBEDDING_FILES]
+    assert fetch["command"] == ["python", "-m", "app.embedding.fetch_models", folder]
     assert fetch["environment"] == SERVICES["models"]["environment"]
     assert TMP in [entry.split(":", 1)[0] for entry in fetch["tmpfs"]]
     assert "HF_HUB_OFFLINE" not in SERVICES["embedder"]["environment"]

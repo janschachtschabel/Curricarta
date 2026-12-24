@@ -160,11 +160,11 @@ module = ["docling", "docling.*", "docling_core", "docling_core.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# the embedding models' libraries, which come with Docling in the converter's image alone; the embedders
-# (app/embedding/m2v.py, moz.py) and the fetch of their files import them when they run there
+# the embedding model's libraries, which come with Docling in the converter's image alone; the embedder
+# (app/embedding/moz.py) and the fetch of its files import them when they run there
 module = [
-    "numpy", "tokenizers", "tokenizers.*", "safetensors", "safetensors.*", "torch", "transformers",
-    "transformers.*", "huggingface_hub",
+    "tokenizers", "tokenizers.*", "safetensors", "safetensors.*", "torch", "transformers", "transformers.*",
+    "huggingface_hub",
 ]
 ignore_missing_imports = true
 

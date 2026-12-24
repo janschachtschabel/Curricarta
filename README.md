@@ -1123,21 +1123,22 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   festgeschriebenen Dokument. Sie steht neben dem Dokument und ändert weder dessen Inhalt noch den Kern-Export.
   - **Schalter:** `INTERPRETATION_ENABLED` (Standard `false`), für API und alle Worker gleich. Ist er aus,
     startet nichts, und ein schon wartender Job endet mit `interpretation_locked`, sobald ein Worker ihn nimmt;
-    Lesen, Prüfen und Export gehen weiter. `EMBEDDING_MODELS` nennt die Einbettungsmodelle, kommagetrennt (`m2v`
-    und `moz`; `moz` nur zusammen mit `m2v`). Leer (Standard) braucht die Deutung nur den Schalter: Kandidaten
-    findet dann allein die Wortsuche. Mit Modellen braucht sie den Einbetter, einen Worker des Konverter-Images
-    für `embed.run`, und seine Modelldateien („Compose“); ohne ihn wartet der Schritt, und das Dokument lässt
+    Lesen, Prüfen und Export gehen weiter. `EMBEDDING_MODELS` nennt das Einbettungsmodell; es gibt eines,
+    `moz`. Leer (Standard) braucht die Deutung nur den Schalter: Kandidaten findet dann allein die Wortsuche.
+    Mit dem Modell braucht sie den Einbetter, einen Worker des Konverter-Images für `embed.run`, und die
+    Modelldateien („Compose“); ohne ihn wartet der Schritt, und das Dokument lässt
     sich nicht löschen, bis jemand den Job abbricht oder ein Einbetter läuft. Konzepte bestätigen lassen sich
     nur mit `IRI_BASE`.
   - **Kette:** `interpret.run` zerlegt, `embed.run` rechnet Vektoren, `interpret.link` verknüpft, ein letztes
     `embed.run` nimmt neue Konzepte auf. Jeder Schritt reiht den nächsten selbst ein; ohne
-    Einbettungsmodelle entfallen beide `embed.run`.
+    Einbettungsmodell entfallen beide `embed.run`.
   - **Zerlegen:** höchstens 25 Aussagen je Anfrage, jedes Paket sofort geschrieben. Eine Aussage, deren
     Antwort auch allein an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze
     wieder gefragt.
   - **Verknüpfen:** die Gegenstände der Zerlegungen, die Titel der Themenknoten und die Inhaltsaussagen.
     Benennt ein Text genau ein bekanntes Konzept, geschieht das ohne Sprachmodell. Sonst wählt das Modell aus
-    höchstens 40 Kandidaten (bestätigte Konzepte und die Vorschläge desselben Dokuments) oder schlägt ein
+    höchstens 40 Kandidaten (bestätigte Konzepte und die Vorschläge desselben Dokuments; Wörter und Vektoren
+    finden sie gemeinsam) oder schlägt ein
     neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede Antwort sofort geschrieben.
     Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet, entsteht per Regel eine
     Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen Inhalt, ersetzt der
@@ -1451,8 +1452,8 @@ Die Docling-Tests (`tests/conversion/test_docling_e2e.py`) laufen nur, wo Doclin
 und werden sonst übersprungen – mit `CURRICARTA_REQUIRE_DOCLING=1` scheitern sie stattdessen.
 Der Workflow `.github/workflows/converter.yml` baut das Image, holt die Modelle und startet den Dienst mit
 dem Konverter wie unten beschrieben (der Block wörtlich) und führt diese Tests im Image aus, ohne Netz und
-mit schreibgeschützter Wurzel, dazu die der Einbettungsmodelle (`tests/embedding/test_m2v.py`, `test_moz.py`) an
-Zwergmodellen, die sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
+mit schreibgeschützter Wurzel, dazu die des Einbettungsmodells (`tests/embedding/test_moz.py`) an einem
+Zwergmodell, das sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
 gebaut wird oder was er ausführt (Pfadfilter in der Datei), sonst von Hand; jeder Lauf lädt rund 2 GB
 Pakete und 600 MB Modelle.
 
@@ -1484,8 +1485,8 @@ er nicht, und nichts ändert sich. Zum Einschalten:
 1. Erst den Konverter einrichten wie oben, samt `run --rm models`: `up` startet auch ihn, und die API wartet auf ihn.
 2. In `deploy/docker-compose.yml` unter `x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS`
    einkommentieren. Sie gelten für API und Worker; der Einbetter hat dieselben Werte in seiner Datei.
-3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal die Modelle `m2v` und `moz` holen
-   (rund 220 MB, nach `/models/embedding` im selben Volume) und mit dem Profil starten:
+3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal das Modell `moz` holen
+   (rund 125 MB, nach `/models/embedding/moz` im selben Volume) und mit dem Profil starten:
 
 ```bash
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
@@ -1493,14 +1494,9 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.y
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
 ```
 
-Das Repository von `m2v` (`JanSchachtschabel/m2v-gte-256-int8-edu`) antwortete am 24.12.2026 ohne Anmeldung mit
-401. Solange es nicht öffentlich ist, endet der Abruf mit 1; dann die drei Dateien `config.json`,
-`model.safetensors` und `tokenizer.json` nach `/models/embedding/m2v` im Volume legen und ihn wiederholen: Er
-prüft sie, ohne das Netz zu fragen.
-
 `moz` ist [Mozilla/moz-embeddings-de-en](https://huggingface.co/Mozilla/moz-embeddings-de-en) (Lizenz MIT, rund
 125 MB, 256 Dimensionen). Es kennt nur Deutsch und Englisch; für Texte in anderen Sprachen sagen seine Vektoren
-wenig. Es liest von einem Text höchstens 256 Token, was darüber hinausgeht, wird abgeschnitten (bei `m2v` nach 512).
+wenig. Es liest von einem Text höchstens 256 Token, was darüber hinausgeht, wird abgeschnitten.
 
 Von da an braucht jedes `up`, `stop` und `down` das Profil: Ein `up` ohne es lässt einen alten Einbetter
 weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interpretation` in der Shell oder in
@@ -1508,7 +1504,7 @@ weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interp
 
 Beim Start liest der Einbetter alle Modelldateien und vergleicht ihre SHA-256, bevor `/health` antwortet; fehlt
 eine oder weicht sie ab, endet er und nennt sie im Log. Der Ordner trägt keine Version, und verglichen wird nur
-dann. Bringt ein neuer Stand andere Modelle, in dieser Reihenfolge – das alte Image bestätigte sonst die alten
+dann. Bringt ein neuer Stand ein anderes Modell, in dieser Reihenfolge – das alte Image bestätigte sonst die alten
 Dateien, und `start` statt `up` nähme den alten Container mit dem alten Image:
 
 ```bash
@@ -1518,15 +1514,22 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.y
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d --build
 ```
 
-Neue Modelle heißen neue Vektoren: Verglichen wird nur innerhalb einer Version, die alten zählen nicht mehr.
+Ein neues Modell heißt neue Vektoren: Verglichen wird nur innerhalb einer Version, die alten zählen nicht mehr.
 Der nächste Start der Deutung eines Dokuments rechnet seine Texte und alle Konzepte neu, ohne das Sprachmodell
 dafür zu fragen; bis dahin findet die Wortsuche die Kandidaten. Die Vektoren der alten Version nimmt
 `python -m app.retention`, sobald der neue Einbetter gerechnet hat und der alte sieben Tage nichts mehr.
 
+Ältere Stände hatten ein zweites Modell, `m2v`. Wer es noch in `EMBEDDING_MODELS` nennt, setzt zusammen mit dem
+neuen Stand überall `moz` (API, Worker, Einbetter): Mit `m2v` startet dort keiner davon, und der alte Stand nimmt
+`moz` allein nicht an. Fehlen die Dateien von `moz`, holt sie der Ablauf oben. Migration 0047 löscht die Vektoren
+von `m2v`; Bezüge und Vorschläge bleiben. Wo noch keine von `moz` stehen, findet die Wortsuche die Kandidaten, bis
+die Deutung des Dokuments wieder läuft. Den Ordner `/models/embedding/m2v` im Volume liest niemand mehr; er kann
+von Hand gelöscht werden.
+
 Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentieren, dann `up -d` ohne das Profil.
 Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job
 abbricht. Gemessen im Image mit zwei Kernen: 1.000 lange Texte
-brauchen mit `moz` 296 s, 1.000 übliche 68 s, mit `m2v` 4 s; der Kindprozess belegt höchstens 778 MiB.
+brauchen 296 s, 1.000 übliche 68 s; der Kindprozess belegt höchstens 778 MiB.
 
 ### Normdaten
 

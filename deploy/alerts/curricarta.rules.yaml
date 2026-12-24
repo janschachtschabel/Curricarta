@@ -36,7 +36,7 @@ groups:
             Look whether the workers of this kind run and stay live (WORKER_KINDS, their /health and
             logs); a worker that cannot claim logs "could not claim a job". Scale the workers or
             restart a stuck one; the jobs keep their place in the queue. embed.run is the embedder's alone
-            (where EMBEDDING_MODELS names models), source.convert_docling the converter's: neither starts
+            (where EMBEDDING_MODELS names a model), source.convert_docling the converter's: neither starts
             without its model files, and its log says which are missing.
 
       - alert: CurricartaQueueUnseen

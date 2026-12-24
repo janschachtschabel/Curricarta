@@ -35,7 +35,7 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures, shared with test_editing
 
 REJECTED = CV + "rev_rejected"
-M2V, VERSION = "m2v", "0123456789ab/1"
+MOZ, VERSION = "moz", "0123456789ab/1"
 WORDING = "Sie messen Stromstärken."
 
 
@@ -51,7 +51,7 @@ async def due(
     version: str = VERSION,
     limit: int = 99,
 ) -> list[DueText]:
-    return await due_texts(connection, M2V, version, document_id=document_id, limit=limit)
+    return await due_texts(connection, MOZ, version, document_id=document_id, limit=limit)
 
 
 async def texts(connection: psycopg.AsyncConnection, document_id: uuid.UUID | None) -> set[str]:
@@ -59,7 +59,7 @@ async def texts(connection: psycopg.AsyncConnection, document_id: uuid.UUID | No
 
 
 async def embed(connection: psycopg.AsyncConnection, *found: DueText, version: str = VERSION) -> int:
-    return await store_vectors(connection, M2V, version, 2, [(each, (0.6, 0.8)) for each in found])
+    return await store_vectors(connection, MOZ, version, 2, [(each, (0.6, 0.8)) for each in found])
 
 
 async def kept(connection: psycopg.AsyncConnection) -> list[tuple[Any, ...]]:
@@ -179,7 +179,7 @@ async def test_a_text_embedded_is_not_due(connection: psycopg.AsyncConnection, d
 
     assert await due(connection, document.id) == [second]
     assert await due(connection, document.id, "0123456789ab/2") == [first, second]
-    assert await due_texts(connection, "moz", VERSION, document_id=document.id, limit=9) == [first, second]
+    assert await due_texts(connection, "former", VERSION, document_id=document.id, limit=9) == [first, second]
 
 
 async def test_a_text_without_a_vector_is_done_for_the_version(
@@ -187,7 +187,7 @@ async def test_a_text_without_a_vector_is_done_for_the_version(
 ) -> None:
     (only,) = await content_of(connection, document, "???")
 
-    assert await store_vectors(connection, M2V, VERSION, 2, [(only, None)]) == 1
+    assert await store_vectors(connection, MOZ, VERSION, 2, [(only, None)]) == 1
 
     assert await due(connection, document.id) == []
     assert await one(connection, "SELECT vector, dimensions FROM embedding") == (None, 2)
@@ -248,7 +248,7 @@ async def test_a_vector_of_other_dimensions_is_refused(
     (found,) = await content_of(connection, document, "Strom")
 
     with pytest.raises(errors.CheckViolation) as refused:
-        await store_vectors(connection, M2V, VERSION, 3, [(found, (0.6, 0.8))])
+        await store_vectors(connection, MOZ, VERSION, 3, [(found, (0.6, 0.8))])
 
     assert refused.value.diag.constraint_name == "embedding_has_its_dimensions"
 
@@ -260,7 +260,7 @@ async def test_a_vector_of_no_direction_is_refused(
     (found,) = await content_of(connection, document, "Strom")
 
     with pytest.raises(errors.CheckViolation) as refused:
-        await store_vectors(connection, M2V, VERSION, 2, [(found, (0.0, 0.0))])
+        await store_vectors(connection, MOZ, VERSION, 2, [(found, (0.0, 0.0))])
 
     assert refused.value.diag.constraint_name == "embedding_has_a_direction"
 
@@ -270,11 +270,11 @@ async def test_a_vector_too_long_for_the_index_is_refused_as_it_is_stored(
 ) -> None:
     # a proposal's is in no index yet: refused only there, it would keep the proposal from being confirmed
     (found,) = await content_of(connection, document, "Strom")
-    await store_vectors(connection, M2V, VERSION, 1000, [(found, (0.1,) * 1000)])
-    await store_vectors(connection, "moz", VERSION, 1001, [(found, (0.1,) * 1001)])
+    await store_vectors(connection, MOZ, VERSION, 1000, [(found, (0.1,) * 1000)])
+    await store_vectors(connection, "former", VERSION, 1001, [(found, (0.1,) * 1001)])
 
     with pytest.raises(errors.CheckViolation) as refused:
-        await store_vectors(connection, M2V, "next/1", 1001, [(found, (0.1,) * 1001)])
+        await store_vectors(connection, MOZ, "next/1", 1001, [(found, (0.1,) * 1001)])
 
     assert refused.value.diag.constraint_name == "embedding_fits_the_index"
 
@@ -286,7 +286,7 @@ async def test_what_is_due_is_counted_as_it_is_read(
     first, *_ = await content_of(connection, document, "Strom", "Spannung")
 
     async def counted(document_id: uuid.UUID | None, version: str = VERSION) -> int:
-        return await due_count(connection, M2V, version, document_id=document_id)
+        return await due_count(connection, MOZ, version, document_id=document_id)
 
     assert (await counted(document.id), await counted(None)) == (3, 1)
     await embed(connection, first)
@@ -301,7 +301,7 @@ async def test_what_is_due_is_looked_for_without_compiling(
     before = await one(connection, "SHOW jit")
 
     async with connection.transaction():
-        await asked(connection, M2V, VERSION, document_id=None)
+        await asked(connection, MOZ, VERSION, document_id=None)
         assert await one(connection, "SHOW jit") == ("off",)
 
     assert before == await one(connection, "SHOW jit") == ("on",)
@@ -310,7 +310,7 @@ async def test_what_is_due_is_looked_for_without_compiling(
 async def test_a_vector_is_kept_as_reckoned(connection: psycopg.AsyncConnection, document: Any) -> None:
     (found,) = await content_of(connection, document, "Strom")
 
-    await store_vectors(connection, M2V, VERSION, 3, [(found, (0.5, -0.25, 1e-7))])
+    await store_vectors(connection, MOZ, VERSION, 3, [(found, (0.5, -0.25, 1e-7))])
 
     (vector,) = await one(connection, "SELECT vector::real[] FROM embedding")
     assert vector == pytest.approx([0.5, -0.25, 1e-7], abs=1e-7)
@@ -327,7 +327,7 @@ def test_a_number_of_another_kind_is_written_as_a_number() -> None:
 
 
 async def test_no_texts_are_no_vectors(connection: psycopg.AsyncConnection) -> None:
-    assert await store_vectors(connection, M2V, VERSION, 2, []) == 0
+    assert await store_vectors(connection, MOZ, VERSION, 2, []) == 0
 
 
 async def test_a_document_s_vectors_go_with_it(
@@ -429,16 +429,16 @@ async def test_the_sweep_leaves_the_current_version(
     (found,) = await content_of(connection, document, "Strom")
     for version in ("old/1", "older/1", VERSION):
         await embed(connection, found, version=version)
-    await store_vectors(connection, "moz", "old/1", 2, [(found, (0.6, 0.8))])
+    await store_vectors(connection, "former", "old/1", 2, [(found, (0.6, 0.8))])
     await written(connection, "old/1", IDLE_DAYS + 1)
     await written(connection, "older/1", IDLE_DAYS + 2)
 
     # a model it is told no version of stays: the caller may not have it, another replica may
     assert await sweep_vectors(connection, {}) == 0
-    assert await sweep_vectors(connection, {M2V: VERSION}, batch=1) == 2
+    assert await sweep_vectors(connection, {MOZ: VERSION}, batch=1) == 2
 
     cursor = await connection.execute("SELECT model, model_version FROM embedding ORDER BY model")
-    assert await cursor.fetchall() == [(M2V, VERSION), ("moz", "old/1")]
+    assert await cursor.fetchall() == [("former", "old/1"), (MOZ, VERSION)]
 
 
 @pytest.mark.parametrize(
@@ -462,7 +462,7 @@ async def test_the_sweep_takes_a_version_only_once_the_current_one_has_taken_its
         await embed(connection, second)
         await written(connection, VERSION, current)
 
-    assert await sweep_vectors(connection, {M2V: VERSION}) == swept
+    assert await sweep_vectors(connection, {MOZ: VERSION}) == swept
 
 
 async def test_the_sweep_takes_a_deleted_statement_s_vector(
@@ -478,7 +478,7 @@ async def test_the_sweep_takes_a_deleted_statement_s_vector(
     concept = add_concept(sync, document.id, "Ladung")
     found = await due(connection, document.id)
     assert await embed(connection, *found) == 5
-    assert await sweep_vectors(connection, {M2V: VERSION}) == 0
+    assert await sweep_vectors(connection, {MOZ: VERSION}) == 0
 
     (gone,) = (each.subject_id for each in found if each.text == "Strom")
     await connection.execute("DELETE FROM statement WHERE id = %s", (gone,))
@@ -486,7 +486,7 @@ async def test_the_sweep_takes_a_deleted_statement_s_vector(
     # no candidate now, but there: a merge may be taken back
     merge(sync, concept, add_concept(sync, None, "Elektrische Ladung"))
 
-    assert await sweep_vectors(connection, {M2V: VERSION}) == 2
+    assert await sweep_vectors(connection, {MOZ: VERSION}) == 2
     assert {row[0] for row in await kept(connection)} == {
         each.subject_id for each in found
     } - {gone, replaced}  # fmt: skip
@@ -505,12 +505,12 @@ async def test_the_sweep_passes_by_what_a_job_is_storing(
         changed = [each for each in await due(other, document.id, "old/1") if each.text == "Stromstärke"]
         assert await embed(other, *changed, version="old/1") == 1
 
-        swept = asyncio.wait_for(sweep_vectors(connection, {M2V: VERSION}), 20)
+        swept = asyncio.wait_for(sweep_vectors(connection, {MOZ: VERSION}), 20)
         assert await swept == 1
 
     assert set(await kept(connection)) == {
         (first.subject_id, document.id, "old/1"), (second.subject_id, document.id, VERSION)
     }  # fmt: skip
-    assert await sweep_vectors(connection, {M2V: VERSION}) == 0  # written just now
+    assert await sweep_vectors(connection, {MOZ: VERSION}) == 0  # written just now
     await written(connection, "old/1", IDLE_DAYS + 1)
-    assert await sweep_vectors(connection, {M2V: VERSION}) == 1
+    assert await sweep_vectors(connection, {MOZ: VERSION}) == 1

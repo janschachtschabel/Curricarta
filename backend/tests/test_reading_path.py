@@ -114,7 +114,7 @@ def test_the_lock_holds_here_and_in_a_child(locked: LockedNet) -> None:
 def test_the_reading_path_asks_no_third_party(url: str, tmp_path: Path, locked: LockedNet) -> None:
     store = tmp_path / "objects"
     app = create_app(make_settings(
-        database_url=url, storage_dir=store, interpretation_enabled=True, embedding_models="m2v,moz",
+        database_url=url, storage_dir=store, interpretation_enabled=True, embedding_models="moz",
     ))  # fmt: skip
     _, admin = an_account(url, "Leitung", ("admin",))
     values = everything(url, FileSystemStorage(store))

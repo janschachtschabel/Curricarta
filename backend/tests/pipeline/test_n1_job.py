@@ -31,7 +31,7 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["setup"]  # the fixture, shared with test_run
 
 
-@pytest.mark.parametrize(("models", "following"), [("", LINK_KIND), ("m2v", EMBED_KIND)])
+@pytest.mark.parametrize(("models", "following"), [("", LINK_KIND), ("moz", EMBED_KIND)])
 async def test_the_next_step_is_made_once_and_an_attempt_after_it_does_no_new_work(
     setup: Any, tmp_path: Path, database_url: str, models: str, following: str
 ) -> None:

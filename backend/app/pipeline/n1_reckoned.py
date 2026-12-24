@@ -173,7 +173,7 @@ async def link_requests(
     connect: Connect,
     batches: Sequence[Sequence[LinkEntry]],
     document_id: UUID,
-    versions: Mapping[str, str],
+    version: str | None,
     llm: LLMSettings,
     model: Model,
     ontology_dir: Path,
@@ -188,7 +188,7 @@ async def link_requests(
     for some in batched(batches, _LOOKED_UP, strict=False):
         async with connect() as connection:
             entries = [entry for batch in some for entry in batch]
-            found = iter(await candidates_of(connection, entries, document_id, versions))
+            found = iter(await candidates_of(connection, entries, document_id, version))
         for batch in some:
             offered = [next(found) for _ in batch]
             _, task = await asyncio.to_thread(n1_link_batches.question_of, batch, offered, llm)

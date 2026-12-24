@@ -32,9 +32,9 @@ TMP = "/tmp"  # noqa: S108 - a path in the container, read off the file: no temp
 
 
 def embedder_start_s() -> float:
-    """How long an embedder may take until it answers /health: it reads and hashes every embedding
+    """How long an embedder may take until it answers /health: it reads and hashes the embedding
     model's files first, a megabyte a second from a slow volume, and half as long again for the rest."""
-    return 1.5 * sum(file.size for files in EMBEDDING_FILES.values() for file in files) / 1_000_000
+    return 1.5 * sum(file.size for file in EMBEDDING_FILES) / 1_000_000
 
 
 def triggers_of(workflow: dict[Any, Any]) -> dict[str, Any]:

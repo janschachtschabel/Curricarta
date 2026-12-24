@@ -309,7 +309,7 @@ async def _serve() -> int:
     await pool.open(wait=False)
     try:
         context = JobContext(pool=pool, storage=storage, settings=settings, llm=llm, model=model)
-        # in a thread: a worker that embeds reads its models' files whole, half a gigabyte
+        # in a thread: a worker that embeds reads its model's files whole
         handlers = await asyncio.to_thread(handlers_for, context, settings.worker_kind_list)
         if not handlers:
             log.warning("no job handlers are registered: the worker idles")

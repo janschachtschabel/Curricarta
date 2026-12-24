@@ -51,7 +51,7 @@ from app.db.retention import (
     mark_old_raw_answers,
     take_lock,
 )
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from app.emptying import empty_noted, objects_of
 
 log = logging.getLogger("app.retention")  # also when run as __main__
@@ -163,8 +163,8 @@ async def _rows(connection: psycopg.AsyncConnection, policy: Policy, swept: Swep
 
 
 async def _vectors(connection: psycopg.AsyncConnection, _days: int) -> int:
-    """By the versions this image pins, whatever EMBEDDING_MODELS says: the sweep is not told that."""
-    return await sweep_vectors(connection, {name: model.version for name, model in EMBEDDERS.items()})
+    """By the version this image pins, whatever EMBEDDING_MODELS says: the sweep is not told that."""
+    return await sweep_vectors(connection, {MOZ.name: MOZ.version})
 
 
 async def _orphans(connection: psycopg.AsyncConnection, _days: int) -> int:

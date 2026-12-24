@@ -70,7 +70,7 @@ from app.pipeline.n1_link_batches import (
     candidates_of,
     entries_of,
     question_of,
-    versions_of,
+    version_of,
 )
 from app.pipeline.n1_link_read import read_choices
 from app.pipeline.n1_link_write import LinkWriter
@@ -212,7 +212,7 @@ async def _ask_all(
         await watch_requests(
             context, writer.job, document.owner_id,
             lambda: link_requests(
-                context.pool.connection, batches, document.id, versions_of(settings), llm, model,
+                context.pool.connection, batches, document.id, version_of(settings), llm, model,
                 settings.ontology_dir, purpose=PURPOSE,
             ),
         )  # fmt: skip
@@ -242,8 +242,8 @@ async def _ask(
     if requests.stopped or context.llm is None:
         return None
     async with context.pool.connection() as connection:
-        versions = versions_of(context.settings)
-        candidates = await candidates_of(connection, batch, writer.document_id, versions)
+        version = version_of(context.settings)
+        candidates = await candidates_of(connection, batch, writer.document_id, version)
     items, task = await asyncio.to_thread(question_of, batch, candidates, context.llm)
     answer = await requests.answer(stage, task)
     if answer is None or isinstance(answer, str):

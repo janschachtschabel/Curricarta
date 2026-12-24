@@ -109,6 +109,10 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   Damit gehen auch die Prüfentscheidungen an diesen Verknüpfungen; die Konzepte der Bereiche
   bleiben. Nach der Rückkehr zum neueren Image legt der nächste Lauf der Deutung die Verknüpfungen neu an,
   als Vorschläge.
+- **Einbettungsmodell nach Migration 0047.** Sie löscht die Vektoren von `m2v`. Ein Image davor nimmt `moz` allein
+  nicht an: Beim Rollback `EMBEDDING_MODELS` dort wieder auf `m2v,moz` setzen oder leeren. Seine Suche findet
+  Kandidaten über die Wörter, bis sein Einbetter die Vektoren von `m2v` neu gerechnet hat, je Dokument beim
+  nächsten Lauf der Deutung. Was es schreibt, stört das neuere Image nicht.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine

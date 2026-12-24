@@ -71,35 +71,25 @@ class PipelineSettings(BaseModel):
     child_memory_limit_mb: Annotated[int, Field(ge=256, le=262144)] | None = None
 
 
-# The embedding models the interpretation knows (plan M3b V6, V7): m2v finds the candidates, moz sorts them
-EMBEDDING_MODELS = ("m2v", "moz")
-
-
 class InterpretationSettings(BaseModel):
     # Whether documents are interpreted - statements decomposed and linked to concepts, by the model (plan
     # M3b V2): off, none is started and a job still waiting ends (interpretation_locked)
     interpretation_enabled: bool = False
-    # The embedding models of the search for candidates, comma-separated: m2v, or m2v,moz; none leaves
-    # the embedding out, and the words alone find the candidates
+    # The embedding model of the search for candidates: moz, the one there is (app/embedding/base.py); none
+    # leaves the embedding out, and the words alone find the candidates
     embedding_models: str = ""
 
     @property
-    def embedding_model_list(self) -> tuple[str, ...]:
-        """The models named, in the order they work in, however they were typed."""
-        named = self.embedding_models.split(",")
-        return tuple(model for model in EMBEDDING_MODELS if model in named)
+    def embeds(self) -> bool:
+        return bool(self.embedding_models)
 
     @field_validator("embedding_models")
     @classmethod
-    def _known_models(cls, value: str) -> str:
-        names = value.split(",") if value else []
-        unknown = [name for name in names if name not in EMBEDDING_MODELS]
-        if unknown:
-            raise ValueError(f"names no model {unknown[0]!r}; the models are {', '.join(EMBEDDING_MODELS)}")
-        if len(set(names)) < len(names):
-            raise ValueError("names a model twice")
-        if "moz" in names and "m2v" not in names:
-            raise ValueError("names moz, which is taken only together with m2v")
+    def _known_model(cls, value: str) -> str:
+        if value not in ("", "moz"):
+            raise ValueError(
+                f"names {value!r}, but the one model is moz: set EMBEDDING_MODELS to moz, or empty"
+            )
         return value
 
 

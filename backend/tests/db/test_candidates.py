@@ -1,12 +1,12 @@
 """The search for candidate concepts (app/db/candidates.py; plan M3b E3): by words and parts of words, by the
-vectors of one model's version, the two ranked together, and by moz anew - among the confirmed concepts and
-the document's own proposals alone, always in one order."""
+vectors of the model's version, the two ranked together - among the confirmed concepts and the document's own
+proposals alone, always in one order."""
 
 import hashlib
 import unicodedata
 import uuid
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, get_args
 
 import psycopg
 import pytest
@@ -29,7 +29,7 @@ from tests.db.test_nodes import connection, url
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures, shared with test_editing
 
-VERSIONS = {"m2v": "0123456789ab/1", "moz": "ba9876543210/1"}
+VERSION = "0123456789ab/1"
 REJECTED = CV + "rev_rejected"
 SIGNS = "& | ! ' :* \\ <-> ( \" %"
 
@@ -47,13 +47,13 @@ def stranger(sync: psycopg.Connection) -> uuid.UUID:
 
 def embed(
     sync: psycopg.Connection, subject: uuid.UUID, home: uuid.UUID | None, text: str,
-    vector: tuple[float, ...] | None, model: str = "m2v", version: str | None = None,
+    vector: tuple[float, ...] | None, model: str = "moz", version: str = VERSION,
 ) -> None:  # fmt: skip
     sync.execute(
         "INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash, vector)"
         " VALUES (%s, %s, %s, %s, %s, %s, %s::halfvec)",
         (
-            subject, home, model, version or VERSIONS[model], len(vector or (0, 0)),
+            subject, home, model, version, len(vector or (0, 0)),
             hashlib.sha256(text.encode()).hexdigest(), None if vector is None else halfvec_literal(vector),
         ),
     )  # fmt: skip
@@ -62,7 +62,7 @@ def embed(
 def seek(
     sync: psycopg.Connection, home: uuid.UUID, text: str, vector: tuple[float, ...] | None = None
 ) -> Sought:
-    """An object of the document that reads ``text``, with its m2v vector where one is given."""
+    """An object of the document that reads ``text``, with its vector where one is given."""
     subject = add_entity(sync, "decomposition")
     if vector is not None:
         embed(sync, subject, home, text, vector)
@@ -73,7 +73,7 @@ def known(
     sync: psycopg.Connection, home: uuid.UUID | None, label: str, vector: tuple[float, ...] | None = None,
     **columns: Any,
 ) -> uuid.UUID:  # fmt: skip
-    """A concept, with its m2v vector where one is given."""
+    """A concept, with its vector where one is given."""
     concept = add_concept(sync, home, label, **columns)
     if vector is not None:
         embed(sync, concept, home, label, vector)
@@ -90,7 +90,7 @@ def name(sync: psycopg.Connection, concept: uuid.UUID, label: str, role: str = "
 async def found(
     connection: psycopg.AsyncConnection, document: Any, sought: Sought, variant: Variant = "text", **how: Any
 ) -> list[Candidate]:
-    how = {"versions": VERSIONS} | how
+    how = {"version": VERSION} | how
     return await concept_candidates(connection, sought, document_id=document.id, variant=variant, **how)
 
 
@@ -194,20 +194,20 @@ async def test_a_concept_is_found_once_by_any_name_it_has(
         assert await found(connection, document, seek(sync, document.id, text)) == []
 
 
-async def test_vectors_of_another_version_are_never_compared(
+async def test_vectors_of_another_version_or_model_are_never_compared(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     known(sync, None, "Widerstand", (1.0, 0.0))
     older = known(sync, None, "Ladung")
     embed(sync, older, None, "Ladung", (1.0, 0.0), version="0123456789ab/0")
     other = known(sync, None, "Feld")
-    embed(sync, other, None, "Feld", (1.0, 0.0, 0.0), model="moz")
+    embed(sync, other, None, "Feld", (1.0, 0.0, 0.0), model="former")
     sought = seek(sync, document.id, "Kapazität", (0.6, 0.8))
     embed(sync, sought.subject_id, document.id, sought.text, (0.0, 1.0, 0.0), version="0123456789ab/2")
 
-    assert await labels(connection, document, sought, "m2v") == ["Widerstand"]
+    assert await labels(connection, document, sought, "moz") == ["Widerstand"]
     # nor is another version's of the subject, where the present one has none
-    assert await labels(connection, document, sought, "m2v", versions={"m2v": "0123456789ab/0"}) == []
+    assert await labels(connection, document, sought, "moz", version="0123456789ab/0") == []
 
 
 async def test_the_nearest_come_first_and_the_pool_bounds_them(
@@ -219,9 +219,9 @@ async def test_the_nearest_come_first_and_the_pool_bounds_them(
     known(sync, None, "ohne Vektor")
     sought = seek(sync, document.id, "Kapazität", (1.0, 0.0))
 
-    assert await labels(connection, document, sought, "m2v") == ["nah", "mittel", "fern"]
-    assert await labels(connection, document, sought, "m2v", pool=2) == ["nah", "mittel"]
-    assert await labels(connection, document, sought, "m2v", limit=1) == ["nah"]
+    assert await labels(connection, document, sought, "moz") == ["nah", "mittel", "fern"]
+    assert await labels(connection, document, sought, "moz", pool=2) == ["nah", "mittel"]
+    assert await labels(connection, document, sought, "moz", limit=1) == ["nah"]
 
 
 @pytest.mark.parametrize("has", ["no row", "no vector", "an older text's vector"])
@@ -235,10 +235,10 @@ async def test_a_subject_without_a_vector_is_searched_by_its_words(
         before, vector = (sought.text, None) if has == "no vector" else ("Linse", (1.0, 0.0))
         embed(sync, sought.subject_id, document.id, before, vector)
 
-    (only,) = await found(connection, document, sought, "text_m2v_moz")
+    (only,) = await found(connection, document, sought, "text_moz")
 
     assert (only.label, dict(only.ranks)) == ("Widerstand", {"text": 1})
-    assert await found(connection, document, sought, "m2v") == []
+    assert await found(connection, document, sought, "moz") == []
 
 
 async def test_words_and_vectors_are_ranked_together(
@@ -249,22 +249,22 @@ async def test_words_and_vectors_are_ranked_together(
     known(sync, None, "Optik", (0.0, 1.0))
     sought = seek(sync, document.id, "Spannung", (1.0, 0.0))
 
-    both, near, far = await found(connection, document, sought, "text_m2v")
+    both, near, far = await found(connection, document, sought, "text_moz")
 
-    assert (both.label, dict(both.ranks)) == ("Spannung", {"text": 1, "m2v": 2})
+    assert (both.label, dict(both.ranks)) == ("Spannung", {"text": 1, "moz": 2})
     assert both.score == pytest.approx(1 / 61 + 1 / 62)
-    assert (near.label, dict(near.ranks), far.label) == ("Potentialdifferenz", {"m2v": 1}, "Optik")
+    assert (near.label, dict(near.ranks), far.label) == ("Potentialdifferenz", {"moz": 1}, "Optik")
 
 
-async def test_without_a_version_of_a_model_its_channel_falls_away(
+async def test_without_a_version_the_words_alone_find(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     known(sync, None, "Widerstand", (0.0, 1.0))
     known(sync, None, "Optik", (1.0, 0.0))
     sought = seek(sync, document.id, "Widerstand", (1.0, 0.0))
 
-    assert await labels(connection, document, sought, "text_m2v_moz", versions={}) == ["Widerstand"]
-    assert await labels(connection, document, sought, "m2v", versions={}) == []
+    assert await labels(connection, document, sought, "text_moz", version=None) == ["Widerstand"]
+    assert await labels(connection, document, sought, "moz", version=None) == []
 
 
 @pytest.mark.parametrize(
@@ -282,7 +282,7 @@ async def test_a_label_of_operators_and_quotes_is_searched_as_words(
     assert {hit.label for hit in await search_concepts(connection, text, document_id=None)} >= expected
 
 
-@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v_moz"])
+@pytest.mark.parametrize("variant", get_args(Variant))
 async def test_no_other_document_s_proposal_is_a_candidate(
     connection: psycopg.AsyncConnection,
     sync: psycopg.Connection,
@@ -310,24 +310,21 @@ async def test_a_proposal_confirmed_is_every_document_s_candidate(
 ) -> None:
     concept = known(sync, stranger, "Widerstand", (1.0, 0.0))
     sought = seek(sync, document.id, "Resistanz", (1.0, 0.0))
-    assert await found(connection, document, sought, "m2v") == []
+    assert await found(connection, document, sought, "moz") == []
 
     confirm(sync, concept)
 
-    assert await labels(connection, document, sought, "m2v") == ["Widerstand"]
+    assert await labels(connection, document, sought, "moz") == ["Widerstand"]
 
 
-@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v", "text_m2v_moz"])
+@pytest.mark.parametrize("variant", get_args(Variant))
 async def test_the_same_question_gives_the_same_list(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, variant: Variant
 ) -> None:
     alike = [
         known(sync, None, "Widerstand", (0.6, 0.8), qualifier=qualifier) for qualifier in "abcdefgh"
     ]  # fmt: skip
-    for concept in alike:
-        embed(sync, concept, None, "Widerstand", (0.6, 0.8), model="moz")
     sought = seek(sync, document.id, "Widerstand", (1.0, 0.0))
-    embed(sync, sought.subject_id, document.id, sought.text, (1.0, 0.0), model="moz")
     # the rows lie otherwise in the table, the last first
     for concept in reversed(alike):
         sync.execute("UPDATE concept SET revision = revision + 1 WHERE id = %s", (concept,))
@@ -350,42 +347,27 @@ async def test_a_tie_of_the_two_channels_goes_by_the_id(
     by_words = known(sync, None, "Widerstand", (0.6, 0.8))
     sought = seek(sync, document.id, "Widerstand", (1.0, 0.0))
 
-    first, second = await found(connection, document, sought, "text_m2v")
+    first, second = await found(connection, document, sought, "text_moz")
 
-    assert (dict(first.ranks), dict(second.ranks)) == ({"text": 2, "m2v": 1}, {"text": 1, "m2v": 2})
+    assert (dict(first.ranks), dict(second.ranks)) == ({"text": 2, "moz": 1}, {"text": 1, "moz": 2})
     assert first.score == second.score
     assert [first.concept_id, second.concept_id] == sorted([by_vector, by_words])
 
 
-async def test_moz_reorders_the_pool_and_adds_nothing(
+async def test_a_concept_that_shares_no_word_is_found_by_its_vector_beside_those_without_one(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
-    place = {"eins": (1.0, 0.0), "zwei": (0.96, 0.28), "drei": (0.8, 0.6), "vier": (0.6, 0.8)}
-    concepts = {label: known(sync, None, label, vector) for label, vector in place.items()}
-    outside = known(sync, None, "fünf", (0.0, 1.0))
-    # moz has the third nearest, then the second; the first and the fourth it has not embedded
-    for concept, vector in (
-        (concepts["drei"], (0.0, 1.0)),
-        (concepts["zwei"], (0.6, 0.8)),
-        (outside, (0.0, 1.0)),
-    ):
-        embed(sync, concept, None, "?", vector, model="moz")
-    sought = seek(sync, document.id, "Kapazität", (1.0, 0.0))
-    # nor does it count what another version of moz said
-    embed(sync, concepts["eins"], None, "?", (0.0, 1.0, 0.0), model="moz", version="ba9876543210/0")
-    embed(sync, concepts["drei"], None, "?", (0.0, 1.0, 0.0), model="moz", version="ba9876543210/0")
-    before = await found(connection, document, sought, "text_m2v_moz", pool=4)
-    embed(sync, sought.subject_id, document.id, sought.text, (0.0, 1.0), model="moz")
+    near = known(sync, None, "Ampere", (0.8, 0.6))
+    known(sync, None, "Stromstärke")  # not embedded yet
+    known(sync, None, "Haushalt", (0.0, 1.0))
+    sought = seek(sync, document.id, "die Stromstärke im Haushalt", (1.0, 0.0))
 
-    after = await found(connection, document, sought, "text_m2v_moz", pool=4)
+    assert near not in {each.concept_id for each in await found(connection, document, sought)}
+    candidates = await found(connection, document, sought, "text_moz")
 
-    assert [each.label for each in before] == ["eins", "zwei", "drei", "vier"]
-    assert [(each.label, dict(each.ranks)) for each in after] == [
-        ("drei", {"m2v": 3, "moz": 1}), ("zwei", {"m2v": 2, "moz": 2}), ("eins", {"m2v": 1}),
-        ("vier", {"m2v": 4}),
-    ]  # fmt: skip
-    # the pool is reordered before it is cut
-    assert await labels(connection, document, sought, "text_m2v_moz", pool=4, limit=1) == ["drei"]
+    assert {each.label: dict(each.ranks) for each in candidates} == {
+        "Ampere": {"moz": 1}, "Stromstärke": {"text": 1}, "Haushalt": {"text": 2, "moz": 2},
+    }  # fmt: skip
 
 
 async def test_a_candidate_comes_with_what_tells_it_from_its_twin(
@@ -439,7 +421,7 @@ async def test_many_subjects_are_searched_in_as_many_queries_as_one(
     async def asked(*sought: Sought) -> tuple[list[list[Candidate]], int]:
         Counting.asked = 0
         lists = await candidates_for(
-            connection, sought, document_id=document.id, versions=VERSIONS, variant="text_m2v_moz"
+            connection, sought, document_id=document.id, version=VERSION, variant="text_moz"
         )
         return lists, Counting.asked
 
@@ -502,7 +484,7 @@ async def test_a_label_of_a_stop_word_is_found_where_nothing_else_is_said(
     lists = await candidates_for(
         connection,
         [seek(sync, document.id, text) for text in ("das Ich", "ich messe den Widerstand")],
-        document_id=document.id, versions={}, variant="text",
+        document_id=document.id, version=None, variant="text",
     )  # fmt: skip
 
     assert [[each.label for each in one] for one in lists] == [["Ich"], ["Widerstand"]]
@@ -517,10 +499,10 @@ async def test_a_text_in_parted_signs_is_read_as_one_in_whole_ones(
     parted = unicodedata.normalize("NFD", "Größe")
     sought = seek(sync, document.id, parted, (1.0, 0.0))
 
-    first, *_ = await found(connection, document, sought, "text_m2v")
+    first, *_ = await found(connection, document, sought, "text_moz")
 
     # the vector is of the text to the letter
-    assert (first.label, dict(first.ranks)) == ("Größe", {"text": 1, "m2v": 1})
+    assert (first.label, dict(first.ranks)) == ("Größe", {"text": 1, "moz": 1})
     hits = await search_concepts(connection, parted, document_id=None)
     assert hits[0].label == "Größe"
 

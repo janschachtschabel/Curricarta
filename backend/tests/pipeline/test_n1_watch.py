@@ -13,7 +13,7 @@ from pydantic_ai.models.function import AgentInfo
 from pydantic_ai.usage import RequestUsage
 
 from app.db.decompositions import count_due
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from app.pipeline import n1_reckoned
 from app.pipeline.interpretation import LINK_KIND
 from tests.db.concept_rows import add_concept
@@ -186,11 +186,11 @@ async def test_candidates_found_by_vectors_count_in_the_estimate_and_in_the_watc
     document = await a_plan_of(connection, "Stromstärke im Haushalt")
     concept = add_concept(sync, None, "Ampere")  # no word of the text
     subject = (await holder_of(connection, document, "Stromstärke im Haushalt")).id
-    version = EMBEDDERS["m2v"].version
+    version = MOZ.version
     embed(sync, subject, document.id, "Stromstärke im Haushalt", (1.0, 0.0), version=version)
     embed(sync, concept, None, "Ampere", (1.0, 0.0), version=version)
     model = Chooser(names_nothing)
-    context = n1_context(pool, tmp_path, model, database_url, embedding_models="m2v")
+    context = n1_context(pool, tmp_path, model, database_url, embedding_models="moz")
     found = (await estimated(context, document, database_url))["link"]
     needed = found["charged_expected"] + found["room"]
     await left(connection, document, needed - 1)

@@ -80,7 +80,7 @@ def test_a_worker_without_docling_knows_no_docling_conversion(monkeypatch: pytes
 def test_every_kind_a_worker_has_a_handler_for_is_a_kind_the_gauges_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # the API's image has neither Docling nor the embedders' libraries, yet the converter's image runs
+    # the API's image has neither Docling nor the embedder's libraries, yet the converter's image runs
     # their kinds: the queue's gauges name them all the same, not as "other"
     monkeypatch.setattr(handlers, "find_spec", installed())
     monkeypatch.setattr(embedding, "installed", lambda: False)

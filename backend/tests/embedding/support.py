@@ -1,5 +1,5 @@
 """Embedders the tests start in a child process: one that reckons a vector of a text's trigrams, without a
-model or a library, and some that go wrong. They take the place of m2v and moz through ``models`` alone, the
+model or a library, and some that go wrong. They take the place of moz through ``model`` alone, the
 argument of ``embed_in_child`` and ``embed_document``; no setting names one."""
 
 import hashlib
@@ -86,10 +86,10 @@ class Working(Trigrams):
             time.sleep(0.05)
 
 
-def standing_in(embedder: type[Trigrams] = Trigrams, encoder: int = 1) -> EmbedderModel:
+def standing_in(embedder: type[Trigrams] = Trigrams) -> EmbedderModel:
     """``embedder`` pinned as a model is."""
     source = f"{embedder.__module__}:{embedder.__name__}"
-    return EmbedderModel("0123456789abcdef", encoder, embedder.dimensions, source)
+    return EmbedderModel("moz", "0123456789abcdef", 1, embedder.dimensions, source)
 
 
 def beats(beat: Path) -> int:

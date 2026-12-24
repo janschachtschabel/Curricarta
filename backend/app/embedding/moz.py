@@ -3,29 +3,31 @@ text's vector is the mean of the BERT's last layer over its tokens, taken throug
 of its own, and normalized. The model marks a query by a word in front and a document by none, and wants the
 word on both sides where short titles are compared with each other, as texts and concepts are here.
 
-A change that gives other vectors raises ``encoder`` in ``EMBEDDERS`` (app/embedding/base.py).
+A change that gives other vectors raises ``encoder`` in ``MOZ`` (app/embedding/base.py).
 """
 
+import json
 from collections.abc import Sequence
 from itertools import batched
 from pathlib import Path
 from typing import Any, Final
 
-from app.embedding.base import EMBEDDERS
-from app.embedding.tokens import Tokens
+from app.embedding.base import MOZ
 
 PREFIX: Final = "query: "
 LONGEST: Final = 256  # the tokens of a text the model was made for, with <s>, the prefix and </s>
 STACK: Final = 32  # the texts that go through the model together
+WORD_MARK: Final = "▁"  # where a word begins, in a tokenizer of pieces
 
 
 class Moz:
-    name = "moz"
-    version = EMBEDDERS["moz"].version
-    dimensions = EMBEDDERS["moz"].dimensions
+    name = MOZ.name
+    version = MOZ.version
+    dimensions = MOZ.dimensions
 
     def __init__(self, directory: Path) -> None:
-        import torch  # in the converter's image alone, as transformers
+        import torch  # in the converter's image alone, as tokenizers and transformers
+        from tokenizers import Tokenizer
         from transformers import AutoModel
         from transformers.utils import logging as said
 
@@ -33,8 +35,14 @@ class Moz:
         said.disable_progress_bar()
         said.set_verbosity_error()
         self._torch: Any = torch
-        self._tokens = Tokens(directory / "tokenizer.json")
-        self._tokens.tokenizer.enable_truncation(LONGEST)
+        # by tokenizers alone: transformers would build a tokenizer of its own from the file. The cut and the
+        # filling the file brings are not ours
+        path = directory / "tokenizer.json"
+        self._tokenizer: Any = Tokenizer.from_file(str(path))
+        self._tokenizer.enable_truncation(LONGEST)
+        self._tokenizer.no_padding()
+        # the unknown token's number in a tokenizer of pieces (Unigram): the library does not hand it out
+        self._unknown: int = json.loads(path.read_text(encoding="utf-8"))["model"]["unk_id"]
         model, loaded = AutoModel.from_pretrained(
             str(directory),
             local_files_only=True,
@@ -68,15 +76,20 @@ class Moz:
     def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
         vectors: list[list[float] | None] = [None] * len(texts)
         # asked of the text alone: the prefix is known in any case
-        known = [place for place, tokens in enumerate(self._tokens.known(texts)) if tokens]
+        read = self._tokenizer.encode_batch_fast(list(texts), add_special_tokens=False)
+        known = [place for place, encoding in enumerate(read) if any(map(self._says, encoding.ids))]
         for stack in batched(known, STACK, strict=False):
             for place, vector in zip(stack, self._reckon([texts[place] for place in stack]), strict=True):
                 vectors[place] = vector
         return vectors
 
+    def _says(self, token: int) -> bool:
+        """Whether a text is known by this token: not by the unknown one, nor by a lone word mark."""
+        return token != self._unknown and bool(self._tokenizer.id_to_token(token).strip(WORD_MARK))
+
     def _reckon(self, texts: Sequence[str]) -> list[list[float]]:
         torch = self._torch
-        read = self._tokens.tokenizer.encode_batch_fast([PREFIX + text for text in texts])
+        read = self._tokenizer.encode_batch_fast([PREFIX + text for text in texts])
         longest = max(len(encoding.ids) for encoding in read)
         fill = [[0] * (longest - len(encoding.ids)) for encoding in read]
         # filled up to one length; the mask leaves out what fills, whichever token it is

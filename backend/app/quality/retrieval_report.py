@@ -36,11 +36,10 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import batched
-from typing import Final, get_args
+from typing import Any, Final, LiteralString, get_args
 from uuid import UUID
 
 import psycopg
-from psycopg.types.json import Jsonb
 
 from app.core.logging import configure_logging
 from app.core.settings import Settings
@@ -48,7 +47,7 @@ from app.db.candidates import Variant, candidates_for
 from app.db.documents import document_for_job
 from app.db.search_judgements import Judged, judgements, verbs_without_lemma
 from app.db.snapshot import snapshot
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 
 log = logging.getLogger("app.quality.retrieval_report")  # also when run as __main__
 
@@ -63,17 +62,16 @@ GROUPS: Final = (
     "proposal confirmed",
     "proposal confirmed, same label",
 )
-VERSIONS: Final = {name: known.version for name, known in EMBEDDERS.items()}
 
 _WITH_VECTOR = """
-SELECT e.model, count(*) FROM embedding e JOIN unnest(%(ids)s::uuid[], %(texts)s::text[]) AS a (id, text)
+SELECT count(*) FROM embedding e JOIN unnest(%(ids)s::uuid[], %(texts)s::text[]) AS a (id, text)
     ON e.subject_id = a.id AND e.text_hash = encode(sha256(convert_to(a.text, 'UTF8')), 'hex')
-WHERE %(versions)s::jsonb ->> e.model = e.model_version AND e.vector IS NOT NULL GROUP BY e.model
+WHERE e.model = %(model)s AND e.model_version = %(version)s AND e.vector IS NOT NULL
 """
 # A concept's counts although it was renamed since, as in the search
 _CONCEPTS_WITH_VECTOR = """
-SELECT model, count(*) FROM embedding WHERE subject_id = ANY(%(ids)s)
-    AND %(versions)s::jsonb ->> model = model_version AND vector IS NOT NULL GROUP BY model
+SELECT count(*) FROM embedding WHERE subject_id = ANY(%(ids)s)
+    AND model = %(model)s AND model_version = %(version)s AND vector IS NOT NULL
 """
 _REVISIONS = "SELECT count(iri) > count(DISTINCT iri) FROM document WHERE id = ANY(%s)"
 
@@ -99,8 +97,8 @@ class Report:
     holders: int  # of the texts
     concepts: int  # judged right, each once
     left_out: int
-    with_vector: Mapping[str, int]  # of the texts, by model
-    concepts_with_vector: Mapping[str, int]
+    with_vector: int  # of the texts
+    concepts_with_vector: int
     offered_before: int  # of the cases of a free search, those that had a rank
     rates: Mapping[tuple[Variant, str], Rate]  # by variant and group
     verbs: Mapping[str, int]  # the most frequent first
@@ -151,7 +149,7 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         for variant in VARIANTS:
             for some in batched(read.texts, BATCH, strict=False):
                 found = await candidates_for(
-                    connection, [each.sought for each in some], document_id=document_id, versions=VERSIONS,
+                    connection, [each.sought for each in some], document_id=document_id, version=MOZ.version,
                     variant=variant, limit=FIRST,
                 )  # fmt: skip
                 lists[variant] += [[candidate.concept_id for candidate in each] for each in found]
@@ -159,19 +157,19 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         verbs += unknown
         other_actions += others
     concepts = {concept for each in texts for concept in each.free | each.confirmed}
-    versions = {"versions": Jsonb(VERSIONS)}
-    texts_with = await connection.execute(_WITH_VECTOR, versions | {
+    pinned = {"model": MOZ.name, "version": MOZ.version}
+    texts_with = await _count(connection, _WITH_VECTOR, pinned | {
         "ids": [each.sought.subject_id for each in texts], "texts": [each.sought.text for each in texts],
     })  # fmt: skip
-    concepts_with = await connection.execute(_CONCEPTS_WITH_VECTOR, versions | {"ids": list(concepts)})
+    concepts_with = await _count(connection, _CONCEPTS_WITH_VECTOR, pinned | {"ids": list(concepts)})
     return Report(
         documents=len(documents),
         texts=len(texts),
         holders=sum(len(each.holders) for each in texts),
         concepts=len(concepts),
         left_out=left_out,
-        with_vector=dict.fromkeys(VERSIONS, 0) | dict(await texts_with.fetchall()),
-        concepts_with_vector=dict.fromkeys(VERSIONS, 0) | dict(await concepts_with.fetchall()),
+        with_vector=texts_with,
+        concepts_with_vector=concepts_with,
         offered_before=sum(len(each.offered & _of_group(each, GROUPS[0])) for each in texts),
         rates={
             (variant, group): _rate(texts, lists[variant], group) for variant in VARIANTS for group in GROUPS
@@ -179,6 +177,12 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         verbs=dict(sorted(verbs.items(), key=lambda verb: (-verb[1], verb[0]))),
         other_actions=other_actions,
     )
+
+
+async def _count(connection: psycopg.AsyncConnection, query: LiteralString, values: Mapping[str, Any]) -> int:
+    cursor = await connection.execute(query, values)
+    (counted,) = await cursor.fetchone() or (0,)
+    return int(counted)
 
 
 def _of_group(text: Judged, group: str) -> set[UUID]:
@@ -205,11 +209,8 @@ def printed(made: Report) -> str:
     told = [
         f"documents: {made.documents}, texts judged: {made.texts}, their holders: {made.holders},"
         f" links left out: {made.left_out}\n",
-        *(
-            f"with a vector of {model}: {count}/{made.texts} texts,"
-            f" {made.concepts_with_vector[model]}/{made.concepts} concepts\n"
-            for model, count in made.with_vector.items()
-        ),
+        f"with a vector: {made.with_vector}/{made.texts} texts,"
+        f" {made.concepts_with_vector}/{made.concepts} concepts\n",
         f"{GROUPS[0]}, proposed before: {made.offered_before}/{made.rates['text', GROUPS[0]].judged}\n",
         "\n",
         row("variant", "group", "judged", f"recall@{FIRST}", "texts", f"nDCG@{TOP}"),

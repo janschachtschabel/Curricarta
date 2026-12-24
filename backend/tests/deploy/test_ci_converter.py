@@ -116,9 +116,9 @@ def test_docling_s_tests_run_the_image_s_code_in_the_converter_s_environment() -
     ].items()
 
 
-def test_the_embedders_tests_run_in_the_image_without_the_net_and_may_not_be_skipped() -> None:
-    # on models the tests make: the CI fetches none of the embedding's
-    run = _command(re.escape("tests/embedding/test_m2v.py tests/embedding/test_moz.py"))
+def test_the_embedder_s_tests_run_in_the_image_without_the_net_and_may_not_be_skipped() -> None:
+    # on a model the tests make: the CI fetches none of the embedding's
+    run = _command(re.escape("tests/embedding/test_moz.py"))
 
     assert "curricarta-convert:local" in run and "/models" not in run
     for flag in ["--network none", "--read-only", "--tmpfs /tmp", "--cap-drop ALL", f"-e {REQUIRED}=1"]:
@@ -126,7 +126,7 @@ def test_the_embedders_tests_run_in_the_image_without_the_net_and_may_not_be_ski
     assert "app.embedding.fetch_models" not in _commands()
 
 
-def test_the_embedders_tests_fail_where_they_are_required_and_a_library_is_missing(
+def test_the_embedder_s_tests_fail_where_they_are_required_and_a_library_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv(REQUIRED, raising=False)
