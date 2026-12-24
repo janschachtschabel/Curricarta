@@ -15,21 +15,20 @@ import psycopg
 
 from app.core.ids import new_id
 from app.db.anchors import CV
+from app.db.concept_names import keep_former, take_name
 from app.db.concept_standing import (
     CONFIRMED,
     MANUAL,
     ConceptExists,
     Identity,
-    Standing,
     check_granularity,
     confirmed_as,
     identities,
-    keep_former,
     named,
     standing,
     standing_at,
 )
-from app.db.concepts import canonical, lock_concepts
+from app.db.concepts import lock_concepts
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.domain.concepts import concept_iri
 
@@ -49,11 +48,6 @@ WHERE id = %(id)s
 _MERGE = """
 UPDATE concept SET merged_into_id = %s, merge_id = %s, revision = revision + 1, updated_at = clock_timestamp()
 WHERE id = %s
-"""
-_OPEN_BESIDE = """
-SELECT id, content_concept_id FROM concept
-WHERE home_document_id = %s AND concept_class = 'competency' AND operator_iri = %s AND review_status_iri = %s
-    AND merged_into_id IS NULL AND id <> %s ORDER BY id
 """
 _REVIEWED = """
 UPDATE concept SET review_status_iri = %s, revision = revision + 1, updated_at = clock_timestamp()
@@ -129,9 +123,12 @@ async def confirm(
                 "human": HUMAN, "manual": MANUAL,
             },
         )  # fmt: skip
-        await keep_former(connection, first, key)
         for other in others:
             await connection.execute(_MERGE, (first.id, new_id(), other.id))
+        await take_name(connection, first, key, first.id)
+        if others and not first.qualifier:  # merged, they lead here by the label proposed
+            await take_name(connection, first, first.label_key, first.id)
+        await keep_former(connection, first, key)
         return first.id
 
 
@@ -146,28 +143,12 @@ async def reject(connection: psycopg.AsyncConnection, concepts: Mapping[UUID, in
 
 
 async def reopen(connection: psycopg.AsyncConnection, concepts: Mapping[UUID, int]) -> None:
-    """Take the proposals' rejection back, each by its revision: they are open again. NoConcept, StaleConcept,
-    ConceptDecided - one is not rejected -, or ConceptExists where one was confirmed as the same meanwhile, or
-    is open in the same document; and then none is."""
+    """Take the proposals' rejection back, each by its revision: they are open again. Also where the same was
+    confirmed meanwhile, or is open in the document as another competency by now: ``proposal_groups`` shows
+    them together, to be merged or confirmed as one. Of a label a document has one proposal at most, the
+    rejected among them (migration concept), so none can stand in the way. NoConcept, StaleConcept or
+    ConceptDecided - one is not rejected -, and then none is."""
     async with connection.transaction():
         await lock_concepts(connection)
-        rows = await standing_at(connection, concepts, "rejected")
+        await standing_at(connection, concepts, "rejected")
         await connection.execute(_REVIEWED, (PROPOSED, list(concepts), PROPOSED))
-        same = await identities(connection, rows)
-        confirmed = await confirmed_as(connection, set(same.values()))
-        for row in rows:
-            if existing := confirmed.get(same[row.id]) or await _open_beside(connection, row):
-                raise ConceptExists(existing)
-
-
-async def _open_beside(connection: psycopg.AsyncConnection, row: Standing) -> UUID | None:
-    """The document's other open competency of the same operator and content, by now; of a label there is one
-    at most (migration concept)."""
-    if row.content_concept_id is None:
-        return None
-    cursor = await connection.execute(
-        _OPEN_BESIDE, (row.home_document_id, row.operator_iri, PROPOSED, row.id)
-    )
-    beside: dict[UUID, UUID] = dict(await cursor.fetchall())
-    ends = await canonical(connection, {row.content_concept_id, *beside.values()})
-    return next((each for each, of in beside.items() if ends[of] == ends[row.content_concept_id]), None)

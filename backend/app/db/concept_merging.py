@@ -14,6 +14,9 @@ changed in between:
   competency confirmed meanwhile is of its own content again where that is confirmed; one of a proposal took
   what that was merged into for good, and ``undo_merge`` returns it.
 
+A merge copies no label to the target: the source's leads there while it is merged. What it takes and does not
+give back is the label as a former one of a third concept (app/db/concept_names.py).
+
 A merged concept is not changed until it is taken out again (app/db/concept_editing.py), so its
 ``updated_at`` says when it was merged: read off the clock under the concepts' lock, not at the
 transaction's start.
@@ -29,6 +32,7 @@ import psycopg
 from psycopg.rows import class_row
 
 from app.core.ids import new_id
+from app.db.concept_names import take_name
 from app.db.concept_standing import (
     ConceptExists,
     Standing,
@@ -140,6 +144,8 @@ async def merge(connection: psycopg.AsyncConnection, source: UUID, target: UUID,
             pairs += await _competencies(connection, source, target)
         sources, targets = zip(*pairs, strict=True)
         await connection.execute(_MERGE, (new_id(), list(sources), list(targets)))
+        if kept.home_document_id is None and not taken.qualifier:  # to which its label leads now
+            await take_name(connection, taken, taken.label_key, target)
 
 
 async def _competencies(
@@ -217,6 +223,8 @@ async def undo_merge(connection: psycopg.AsyncConnection, source: UUID, revision
         if resting := parted(since):
             raise MergeBuiltUpon(resting)
         await _alone(connection, [row for row in released if row.concept_class == "competency"])
+        for row in released:
+            await take_name(connection, row, row.label_key, row.id)
         return parted(replaced)
 
 
