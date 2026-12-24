@@ -10,6 +10,7 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -108,6 +109,28 @@ def test_a_source_is_told_nothing_but_the_product_s_name(tmp_path: Path) -> None
     assert request.headers["user-agent"] == "Curricarta"
     # the bytes pinned are the file's: packed for the way, they would be others
     assert request.headers["accept-encoding"] == "identity"
+
+
+def test_a_source_is_asked_past_the_environment_and_not_waited_for_without_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[httpx2.AsyncClient] = []
+
+    class Watched(httpx2.AsyncClient):
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
+            made.append(self)
+
+    monkeypatch.setattr(httpx2, "AsyncClient", Watched)
+    net = Net()
+
+    assert run(tmp_path, "gnd", net=net) == 0
+
+    assert [client.trust_env for client in made] == [False]  # no proxy, no password of a .netrc
+    (request,) = net.asked
+    waits = request.extensions["timeout"]
+    assert set(waits) == {"connect", "read", "write", "pool"}
+    assert set(waits.values()) == {fetch.READ_TIMEOUT_S}
 
 
 def test_a_packed_file_is_kept_packed_whatever_the_server_calls_it(tmp_path: Path) -> None:
@@ -266,10 +289,45 @@ def test_what_a_killed_run_left_is_written_over(tmp_path: Path) -> None:
     assert (tmp_path / "gnd" / "subjects.bin").read_bytes() == CONTENT
 
 
-@pytest.mark.parametrize("arguments", [[], ["folder", "lexicon"]])
-def test_a_call_amiss_fetches_nothing_and_says_how(
-    arguments: list[str], caplog: pytest.LogCaptureFixture
+def test_what_a_killed_run_left_goes_beside_a_file_copied_by_hand(tmp_path: Path) -> None:
+    (tmp_path / "gnd").mkdir()
+    (tmp_path / "gnd" / "subjects.bin").write_bytes(CONTENT)
+    (tmp_path / "gnd" / "subjects.bin.part").write_bytes(CONTENT[:5])
+    net = Net()
+
+    assert run(tmp_path, "gnd", net=net) == 0
+    assert net.asked == []
+    assert left_in(tmp_path) == ["gnd/subjects.bin"]
+
+
+def test_a_file_that_cannot_be_read_is_told_and_the_next_source_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    for name in ("page.bin", "props.bin"):
+        (tmp_path / "wikidata").mkdir(exist_ok=True)
+        (tmp_path / "wikidata" / name).write_bytes(CONTENT)
+    opened = Path.open
+
+    def refusing(path: Path, *args: Any, **options: Any) -> Any:  # as for a file another account copied
+        if path.name == "page.bin":
+            raise PermissionError(13, "denied", str(path))
+        return opened(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", refusing)
+    net = Net()
+
+    assert run(tmp_path, "wikidata", "gnd", net=net) == 1
+
+    assert net.addresses == [f"{HOST}/gnd/subjects.bin"]  # the file is there: not the command's to replace
+    assert (tmp_path / "gnd" / "subjects.bin").read_bytes() == CONTENT
+    assert str(tmp_path / "wikidata" / "page.bin") in caplog.text and "PermissionError" in caplog.text
+
+
+@pytest.mark.parametrize("arguments", [[], ["folder", "lexicon"], ["wikidata"], ["gnd", "wikidata"]])
+def test_a_call_amiss_fetches_nothing_and_says_how(
+    arguments: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)  # where a folder taken from the call would be made
     net = Net()
 
     assert fetch.main(arguments, dumps=PINNED, transport=httpx2.MockTransport(net)) == 2

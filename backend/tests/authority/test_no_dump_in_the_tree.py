@@ -20,19 +20,27 @@ def _rules(name: str) -> list[str]:
 
 
 def _dumps_among(paths: list[str], dumps: Mapping[Source, Dump]) -> list[str]:
-    """The paths that end as a packed dump does, or have the name of a pinned file, in whatever case."""
+    """The paths that end as a packed dump does, have the name of a pinned file or lie in the dumps' folder,
+    in whatever case."""
     pinned = {PurePosixPath(file.path).name.lower() for dump in dumps.values() for file in dump.files}
     return [
-        path for path in paths if path.lower().endswith(PACKED) or PurePosixPath(path).name.lower() in pinned
+        path
+        for path in paths
+        if path.lower().endswith(PACKED)
+        or path.lower().startswith(f"{FOLDER}/")
+        or PurePosixPath(path).name.lower() in pinned
     ]
 
 
-def test_a_dump_is_known_by_its_ending_or_its_pinned_name() -> None:
+def test_a_dump_is_known_by_its_ending_its_pinned_name_or_its_folder() -> None:
     skills = DumpFile("esco/skills.csv", 1, "0" * 64, None)
     dumps: dict[Source, Dump] = {"esco": Dump("esco", "1", date(2026, 1, 2), (skills,))}
     paths = ["a/page.sql.gz", "b/GND.TTL.GZ", "docs/Skills.csv", "docs/other.csv", "ontology/kern.ttl"]
+    unpacked = ["data/authority/dewiki-page.sql", "Data/authority/esco/other.csv"]
 
-    assert _dumps_among(paths, dumps) == ["a/page.sql.gz", "b/GND.TTL.GZ", "docs/Skills.csv"]
+    assert _dumps_among([*paths, *unpacked, "data/other.csv"], dumps) == [
+        "a/page.sql.gz", "b/GND.TTL.GZ", "docs/Skills.csv", *unpacked
+    ]  # fmt: skip
 
 
 def test_no_dump_lies_in_the_tree() -> None:

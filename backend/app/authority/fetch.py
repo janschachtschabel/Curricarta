@@ -11,6 +11,7 @@ named on stderr) or a source has none pinned, 2 for a call amiss.
 """
 
 import asyncio
+import contextlib
 import logging
 import sys
 from collections.abc import Mapping, Sequence
@@ -48,7 +49,8 @@ def main(
     transport: httpx2.AsyncBaseTransport | None = None,
 ) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
-    if not args or set(args[1:]) - set(SOURCES):
+    # a source first: the folder was forgotten, and every source would go into one of that name
+    if not args or args[0] in SOURCES or set(args[1:]) - set(SOURCES):
         log.error("usage: python -m app.authority.fetch <folder> %s", " ".join(f"[{s}]" for s in SOURCES))
         return 2
     folder = Path(args[0])
@@ -68,11 +70,23 @@ def _complete(
     if dump is None:
         log.error("%s: no dump is pinned in this version", source)
         return False
-    amiss = [file for file in dump.files if not _as_pinned(folder, file.path, file)]
-    left = [file for file in amiss if not _fetched(folder, file, transport)]
-    if not left:
+    done = [_in_place(folder, file, transport) for file in dump.files]  # each tried, whatever one met
+    if all(done):
         log.info("%s: %d files in %s, each as pinned", source, len(dump.files), folder)
-    return not left
+    return all(done)
+
+
+def _in_place(folder: Path, file: DumpFile, transport: httpx2.AsyncBaseTransport | None) -> bool:
+    try:
+        as_pinned = _as_pinned(folder, file.path, file)
+    except OSError as error:  # there, but another account's or held: the operator's to mend, not to replace
+        log.error("%s cannot be read: %s", folder / file.path, type(error).__name__)
+        return False
+    if not as_pinned:
+        return _fetched(folder, file, transport)
+    with contextlib.suppress(OSError):  # a killed run's: no fetch would write over it any more
+        (folder / f"{file.path}.part").unlink(missing_ok=True)
+    return True
 
 
 def _fetched(folder: Path, file: DumpFile, transport: httpx2.AsyncBaseTransport | None) -> bool:
