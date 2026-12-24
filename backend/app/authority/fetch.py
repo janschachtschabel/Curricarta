@@ -24,7 +24,7 @@ from typing import Final, get_args
 
 import httpx2
 
-from app.authority.files import DUMPS, Dump, DumpFile
+from app.authority.files import DUMPS, NEXT_STEP, Dump, DumpFile
 from app.authority.pins import PinsRefused, with_pins
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
@@ -41,11 +41,9 @@ MAX_REDIRECTS = 3
 # The name alone: whose installation asks is none of a source's business. And the file as it lies there:
 # packed for the way, its bytes would not be those pinned
 HEADERS: Final = {"User-Agent": "Curricarta", "Accept-Encoding": "identity"}
-# The source keeps no edition for ever
-_GONE: Final = (
-    ": the source no longer has this edition; copy the pinned file there if you kept it, or name a newer "
-    "edition in a list of your own (--pins; README, Normdaten)"
-)
+_GONE: Final = f": the source no longer has this edition; {NEXT_STEP}"
+# An address may name no edition (the KldB's): it has the new file one day, and no 404
+_OTHER: Final = f": the source may have a newer edition there; {NEXT_STEP}"
 
 
 class Refused(Exception):
@@ -141,7 +139,7 @@ async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.Async
         ):
             await _download(client, httpx2.URL(url), folder / part, file.size)
         if not _as_pinned(folder, part, file):  # read back: what counts is what the disk holds
-            raise Refused("its size or SHA-256 is not the one pinned")
+            raise Refused(f"its size or SHA-256 is not the one pinned{_OTHER}")
         (folder / part).replace(folder / file.path)
     finally:
         (folder / part).unlink(missing_ok=True)
@@ -167,7 +165,7 @@ async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path,
                 async for chunk in response.aiter_raw():
                     written += len(chunk)
                     if written > size:
-                        raise Refused("the answer is longer than the file pinned")
+                        raise Refused(f"the answer is longer than the file pinned{_OTHER}")
                     opened.write(chunk)
             return
     raise Refused("too many redirects")

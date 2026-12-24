@@ -272,6 +272,40 @@ def test_an_unchanged_source_is_loaded_again_where_it_is_asked_for(
     assert (releases(db), names(db)) == (2, ["Erfundenort", "Titel", "Wort"])
 
 
+def test_a_newer_release_stays_unless_the_older_is_asked_for(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    # a release of the operator's own list, then a run that forgot the list
+    built_in = subjects(tmp_path, "Alt")
+    (tmp_path / "new").mkdir()
+    newer = subjects(tmp_path / "new", "Neu")["gnd"]
+    moved = tuple(replace(file, path=f"new/{file.path}") for file in newer.files)
+    listed = replace(newer, version="own-2", released_on=date(2029, 1, 2), files=moved)
+    assert command({"gnd": listed}).code == 0
+
+    ended = command(built_in)
+
+    assert ended.code == 0, ended.err
+    assert ended.counts == {"gnd": {"outcome": "kept", "entries": 2, "dropped": 0}}
+    (warning,) = [line for line in ended.err.splitlines() if " is kept, " in line]
+    assert "WARNING" in warning
+    assert all(
+        said in warning for said in ("own-2", f"older {built_in['gnd'].version} ", "--pins", "--again")
+    )
+    assert names(db) == ["Erfundenort", "Neu"]
+    # no failure, and the table has no word of its own for it
+    assert outcomes(db) == {"gnd": "unchanged"}
+
+    for file in built_in["gnd"].files:  # nothing is read of the older one: its files may be gone
+        (tmp_path / file.path).rename(tmp_path / f"{file.path}.away")
+    assert command(built_in).counts["gnd"]["outcome"] == "kept"
+    for file in built_in["gnd"].files:
+        (tmp_path / f"{file.path}.away").rename(tmp_path / file.path)
+
+    assert command(built_in, "gnd", "--again").counts["gnd"]["outcome"] == "loaded"
+    assert names(db) == ["Alt", "Erfundenort"]
+
+
 def test_a_much_smaller_release_is_refused(
     command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
 ) -> None:
@@ -433,6 +467,7 @@ def test_an_outcome_that_cannot_be_written_hides_no_failure(
     assert ended.code == 1
     first, second = [line for line in ended.err.splitlines() if "ERROR" in line]
     assert "wikidata: not as pinned" in first
+    assert "copy the pinned file there if you kept it" in first and "--pins" in first
     assert "never_failed" in second
     assert outcomes(db) == {"gnd": "loaded"}
 

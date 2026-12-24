@@ -1558,8 +1558,9 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
 
 Festgelegt sind Wikidata (Abzug der deutschen Wikipedia vom 01.12.2026), GND (13.10.2026) und KldB (Fassung 2020,
 Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Die Adressen gelten nicht für immer:
-Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf:
-Darum die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
+Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf,
+mit 404 oder, wo die Adresse keine Fassung nennt (BA), weil die Datei dort eine andere ist als die festgelegte. Darum
+die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
 mehr hat, nennt in beiden Befehlen nur die übrigen Quellen oder legt eine neuere Fassung selbst fest (`--pins`, unten).
 
 Platz: neben den Dateien braucht PostgreSQL für diese drei Quellen 1,7 GB, ab dem ersten Tausch dauerhaft 3,4 GB, dazu
@@ -1622,7 +1623,10 @@ ersetzt die aus `files.py` ganz, die übrigen bleiben. Das Beispiel ist erfunden
   Fassung lässt die alten Dateien stehen.
 - Die Liste bestimmt, was das Laden für echt hält. Sie liegt darum außerhalb des Volumes, in das der Abruf schreibt, und
   wird nur lesend eingehängt. Beide Befehle bekommen dieselbe, auch bei jedem späteren Lauf, bis `files.py` eine
-  neuere Fassung nennt (unter Git Bash vorher `export MSYS_NO_PATHCONV=1`; in Helm: `deploy/helm-values.example.yaml`):
+  neuere Fassung nennt. Fehlt sie dem Laden, bleibt der neuere Stand in der Datenbank: Warnung, Ausgang `kept`,
+  Exit-Code 0; zurück zum älteren führt nur `--again` mit dem Namen der Quelle. Der Abruf kennt die Datenbank nicht:
+  Er holt ohne die Liste die älteren Dateien, oder er endet mit 1, wenn es sie nicht mehr gibt. Unter Git Bash vorher
+  `export MSYS_NO_PATHCONV=1`; in Helm: `deploy/helm-values.example.yaml`:
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Datei, absolut>:/pins.json:ro" authority-fetch python -m app.authority.fetch /authority wikidata gnd kldb --pins /pins.json
@@ -1640,7 +1644,8 @@ das Log, wie viele Blätter jeder Datei gelesen wurden: Weniger als gedacht hei�
   sie und startet das Laden bis zur nächsten Fassung nicht mehr.
 - **Dieselben Dateien neu laden**, etwa nach einem Update mit verbessertem Leser: `--again` mit dem Namen der Quelle
   (`… python -m app.authority.load /authority --again gnd`); ohne einen Namen ist der Aufruf falsch. Eine geänderte
-  Fassung oder ein geändertes Datum in `files.py` lädt von selbst neu.
+  Fassung oder ein geändertes Datum in `files.py` lädt von selbst neu, ein früheres
+  Datum als das des geladenen Standes nicht.
 - **Verschwindet der Rechner** eines Ladens, bleibt die Sperre rund 60 s, bis der Server es bemerkt; so lange endet
   jedes weitere mit 3. Bricht nur die Verbindung zur Datenbank ab, steht `failed` im Exit-Code und im Log, nicht
   in der Datenbank, und kein Alarm meldet es.

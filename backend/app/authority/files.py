@@ -48,6 +48,12 @@ _BA: Final = (
     "Klassifikation-der-Berufe/KldB2010-Fassung2020"
 )
 
+# Said wherever a pinned file is not to be had: its source keeps no edition for ever
+NEXT_STEP: Final = (
+    "copy the pinned file there if you kept it, or name a newer edition in a list of your own"
+    " (--pins; README, Normdaten)"
+)
+
 # The sizes and SHA-256 values are those of the files as they were fetched on 24 December 2026. Wikimedia's
 # MD5 and SHA-1 and the DNB's SHA-256 were the same; the Bundesagentur publishes none. An address ends with
 # its edition: Wikimedia keeps a run for some eight months, the DNB and the Bundesagentur the latest one.

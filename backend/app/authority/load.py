@@ -12,35 +12,40 @@ no row deleted meanwhile, in any table of the database: a large load belongs in 
 A source that fails leaves the release before it active and the other sources to load. For each, in this
 order:
 
-1. its files are checked by size and SHA-256. The release that is active was made of the same ones
-   and has the list's version and day: ``unchanged``, on with 3. ``--again`` loads it all the same, for the
+1. where the active release is of a later day (``released_on``) than the list's, it stays: ``kept``, with a
+   warning, and on with 4; no file is looked at. So a run that forgot ``--pins`` does not put the older
+   release back; ``--again`` does, for the sources named;
+2. its files are checked by size and SHA-256. The release that is active was made of the same ones
+   and has the list's version and day: ``unchanged``, on with 4. ``--again`` loads it all the same, for the
    sources named: after a reader was mended;
-2. they are read and the release is written, in ONE transaction. It is rolled back where a reader or a table
+3. they are read and the release is written, in ONE transaction. It is rolled back where a reader or a table
    refuses, where a file was written meanwhile, and where the release has fewer than 80 % of the entries of
    the active one (``fewer_entries``), unless ``--accept-fewer`` says that this is meant. The commit makes
    it active, with its outcome ``loaded``;
-3. ANALYZE, at once: until then searches are planned by the statistics of the release before;
-4. the releases no longer active go, in short transactions;
-5. ``unchanged`` or ``failed`` is noted in ``authority_source``, in a transaction of its own.
+4. ANALYZE, at once: until then searches are planned by the statistics of the release before;
+5. the releases no longer active go, in short transactions;
+6. ``unchanged`` or ``failed`` is noted in ``authority_source``, in a transaction of its own; ``kept`` as
+   ``unchanged``, for the table has no other word for a run that was none and no failure.
 
 A source that has no dump pinned is said on stderr and never noted: no run of this version could end the
 alert on it. It is a failure where it was named, and left out where none was.
 
 A run killed before the commit leaves the release before, and nothing of the new one. Killed after it, it
-leaves the new one active and whole, with old statistics (before 3), or with releases nobody reads (before
-or within 4); before 5 it leaves the outcome of the attempt before. The next run finds the files
-``unchanged`` and does 3 to 5.
+leaves the new one active and whole, with old statistics (before 4), or with releases nobody reads (before
+or within 5); before 6 it leaves the outcome of the attempt before. The next run finds the files
+``unchanged`` and does 4 to 6.
 
 ``--pins`` names the operator's own list, whose sources take the place of the pinned ones
 (app/authority/pins.py): it is read before the settings and the database, and one that is amiss is a call
-amiss. A source loaded by it needs it again at the next load, or its files are not as pinned.
+amiss. A source loaded by it needs it at every later load. Without it the pinned edition is meant: it is not
+loaded where it is of an earlier day (``kept``), and takes the place of the operator's where it is not.
 
 Prints one line of JSON with counts alone: for each source its ``outcome`` (``loaded``, ``unchanged``,
-``failed``), the ``entries`` of the release this run loaded or found (0 where it failed before), and
+``kept``, ``failed``), the ``entries`` of the release this run loaded or found (0 where it failed before), and
 ``dropped``, the rows of releases before. Neither it nor the log says what an entry is called: of an error of
 the database, whose text quotes the row, the log has the class and the constraint. Exit code 0 when every
-source is loaded or unchanged, 1 when one failed or nothing could be tried (then without JSON), 2 for a call
-amiss, 3 where another load holds the lock.
+source is loaded, unchanged or kept, 1 when one failed or nothing could be tried (then without JSON), 2 for
+a call amiss, 3 where another load holds the lock.
 """
 
 import argparse
@@ -58,7 +63,7 @@ from typing import Final, Literal, get_args
 import psycopg
 
 from app.authority.esco import read_esco
-from app.authority.files import DUMPS, Dump, DumpUnreadable
+from app.authority.files import DUMPS, NEXT_STEP, Dump, DumpUnreadable
 from app.authority.gnd import read_gnd
 from app.authority.kldb import read_kldb
 from app.authority.pins import PinsRefused, with_pins
@@ -66,7 +71,7 @@ from app.authority.wikidata import read_wikidata
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
 from app.core.settings import Settings
-from app.db.authority import Entry, Relation, Source, active_release, drop_inactive, replace_release
+from app.db.authority import Entry, Relation, Release, Source, active_release, drop_inactive, replace_release
 from app.db.pool import CONNECTION_OPTIONS, SERVER_KEEPALIVES
 
 log = logging.getLogger("app.authority.load")  # also when run as __main__
@@ -115,7 +120,7 @@ class Refused(Exception):
 
 @dataclass
 class Loaded:
-    outcome: Literal["loaded", "unchanged", "failed"] = "failed"
+    outcome: Literal["loaded", "unchanged", "kept", "failed"] = "failed"
     entries: int = 0  # of the release this run loaded or found active
     dropped: int = 0  # rows of releases no longer active
 
@@ -166,9 +171,30 @@ async def _load(
 ) -> None:  # fmt: skip
     """``done`` is filled step by step: what a later one meets does not undo the commit."""
     before = await active_release(connection, source)
+    if before and not again and dump.released_on < before.released_on:
+        log.warning(
+            "%s: version %s of %s is kept, the older %s of %s was not loaded; name the newer one's list "
+            "(--pins), or ask for the older one (--again %s)",
+            source, before.version, before.released_on, dump.version, dump.released_on, source,
+        )  # fmt: skip
+        done.outcome, done.entries = "kept", before.entries
+    else:
+        await _replace(connection, folder, source, dump, before, accept_fewer, again, done)
+    log.info("%s: %s, %d entries", source, done.outcome, done.entries)
+    await _analyze(connection)
+    done.dropped = await drop_inactive(connection, source)
+    if done.outcome != "loaded":  # that one is noted by its commit
+        await _note(connection, source, "unchanged")
+
+
+async def _replace(
+    connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump, before: Release | None,
+    accept_fewer: bool, again: bool, done: Loaded,
+) -> None:  # fmt: skip
+    """The files checked, and loaded where ``before`` was not made of the same ones."""
     written = _written(folder, dump)
     if amiss := differing(folder, [ModelFile(file.path, file.size, file.sha256) for file in dump.files]):
-        raise Refused(f"not as pinned: {', '.join(amiss)}")
+        raise Refused(f"not as pinned: {', '.join(amiss)}; fetch them, or {NEXT_STEP}")
     # in one order, whatever that of the list: the same files are the same release
     files_hash = hashlib.sha256("".join(sorted(file.sha256 for file in dump.files)).encode()).hexdigest()
     pinned = (files_hash, dump.version, dump.released_on)
@@ -188,11 +214,6 @@ async def _load(
                     " of the active release; --accept-fewer loads them"
                 )
         done.outcome, done.entries = "loaded", made.entries
-    log.info("%s: %s, %d entries", source, done.outcome, done.entries)
-    await _analyze(connection)
-    done.dropped = await drop_inactive(connection, source)
-    if done.outcome == "unchanged":
-        await _note(connection, source, "unchanged")
 
 
 def _written(folder: Path, dump: Dump) -> list[tuple[int, ...]]:
@@ -253,7 +274,9 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
         help=f"load a release with fewer than {ENOUGH_PERCENT} %% of the entries of the active one",
     )  # fmt: skip
     parser.add_argument(
-        "--again", action="store_true", help="load the sources named though their files are unchanged"
+        "--again",
+        action="store_true",
+        help="load the sources named though their files are unchanged, or older than the active release",
     )
     parser.add_argument("--pins", help="a list of files whose sources take the place of the pinned ones")
     args = parser.parse_intermixed_args(sys.argv[1:] if argv is None else list(argv))

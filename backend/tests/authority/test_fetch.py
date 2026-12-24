@@ -349,6 +349,20 @@ def test_an_address_that_is_gone_leads_to_the_next_step(
     assert HOST not in line
 
 
+@pytest.mark.parametrize("answer", [CONTENT[::-1], CONTENT[:-1], CONTENT + b"more"])
+def test_another_file_at_the_address_leads_to_the_next_step(
+    answer: bytes, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # an address without an edition's name has the new file one day, and no 404
+    assert run(tmp_path, "gnd", net=Net(sending(answer))) == 1
+
+    (line,) = [record.getMessage() for record in caplog.records if record.levelno == logging.ERROR]
+    assert "the source may have a newer edition there" in line
+    assert "copy the pinned file there if you kept it" in line
+    assert "--pins" in line and "README" in line
+    assert HOST not in line
+
+
 def test_a_source_without_a_pinned_dump_is_not_told_as_done(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

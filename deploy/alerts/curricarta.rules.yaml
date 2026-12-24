@@ -183,4 +183,4 @@ groups:
             The release before stays in use, if there was one. The log of app.authority.load names the
             cause: a file that is absent or not as pinned (also where the files were deleted after a good
             load and it ran again), one it cannot read, or far fewer entries than before. The alert ends
-            with the next load that is loaded or unchanged.
+            with the next load that is loaded, unchanged or kept.
