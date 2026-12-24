@@ -117,30 +117,61 @@ def test_a_number_that_may_have_lost_its_zeros_is_counted_apart(
     assert caplog.messages[1].endswith("; 2 numbers of fewer digits than a code, their zeros perhaps lost")
 
 
-def test_a_table_in_parts_is_read_from_every_sheet(tmp_path: Path) -> None:
+def test_a_table_in_parts_is_read_from_every_sheet(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     folder = _folder(tmp_path)
     parts: list[Rows] = [
         [*NAMES_HEAD, ["Glimmerfalter/in", "99998"]],
         [["Hinweise"]],
-        [["KldB 2010", None, "Berufsbenennungen"], ["99998", None, "Glimmerknicker/in"]],
+        [["BERUFSBENENNUNGEN", "KldB 2010\n(5-Steller)", " "], ["Glimmerknicker/in", "99998"]],
+        [NAMES_HEAD[1], ["Glimmerwächter/in", 9998]],
     ]
     workbook(folder / "kldb" / NAMES.file, *parts)
 
-    [entry] = read_kldb(folder, DUMP)[0]
+    with caplog.at_level(logging.INFO, logger="app.authority.kldb"):
+        [entry] = read_kldb(folder, DUMP)[0]
 
     assert entry.alternatives == ("Glimmerfalter/in", "Glimmerknicker/in")
+    assert "; 1 numbers of fewer digits" in caplog.text  # of the last part, which has no whole code
+
+
+def test_a_key_the_other_way_round_is_no_part_of_it(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    workbook(
+        folder / "kldb" / KEY.file,
+        [["KldB 2010", "ISCO-08", "Schwerpunkt"], ["99998", "9991", 2], ["99998", "9992", 1]],
+        [["ISCO-08", "KldB 2010", "Schwerpunkt"], ["9991", "99998", 1]],
+    )
+
+    with pytest.raises(
+        DumpUnreadable, match=rf"^{KEY.file}, sheet 2: its head is not that of the table's first sheet"
+    ):
+        list(read_kldb(folder, DUMP)[1])
+
+
+def test_another_table_with_the_words_is_no_part_of_the_names(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    workbook(
+        folder / "kldb" / NAMES.file,
+        [*NAMES_HEAD, ["Glimmerfalter/in", "99998"]],
+        [["Hinweise"]],
+        [["Gelöschte: Schlüssel", "Benennung"], ["99998", "Geheimwort"]],
+    )
+
+    with pytest.raises(DumpUnreadable, match=rf"^{NAMES.file}, sheet 3: its head is not that") as refused:
+        list(read_kldb(folder, DUMP)[0])
+    assert "Geheimwort" not in str(refused.value)
 
 
 def test_the_last_head_before_a_code_counts(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
     workbook(
         folder / "kldb" / SYSTEMATIC.file,
-        [["Klassifikation (KldB 2010)", None, "Bezeichnungen"], [],
+        [["Klassifikation (KldB 2010)", None, "Bezeichnungen"], [2010],
          ["KldB 2010", "Bezeichnung", "Erläuterung"], ["9", "Glimmer", "Alles"],
-         ["Schlüssel", "x", "Bezeichnung"], ["99998", "Glimmerberufe", "Alle"]],
+         ["99998", "Glimmerberufe", "Alle"], ["Schlüssel", "x", "Bezeichnung"], ["99997", "Sonst", "Rest"]],
     )  # fmt: skip
 
-    assert [entry.label for entry in read_kldb(folder, DUMP)[0]] == ["Glimmerberufe"]
+    assert [entry.label for entry in read_kldb(folder, DUMP)[0]] == ["Glimmerberufe", "Sonst"]
 
 
 def test_a_main_group_stays_so_when_it_comes_again(tmp_path: Path) -> None:

@@ -3,8 +3,8 @@ as entries and relations for app/db/authority.py: the codes of five digits from 
 names of occupations from the directory of these, as alternatives of their code, and the ISCO groups a code
 leads to.
 
-A table is found by the words of its head, not by a row's number, in every sheet that has such a row: several
-are one table in parts. All else around it is passed by. What no release takes is left out and counted, in a
+A table is found by the words of its head, not by a row's number, in every sheet that has the same: these are
+one table in parts. All else around it is passed by. What no release takes is left out and counted, in a
 line of the log at the end of each of the two readings; neither that nor a DumpUnreadable says what a cell
 holds.
 """
@@ -42,7 +42,6 @@ KEY: Final = Table("key-isco08.xlsx", (("kldb",), ("isco",), ("schwerpunkt",)))
 
 _KLDB = re.compile(r"[0-9]{5}")
 _ISCO = re.compile(r"[0-9]{4}")
-_DIGITS = re.compile(r"[0-9]+")
 
 
 def read_kldb(folder: Path, dump: Dump) -> tuple[Iterator[Entry], Iterator[Relation]]:
@@ -139,32 +138,44 @@ def _no_code(table: Table) -> DumpUnreadable:
 
 def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
     """The cells of the table's columns in each row under its head, of every sheet that has one; a row empty
-    in all of them is passed by. The head is the last row that can be it before the first code of any level:
-    a title may have its words too."""
-    headed = False
+    in all of them is passed by. The head is the last row that can be it before the first code of five digits:
+    a title may have its words too. A sheet with another head is another table, and ends the reading."""
+    first: tuple[str, ...] | None = None  # the head of the first sheet that has one
     for sheet in range(sheet_count(path)):
-        places: list[int] | None = None
-        before: list[tuple[str, ...]] | None = []  # under the head, until the first code; None after it
+        head: tuple[str, ...] = ()
+        places: list[int] = []
+        before: list[tuple[str, ...]] = []  # under the head, until the first code
+        coded = False
         for row in rows(path, sheet=sheet):
-            if before is not None and (found := _places(row, table)) is not None:
-                places, before, headed = found, [], True
-                continue
-            if places is None:
+            if not coded and (found := _places(row, table)) is not None:
+                head, places, before = tuple(cell.casefold() for cell in row), found, []
                 continue
             cells = tuple(row[place] if place < len(row) else "" for place in places)
             if not any(cells):
                 continue
-            if before is None:
-                yield cells
+            if not coded and _KLDB.fullmatch(cells[0]) is None:
+                before.append(cells)
                 continue
-            before.append(cells)
-            if _DIGITS.fullmatch(cells[0]):
+            if not coded:
+                first, coded = _same_head(path, sheet, first, head), True
                 yield from before
-                before = None
-        yield from before or ()
-    if not headed:
+            yield cells
+        if head and not coded:
+            first = _same_head(path, sheet, first, head)
+            yield from before
+    if first is None:
         wanted = ", ".join(" or ".join(words) for words in table.columns)
         raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
+
+
+def _same_head(
+    path: Path, sheet: int, first: tuple[str, ...] | None, head: tuple[str, ...]
+) -> tuple[str, ...]:
+    if first is not None and head != first:
+        raise DumpUnreadable(
+            f"{path.name}, sheet {sheet + 1}: its head is not that of the table's first sheet"
+        )
+    return head
 
 
 def _places(row: tuple[str, ...], table: Table) -> list[int] | None:

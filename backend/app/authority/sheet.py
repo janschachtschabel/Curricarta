@@ -34,8 +34,8 @@ _TEXTS: Final = "xl/sharedStrings.xml"
 _STYLES: Final = "xl/styles.xml"
 _REFERENCE = re.compile(r"([A-Z]{1,3})[0-9]{1,7}")
 # In a number format: a text of its own, a sign escaped, one left as wide as another, one that fills the cell,
-# a condition or a language, and the signs that stand for themselves
-_BESIDE = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]|[ ()+-]')
+# a colour or a language, and the signs that stand for themselves
+_BESIDE = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]<>=]*\]|[ ()+-]')
 _ZEROS = re.compile(r"0{2,20}")  # what is left of one that shows a code's leading zeros
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _NUMBER = re.compile(r"[0-9]+")
@@ -120,9 +120,11 @@ def _widths(archive: zipfile.ZipFile) -> list[int]:
     formats: dict[str | None, int] = {}
     for style in _elements(archive, _STYLES, "numFmt", "cellXfs"):
         if style.tag == f"{_MAIN}numFmt":
-            # its first section, which is that of numbers above zero
-            digits = _BESIDE.sub("", style.get("formatCode", "")).split(";")[0]
-            formats[style.get("numFmtId")] = len(digits) if _ZEROS.fullmatch(digits) else 0
+            # the first section is that of numbers above zero, unless a condition, left in brackets, says else
+            shown = _BESIDE.sub("", style.get("formatCode", ""))
+            digits = shown.split(";")[0]
+            says = "[" not in shown and _ZEROS.fullmatch(digits)
+            formats[style.get("numFmtId")] = len(digits) if says else 0
         else:
             return [formats.get(each.get("numFmtId"), 0) for each in style.iterfind(f"{_MAIN}xf")]
     return []
