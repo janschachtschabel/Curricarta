@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from app.conversion.models import MODELS_DIR
 from app.core.child import ChildLog, log_peak, run_in_child, said_out_of_memory, stand_alone, write
 from app.embedding.base import EMBEDDERS, Embedder, EmbedderModel
+from app.embedding.models import model_folder
 
 if TYPE_CHECKING:
     from app.core.settings import Settings  # the child reads none
@@ -55,7 +56,7 @@ async def embed_in_child(
         async with asyncio.timeout(DEADLINE_S):
             return await run_in_child(
                 _run,
-                (model.source, str(MODELS_DIR / "embedding" / name), str(handed), told),
+                (model.source, str(model_folder(name, MODELS_DIR)), str(handed), told),
                 prefix="embed-",
                 read=partial(_outcome, told, len(texts), model.dimensions),
             )

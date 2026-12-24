@@ -4,7 +4,8 @@ stages register in ``make_handlers`` (M1).
 Docling's conversions are a kind of their own (app/conversion/job.py), known only where Docling is
 installed - the converter's image -, so a worker of the API's image never claims one; one that takes
 them does not start without Docling's models (``check_models``): every conversion would fail. The
-embedding (app/embedding/job.py) likewise is a kind only where its models' libraries are installed.
+embedding (app/embedding/job.py) likewise is a kind only where its models' libraries are installed, and a
+worker that takes it does not start without the files of the models EMBEDDING_MODELS names.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -12,7 +13,9 @@ from functools import partial
 from importlib.util import find_spec
 from pathlib import Path
 
-from app.conversion.models import MODEL_FILES, MODELS_DIR, ModelFile, missing
+from app.conversion.models import MODEL_FILES, MODELS_DIR, ModelFile, differing, missing
+from app.embedding.base import EmbedderName
+from app.embedding.models import EMBEDDING_FILES
 from app.jobs.context import JobContext
 from app.jobs.worker import Handler
 
@@ -22,7 +25,7 @@ class UnknownJobKind(ValueError):
 
 
 class ModelsMissing(RuntimeError):
-    """The worker takes Docling's conversions, and Docling's models are not in their folder."""
+    """The worker takes Docling's conversions or the embedding, and its models are not in their folder."""
 
 
 def make_handlers(context: JobContext) -> dict[str, Handler]:
@@ -67,19 +70,43 @@ def handlers_for(
     context: JobContext, kinds: Collection[str], models: Path = MODELS_DIR
 ) -> dict[str, Handler]:
     """The handlers a worker starts with: those of ``kinds`` (all for none), their models there.
-    UnknownJobKind or ModelsMissing stop its start."""
-    handlers = select_handlers(make_handlers(context), kinds)
-    check_models(handlers, models)
+    UnknownJobKind or ModelsMissing stop its start. It may take seconds: the embedding models' files are
+    read whole."""
+    from app.embedding import base as embedding
+    from app.embedding.job import EMBED_KIND
+
+    known = make_handlers(context)
+    embedders = context.settings.embedding_model_list if EMBED_KIND in known else ()
+    if not embedding.installed(embedders):  # e5 named, and torch or transformers not here
+        known.pop(EMBED_KIND, None)
+    handlers = select_handlers(known, kinds)
+    check_models(handlers, models, embedders=embedders)
     return handlers
 
 
 def check_models(
-    handlers: Mapping[str, Handler], directory: Path = MODELS_DIR, *, files: Sequence[ModelFile] = MODEL_FILES
+    handlers: Mapping[str, Handler],
+    directory: Path = MODELS_DIR,
+    *,
+    files: Sequence[ModelFile] = MODEL_FILES,
+    embedders: Collection[str] = (),
+    embedding_files: Mapping[EmbedderName, Sequence[ModelFile]] = EMBEDDING_FILES,
 ) -> None:
     """ModelsMissing where the worker takes Docling's conversions and a model file is missing from
-    ``directory`` or of another size; their hashes the fetch checks (app/conversion/fetch_models.py)."""
+    ``directory`` or of another size; their hashes the fetch checks (app/conversion/fetch_models.py). So
+    where it embeds and a file of ``embedders``, the models its settings name, is not as pinned - by its hash
+    too: another revision's may have the same size, and its vectors would be kept as this version's."""
     from app.conversion.job import DOCLING_KIND
+    from app.embedding.job import EMBED_KIND
 
+    if EMBED_KIND in handlers:
+        named = [name for name in embedding_files if name in embedders]
+        amiss = differing(directory, [file for name in named for file in embedding_files[name]])
+        if amiss:
+            raise ModelsMissing(
+                f"the embedding models' files {', '.join(amiss)} are not in {directory} as pinned: "
+                f"fetch them once with python -m app.embedding.fetch_models {directory} {' '.join(named)}"
+            )
     if DOCLING_KIND not in handlers:
         return
     gone = missing(directory, files)
