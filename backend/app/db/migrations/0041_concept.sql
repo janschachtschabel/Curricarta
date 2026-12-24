@@ -25,6 +25,9 @@ CREATE TABLE concept (
     granularity_iri text,
     operator_iri text REFERENCES vocab_concept (iri),  -- a competency's: what is done (a lemma, below)
     content_concept_id uuid REFERENCES concept (id),  -- and with what (cur:content)
+    -- the proposal a confirmed competency was of, where the content it names since took that one's place: a
+    -- merge taken back tells by it which do not get their content back
+    replaced_content_id uuid REFERENCES concept (id) ON DELETE SET NULL,
     origin_scheme text NOT NULL CHECK (origin_scheme = 'https://w3id.org/wlo/curriculum/vocab#Origins'),
     origin_iri text NOT NULL,
     rule_id text CHECK (has_text(rule_id) AND length(rule_id) <= 200),
@@ -56,6 +59,8 @@ CREATE TABLE concept (
     CONSTRAINT concept_competency_has_its_parts CHECK (
         num_nonnulls(operator_iri, content_concept_id) = CASE concept_class WHEN 'competency' THEN 2 ELSE 0 END
     ),
+    CONSTRAINT concept_replaced_content_of_confirmed
+        CHECK (replaced_content_id IS NULL OR (concept_class = 'competency' AND iri IS NOT NULL)),
     CONSTRAINT concept_granularity_named CHECK ((granularity_scheme IS NULL) = (granularity_iri IS NULL)),
     CONSTRAINT concept_granularity_of_content CHECK (granularity_iri IS NULL OR concept_class = 'content'),
     -- a qualifier nobody sees would make two concepts of one label
@@ -80,6 +85,8 @@ CREATE UNIQUE INDEX concept_one_competency ON concept (home_document_id, operato
 CREATE INDEX concept_of_document ON concept (home_document_id) WHERE home_document_id IS NOT NULL;
 CREATE INDEX concept_of_run ON concept (run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX concept_of_content ON concept (content_concept_id) WHERE content_concept_id IS NOT NULL;
+CREATE INDEX concept_of_replaced_content ON concept (replaced_content_id)
+    WHERE replaced_content_id IS NOT NULL;
 CREATE INDEX concept_of_target ON concept (merged_into_id) WHERE merged_into_id IS NOT NULL;
 CREATE INDEX concept_of_merge ON concept (merge_id) WHERE merge_id IS NOT NULL;
 -- the concepts of a label, and the editors' groups of proposals by it
@@ -115,9 +122,10 @@ CREATE INDEX concept_broader_of_broader ON concept_broader (broader_id);
 
 -- A competency's operator is a lemma of the core's list, its content a content concept; a concept merges into one
 -- of its class. The concept it names is confirmed or a proposal of its own document: another document's would
--- keep that document from being deleted. So a competency is confirmed after its content, naming the content
--- that is confirmed (not a proposal merged into it), and a group's first is confirmed before the others are
--- merged into it. A proposal becomes general, never the other way round: what fitted once goes on fitting
+-- keep that document from being deleted. So a competency is confirmed after its content, naming a content
+-- that is confirmed, merged since or not (not a proposal merged into it), and a group's first is confirmed
+-- before the others are merged into it. A proposal becomes general, never the other way round: what fitted
+-- once goes on fitting
 CREATE FUNCTION concept_fits() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     checked record;

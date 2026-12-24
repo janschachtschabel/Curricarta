@@ -283,18 +283,59 @@ async def test_a_target_merged_further_gives_back_what_was_merged_into_it(
     assert await one(connection, "SELECT count(merged_into_id) FROM concept") == (0,)
 
 
-async def test_a_proposal_confirmed_meanwhile_stays_confirmed(
+async def test_a_competency_confirmed_meanwhile_is_given_its_content_back(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
 ) -> None:
-    # it names the content as it was confirmed: its IRI does not come to name another competency
     source, target = add_concept(sync, None, "Strom"), add_concept(sync, None)
     proposal = add_competency(sync, homes[0], source)
     await merge(connection, source, target, 1)
     await confirmed(connection, proposal, label="Stromstärke anwenden")
 
-    await undo(connection, source)
+    assert await undo_merge(connection, source, 2) == ()
 
-    assert await row(connection, proposal, "content_concept_id, merged_into_id") == (target, None)
+    assert await row(connection, proposal, "content_concept_id, merged_into_id") == (source, None)
+    # what is confirmed of the other content by then is another competency
+    other = await confirmed(connection, add_competency(sync, homes[1], target), label="Stromstärke anwenden")
+    with_both = await canonical(connection, [proposal, other])
+    assert with_both == {proposal: proposal, other: other}
+
+
+async def test_competencies_that_keep_the_other_content_are_told(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    # a proposal is no content of a confirmed competency, so its own cannot be given back
+    source, first = add_concept(sync, homes[0], "Strom"), add_concept(sync, homes[0], "Fluss")
+    target = add_concept(sync, None)
+    taken = add_competency(sync, homes[0], first)
+    untouched = add_competency(sync, homes[1], target, **DESCRIBE)
+    await merge(connection, first, source, 1)
+    await merge(connection, source, target, 1)
+    await confirmed(connection, taken, label="Stromstärke anwenden")
+    await confirmed(connection, untouched, label="Stromstärke beschreiben")
+    assert await row(connection, taken, "content_concept_id, replaced_content_id") == (target, first)
+
+    assert await undo_merge(connection, source, 2) == (taken,)
+
+    assert await row(connection, taken, "content_concept_id") == (target,)
+    assert await undo_merge(connection, first, 2) == ()  # it was lost before, not by this
+
+    # its document gone, there is nothing left to tell of
+    await connection.execute("DELETE FROM document WHERE id = %s", (homes[0],))
+    assert await row(connection, taken, "content_concept_id, replaced_content_id") == (target, None)
+
+
+async def test_no_proposal_is_merged_into_what_was_rejected(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    source, target = add_concept(sync, None, "Strom"), add_concept(sync, None)
+    proposal = add_competency(sync, homes[0], source)
+    gone, down = add_competency(sync, homes[0], target), add_competency(sync, homes[0], target, **DESCRIBE)
+    await merge(connection, gone, down, 1)
+    await reject(connection, {down: 1})
+
+    await merge(connection, source, target, 1)
+
+    assert await canonical(connection, [proposal]) == {proposal: proposal}
 
 
 async def test_a_competency_taken_apart_beside_one_that_is_the_same_by_now_stays(
