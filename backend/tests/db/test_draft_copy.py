@@ -49,10 +49,11 @@ LEFT_OUT = {
 # The tables naming a document or a row the copy takes whose own rows it does not take: the runs, their
 # units and findings; the gold standard's samples, drawn of the revision they name; the concepts proposed in
 # it and what N1 read of its statements - no rows of the document but of the interpretation beside it (plan
-# M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py)
+# M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py); the vectors
+# of its texts, reckoned anew
 NOT_COPIED = {
     "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
-    "concept_link",
+    "concept_link", "embedding",
 }  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"
