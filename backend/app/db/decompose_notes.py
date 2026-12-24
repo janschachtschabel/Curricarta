@@ -1,4 +1,4 @@
-"""What a run of N1's decomposition notes in its result as it goes (plan M3b E2), so that a run that failed,
+"""What a run of N1 notes in its result as it goes (plan M3b E2, E5), so that a run that failed,
 was cancelled or died with its worker tells it too - no other row does, and V16 allows no finding:
 
 - ``answered``, whether any answer came in form;
@@ -9,6 +9,10 @@ was cancelled or died with its worker tells it too - no other row does, and V16 
 A statement noted as cut is held back - not due - while its wording is the same and the cap no higher than
 it was then; one noted as unformed while its wording, the model and the question's version are the same. As
 an empty answer, a note holds in every revision of the document.
+
+The choice of concepts notes entries, not statements: a text is asked once for all that says it, titles
+too, so an entry is told by the hash of its label's key (``held_entries``). Its ``empty`` ones name no
+concept, or only one the editors rejected.
 """
 
 from collections.abc import Sequence
@@ -49,6 +53,22 @@ WITH told (id, iri, text_hash) AS MATERIALIZED (
 )
 SELECT s.id FROM told JOIN statement s ON s.document_id = %(document)s AND s.text_hash = told.text_hash
     AND (s.id = told.id OR s.iri = told.iri)
+"""
+# By the text alone, so an entry is asked again once it reads otherwise
+_HELD_ENTRIES = """
+SELECT DISTINCT held.item ->> 'entry'
+FROM extraction_run r CROSS JOIN LATERAL (
+    SELECT item FROM jsonb_path_query(r.result, '$.cut[*]') AS item WHERE (item ->> 'cap')::int >= %(cap)s
+    UNION ALL
+    SELECT jsonb_path_query(r.result, '$.unformed[*]')
+    UNION ALL
+    SELECT jsonb_path_query(r.result, '$.empty[*]')
+) AS held
+WHERE r.stage_iri = %(stage)s AND r.result ->> 'part' = %(part)s
+    AND r.model = %(model)s AND r.prompt_version = %(prompt)s AND r.document_id IN (
+        SELECT %(document)s UNION
+        SELECT o.id FROM document o JOIN document own ON own.iri = o.iri WHERE own.id = %(document)s
+    )
 """
 _ANSWERED = """
 SELECT EXISTS (
@@ -94,6 +114,12 @@ async def held_back(
 ) -> set[UUID]:
     """The document's statements that ``asker`` would ask in vain, by the notes of the runs before."""
     return {found for (found,) in await _rows(connection, _HELD, document_id, asker, part)}
+
+
+async def held_entries(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> set[str]:
+    """The entries of the choice of concepts that ``asker`` was answered in vain or for good, by the hashes
+    the runs before noted."""
+    return {found for (found,) in await _rows(connection, _HELD_ENTRIES, document_id, asker, "link")}
 
 
 async def was_answered(

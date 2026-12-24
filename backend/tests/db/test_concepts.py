@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from app.db.concepts import NewConcept, by_label, canonical, propose
+from app.db.concepts import End, NewConcept, by_label, canonical, led_to, propose
 from app.db.migrate import migrate
 from app.domain.concepts import label_key
 from tests.db.concept_rows import OP, add_competency, add_concept, confirm, merge, seed_concept_vocabulary
@@ -480,3 +480,17 @@ async def test_a_competency_found_by_its_label_says_its_parts(
         OP + "anwenden",
         content,
     )
+
+
+async def test_an_own_label_merged_into_a_rejected_concept_stops_there(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    end, start = add_concept(sync, None, "Strom"), add_concept(sync, document)
+    refused = add_concept(sync, document, "Ampere", review_status_iri=CV + "rev_rejected")
+    merge(sync, start, refused, uuid.uuid4())
+    merge(sync, refused, end, uuid.uuid4())
+
+    assert await propose(connection, document, CURRENT) == refused
+    assert await led_to(connection, [start, refused, end, uuid.uuid4()]) == {
+        start: End(refused, True), refused: End(refused, True), end: End(end, False),
+    }  # fmt: skip

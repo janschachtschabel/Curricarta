@@ -8,7 +8,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from app.db.decompose_notes import Asker, begin_notes, held_back, note, was_answered
+from app.db.decompose_notes import Asker, begin_notes, held_back, held_entries, note, was_answered
 from app.db.decompositions import due_statements
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
@@ -125,3 +125,30 @@ async def test_the_notes_of_the_two_parts_are_told_apart(
     assert await was_answered(connection, document.id, ASKER, part="link") is True
     assert await held_back(connection, document.id, ASKER) == set()
     assert await was_answered(connection, document.id, ASKER) is False
+
+
+async def test_an_entry_noted_is_held_for_the_same_asker_in_every_revision(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    await ready(connection, document)
+    await extracted(connection, document)
+    await checked(connection, document)
+    await freeze(connection, document.id, BASE, accept_violations=False)
+    run = await start_run(
+        connection,
+        RunStart(document.id, None, None, "N1", ASKER.model, ASKER.prompt_version, None, None),
+    )
+    await begin_notes(connection, run, part="link")
+    await note(
+        connection, run, answered=True, empty=[{"entry": "a"}], unformed=[{"entry": "b"}],
+        cut=[{"entry": "c", "cap": ASKER.cap}],
+    )  # fmt: skip
+
+    assert await held_entries(connection, document.id, ASKER) == {"a", "b", "c"}
+    # a higher cap may hold the answer that was cut
+    assert await held_entries(connection, document.id, replace(ASKER, cap=ASKER.cap + 1)) == {"a", "b"}
+    assert await held_entries(connection, document.id, replace(ASKER, model="other")) == set()
+    assert await held_entries(connection, document.id, replace(ASKER, prompt_version="next")) == set()
+
+    copy = await copy_document(connection, document.id)
+    assert await held_entries(connection, copy, ASKER) == {"a", "b", "c"}

@@ -76,8 +76,8 @@ def decompose_task(statements: Sequence[AskedStatement], operators: str, dimensi
     parts.append(
         "=== AUSSAGEN ===\n"
         + "".join(
-            f"{asked.key} | {asked.kind} | {_one_line(asked.path) or 'Dokument'}\n"
-            f"Wortlaut: {_one_line(asked.verbatim)}\n"
+            f"{asked.key} | {asked.kind} | {one_line(asked.path) or 'Dokument'}\n"
+            f"Wortlaut: {one_line(asked.verbatim)}\n"
             for asked in statements
         )
     )
@@ -92,14 +92,13 @@ def dimension_list(dimensions: Sequence[ConceptText]) -> tuple[str, dict[str, st
     """The competence dimensions as the question lists them, in the order given, and the IRIs of their
     keys (D1 …): two models may have a dimension of the same label."""
     lines = [
-        f"D{number}: {_one_line(item.label)}"
-        + (f" — {_one_line(item.definition)}" if item.definition else "")
+        f"D{number}: {one_line(item.label)}" + (f" — {one_line(item.definition)}" if item.definition else "")
         for number, item in enumerate(dimensions, start=1)
     ]
     return "\n".join(lines), {f"D{number}": item.iri for number, item in enumerate(dimensions, start=1)}
 
 
-def _one_line(wording: str) -> str:
+def one_line(wording: str) -> str:
     """A wording on one line, its spaces and line ends one space each - a later line of it would stand
     where the task marks its parts -, a word parted or broken at a line's end whole again: quoted as
     "Licht- brechung" or "E- Mail" it would not be found in the statement."""

@@ -31,7 +31,7 @@ WHERE home_document_id = %(document)s AND concept_class = 'competency' AND opera
 ORDER BY review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected', merged_into_id IS NULL, id
 """
 _LABELLED = """
-SELECT id, review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected' AS stands FROM concept
+SELECT id FROM concept
 WHERE home_document_id = %(document)s AND concept_class = %(class)s
     AND language = %(language)s AND label_key = %(key)s AND qualifier = ''
 """
@@ -52,6 +52,17 @@ WITH RECURSIVE up (id, reached) AS (
     WHERE c.merged_into_id IS NOT NULL
 )
 SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
+"""
+_ENDS = """
+WITH RECURSIVE up (id, reached, next, rejected) AS (
+    SELECT id, id, merged_into_id, review_status_iri = 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
+    FROM concept WHERE id = ANY(%s)
+    UNION ALL
+    SELECT up.id, c.id, c.merged_into_id,
+        c.review_status_iri = 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
+    FROM up JOIN concept c ON c.id = up.next WHERE NOT up.rejected
+)
+SELECT id, reached, rejected FROM up WHERE rejected OR next IS NULL
 """
 # The confirmed concepts a label stands for, and the document's own that had it before they were renamed, and
 # whether a merge or such a former label (role hidden, app/db/concept_names.py) led there. What the editors
@@ -152,6 +163,15 @@ class ConceptRow:
     revision: int
 
 
+@dataclass(frozen=True)
+class End:
+    """Where a concept leads: itself or what it was merged into at last - or the first of these the editors
+    ``rejected``, which leads no further."""
+
+    id: UUID
+    rejected: bool
+
+
 async def lock_concepts(connection: psycopg.AsyncConnection) -> None:
     """Wait for, then hold until the transaction ends, the lock all writes to concepts share (migration
     concept) - taken before any row of theirs is written, and after the tree's lock where both are held
@@ -159,21 +179,29 @@ async def lock_concepts(connection: psycopg.AsyncConnection) -> None:
     await connection.execute("SELECT lock_concepts()")
 
 
-async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept) -> UUID:
-    """The document's proposal of this concept, made where it has none: of a competency's operator and
-    what its content was merged into at last, else of the class, the language and the label's key, without a
-    qualifier. One the editors rejected is returned too: the caller asks its status. A label merged away, or
-    given up when its concept was renamed, is not proposed again, unless it needed a qualifier: what it leads
-    to is returned - for another document's or a confirmed concept's label only where that is one confirmed
-    concept alone. A merged competency is returned itself, for the caller to follow by ``canonical``: where
-    merging made several one, a rejected one goes first, then a merged one, then the oldest. Holds
-    ``lock_concepts``: of two sessions proposing the same the second finds the first's.
-    ValueError where the label is none the table keeps - of signs alone, over ``LABEL_LIMIT``, with a NUL."""
-    label = concept.label
+def checked_label(label: str) -> str:
+    """The key of a concept's label; ValueError where it is none the table keeps - of signs alone, over
+    ``LABEL_LIMIT``, with a NUL."""
     storable(label)
     key = label_key(label)
     if len(label) > LABEL_LIMIT or len(key.encode()) > KEY_LIMIT:
         raise ValueError(f"a concept's label has at most {LABEL_LIMIT} signs, not {len(label)}")
+    return key
+
+
+async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept) -> UUID:
+    """The document's proposal of this concept, made where it has none: of a competency's operator and
+    what its content was merged into at last, else of the class, the language and the label's key, without a
+    qualifier. One the editors rejected is returned too, itself or the first on the way its merges lead: the
+    caller asks for it (``led_to``). A label merged away, or given up when its concept was renamed, is not
+    proposed again, unless it needed a qualifier: what it leads to is returned - for another document's or a
+    confirmed concept's label only where that is one confirmed concept alone. A merged competency is returned
+    itself, for the caller to follow by ``canonical``: where merging made several one, a rejected one goes
+    first, then a merged one, then the oldest. Holds ``lock_concepts``: of two sessions proposing the same the
+    second finds the first's.
+    ValueError as ``checked_label``."""
+    label = concept.label
+    key = checked_label(label)
     values = {
         "document": document_id, "class": concept.concept_class, "label": label, "language": concept.language,
         "key": key, "granularity": concept.granularity, "granularities": CV + "ContentGranularities",
@@ -189,8 +217,7 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
         else:
             cursor = await connection.execute(_LABELLED, values)
             if (found := await cursor.fetchone()) is not None:
-                own, stands = found
-                standing = (await canonical(connection, [own]))[own] if stands else own
+                standing = (await led_to(connection, found))[found[0]].id
             else:
                 cursor = await connection.execute(_LED_TO, values)
                 ends: list[tuple[UUID, bool]] = await cursor.fetchall()
@@ -217,6 +244,12 @@ async def canonical(connection: psycopg.AsyncConnection, ids: Collection[UUID]) 
     left out."""
     cursor = await connection.execute(_CANONICAL, (list(ids),))
     return dict(await cursor.fetchall())
+
+
+async def led_to(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> dict[UUID, End]:
+    """Where each concept of ``ids`` leads; an id of no concept is left out."""
+    cursor = await connection.execute(_ENDS, (list(ids),))
+    return {concept: End(reached, rejected) for concept, reached, rejected in await cursor.fetchall()}
 
 
 async def by_label(

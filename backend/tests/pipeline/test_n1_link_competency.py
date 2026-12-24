@@ -1,0 +1,169 @@
+"""The competencies interpret.link makes by rule (plan M3b E5): of learners alone, one an operator and a
+content, none the editors rejected."""
+
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+
+from app.db.concept_links import NewLink, add_links
+from tests.db.concept_rows import add_competency, add_concept, merge
+from tests.db.l1 import add_conversion, add_document
+from tests.pipeline.n1_link_support import (
+    MEASURE,
+    REJECTED,
+    Chooser,
+    a_plan_of,
+    concepts_of,
+    holder_of,
+    linked,
+    links_of,
+    sync,
+)
+from tests.pipeline.n1_support import n1_context, n1_runs
+from tests.pipeline.test_run import CV, rows, setup
+
+pytestmark = [pytest.mark.pg, pytest.mark.anyio]
+__all__ = ["setup", "sync"]  # the fixtures
+
+
+@pytest.mark.parametrize("addressee", ["addr_learner", "addr_educator"])
+async def test_a_competency_is_made_for_learners_alone(
+    setup: Any, tmp_path: Path, database_url: str, addressee: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE, addressee=addressee)
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, Chooser(), database_url)) == "done"
+
+    [content] = await links_of(connection, document)
+    [(_, result)] = await n1_runs(connection, document)
+    if addressee != "addr_learner":
+        assert await links_of(connection, document, "expresses") == []
+        assert (result["competencies"], await concepts_of(connection, document.id)) == (0, ["Spannung"])
+        return
+    [competency] = await links_of(connection, document, "expresses")
+    assert (competency.origin, competency.rule_id, competency.method, competency.confidence) == (
+        CV + "orig_rule", "n1.competency", CV + "meth_pattern", Decimal("0.5"),
+    )  # fmt: skip
+    assert await rows(
+        connection,
+        "SELECT pref_label, concept_class, operator_iri, content_concept_id, rule_id FROM concept"
+        " WHERE id = %s",
+        competency.concept_id,
+    ) == [("Spannung messen", "competency", MEASURE, content.concept_id, "n1.competency")]
+    assert result["competencies"] == 1
+
+
+async def test_a_decomposition_without_a_lemma_says_no_competency(
+    setup: Any, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung")
+    assert await linked(connection, document, n1_context(pool, tmp_path, Chooser(), database_url)) == "done"
+    assert await links_of(connection, document, "expresses") == []
+
+
+@pytest.mark.parametrize("standing", ["confirmed", "of a content merged since", "rejected", "merged"])
+async def test_a_competency_there_is_none_to_make_again(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, standing: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    content = add_concept(sync, None, "Spannung")
+    if standing == "of a content merged since":
+        former = add_concept(sync, None, "Elektrische Spannung")
+        there = add_competency(sync, None, former, operator_iri=MEASURE)
+        merge(sync, former, content, uuid.uuid4())
+    elif standing == "rejected":
+        there = add_competency(sync, document.id, content, operator_iri=MEASURE, **REJECTED)
+        add_competency(sync, None, content, operator_iri=MEASURE)  # nor does the confirmed one stand in
+    else:
+        there = add_competency(sync, None, content, operator_iri=MEASURE)
+    if standing == "merged":
+        own = add_competency(sync, document.id, content, operator_iri=MEASURE)
+        merge(sync, own, there, uuid.uuid4())
+    [before] = await rows(connection, "SELECT count(*) FROM concept")
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    expressed = [link.concept_id for link in await links_of(connection, document, "expresses")]
+    assert expressed == ([] if standing == "rejected" else [there])
+    assert await rows(connection, "SELECT count(*) FROM concept") == [before]
+    # a start with nothing left to ask or to link leaves no run, a rejected competency among it: it is settled
+    [(_, result)] = await n1_runs(connection, document)
+    assert result["reasons"] == ({"competency_rejected": 1} if standing == "rejected" else {})
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+    assert len(await n1_runs(connection, document)) == 1
+
+
+async def test_a_competency_whose_label_would_be_too_long_is_told_and_tried_no_more(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    label = "Strom " * 82 + "Strom"  # 497 signs, " messen" makes them too many
+    add_concept(sync, None, label)
+    document = await a_plan_of(connection, label, operator=MEASURE)
+
+    for _ in range(2):
+        assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    [(outcome, result)] = await n1_runs(connection, document)
+    assert (outcome, result["made"], result["reasons"]) == ("done", 1, {"competency_unnamed": 1})
+    assert await links_of(connection, document, "expresses") == []
+
+
+async def test_a_competency_a_run_before_did_not_come_to_is_made(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    content = add_concept(sync, None, "Spannung")
+    holder = await holder_of(connection, document, "Spannung")
+    [(hashed,)] = await rows(connection, "SELECT text_hash FROM decomposition")
+    link = NewLink(holder, "mentions", content, hashed, CV + "orig_model", CV + "meth_llmChoice")
+    assert await add_links(connection, document.id, [link]) == 1
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    assert len(await links_of(connection, document, "expresses")) == 1
+
+
+async def test_a_competency_another_document_proposes_is_not_taken(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    content = add_concept(sync, None, "Spannung")
+    stranger = add_document(sync, add_conversion(sync, b"\x05" * 32))
+    foreign = add_competency(sync, stranger, content, operator_iri=MEASURE)
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    [link] = await links_of(connection, document, "expresses")
+    assert link.concept_id != foreign
+    assert await concepts_of(connection, document.id) == ["Spannung messen"]
+
+
+async def test_no_competency_is_made_of_a_content_rejected_since(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", "Strom", operator=MEASURE)
+    rejected, stands = add_concept(sync, document.id, "Spannung"), add_concept(sync, None, "Strom")
+    for text, concept in (("Spannung", rejected), ("Strom", stands)):
+        holder = await holder_of(connection, document, text)
+        [(hashed,)] = await rows(connection, "SELECT text_hash FROM decomposition WHERE id = %s", holder.id)
+        link = NewLink(holder, "mentions", concept, hashed, CV + "orig_model", CV + "meth_llmChoice")
+        assert await add_links(connection, document.id, [link]) == 1
+    sync.execute("UPDATE concept SET review_status_iri = %s WHERE id = %s", (CV + "rev_rejected", rejected))
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    [expressed] = await links_of(connection, document, "expresses")
+    assert expressed.holder == await holder_of(connection, document, "Strom")
+    [(_, result)] = await n1_runs(connection, document)
+    assert result["reasons"] == {"competency_rejected": 1}

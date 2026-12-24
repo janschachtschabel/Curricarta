@@ -97,7 +97,7 @@ worker:
     limits: { cpu: "1", memory: 1Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
-    WORKER_KINDS: source.fetch,source.mem_catalog,extract.mem_import,extract.run,extract.repair,extract.check,interpret.run
+    WORKER_KINDS: source.fetch,source.mem_catalog,extract.mem_import,extract.run,extract.repair,extract.check,interpret.run,interpret.link
   secrets:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, API_KEY_PEPPER, S3_ACCESS_KEY, S3_SECRET_KEY, OPENAI_API_KEY]

@@ -1035,9 +1035,9 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
-- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet; von ihren Schritten führt ein Worker erst
-  `interpret.run` aus, die Zerlegung der Aussagen, und `embed.run`, die Vektoren; der Dienst dafür steht
-  unter „Compose“):
+- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet; ihre Schritte führt ein Worker aus:
+  `interpret.run`, die Zerlegung der Aussagen, `embed.run`, die Vektoren – der Dienst dafür steht unter
+  „Compose“ –, und `interpret.link`, die Verknüpfung mit Konzepten):
   `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender
   Job enden, mit `interpretation_locked`. Vorgesehen ist die Folge `interpret.run`, `embed.run`,
   `interpret.link` und ein letztes `embed.run` für neue Konzepte. `EMBEDDING_MODELS` nennt die
@@ -1048,7 +1048,17 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   sofort; ein neuer Start fragt nur den Rest. Eine Aussage, deren Antwort auch allein an
   `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze wieder gefragt.
   Der Job endet mit `document_not_checked`, wo X5 aussteht oder seit einer Bearbeitung geschuldet ist, und
-  mit `not_interpretable` bei einem Import aus MEM-Schule.
+  mit `not_interpretable` bei einem Import aus MEM-Schule. `interpret.link` verknüpft die Gegenstände der
+  Zerlegungen, die Titel der Themenknoten und die Inhaltsaussagen mit Konzepten. Benennt ein Text genau ein
+  bekanntes Konzept, geschieht das ohne Sprachmodell. Sonst wählt das Modell aus höchstens 40 Kandidaten
+  (bestätigte Konzepte und die Vorschläge desselben Dokuments; ohne Einbettungsmodelle findet sie allein die
+  Wortsuche) oder schlägt ein neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede
+  Antwort sofort geschrieben. Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet,
+  entsteht per Regel eine Kompetenz. Was Menschen entschieden haben, bleibt; was sie abgelehnt haben, kommt
+  nicht wieder. Ein neuer Start fragt nur, was noch offen ist; ein Text ohne Konzept wird erst nach einer
+  Änderung des Textes, des Modells oder der Frage wieder gefragt. Der Job endet wie `interpret.run` mit
+  `budget_exhausted`, `model_refused`, `model_unanswered`, `answer_cut`, `prefix_too_long`,
+  `model_not_configured`, `document_gone` oder `not_interpretable`, nie aber mit `document_not_checked`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher

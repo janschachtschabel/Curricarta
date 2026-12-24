@@ -650,7 +650,7 @@ export const messages = {
         "Versuch es später noch einmal.",
       result_not_storable: "Das Ergebnis ließ sich nicht speichern. Melde das bitte der Administration.",
       lease_lost: "Der Auftrag wurde unterbrochen, weil sein Dienst ausfiel. Versuch es noch einmal.",
-      // extract.run and interpret.run (backend app/pipeline/run.py, asking.py, unit_question.py)
+      // extract.run, interpret.run and interpret.link (backend app/pipeline/run.py, asking.py, unit_question.py)
       // charged to the document's owner, whoever started it; a new start goes on from the last stage done
       budget_exhausted:
         "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; der Auftrag ist beendet. " +
@@ -677,7 +677,7 @@ export const messages = {
         "aufgebrauchtes Guthaben beim Anbieter). Das kann nur die Administration beheben; ein neuer Start " +
         "hilft nicht.",
       // not even one section beside the title pages and the frame fits the model's context (extract.run), nor
-      // any statement due beside the question (interpret.run)
+      // any statement or text due beside the question (interpret.run, interpret.link)
       prefix_too_long:
         "Ein Abschnitt oder eine Aussage des Dokuments ist zu lang, als dass das Sprachmodell den Text zusammen " +
         "mit dem Rest der Anfrage lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
