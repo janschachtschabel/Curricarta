@@ -991,10 +991,12 @@ export const messages = {
       modelStart: "Offene Fälle dem Modell vorlegen",
       modelHint:
         "Das Sprachmodell wählt unter den gefundenen Einträgen, oder keinen davon. Das kostet Token deines Kontos.",
-      // the cases of all systems, more than the model is asked: which it is not asked is said beside the number
-      open:
-        "Zurzeit {count|ist|sind} {count} {count|Fall|Fälle} offen. Fälle der GND bekommt das Modell nicht, und keinen " +
-        "zweimal, solange sich Modell und Anweisung nicht ändern.",
+      // counted with it are cases a run asks nothing about: the number need not fall to 0
+      toAsk:
+        "{count} {count|Fall|Fälle} {count|kann|können} dem Modell noch vorgelegt werden. Mitgezählt sind Fälle ohne " +
+        "gefundenen Eintrag und solche mit zu langem Text: Sie bleiben nach dem Lauf übrig und kosten nichts. Fälle der " +
+        "GND bekommt das Modell nicht.",
+      nothingToAsk: "Zurzeit gibt es keinen Fall, den das Sprachmodell noch entscheiden könnte.",
       countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
       startFailed: "Der Lauf wurde nicht gestartet.",
       started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },

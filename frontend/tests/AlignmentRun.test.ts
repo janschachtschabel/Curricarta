@@ -42,13 +42,16 @@ describe("the start of a run", () => {
   });
 
   it("keeps the model's start apart from the rule's and says it costs", async () => {
-    serve([caseOf("1", "Folge"), caseOf("2", "Masse"), proposalOf("3", "Strom")]).due = 7;
+    // more cases are open than the model is still to be asked
+    Object.assign(serve([caseOf("1", "Folge"), caseOf("2", "Masse"), caseOf("4", "Kraft"), proposalOf("3", "Strom")]), { due: 7, toAsk: 2 });
     const wrapper = await page();
 
     const model = button(run(wrapper), MODEL);
     const why = document.getElementById(model.attributes("aria-describedby") ?? "")?.textContent ?? "";
     expect(why).toContain("Token deines Kontos");
-    expect(why).toContain("2 Fälle offen");
+    expect(why).toContain("2 Fälle können dem Modell noch vorgelegt werden");
+    // it need not fall to 0 by a run
+    expect(why).toContain("bleiben nach dem Lauf übrig");
     const rule = button(run(wrapper), RULE);
     const ruleWhy = document.getElementById(rule.attributes("aria-describedby") ?? "")?.textContent ?? "";
     expect(ruleWhy).toContain("7 Abfragen");
@@ -59,6 +62,30 @@ describe("the start of a run", () => {
     await press(run(wrapper), MODEL);
     expect(vi.mocked(api.startAlignment).mock.calls).toEqual([[true]]);
     expect(said(wrapper)).toContain("dem Modell");
+  });
+
+  it("offers the model's start only where there is a case to ask it", async () => {
+    serve([caseOf("1", "Folge")]).toAsk = 0;
+    const wrapper = await page();
+
+    expect(buttonNames(run(wrapper))).toEqual([RULE]);
+    expect(run(wrapper).text()).toContain(t("alignments.run.nothingToAsk"));
+  });
+
+  it("counts again where nothing was left to ask, and keeps the keyboard in the section", async () => {
+    const server = serve([caseOf("1", "Folge")]);
+    vi.spyOn(api, "startAlignment").mockImplementation(() => {
+      server.toAsk = 0;
+      return Promise.reject(new ApiError("server", 409, "nothing_to_ask"));
+    });
+    const wrapper = await page();
+
+    await press(run(wrapper), MODEL);
+
+    expect(run(wrapper).get("[role=alert]").text()).toContain(refusalText("nothing_to_ask"));
+    expect(buttonNames(run(wrapper))).toEqual([RULE]);
+    expect(api.getAlignmentCounts).toHaveBeenCalledTimes(2);
+    expect(document.activeElement?.id).toBe("alignment-run");
   });
 
   it("offers no start where nothing is loaded", async () => {
@@ -193,11 +220,11 @@ describe("the state of the runs", () => {
     vi.mocked(api.getAlignmentCounts).mockRejectedValueOnce(new ApiError("network", 0));
     const wrapper = await page();
     expect(run(wrapper).text()).toContain(t("alignments.run.countsFailed"));
-    expect(run(wrapper).text()).not.toContain("Fall offen");
+    expect(run(wrapper).text()).not.toContain("noch vorgelegt werden");
     expect(run(wrapper).text()).toContain("Token deines Kontos");
 
     await press(run(wrapper), t("states.retry"));
-    expect(run(wrapper).text()).toContain("1 Fall offen");
+    expect(run(wrapper).text()).toContain("1 Fall kann dem Modell noch vorgelegt werden");
     expect(run(wrapper).text()).not.toContain(t("alignments.run.countsFailed"));
   });
 });

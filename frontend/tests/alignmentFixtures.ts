@@ -104,13 +104,15 @@ export interface Served {
   items: AlignmentReviewItem[];
   run: AlignmentRunState;
   due: number;
+  /** Cases the model would be asked, all of Wikidata here: not the open ones, some of which it was asked already. */
+  toAsk: number;
 }
 
 const keyOf = (item: AlignmentReviewItem) => item.alignment?.id ?? `${item.concept.id}.${item.system}`;
 
 /** The server's answers; a test puts its own in place of one. */
 export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = runOf()): Served {
-  const server: Served = { items, run, due: 0 };
+  const server: Served = { items, run, due: 0, toAsk: 1 };
   const taken = new Map<string, AlignmentReviewItem>();
   const revisions = new Map<string, number>();
   const next = (id: string, revision: number) => {
@@ -128,7 +130,7 @@ export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = run
         const own = server.items.filter((item) => item.system === system);
         const open = own.filter(({ alignment }) => !alignment).length;
         const gone = own.filter(({ alignment }) => alignment?.review_status === CV + "rev_confirmed").length;
-        return { system, due: system === "wikidata" ? server.due : 0, open, unreviewed: own.length - open - gone, target_gone: gone };
+        return { system, due: system === "wikidata" ? server.due : 0, to_ask: system === "wikidata" ? server.toAsk : 0, open, unreviewed: own.length - open - gone, target_gone: gone };
       }),
     ),
   );

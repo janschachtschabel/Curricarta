@@ -58,6 +58,11 @@ export interface AlignmentCounts {
   unreviewed: number;
   /** Confirmed ones whose entry the release does not know any more. */
   target_gone: number;
+  /**
+   * Cases the model would be asked: none of the GND. Not `open`: those it was asked already are left out. Cases
+   * without a candidate or too long stay in it, so a run need not bring it to 0.
+   */
+  to_ask: number;
 }
 
 const RUN = "/api/v1/alignments/run";
@@ -75,7 +80,7 @@ export function getAlignmentCounts(): Promise<AlignmentCounts[]> {
 /**
  * Start a run by rule, or with `model` by the model at the caller's cost; where one waits or runs already, that is the
  * answer and not `started`, whoever's and of whichever kind. 409 `interpretation_locked`, `authority_not_loaded`; with
- * the model 403 `no_budget`, 429 `too_many_jobs`, `too_many_starts`.
+ * the model 409 `nothing_to_ask`, 403 `no_budget`, 429 `too_many_jobs`, `too_many_starts`.
  */
 export async function startAlignment(model: boolean): Promise<{ job: AlignmentJob; started: boolean }> {
   const response = await send(RUN, { method: "POST", body: JSON.stringify({ model }) });

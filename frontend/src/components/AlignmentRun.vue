@@ -54,9 +54,11 @@ const open = computed(() => job.value !== null && !hasEnded(job.value.status));
 const followed = computed(() => (open.value && job.value?.job_id !== lost.value ? (job.value?.job_id ?? null) : null));
 /** Another's run is asked after, unless the last reading did not come: then its notice has the retry. */
 const unfollowed = computed(() => open.value && followed.value === null && failure.value === null);
-const sum = (of: "due" | "open") => (props.counts ?? []).reduce((total, one) => total + one[of], 0);
+const sum = (of: "due" | "to_ask") => (props.counts ?? []).reduce((total, one) => total + one[of], 0);
 const dueWords = computed(() => props.counts && t("alignments.run.due", { count: sum("due") }));
-const openWords = computed(() => props.counts && t("alignments.run.open", { count: sum("open") }));
+const askWords = computed(() => props.counts && t("alignments.run.toAsk", { count: sum("to_ask") }));
+/** Offered too where the numbers did not come: the server refuses a start with nothing to ask. */
+const modelOffered = computed(() => (props.counts ? sum("to_ask") > 0 : props.countsFailure !== null));
 
 function stateLine({ kind, status, error_code }: Pick<AlignmentJob, "kind" | "status" | "error_code">): string {
   const line = t("alignments.run.state", { kind: runWord(kind), status: t(`jobs.status.${status}`) });
@@ -104,8 +106,9 @@ async function start(way: "rule" | "model"): Promise<void> {
     emit("say", started ? t(`alignments.run.started.${way}`) : t("alignments.run.already", { kind: runWord(now.kind) }));
   } catch (error) {
     refused.value = { way, notice: failureNotice(error, t("alignments.run.startFailed")) };
+    if (error instanceof ApiError && error.code === "nothing_to_ask") emit("recount");
     // locked or unloaded since: the state says so in place of the buttons
-    if (error instanceof ApiError && error.status === 409) await load();
+    else if (error instanceof ApiError && error.status === 409) await load();
   } finally {
     starting.value = null;
   }
@@ -130,6 +133,12 @@ function follow(): JobWatch {
 watch(unfollowed, (now) => {
   asking?.stop();
   asking = now ? follow() : null;
+});
+// before the render: the button goes with the last case, the keyboard on it to the heading
+watch(modelOffered, async () => {
+  const wasHere = section.value?.contains(document.activeElement) ?? false;
+  await nextTick();
+  if (wasHere && focusIsFree()) heading.value?.focus();
 });
 onMounted(load);
 onUnmounted(() => asking?.stop());
@@ -181,6 +190,7 @@ onUnmounted(() => asking?.stop());
           </div>
           <div data-test="start">
             <button
+              v-if="modelOffered"
               type="button"
               class="btn secondary"
               aria-describedby="alignment-run-model"
@@ -189,11 +199,8 @@ onUnmounted(() => asking?.stop());
             >
               {{ t("alignments.run.modelStart") }}
             </button>
-            <!-- All open cases. simplify: the server counts none for the model alone; once it does (plan M3c C4), that
-                 number goes here in place of the sum and of the words about which cases the model is not given. -->
-            <p id="alignment-run-model" class="alignment-run__note">
-              {{ t("alignments.run.modelHint") }} {{ openWords }}
-            </p>
+            <p v-if="modelOffered" id="alignment-run-model" class="alignment-run__note">{{ t("alignments.run.modelHint") }} {{ askWords }}</p>
+            <p v-else-if="counts" class="alignment-run__note">{{ t("alignments.run.nothingToAsk") }}</p>
             <p v-if="refused?.way === 'model'" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="refused.notice" /></p>
           </div>
         </div>
