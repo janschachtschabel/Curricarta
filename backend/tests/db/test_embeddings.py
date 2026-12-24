@@ -265,6 +265,20 @@ async def test_a_vector_of_no_direction_is_refused(
     assert refused.value.diag.constraint_name == "embedding_has_a_direction"
 
 
+async def test_a_vector_too_long_for_the_index_is_refused_as_it_is_stored(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # a proposal's is in no index yet: refused only there, it would keep the proposal from being confirmed
+    (found,) = await content_of(connection, document, "Strom")
+    await store_vectors(connection, M2V, VERSION, 1000, [(found, (0.1,) * 1000)])
+    await store_vectors(connection, "moz", VERSION, 1001, [(found, (0.1,) * 1001)])
+
+    with pytest.raises(errors.CheckViolation) as refused:
+        await store_vectors(connection, M2V, "next/1", 1001, [(found, (0.1,) * 1001)])
+
+    assert refused.value.diag.constraint_name == "embedding_fits_the_index"
+
+
 async def test_what_is_due_is_counted_as_it_is_read(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
