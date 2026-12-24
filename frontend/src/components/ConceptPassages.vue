@@ -11,13 +11,23 @@ import type { ConceptPassage, ConceptProposal } from "@/api";
 import { isolate } from "@/bidi";
 import ConceptEditor from "@/components/ConceptEditor.vue";
 import type { ConceptActs } from "@/conceptDecisions";
-import type { ProposalFacts } from "@/conceptProposals";
+import type { News, ProposalFacts } from "@/conceptProposals";
 import { ROW_PARAM } from "@/documentTree";
 import { t } from "@/i18n/de";
 
 const FEW = 3;
 
-const props = defineProps<{ label: string; proposals: ConceptProposal[]; facts: ProposalFacts; acts: ConceptActs }>();
+const props = defineProps<{
+  label: string;
+  /** The id of the concept's heading, by which the button for all is told apart. */
+  heading: string;
+  proposals: ConceptProposal[];
+  /** What came or changed since, marked; `newsOpen`: in sight even past the first few. */
+  news: News[];
+  newsOpen: boolean;
+  facts: ProposalFacts;
+  acts: ConceptActs;
+}>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
 
 const id = useId();
@@ -25,8 +35,11 @@ const all = ref(false);
 /** The proposal changed alone. */
 const editing = ref<string | null>(null);
 // the one changed stays in sight, with what was typed
-const shown = computed(() => props.proposals.filter((one, at) => all.value || at < FEW || one.id === editing.value));
+const shown = computed(() =>
+  props.proposals.filter((one, at) => all.value || at < FEW || one.id === editing.value || (props.newsOpen && newsOf(one) !== undefined)),
+);
 
+const newsOf = ({ id: proposal }: ConceptProposal) => props.news.find((one) => one.id === proposal)?.kind;
 const titleOf = (one: ConceptProposal): string => props.facts.documents[one.document_id] ?? t("conceptReview.passages.untitled");
 
 function wordsOf({ node_id, action_text, object_text }: ConceptPassage): string {
@@ -54,6 +67,7 @@ async function close(): Promise<void> {
       <li v-for="one in shown" :key="one.id">
         <p>
           <bdi class="passages__title">{{ titleOf(one) }}</bdi>
+          <span v-if="newsOf(one)" class="status-badge info">{{ t(`conceptReview.passages.${newsOf(one)}`) }}</span>
           <span v-if="one.label !== label" class="passages__fact">
             {{ t("conceptReview.passages.spelled", { name: isolate(one.label) }) }}
           </span>
@@ -85,7 +99,15 @@ async function close(): Promise<void> {
         <ConceptEditor v-if="editing === one.id" :concept-id="one.id" :facts="facts" :acts="acts" @close="close" @dirty="emit('dirty', $event)" />
       </li>
     </ul>
-    <button v-if="proposals.length > FEW" type="button" class="btn btn-sm secondary" :aria-expanded="all" @click="all = !all">
+    <button
+      v-if="proposals.length > FEW"
+      :id="`${id}-all`"
+      type="button"
+      class="btn btn-sm secondary"
+      :aria-expanded="all"
+      :aria-labelledby="`${id}-all ${heading}`"
+      @click="all = !all"
+    >
       {{ all ? t("conceptReview.passages.fewer") : t("conceptReview.passages.all", { count: proposals.length }) }}
     </button>
   </div>

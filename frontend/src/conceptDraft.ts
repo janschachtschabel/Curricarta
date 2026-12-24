@@ -2,14 +2,22 @@
 // concept as it stands, follows that while nothing is typed, and keeps what was typed when it is read again.
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
 
-import type { ConceptFields } from "@/api";
-import type { Refused } from "@/conceptDecisions";
+import type { ConceptFields, ProposalGroup } from "@/api";
+import type { Refused } from "@/conceptRefusals";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 
 export const FIELDS = ["label", "qualifier", "granularity"] as const satisfies readonly (keyof ConceptFields)[];
+/** In place of a granularity where the proposals differ and none is chosen. */
+export const UNDECIDED = "?";
 export type Field = (typeof FIELDS)[number];
+
+/** What a proposed concept starts from: its oldest proposal; a granularity they differ in is asked for. */
+export function fieldsOf({ label, proposals }: ProposalGroup): ConceptFields {
+  const [{ qualifier, granularity }] = proposals;
+  return { label, qualifier, granularity: proposals.every((one) => one.granularity === granularity) ? granularity : UNDECIDED };
+}
 
 /** `start` reads the concept as it stands; `prefix` begins the controls' ids; `told` hears whether something is unsaved. */
 export function useConceptDraft(prefix: string, start: () => ConceptFields, submit: Ref<HTMLElement | null>, told: (dirty: boolean) => void) {
@@ -44,12 +52,14 @@ export function useConceptDraft(prefix: string, start: () => ConceptFields, subm
   watch(dirty, told);
   onBeforeUnmount(() => told(false));
 
-  /** Whether the fields may be sent; an empty label is said at its field. */
+  /** Whether the fields may be sent; an empty label and an open choice are said at their fields. */
   function ready(): boolean {
     clear();
-    if (draft.value.label.trim()) return true;
-    void faultsAt([["label", t("documents.tree.problems.required")]]);
-    return false;
+    const found: [Field, string][] = [];
+    if (!draft.value.label.trim()) found.push(["label", t("documents.tree.problems.required")]);
+    if (draft.value.granularity === UNDECIDED) found.push(["granularity", t("conceptReview.fields.granularityOpen")]);
+    if (found.length) void faultsAt(found);
+    return !found.length;
   }
 
   /** Says a refusal at its field; whether it was one's. */

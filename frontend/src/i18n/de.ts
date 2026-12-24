@@ -754,6 +754,19 @@ export const messages = {
       message: "Du hast etwas eingegeben, das noch nicht gespeichert ist. Gehst du weiter, geht es verloren.",
       confirm: "Ohne Speichern gehen",
       cancel: "Hier bleiben",
+      merge:
+        "Das Zusammenführen läuft noch: {done} von {total} {total|Vorschlag ist|Vorschlägen sind} fertig. Gehst du jetzt, hört es nach dem " +
+        "nächsten auf. Was zusammengeführt ist, bleibt es, und zurücknehmen kannst du es dann hier nicht mehr.",
+      undo:
+        "Das Zurücknehmen läuft noch: {done} von {total} {total|Vorschlag ist|Vorschlägen sind} fertig. Gehst du jetzt, hört es nach dem " +
+        "nächsten auf. Was dann noch aussteht, kannst du hier nicht mehr zurücknehmen.",
+      ended: "Es ist inzwischen fertig. Gehst du jetzt, siehst du hier nicht mehr, was du entschieden hast, und kannst es nicht mehr zurücknehmen.",
+      anyway: "Trotzdem gehen",
+    },
+    // how far a merge or its undoing is (ConceptProgress.vue)
+    progress: {
+      merge: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt …",
+      undo: "{done} von {total} {total|Vorschlag|Vorschlägen} zurückgenommen …",
     },
     list: {
       heading: "Offene Vorschläge",
@@ -793,7 +806,10 @@ export const messages = {
       merge: "Mit vorhandenem zusammenführen",
       mergeOther: "Mit einem anderen zusammenführen",
       mergeInto: "Mit „{name}“ zusammenführen",
-      merging: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt …",
+      // what others brought in while the page was open
+      added: "Seit du die Seite geöffnet hast, {count|ist|sind} hier {count} {count|neuer Vorschlag|neue Vorschläge} dazugekommen.",
+      changed: "Inzwischen {count|wurde|wurden} hier {count} {count|geänderter Vorschlag|geänderte Vorschläge} geladen.",
+      look: "Sie sind bei den Fundstellen markiert. Entschieden ist noch nichts: Sieh sie dir an und entscheide dann.",
     },
     fields: {
       label: "Bezeichnung",
@@ -804,6 +820,9 @@ export const messages = {
         "Wie weit der Inhalt gefasst ist. Thema: ein ganzes Gebiet. Begriff: ein Fachbegriff, Gesetz oder Verfahren. " +
         "Entität: ein einzelnes Ding, eine Person, ein Ort, ein Werk.",
       granularityNone: "nicht festgelegt",
+      // where the proposals differ
+      granularityChoose: "Bitte wählen",
+      granularityOpen: "Die Vorschläge nennen Verschiedenes. Wähle, was gelten soll.",
     },
     // where a concept is proposed (ConceptPassages.vue)
     passages: {
@@ -816,6 +835,8 @@ export const messages = {
       further: "und {count} weitere {count|Fundstelle|Fundstellen}",
       none: "Keine Fundstelle mehr im Dokument.",
       spelled: "dort „{name}“",
+      added: "neu",
+      changed: "geändert",
       all: "Alle {count} {count|Dokument|Dokumente} zeigen",
       fewer: "Weniger zeigen",
       edit: "Einzeln ändern",
@@ -856,8 +877,6 @@ export const messages = {
       merged: "Dieses Konzept ist zusammengeführt mit:",
       split: "Wieder trennen",
       address: "Adresse",
-      definition: "Definition",
-      names: "Weitere Namen",
       former: "Frühere Namen",
       save: "Speichern",
       close: "Schließen",
@@ -872,6 +891,7 @@ export const messages = {
       merged: "zusammengeführt mit",
       undone: "zurückgenommen",
       elsewhere: "inzwischen von jemand anderem geändert",
+      elsewherePart: "{count} von {total} {total|Vorschlag|Vorschlägen} hat inzwischen jemand anderes geändert; {count|er bleibt, wie er|sie bleiben, wie sie} jetzt {count|ist|sind}.",
       undo: "Zurücknehmen",
       edit: "Ansehen und ändern",
       mergeHint:
@@ -889,12 +909,19 @@ export const messages = {
       changed: "„{name}“ ist gespeichert.",
       gone: "„{name}“ steht nicht mehr in der Liste: Jemand anderes hat inzwischen darüber entschieden.",
       contentGone: "Der Inhalt steht nicht mehr in der Liste. Die Liste ist neu geladen.",
+      mergeStopped: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt. Die übrigen stehen weiter in der Liste.",
       toDecisions: "Deine Entscheidungen ansehen",
+      whole: "Ganz zeigen",
+      less: "Kürzer zeigen",
     },
     failed: {
       confirm: "Das Konzept wurde nicht bestätigt.",
       reject: "Der Vorschlag wurde nicht verworfen.",
       merge: "Es wurde nicht zusammengeführt.",
+      target: "Mit „{name}“ lässt sich nichts mehr zusammenführen: Das Konzept ist verworfen, selbst zusammengeführt oder gelöscht. Wähle ein anderes.",
+      // no answer came, and none to the question either
+      unknown: "Ob das gespeichert wurde, ist nicht bekannt: Es kam keine Antwort, und nachsehen ließ es sich auch nicht.",
+      lookAgain: "Noch einmal nachsehen",
       mergePart: "Nur {done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt.",
       undo: "Das wurde nicht zurückgenommen.",
       undoPart: "Nur ein Teil wurde zurückgenommen; {count} {count|Vorschlag steht|Vorschläge stehen} noch aus.",

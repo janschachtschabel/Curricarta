@@ -10,7 +10,7 @@ import { isolate } from "@/bidi";
 import AppIcon from "@/components/AppIcon.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import type { ConceptTarget } from "@/conceptDecisions";
+import type { ConceptTarget } from "@/conceptRefusals";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
 import { failureNotice, type Notice } from "@/notice";

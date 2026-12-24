@@ -76,6 +76,7 @@ describe("a decision of this visit", () => {
     vi.mocked(api.undoMerge)
       .mockResolvedValueOnce({ concept: conceptRead(uuid(2), "Spannung"), keeping: [] })
       .mockRejectedValueOnce(new ApiError("network", 0));
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { state: "merged", merged_into: TWIN() })));
 
     await press(decisions(wrapper), "Zurücknehmen");
     expect(decisions(wrapper).get("[role=alert]").text()).toContain("Nur ein Teil wurde zurückgenommen; 1 Vorschlag steht noch aus.");
@@ -173,7 +174,8 @@ describe("a concept changed", () => {
     await press(decisions(wrapper), "Ansehen und ändern");
     expect(decisions(wrapper).text()).toContain(`https://example.org/concept/${uuid(1)}`);
     const facts = decisions(wrapper).findAll("dl > div").map((one) => one.text());
-    expect(facts).toContain("Weitere Namenvoltage");
+    // what cannot be changed here is not shown beside what can
+    expect(facts.join()).not.toMatch(/voltage|Was Ladungen treibt/);
     expect(facts).toContain("Frühere Namenel. Spannung");
     await field(decisions(wrapper), "Bezeichnung").setValue("elektrische Spannung");
     await press(decisions(wrapper), "Speichern");

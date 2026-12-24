@@ -65,6 +65,9 @@ export function conceptName(concept: Pick<ConceptNamed, "label" | "qualifier">):
   return qualifier ? t("interpretation.concepts.named", { label, qualifier }) : label;
 }
 
+/** Its name amid a sentence that is read out. */
+export const spoken = (concept: ConceptNamed): string => isolate(conceptName(concept));
+
 /** The language to mark a concept's name with: none where it is the page's own. */
 export function foreign(concept: Pick<ConceptNamed, "language">): string | undefined {
   return concept.language === "de" ? undefined : concept.language;

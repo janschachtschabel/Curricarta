@@ -5,7 +5,7 @@
 // is there. The keyboard stays where it is; where its entry went, it goes to the next, else to the list's heading.
 import { computed, nextTick, ref, shallowRef } from "vue";
 
-import { ApiError, listProposals, type Labels, type ProposalGroup, type ProposalPage } from "@/api";
+import { ApiError, listProposals, type Labels, type ProposalGroup, type ProposalPage, type SeenConcept } from "@/api";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
@@ -18,6 +18,13 @@ export const LIST_ID = "concept-proposals";
 export interface Listed {
   key: string;
   group: ProposalGroup;
+  /** What others brought in since the entry was first shown. */
+  news: News[];
+}
+
+/** A proposal that came to an entry already shown, or one that changed there. */
+export interface News extends SeenConcept {
+  kind: "added" | "changed";
 }
 
 /** What the entries' words and forms need beside them. */
@@ -48,6 +55,10 @@ export function useConceptProposals(from: string | null) {
   let asked = 0;
   let current = false;
   let queue: Promise<void> = Promise.resolve();
+  /** The revisions the editor's own changes made. */
+  const own = new Set<string>();
+  /** The entries of which it is not known whether a decision took effect: they stay, whatever is read. */
+  const held = new Set<string>();
 
   function enqueue(task: () => Promise<void>): Promise<void> {
     queue = queue.then(task);
@@ -78,18 +89,47 @@ export function useConceptProposals(from: string | null) {
   /** The groups as entries, each under the key of the entry before that shares most proposals with it. */
   function entriesOf(groups: ProposalGroup[]): Listed[] {
     const byProposal = new Map(groups.flatMap((group) => group.proposals.map((one) => [one.id, group] as const)));
-    const keys = new Map<ProposalGroup, string>();
-    for (const { key, group } of items.value ?? []) {
+    const before = new Map<ProposalGroup, Listed>();
+    for (const item of items.value ?? []) {
+      const { group } = item;
       const shared = new Map<ProposalGroup, number>();
       for (const { id } of group.proposals) {
         const now = byProposal.get(id);
-        if (now && !keys.has(now)) shared.set(now, (shared.get(now) ?? 0) + 1);
+        if (now && !before.has(now)) shared.set(now, (shared.get(now) ?? 0) + 1);
       }
       const [closest] = [...shared].sort(([, one], [, other]) => other - one);
-      if (closest) keys.set(closest[0], key);
+      if (closest) before.set(closest[0], item);
     }
-    return groups.map((group) => ({ key: keys.get(group) ?? String(++serial), group }));
+    return groups.map((group) => {
+      const item = before.get(group);
+      return { key: item?.key ?? String(++serial), group, news: item ? newsOf(item, group) : [] };
+    });
   }
+
+  function withHeld(entries: Listed[]): Listed[] {
+    for (const [at, item] of (items.value ?? []).entries()) {
+      if (held.has(item.key) && !entries.some(({ key }) => key === item.key)) entries.splice(at, 0, item);
+    }
+    return entries;
+  }
+
+  function newsOf(item: Listed, now: ProposalGroup): News[] {
+    const shown = new Map(item.group.proposals.map(({ id, revision }) => [id, revision]));
+    const known = new Map(item.news.map((one) => [one.id, one]));
+    return now.proposals.flatMap(({ id, revision }): News[] => {
+      const was = known.get(id);
+      if (own.has(`${id} ${revision}`)) return [];
+      if (shown.get(id) === revision) return was ? [was] : [];
+      return [{ id, revision, kind: shown.has(id) && was?.kind !== "added" ? "changed" : "added" }];
+    });
+  }
+
+  /** What the editor changed is no news to them. */
+  function mine(changed: SeenConcept[]): void {
+    for (const { id, revision } of changed) own.add(`${id} ${revision}`);
+  }
+
+  const refusedForGood = (error: unknown) => error instanceof ApiError && error.code === "not_editor";
 
   /** From the start on: a page at least, as many as are shown, and - `whole` - past the last shown and `sought`. */
   async function readAgain(whole: boolean, sought?: string): Promise<ProposalPage> {
@@ -125,11 +165,11 @@ export function useConceptProposals(from: string | null) {
         failure.value = partial.value = null;
         facts.value = all;
         next.value = all.next;
-        await show(entriesOf(all.groups));
+        await show(withHeld(entriesOf(all.groups)));
       } catch (error) {
         if (mine !== asked) return;
         current = false;
-        closed.value = error instanceof ApiError && error.code === "not_editor";
+        closed.value = refusedForGood(error);
         if (items.value === null) failure.value = failureNotice(error, t("conceptReview.list.loadFailed"));
         else partial.value = { notice: failureNotice(error, t("conceptReview.list.reloadFailed")), retry };
       }
@@ -173,7 +213,10 @@ export function useConceptProposals(from: string | null) {
         await show([...kept, ...entries]);
         if (document.activeElement === from || focusIsFree()) focusAt(shown);
       } catch (error) {
+        closed.value = refusedForGood(error);
         partial.value = { notice: failureNotice(error, t("conceptReview.list.moreFailed")), retry: more };
+        await nextTick();
+        if (focusIsFree()) focusAt(-1); // its button went with the role
       }
     });
     loadingMore.value = false;
@@ -194,6 +237,21 @@ export function useConceptProposals(from: string | null) {
     // a press of the mouse leaves no keyboard on the button in some browsers
     const here = focusIsFree() || focusedAt() === at;
     await show(before.filter((item) => item.key !== key), here ? at : -1);
+  }
+
+  /** Proposals of the entry go, decided on; its last ones go with `remove`. */
+  function drop(key: string, decided: SeenConcept[]): void {
+    const gone = new Set(decided.map(({ id }) => id));
+    items.value = (items.value ?? []).map((item) => {
+      const proposals = item.group.proposals.filter(({ id }) => !gone.has(id));
+      if (item.key !== key || !proposals.length) return item;
+      return { ...item, group: { ...item.group, proposals, count: item.group.count - (item.group.proposals.length - proposals.length) } };
+    });
+  }
+
+  function hold(key: string, unknown: boolean): void {
+    if (unknown) held.add(key);
+    else held.delete(key);
   }
 
   /** The keyboard to the entry of the proposal `id`, read from the start where it is not shown; whether there is one. */
@@ -225,6 +283,9 @@ export function useConceptProposals(from: string | null) {
     fromStart,
     remove,
     find,
+    mine,
+    drop,
+    hold,
   };
 }
 

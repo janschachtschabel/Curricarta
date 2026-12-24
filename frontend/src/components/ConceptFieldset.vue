@@ -6,7 +6,7 @@
  */
 import type { ConceptClass, ConceptFields } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
-import type { Field } from "@/conceptDraft";
+import { UNDECIDED, type Field } from "@/conceptDraft";
 import type { ProposalFacts } from "@/conceptProposals";
 import { requiredLabel } from "@/formWords";
 import { t } from "@/i18n/de";
@@ -79,6 +79,7 @@ function describedBy(field: Field, hint: boolean): string | undefined {
         :aria-describedby="describedBy('granularity', true)"
         @change="set('granularity', $event)"
       >
+        <option v-if="modelValue.granularity === UNDECIDED" :value="UNDECIDED">{{ t("conceptReview.fields.granularityChoose") }}</option>
         <option value="">{{ t("conceptReview.fields.granularityNone") }}</option>
         <option v-for="one in facts.granularities" :key="one" :value="one">{{ facts.labels[one] ?? one }}</option>
       </select>
