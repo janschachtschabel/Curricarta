@@ -125,6 +125,29 @@ async def test_the_graph_says_what_was_read_and_only_names_the_statements(
     assert {predicate for predicate, _ in graph.predicate_objects(URIRef(DOC + "/lf-1"))} == {CUR.mentions}
 
 
+async def test_each_label_is_in_its_own_language(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    concept = add_concept(sync, None, "current", language="en", qualifier="physics")
+    names = [ConceptLabel("amperage", "alt", "en"), ConceptLabel("Strom", "alt", "de")]
+    await edit_concept(connection, concept, 1, {"labels": names})
+    linked(sync, document, "decomposition_id", None, concept)
+
+    rows = await read_concepts(connection, document.id)
+    graph = concepts_graph(
+        replace(rows, decompositions=tuple(replace(row, language="en") for row in rows.decompositions))
+    )
+
+    subject = URIRef(f"{SCHEME}{concept}")
+    assert set(graph.objects(subject, SKOS.prefLabel)) == {Literal("current", lang="en")}
+    assert set(graph.objects(subject, SKOS.altLabel)) == {
+        Literal("amperage", lang="en"), Literal("Strom", lang="de"),
+    }  # fmt: skip
+    assert set(graph.objects(subject, SKOS.scopeNote)) == {Literal("physics", lang="en")}
+    assert set(graph.objects(None, ELEM.developmentQualifier)) == {Literal("zunehmend", lang="en")}
+
+
 async def test_no_urn_uuid_leaves_the_service(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:

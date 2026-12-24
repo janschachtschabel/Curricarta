@@ -12,6 +12,7 @@ takes whole.
 """
 
 import contextlib
+import gc
 import logging
 import socket
 import sys
@@ -76,6 +77,10 @@ def main() -> None:
         log.error("%s", error)
         raise SystemExit(STARTUP_FAILURE) from None
     server, sockets = build_server(settings, llm)
+    # What the start loaded stays: a full run of the garbage collector over it would hold the event loop for a
+    # few tenths of a second, whichever request made the objects that set it off
+    gc.collect()
+    gc.freeze()
     # as uvicorn.main.run: Ctrl+C ends without a traceback
     with contextlib.suppress(KeyboardInterrupt):
         server.run(sockets=sockets)

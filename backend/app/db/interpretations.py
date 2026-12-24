@@ -7,10 +7,14 @@ decomposition's statement is still of a kind decomposed, and a competency's stil
 editor of a draft may change each after, and the row stays: a run adds none like it, and what leaves the
 service leaves it out. A link names the concept that was chosen, merged
 since or not: app/db/concepts.py, ``canonical``, says into what.
+
+A large document has thousands of rows, and making objects of them holds the event loop: ``interpreted`` takes
+them from the driver and makes them ``BATCH`` at a time, the loop turning between. Who needs not all of them
+at once keeps what it needs of each: the more is kept, the longer the garbage collector holds the loop too.
 """
 
-from collections import defaultdict
-from collections.abc import Collection
+import asyncio
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass, fields
 from decimal import Decimal
 from typing import Any
@@ -23,6 +27,8 @@ from app.db.concept_links import LEARNERS, Holder, Relation
 from app.db.decompositions import REJECTED
 from app.domain.interpretation import DECOMPOSED_KINDS, Check
 from app.domain.wording import text_hash
+
+BATCH = 100  # rows, some 10 to 30 ms of work
 
 # In one statement, so at one moment: a run may replace decompositions, with their links, beside the reading.
 # A row is a decomposition with one of its links or none, or a link of a node or statement alone
@@ -116,31 +122,59 @@ class Interpretation:
     links: tuple[LinkRow, ...]  # of nodes and statements; a decomposition's are with it
 
 
+async def in_batches[R](cursor: psycopg.AsyncCursor[R]) -> AsyncIterator[list[R]]:
+    """The rows of the query ``cursor`` ran, ``BATCH`` at a time, the loop turning after each. The driver has
+    them all since the query, but makes Python's values of those it is asked for alone."""
+    while rows := await cursor.fetchmany(BATCH):
+        yield rows
+        await asyncio.sleep(0)
+
+
 async def interpretation_of(
     connection: psycopg.AsyncConnection, document_id: UUID, *, statement_ids: Collection[UUID] | None = None
 ) -> Interpretation:
     """What was read of the document, or of ``statement_ids`` of it alone - then without its nodes' links."""
+    decompositions: list[DecompositionRow] = []
+    links: list[LinkRow] = []
+    async for row in interpreted(connection, document_id, statement_ids=statement_ids):
+        if isinstance(row, LinkRow):
+            links.append(row)
+        else:
+            decompositions.append(row)
+    return Interpretation(tuple(decompositions), tuple(links))
+
+
+async def interpreted(
+    connection: psycopg.AsyncConnection, document_id: UUID, *, statement_ids: Collection[UUID] | None = None
+) -> AsyncIterator[DecompositionRow | LinkRow]:
+    """``interpretation_of`` row by row: the decompositions, each with its links, then the links of nodes and
+    statements."""
     asked = {
         "document": document_id, "only": None if statement_ids is None else list(statement_ids),
         "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS, "rejected": REJECTED,
     }  # fmt: skip
-    read: dict[UUID, dict[str, Any]] = {}
-    of: dict[UUID, list[LinkRow]] = defaultdict(list)  # by decomposition
-    beside: list[LinkRow] = []
+    read: dict[str, Any] | None = None  # the decomposition whose links are being read: they follow it
+    links: list[LinkRow] = []
     async with connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_READ, asked)
-        for row in await rows.fetchall():
-            if (decomposition := row["id"]) is not None:
-                read[decomposition] = {name: row[name] for name in _OF_DECOMPOSITION}
-            if row["link_id"] is not None:
-                (beside if decomposition is None else of[decomposition]).append(_link(row))
-    return Interpretation(
-        tuple(
-            DecompositionRow(**values | {"checks": tuple(values["checks"])}, links=tuple(of[each]))
-            for each, values in read.items()
-        ),
-        tuple(beside),
-    )
+        async for batch in in_batches(rows):
+            for row in batch:
+                if read is not None and row["id"] != read["id"]:
+                    yield _decomposition(read, links)
+                    read, links = None, []
+                if row["id"] is None:  # sorted last
+                    yield _link(row)
+                    continue
+                read = row
+                if row["link_id"] is not None:
+                    links.append(_link(row))
+    if read is not None:
+        yield _decomposition(read, links)
+
+
+def _decomposition(row: dict[str, Any], links: list[LinkRow]) -> DecompositionRow:
+    values = {name: row[name] for name in _OF_DECOMPOSITION} | {"checks": tuple(row["checks"])}
+    return DecompositionRow(**values, links=tuple(links))
 
 
 def _link(row: dict[str, Any]) -> LinkRow:

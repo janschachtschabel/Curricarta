@@ -5,6 +5,7 @@ child is none. A synthetic document (app/exports/measure_kern.py) on a store on 
 child throughout."""
 
 import asyncio
+import uuid
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -14,7 +15,7 @@ from rdflib import Graph, URIRef
 
 from app.core.storage import FileSystemStorage
 from app.core.storage_async import AsyncStorage
-from app.exports import kern_export
+from app.exports import concepts_child, kern_export
 from app.exports.kern_child import checked_under
 from app.exports.kern_export import ExportUnnamed, KernExporter, export_key, fingerprint
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
@@ -268,6 +269,50 @@ async def test_a_wait_for_a_build_past_the_request_s_time_is_none(
 
     with pytest.raises(ExportUnavailable):
         await exporter.export(synthetic_rows(nodes=1, statements=1))
+
+
+async def test_concepts_builds_leave_one_child_to_the_kern_export(
+    exporter: KernExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ended, busy = asyncio.Event(), asyncio.Event()
+    started: list[str] = []
+
+    async def run(target: Any, *_: Any, **__: Any) -> bytes:
+        started.append(target.__name__)
+        if target is concepts_child.run_child:
+            busy.set()
+            await ended.wait()
+        return b"made"
+
+    monkeypatch.setattr(kern_export, "run_in_child", run)
+    document = uuid.uuid4()
+    async with asyncio.timeout(20):  # a hang's end alone: nothing is measured
+        concepts = [
+            asyncio.create_task(exporter.build(concepts_child.run_child, (), document)) for _ in range(2)
+        ]
+        try:
+            await busy.wait()
+            await exporter.export(synthetic_rows(nodes=1, statements=1))
+            beside = list(started)
+        finally:
+            ended.set()
+        assert await asyncio.gather(*concepts) == [b"made", b"made"]  # the second after the first
+
+    assert beside == ["run_child", "run_child"]  # one concepts build's, the Kern export's
+
+
+async def test_a_concepts_build_waits_its_time_for_the_one_before_it(
+    exporter: KernExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(kern_export, "REQUEST_S", 0.0)
+    monkeypatch.setattr(kern_export, "MIN_WAIT_S", 0.05)
+    started = counting(monkeypatch)
+    exporter._beside = asyncio.Semaphore(0)  # another concepts build runs
+
+    with pytest.raises(ExportUnavailable):
+        async with asyncio.timeout(20):  # a hang's end
+            await exporter.build(concepts_child.run_child, (), uuid.uuid4())
+    assert started == []
 
 
 def test_the_build_s_time_leaves_the_wait_a_part_of_the_request_s() -> None:

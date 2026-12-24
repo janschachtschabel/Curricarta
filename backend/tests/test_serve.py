@@ -266,3 +266,29 @@ def test_main_hands_the_environment_s_cap_on_to_the_api(
             main()
 
     assert caps == [32_000]
+
+
+def test_what_the_start_loaded_is_kept_out_of_the_garbage_collector_s_runs(
+    restore_logging: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a full run over it holds every request up, and any large answer sets one off
+    frozen: list[int] = []
+
+    class Server:
+        started = True
+
+        def run(self, **_: Any) -> None:
+            frozen.append(gc.get_freeze_count())
+
+    monkeypatch.setattr(serve, "build_server", lambda *_: (Server(), []))
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    gc.unfreeze()
+    with without_settings_variables():
+        invented = {"DATABASE_URL": FAKE_DATABASE_URL, "API_KEY_PEPPER": FAKE_PEPPER}
+        with mock.patch.dict(os.environ, invented):
+            try:
+                main()
+            finally:
+                gc.unfreeze()  # the test process's own
+
+    assert len(frozen) == 1 and frozen[0] > 10_000

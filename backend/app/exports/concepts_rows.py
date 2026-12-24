@@ -8,13 +8,16 @@ confirmed ones that lead to a confirmed concept: one merged since is followed fi
 ``canonical``), then asked. The concepts are those linked and what these need to be whole: a competency's
 content and what is broader, on every step up. Every one is confirmed; a proposal, this document's or
 another's, is named nowhere. Of a concept's other names the alternative ones alone are read: a hidden one may
-be a wording the editors gave up, first read in a document not everyone may see (app/db/concept_standing.py,
+be a wording the editors gave up, first read in a document not everyone may see (app/db/concept_names.py,
 ``keep_former``), and the others steer the search.
+
+The rows are read in batches, the event loop turning between, and what is stated is made of each as it comes
+(app/db/interpretations.py, ``interpreted``): a large document takes a second or two.
 
 No row's id is handed on, only IRIs. No visibility check: the route asks what its reader sees.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
@@ -27,8 +30,8 @@ from app.db.concept_standing import CONFIRMED
 from app.db.concepts import ConceptClass, canonical
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.documents import DocumentError
-from app.db.interpretations import DecompositionRow, LinkRow
-from app.db.interpretations import interpretation_of as interpretation_of  # the read a test steps into here
+from app.db.interpretations import DecompositionRow, LinkRow, in_batches
+from app.db.interpretations import interpreted as interpreted  # the read a test steps into here
 from app.exports.kern_rows import Row, in_one_snapshot
 
 _DOCUMENT = "SELECT iri, revision FROM document WHERE id = %s AND frozen_at IS NOT NULL"
@@ -48,7 +51,8 @@ _ALTERNATIVES = """
 SELECT concept_id, label, language FROM concept_label WHERE role = 'alt' AND concept_id = ANY(%s)
 ORDER BY concept_id, language, label
 """
-_REJECTED = "SELECT id FROM concept WHERE id = ANY(%s) AND review_status_iri = %s"
+_LINKED = "SELECT DISTINCT concept_id FROM concept_link WHERE document_id = %s"
+_STANDING = "SELECT id, iri, review_status_iri = %s FROM concept WHERE id = ANY(%s)"
 
 
 @dataclass(frozen=True)
@@ -120,39 +124,46 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
     if (document := await cursor.fetchone()) is None:
         raise DocumentError(f"no frozen document {document_id}")
     cursor = await connection.execute(_HOLDERS, {"document": document_id})
-    holders: dict[UUID, tuple[str, str]] = {row: (iri, said) for row, iri, said in await cursor.fetchall()}
-    read = await interpretation_of(connection, document_id)
-    decompositions = [row for row in read.decompositions if _stands(row)]
-    beside = [link for link in read.links if _stands(link)]
-    links = [*beside, *(link for row in decompositions for link in row.links if _stands(link))]
-    ends = await canonical(connection, {link.concept_id for link in links})
-    cursor = await connection.execute(_REJECTED, (list(ends.values()), REJECTED))
-    turned_down = {concept for (concept,) in await cursor.fetchall()}
-    concepts = await _concepts(
-        connection, {ends[link.concept_id] for link in links if link.review_status == CONFIRMED}
-    )
+    holders: dict[UUID, tuple[str, str]] = {}
+    async for batch in in_batches(cursor):
+        holders |= {row: (iri, said) for row, iri, said in batch}
+    cursor = await connection.execute(_LINKED, (document_id,))
+    ends = await canonical(connection, [concept for (concept,) in await cursor.fetchall()])
+    cursor = await connection.execute(_STANDING, (REJECTED, list(ends.values())))
+    standing: dict[UUID, tuple[str | None, bool]] = {
+        concept: (iri, rejected) for concept, iri, rejected in await cursor.fetchall()
+    }
+    linked: set[UUID] = set()
+    unreviewed = 0
 
-    def stated(link: LinkRow) -> bool:
-        return link.review_status == CONFIRMED and ends[link.concept_id] in concepts
+    def stated(links: Collection[LinkRow]) -> Iterator[tuple[LinkRow, str]]:
+        """Those of ``links`` the export states, each with its concept's IRI; the others are counted."""
+        nonlocal unreviewed
+        for link in filter(_stands, links):
+            iri, rejected = standing[ends[link.concept_id]]
+            if link.review_status == CONFIRMED and iri is not None:
+                linked.add(ends[link.concept_id])
+                yield link, iri
+            elif not rejected:
+                unreviewed += 1
 
-    def named(link: LinkRow) -> str:
-        return concepts[ends[link.concept_id]].iri
-
+    decompositions: list[StatedDecomposition] = []
+    beside: set[tuple[str, str]] = set()
+    async for row in interpreted(connection, document_id):
+        if isinstance(row, LinkRow):
+            beside.update((holders[link.holder.id][0], iri) for link, iri in stated([row]))
+        elif _stands(row):
+            # two links are one where their concepts were merged
+            links = {(link.relation, iri) for link, iri in stated(row.links)}
+            decompositions.append(_decomposition(row, *holders[row.statement_id], links))
+    concepts = await _concepts(connection, linked)
     return ConceptExportRows(
         document_iri=document[0],
         revision=document[1],
-        decompositions=tuple(
-            _decomposition(
-                row,
-                *holders[row.statement_id],
-                # two links are one where their concepts were merged
-                {(link.relation, named(link)) for link in row.links if _stands(link) and stated(link)},
-            )
-            for row in decompositions
-        ),
-        links=tuple(sorted({(holders[link.holder.id][0], named(link)) for link in beside if stated(link)})),
+        decompositions=tuple(decompositions),
+        links=tuple(sorted(beside)),
         concepts=tuple(sorted(concepts.values(), key=lambda concept: concept.iri)),
-        unreviewed_links=sum(not stated(link) and ends[link.concept_id] not in turned_down for link in links),
+        unreviewed_links=unreviewed,
     )
 
 

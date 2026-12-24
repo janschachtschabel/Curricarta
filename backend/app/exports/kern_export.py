@@ -19,8 +19,8 @@ unnamed for good: a draft copy of it, frozen, is exported; a build past its time
 ``ExportUnavailable``. One build of a key at a time in a process, two children at most beside each other, a
 request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py) - which counts
 its own two apart, so a process may run four export children at once. Two replicas building the same key write
-the same bytes. The concepts export (app/exports/concepts_child.py) is built by one of the same two children
-and kept nowhere (``KernExporter.build``).
+the same bytes. The concepts export (app/exports/concepts_child.py) is built by one of the same two children,
+one such build at a time, so that a Kern export finds the other, and kept nowhere (``KernExporter.build``).
 """
 
 import asyncio
@@ -92,6 +92,7 @@ class KernExporter:
         self._storage, self._settings = storage, settings
         self._timeout_s = settings.kern_export_timeout_s
         self._children = asyncio.Semaphore(CHILDREN_AT_ONCE)
+        self._beside = asyncio.Semaphore(CHILDREN_AT_ONCE - 1)  # the other exports' builds (``build``)
         self._making: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     async def export(self, rows: KernRows) -> Exported:
@@ -118,8 +119,14 @@ class KernExporter:
 
     async def build(self, target: Callable[..., None], rows: object, document_id: UUID) -> bytes:
         """What ``target`` - as ``run_child`` (app/exports/kern_child.py) - makes of ``rows`` in one of the
-        process's children, in the time a Kern export has; kept nowhere. ExportUnavailable as there."""
-        return await self._built(target, rows, document_id, self._deadline())
+        process's children, in the time a Kern export has; kept nowhere. ExportUnavailable as there. One at a
+        time: the other child is the Kern exports'."""
+        deadline = self._deadline()  # one for both waits
+        await _turn(self._beside, deadline)
+        try:
+            return await self._built(target, rows, document_id, deadline)
+        finally:
+            self._beside.release()
 
     def _deadline(self) -> float:
         """Until when a request waits: the build's own time comes on top."""
@@ -128,17 +135,13 @@ class KernExporter:
     async def _built(
         self, target: Callable[..., None], rows: object, document_id: UUID, deadline: float
     ) -> bytes:
-        try:
-            async with asyncio.timeout_at(deadline):
-                await self._children.acquire()
-        except TimeoutError:
-            raise ExportUnavailable("the children of the process are busy") from None
+        await _turn(self._children, deadline)
         told = ChildLog.of(self._settings)
         # one mkdir, made here: in a thread, a cancel meanwhile would leave the folder behind
         folder = Path(tempfile.mkdtemp(prefix="kern-rows-"))
         try:
             handed = folder / "rows.pickle"
-            await asyncio.to_thread(handed.write_bytes, pickle.dumps(rows, pickle.HIGHEST_PROTOCOL))
+            await asyncio.to_thread(_hand_over, rows, handed)
             async with asyncio.timeout(self._timeout_s):
                 return await run_in_child(
                     target,
@@ -155,6 +158,20 @@ class KernExporter:
         finally:
             self._children.release()
             shutil.rmtree(folder, ignore_errors=True)
+
+
+async def _turn(children: asyncio.Semaphore, deadline: float) -> None:
+    try:
+        async with asyncio.timeout_at(deadline):
+            await children.acquire()
+    except TimeoutError:
+        raise ExportUnavailable("the children of the process are busy") from None
+
+
+def _hand_over(rows: object, to: Path) -> None:
+    """The pickle written as it is made: each write lets the loop's thread run, ``dumps`` of it all none."""
+    with to.open("wb") as file:
+        pickle.dump(rows, file, pickle.HIGHEST_PROTOCOL)
 
 
 def _read(told: ChildLog, exit_code: int | None, out: Path) -> bytes:
