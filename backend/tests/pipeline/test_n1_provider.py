@@ -16,7 +16,6 @@ from app.jobs.queue import LeaseLost, complete, release
 from app.pipeline import n1_batches
 from app.pipeline.n1_decompose import interpret_document
 from app.usage.ledger import usage_of
-from tests.llm.test_client import llm_settings
 from tests.pipeline.n1_support import (
     Decomposer,
     a_plan,
@@ -39,7 +38,7 @@ __all__ = ["provider_failed", "setup", "waited"]  # the fixtures, shared with te
 
 # what a run notes as it begins
 NOTHING = {
-    "part": "decompose", "cap": llm_settings().llm_max_output_tokens, "answered": False,
+    "part": "decompose", "answered": False,
     "empty": [], "cut": [], "unformed": [],
 }  # fmt: skip
 

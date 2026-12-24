@@ -676,10 +676,11 @@ export const messages = {
         "Der Anbieter des Sprachmodells hat die Anfrage abgelehnt (Schlüssel, Modellname, Anfrage oder " +
         "aufgebrauchtes Guthaben beim Anbieter). Das kann nur die Administration beheben; ein neuer Start " +
         "hilft nicht.",
-      // not even one section beside the title pages and the frame fits the model's context
+      // not even one section beside the title pages and the frame fits the model's context (extract.run), nor
+      // any statement due beside the question (interpret.run)
       prefix_too_long:
-        "Ein Abschnitt des Dokuments ist zu lang, als dass das Sprachmodell ihn zusammen mit Titelei und " +
-        "Rahmenteilen lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
+        "Ein Abschnitt oder eine Aussage des Dokuments ist zu lang, als dass das Sprachmodell den Text zusammen " +
+        "mit dem Rest der Anfrage lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
       document_gone: "Das Dokument gibt es nicht mehr; der Auftrag ist entfallen.",
       // a repair needs the extraction to have come to its check (X5), the interpretation a check of the
       // document as it stands

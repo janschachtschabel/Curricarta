@@ -22,7 +22,6 @@ from app.pipeline.interpretation import LINK_KIND
 from app.pipeline.n1_decompose import interpret_document
 from tests.db.test_editing import extracted as as_extracted
 from tests.db.test_freeze import BASE, checked, ready
-from tests.llm.test_client import llm_settings
 from tests.pipeline.n1_support import (
     Decomposer,
     a_plan,
@@ -67,8 +66,9 @@ async def test_a_checked_document_is_decomposed_and_booked(
             "done",
             {
                 "part": "decompose", "asked": 2, "made": 1, "dropped": 0, "reasons": {},
-                "counts": {"decomposed": 1, "empty": 1, "cut": 0, "unformed": 0, "unanswered": 0},
-                "cap": llm_settings().llm_max_output_tokens, "answered": True,
+                "counts": {"decomposed": 1, "empty": 1, "cut": 0, "unformed": 0, "unanswered": 0,
+                    "too_long": 0},
+                "answered": True,
                 "empty": [empty_answer(told[0], told[2])], "cut": [], "unformed": [],
             },
         )
