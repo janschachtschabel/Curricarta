@@ -1,0 +1,181 @@
+"""What the editors have to decide on among the alignments (plan M3c D1; migration alignment): the proposals
+of rule and model, the cases these left open, and what was confirmed of an entry its system does not know any
+more. They decide in app/db/alignment_review.py.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any, Final, LiteralString, get_args
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.db.concept_standing import CONFIRMED
+from app.db.concepts import ConceptClass
+from app.db.decompositions import HUMAN, PROPOSED, REJECTED
+from app.domain.alignment import System, target_iri
+
+# The steps the confidence is shown in (app/domain/interpretation.py, confidence_level)
+_LIKELY, _SURE = Decimal("0.7"), Decimal("0.9")
+_PLACES: Final = "012345"  # of the list: by confidence (_PLACE), a target gone, a case left open
+# ``shown`` is what app/db/alignments.py, alignments_of, reads: a target once a concept and what was merged
+# into it. An entry is looked up by itself (OFFSET 0): joined freely, a release of millions may be read whole
+_PLACE: Final[LiteralString] = """CASE WHEN a.confidence >= %(sure)s THEN 1
+        WHEN a.confidence >= %(likely)s THEN 0 WHEN a.confidence IS NOT NULL THEN 2 ELSE 3 END"""
+_ENTRY: Final[LiteralString] = """SELECT e.description FROM authority_entry e
+        WHERE e.release_id = n.release_id AND e.id = substr(a.target_iri, length(n.namespace) + 1) OFFSET 0"""
+_TO_REVIEW = f"""
+WITH RECURSIVE up (id, reached) AS (
+    SELECT id, merged_into_id FROM concept WHERE merged_into_id IS NOT NULL AND home_document_id IS NULL
+    UNION ALL
+    SELECT up.id, c.merged_into_id FROM up JOIN concept c ON c.id = up.reached
+    WHERE c.merged_into_id IS NOT NULL
+), ended AS (
+    SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
+), active AS (
+    SELECT s.source AS system, s.active_release_id AS release_id, n.namespace
+    FROM authority_source s JOIN unnest(%(systems)s::text[], %(namespaces)s::text[]) AS n (source, namespace)
+        USING (source)
+    WHERE s.active_release_id IS NOT NULL
+), shown AS MATERIALIZED (
+    SELECT DISTINCT ON (concept_id, a.system, a.target_iri)
+        coalesce(e.reached, a.source_id) AS concept_id, a.id, a.source_id, a.system, a.target_iri,
+        a.confidence, a.review_status_iri
+    FROM alignment a LEFT JOIN ended e ON e.id = a.source_id
+    WHERE %(system)s::text IS NULL OR a.system = %(system)s
+    ORDER BY concept_id, a.system, a.target_iri,
+        (a.origin_iri = %(human)s OR a.review_status_iri <> %(proposed)s) DESC, e.id IS NULL DESC,
+        a.updated_at DESC, a.id
+), waiting AS (
+    SELECT {_PLACE} AS place, a.id AS item, a.system, a.concept_id, a.source_id
+    FROM shown a WHERE a.review_status_iri = %(proposed)s
+    UNION ALL
+    SELECT 4, a.id, a.system, a.concept_id, a.source_id FROM shown a JOIN active n USING (system)
+    WHERE a.review_status_iri = %(confirmed)s AND NOT EXISTS ({_ENTRY})
+    UNION ALL
+    SELECT 5, k.source_id, k.system, k.source_id, k.source_id
+    FROM alignment_lookup k JOIN concept c ON c.id = k.source_id
+    WHERE k.outcome = 'open' AND c.merged_into_id IS NULL
+        AND (%(system)s::text IS NULL OR k.system = %(system)s)
+        AND NOT EXISTS (
+            SELECT FROM shown a WHERE a.concept_id = k.source_id AND a.system = k.system
+                AND a.review_status_iri <> %(rejected)s
+        )
+), page AS (
+    SELECT * FROM waiting
+    WHERE %(place)s::integer IS NULL
+        OR (place, item, system COLLATE "C")
+            > (%(place)s::integer, %(item)s::uuid, %(past)s::text COLLATE "C")
+    ORDER BY place, item, system COLLATE "C" LIMIT %(limit)s
+)
+SELECT p.place, p.item, p.system, p.source_id, c.id AS concept_id, c.pref_label, c.qualifier, c.definition,
+    c.concept_class, a.id AS alignment_id, a.target_iri, a.target_label, a.target_version,
+    a.relation_iri, a.confidence, a.origin_iri, a.rule_id, a.review_status_iri, a.revision, entry.description,
+    a.id IS NOT NULL AND n.release_id IS NOT NULL AND entry.found IS NULL AS target_gone
+FROM page p
+    JOIN concept c ON c.id = p.concept_id
+    LEFT JOIN alignment a ON a.id = p.item
+    LEFT JOIN active n ON n.system = p.system
+    LEFT JOIN LATERAL (SELECT true AS found, e.description FROM ({_ENTRY}) AS e) AS entry ON true
+ORDER BY p.place, p.item, p.system COLLATE "C"
+"""  # noqa: S608 - fixed parts
+# Compiled, the query takes longer to prepare than to run
+_NO_JIT = "SET LOCAL jit = off"
+
+
+@dataclass(frozen=True)
+class ReviewConcept:
+    """The concept as it is called now."""
+
+    id: UUID
+    label: str
+    qualifier: str
+    definition: str | None
+    concept_class: ConceptClass
+
+
+@dataclass(frozen=True)
+class ReviewTarget:
+    """The entry, its label and ``version`` as they were copied; the description is the active release's."""
+
+    iri: str
+    label: str
+    version: str
+    description: str | None
+
+
+@dataclass(frozen=True)
+class ReviewItem:
+    """What there is to decide on: an alignment, or a case left open, which has none of what is None here.
+    ``concept`` is what the ``source_id`` was merged into at last, itself where it was not. ``target_gone``:
+    the system's active release does not know the target; not said where none is loaded. ``key``, to go on
+    after, has ids alone: it goes into addresses and logs, where no label may."""
+
+    key: str
+    system: System
+    concept: ReviewConcept
+    source_id: UUID
+    alignment_id: UUID | None
+    target: ReviewTarget | None
+    relation: str | None
+    confidence: Decimal | None
+    origin: str | None
+    rule_id: str | None
+    review_status: str | None
+    revision: int | None
+    target_gone: bool
+
+
+async def alignments_to_review(
+    connection: psycopg.AsyncConnection, *, system: System | None, after: str | None, limit: int
+) -> list[ReviewItem]:
+    """The first ``limit`` past the key ``after`` of what waits for the editors, in ``system`` or all: the
+    proposals - those of middle confidence first, where a look decides most, then the sure, the doubtful and
+    those without one -, the confirmed alignments whose target is gone, and the cases left open. A target
+    proposed to several concepts merged into one is there once, and not where a person decided on it for one
+    of them. A case is open while its concept has no alignment there but rejected ones. What others decide
+    moves nothing else: an item keeps its place while nobody decides on it. ValueError where ``after`` is no
+    key."""
+    place, item, past = (None, None, None) if after is None else _read_key(after)
+    systems = get_args(System)
+    async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
+        await rows.execute(_NO_JIT)
+        await rows.execute(
+            _TO_REVIEW,
+            {
+                "system": system, "place": place, "item": item, "past": past, "limit": limit,
+                "systems": list(systems), "namespaces": [target_iri(each, "") for each in systems],
+                "likely": _LIKELY, "sure": _SURE, "human": HUMAN, "proposed": PROPOSED,
+                "confirmed": CONFIRMED, "rejected": REJECTED,
+            },
+        )  # fmt: skip
+        return [_item(row) for row in await rows.fetchall()]
+
+
+def _read_key(key: str) -> tuple[int, UUID, str]:
+    place, item, system = key.split(".")
+    if place not in _PLACES or system not in get_args(System):
+        raise ValueError("no key of an item")
+    return int(place), UUID(item), system
+
+
+def _item(row: dict[str, Any]) -> ReviewItem:
+    target = ReviewTarget(row["target_iri"], row["target_label"], row["target_version"], row["description"])
+    return ReviewItem(
+        key=f"{row['place']}.{row['item']}.{row['system']}",
+        system=row["system"],
+        concept=ReviewConcept(
+            row["concept_id"], row["pref_label"], row["qualifier"], row["definition"], row["concept_class"]
+        ),
+        source_id=row["source_id"],
+        alignment_id=row["alignment_id"],
+        target=None if row["alignment_id"] is None else target,
+        relation=row["relation_iri"],
+        confidence=row["confidence"],
+        origin=row["origin_iri"],
+        rule_id=row["rule_id"],
+        review_status=row["review_status_iri"],
+        revision=row["revision"],
+        target_gone=row["target_gone"],
+    )
