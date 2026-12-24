@@ -85,39 +85,36 @@ function endedCounts(found: Interpretation, part: "decompose" | "link"): Record<
   return found.runs.find((run) => run.part === part && run.finished_at)?.counts ?? {};
 }
 
-/** The statements a next run would decompose: `due` holds those too long too, which none does. */
-export function dueCount(found: Interpretation): number {
-  return Math.max(0, found.statements.due - (endedCounts(found, "decompose").too_long ?? 0));
+/**
+ * The statements too long for the model, as the last run found them; none once the document was checked anew (X5): they
+ * may have been shortened since, and only the next run tells.
+ */
+function tooLong(found: Interpretation, runs: readonly Run[]): number {
+  const since = Date.parse(found.runs.find((run) => run.part === "decompose")?.started_at ?? "");
+  const checked = runs.some((run) => run.stage === "X5" && Date.parse(run.started_at) > since);
+  return checked ? 0 : (endedCounts(found, "decompose").too_long ?? 0);
 }
 
-/**
- * Whether a start may still do something though no statement is due: the chain broke off, texts were not linked, or
- * failed at what another model or a higher cap mends, or the document was changed - and so checked (X5) - since. The
- * status does not count the texts that wait, so in doubt they may.
- */
-export function mayWait(found: Interpretation, runs: readonly Run[]): boolean {
-  const link = found.runs.find((run) => run.part === "link");
-  if (found.step?.status !== "done" || link?.outcome !== "done") return true;
-  const { statements } = found;
-  const failed = ["unanswered", "cut", "unformed"].some((kind) => link.counts[kind]);
-  const since = Date.parse(link.started_at);
-  return failed || statements.cut + statements.unformed > 0 || runs.some((run) => run.stage === "X5" && Date.parse(run.started_at) > since);
+/** The statements a next run would decompose: `due` holds those too long too, which none does. */
+export function dueCount(found: Interpretation, runs: readonly Run[]): number {
+  return Math.max(0, found.statements.due - tooLong(found, runs));
 }
 
 /**
  * How the statements stand, each count that is not zero as a sentence with what to do about it. Where no run can start,
- * what only a run changes is left out. The last runs say what they left open, once they ended.
+ * what only a run changes is left out. The last runs say what they left open, once they ended; `runs` are those of the
+ * document's stages.
  */
-export function countLines(found: Interpretation): string[] {
+export function countLines(found: Interpretation, runs: readonly Run[]): string[] {
   const { statements } = found;
   const [decompose, link] = [endedCounts(found, "decompose"), endedCounts(found, "link")];
   const startable = found.closed === null;
   const counts = {
     decomposed: statements.decomposed,
     unreviewed: statements.unreviewed,
-    due: startable ? dueCount(found) : 0,
+    due: startable ? dueCount(found, runs) : 0,
     unanswered: startable ? (decompose.unanswered ?? 0) : 0,
-    too_long: decompose.too_long ?? 0,
+    too_long: tooLong(found, runs),
     stale: statements.stale,
     cut: statements.cut,
     unformed: statements.unformed,

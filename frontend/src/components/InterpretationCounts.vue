@@ -6,13 +6,13 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
-import type { Interpretation } from "@/api";
+import type { Interpretation, Run } from "@/api";
 import { t } from "@/i18n/de";
 import { countLines } from "@/interpretationWords";
 
-const props = defineProps<{ found: Interpretation; documentId: string }>();
+const props = defineProps<{ found: Interpretation; runs: Run[]; documentId: string }>();
 
-const lines = computed(() => countLines(props.found));
+const lines = computed(() => countLines(props.found, props.runs));
 </script>
 
 <template>

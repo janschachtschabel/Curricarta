@@ -5,7 +5,7 @@
  * chosen in place of one, or one added (ConceptPicker), at one place below the list: what was typed there stays while
  * the links are read again. Linked, the keyboard goes to the link; let go, back to the button that opened it.
  */
-import { computed, nextTick, ref, useId } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 
 import type { ConceptHit, ConceptLink, LinkHolder } from "@/api";
 import { isolate } from "@/bidi";
@@ -17,6 +17,7 @@ import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign, quoted } from "@/interpretationWords";
 import type { Notice } from "@/notice";
+import { statusOf } from "@/reviewStatus";
 import type { RowActs } from "@/rowInterpretation";
 
 const props = defineProps<{
@@ -35,6 +36,13 @@ const id = useId();
 const picking = ref<{ replaces: string | null; relation: ConceptLink["relation"] } | null>(null);
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
+/** The link a choice made in part left standing: the problem is told until it is rejected or gone. */
+const left = ref<string | null>(null);
+watch([() => props.links, left], () => {
+  if (!left.value || props.links.some((link) => link.id === left.value && statusOf(link.review_status) !== "rejected")) return;
+  left.value = null;
+  problem.value = null;
+});
 
 const conceptClass = computed(() => (picking.value?.relation === "expresses" ? "competency" : "content"));
 const openerId = (link: string | null) => `${id}-opener-${link ?? "add"}`;
@@ -47,8 +55,13 @@ function facts({ concept }: ConceptLink): string {
   });
 }
 
-function pick(link: ConceptLink | null): void {
+function forget(): void {
   problem.value = null;
+  left.value = null;
+}
+
+function pick(link: ConceptLink | null): void {
+  forget();
   const same = isOpen(link?.id ?? null);
   picking.value = same ? null : { replaces: link?.id ?? null, relation: link?.relation ?? "mentions" };
 }
@@ -68,10 +81,11 @@ async function choose(hit: ConceptHit): Promise<void> {
   const replaced = props.links.find((link) => link.id === picking.value?.replaces);
   const there = props.links.find((link) => link.concept.id === hit.id);
   busy.value = true;
-  problem.value = null;
+  forget();
   const done = await props.acts.link(props.holder, hit, { replaced, there });
   busy.value = false;
   problem.value = done.problem ?? null;
+  if (done.link && done.problem) left.value = replaced?.id ?? null;
   if (done.link) await close(`${id}-${done.link}`);
 }
 </script>
@@ -136,7 +150,7 @@ async function choose(hit: ConceptHit): Promise<void> {
         :busy="busy"
         :problem="problem"
         @choose="choose"
-        @cancel="close()"
+        @cancel="forget(), close()"
       />
       <!-- of a choice made in part, its picker gone -->
       <p v-else-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
