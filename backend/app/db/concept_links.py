@@ -103,7 +103,7 @@ async def add_links(connection: psycopg.AsyncConnection, document_id: UUID, link
     async with connection.transaction():
         await lock_tree(connection, document_id)
         await lock_concepts(connection)
-        said = await _said(connection, document_id, {link.holder for link in links})
+        said = await holders_say(connection, document_id, {link.holder for link in links})
         cursor = await connection.execute(
             _THERE, {"document": document_id, "holders": [link.holder.id for link in links]}
         )
@@ -136,7 +136,7 @@ async def add_links(connection: psycopg.AsyncConnection, document_id: UUID, link
         return len(rows)
 
 
-async def _said(
+async def holders_say(
     connection: psycopg.AsyncConnection, document_id: UUID, holders: Collection[Holder]
 ) -> dict[Holder, tuple[str, bool]]:
     """The hash of what each holder says now, and whether it is a decomposition that addresses learners."""
