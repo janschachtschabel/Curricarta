@@ -24,7 +24,7 @@ from psycopg.rows import dict_row
 from app.db.candidate_words import BY_TEXT, OFFERED, SEEN, offered_to, words_of
 from app.db.concepts import ConceptClass
 
-Variant = Literal["text", "m2v", "text_m2v", "text_m2v_e5"]
+Variant = Literal["text", "m2v", "text_m2v", "text_m2v_moz"]
 RRF_K: Final = 60  # Reciprocal Rank Fusion: each channel gives a concept 1 / (RRF_K + its rank there)
 SEARCHED_SIGNS: Final = 500  # of the words somebody searches: as many as a label has at most
 # The vectors' own filter leaves out other documents' many before the concepts are looked up, and is there for
@@ -72,11 +72,11 @@ pooled AS (
 )"""
 _AS_POOLED = "SELECT n, id, score, ranks FROM pooled WHERE place <= %(limit)s ORDER BY n, place"
 # Those the larger model knows go first, by its distance; the others keep their order behind them
-_BY_E5 = f"""
-{_asked_with("e5")}, measured AS (
+_BY_MOZ = f"""
+{_asked_with("moz")}, measured AS (
     SELECT p.*, e.vector <=> a.vector AS distance
-    FROM pooled p LEFT JOIN asked_e5 a ON a.n = p.n
-        LEFT JOIN embedding e ON e.subject_id = p.id AND e.model = 'e5' AND e.model_version = %(e5)s
+    FROM pooled p LEFT JOIN asked_moz a ON a.n = p.n
+        LEFT JOIN embedding e ON e.subject_id = p.id AND e.model = 'moz' AND e.model_version = %(moz)s
             AND {_SEEN_VECTOR}
 ), anew AS (
     SELECT *, row_number() OVER (PARTITION BY n ORDER BY distance NULLS LAST, place) AS new_place
@@ -84,7 +84,7 @@ _BY_E5 = f"""
 )"""  # noqa: S608 - fixed parts
 _AS_MEASURED = """
 SELECT n, id, score,
-    CASE WHEN distance IS NULL THEN ranks ELSE ranks || jsonb_build_object('e5', new_place) END AS ranks
+    CASE WHEN distance IS NULL THEN ranks ELSE ranks || jsonb_build_object('moz', new_place) END AS ranks
 FROM anew WHERE new_place <= %(limit)s ORDER BY n, new_place
 """
 # How the concepts are shown: with a broader one, followed to what it was merged into - of several the first
@@ -123,8 +123,8 @@ class Sought:
 @dataclass(frozen=True)
 class Candidate:
     """A concept offered: ``ranks`` are its places from 1 in the channels that found it (``text``, ``m2v``)
-    and among those ``e5`` knows, ``score`` what the ranks of the two channels sum to, whatever e5 says. Only
-    the ``qualifier`` tells homonyms apart; it is empty where there is none."""
+    and among those ``moz`` knows, ``score`` what the ranks of the two channels sum to, whatever moz says.
+    Only the ``qualifier`` tells homonyms apart; it is empty where there is none."""
 
     concept_id: UUID
     label: str
@@ -173,8 +173,8 @@ async def candidates_for(
     ranked = " UNION ALL ".join(f"SELECT * FROM by_{name}" for name in channels)  # noqa: S608 - fixed parts
     parts.append(_POOLED.format(channels=ranked))
     chosen = _AS_POOLED
-    if "e5" in asked_for and "e5" in versions:
-        parts.append(_BY_E5)
+    if "moz" in asked_for and "moz" in versions:
+        parts.append(_BY_MOZ)
         chosen = _AS_MEASURED
     texts = [each.text for each in sought]
     values = offered_to(document_id, ["content"]) | dict(versions) | words_of(texts) | {
