@@ -28,6 +28,12 @@ describe("the navigation", () => {
     expect(names(["admin"])).toContain("lexicon");
   });
 
+  it("leads the editors, and an admin, to the review of concepts, and no one else", () => {
+    const shown = (["nutzer", "redaktion", "admin"] as const).filter((role) => visibleDestinations([role]).some(({ name }) => name === "concepts"));
+
+    expect(shown).toEqual(["redaktion", "admin"]);
+  });
+
   it("names every destination of the app in the catalogue", () => {
     for (const destination of DESTINATIONS) expect(t(destination.label)).not.toBe(destination.label);
   });

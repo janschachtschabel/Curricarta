@@ -16,7 +16,8 @@ import { clearSession, setSession } from "@/session";
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
 import { describeViolations, pageViolations } from "./axe";
 import { block, blockPage, conversion, table } from "./conversions";
-import { noInterpretation } from "./interpretationFixtures";
+import { TERM, competencyOf, conceptRead, groupOf, serve } from "./conceptReviewFixtures";
+import { conceptOf, noInterpretation } from "./interpretationFixtures";
 import { CV, LABELS, REGION, cueDecision, newTerm, nodeType, reviewCue, termDecision } from "./lexiconFixtures";
 import { documentOf } from "./documentFixtures";
 import { detail } from "./registerEntries";
@@ -209,6 +210,39 @@ describe("accessibility of the pages", () => {
     await terms.get("input[value=cue]").setValue(true);
     await flushPromises();
     expect(wrapper.findAll("form")).toHaveLength(2);
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("the editors' review of concepts, its forms and a refusal open and a decision made, has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });
+    const confirmed = conceptOf("k1", "Spannung", { state: "confirmed" });
+    serve([
+      groupOf("Strom", [1]),
+      groupOf("Spannung", [2, 3, 4, 5], { confirmed, count: 9 }),
+      competencyOf("Spannung messen", 6, conceptOf("k2", "Kraft")),
+      groupOf("Kraft", [7]),
+    ]);
+    vi.spyOn(api, "getConcept").mockImplementation((id) =>
+      Promise.resolve(conceptRead(id, "Spannung", { granularity: TERM, names: [{ label: "voltage", role: "alt", language: "en" }] })),
+    );
+    const wrapper = await show("/konzepte");
+    const press = async (part: Pick<VueWrapper, "findAll">, words: string) => {
+      await part.findAll("button").find((one) => one.text() === words)?.trigger("click");
+      await flushPromises();
+    };
+    await press(wrapper.findAll("article")[0], "Bestätigen");
+    await press(wrapper.findAll("article")[0], "Mit einem anderen zusammenführen");
+    await press(wrapper.findAll("article")[0], "Einzeln ändern");
+    vi.mocked(api.confirmProposals).mockRejectedValue(new api.ApiError("server", 409, "concept_exists", "English.", { concept_id: "k1" }));
+    await press(wrapper.findAll("article")[2], "Bestätigen");
+    await press(wrapper.get("section[aria-labelledby=concept-decisions]"), "Ansehen und ändern");
+    expect(wrapper.findAll("[data-test=concept-editor]")).toHaveLength(2);
+    expect(wrapper.findAll("[role=combobox]")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Zusatz eingeben");
 
     const found = await pageViolations();
 

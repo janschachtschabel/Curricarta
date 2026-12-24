@@ -1,0 +1,144 @@
+<script setup lang="ts">
+/**
+ * Where a concept is proposed (plan M3b H2): by document, each place named - the action and object of a statement, or
+ * a title - leading to its row in the document's tree. A few documents show at first. One document's proposal can be
+ * changed alone (ConceptEditor), as where its word means something else there.
+ */
+import { computed, nextTick, ref, useId } from "vue";
+import { RouterLink } from "vue-router";
+
+import type { ConceptPassage, ConceptProposal } from "@/api";
+import { isolate } from "@/bidi";
+import ConceptEditor from "@/components/ConceptEditor.vue";
+import type { ConceptActs } from "@/conceptDecisions";
+import type { ProposalFacts } from "@/conceptProposals";
+import { ROW_PARAM } from "@/documentTree";
+import { t } from "@/i18n/de";
+
+const FEW = 3;
+
+const props = defineProps<{ label: string; proposals: ConceptProposal[]; facts: ProposalFacts; acts: ConceptActs }>();
+const emit = defineEmits<{ dirty: [dirty: boolean] }>();
+
+const id = useId();
+const all = ref(false);
+/** The proposal changed alone. */
+const editing = ref<string | null>(null);
+// the one changed stays in sight, with what was typed
+const shown = computed(() => props.proposals.filter((one, at) => all.value || at < FEW || one.id === editing.value));
+
+const titleOf = (one: ConceptProposal): string => props.facts.documents[one.document_id] ?? t("conceptReview.passages.untitled");
+
+function wordsOf({ node_id, action_text, object_text }: ConceptPassage): string {
+  if (node_id) return t("conceptReview.passages.node");
+  if (action_text && object_text) return t("conceptReview.passages.action", { action: isolate(action_text), object: isolate(object_text) });
+  return action_text ?? object_text ?? t("conceptReview.passages.statement");
+}
+
+function rowOf(one: ConceptProposal, { node_id, statement_id }: ConceptPassage) {
+  return { name: "documentTree", params: { id: one.document_id }, query: { [ROW_PARAM]: node_id ? `node:${node_id}` : `statement:${statement_id}` } };
+}
+
+async function close(): Promise<void> {
+  const from = editing.value;
+  editing.value = null;
+  await nextTick();
+  document.getElementById(`${id}-${from}`)?.focus();
+}
+</script>
+
+<template>
+  <div class="passages">
+    <h4>{{ t("conceptReview.passages.heading") }}</h4>
+    <ul class="passages__documents">
+      <li v-for="one in shown" :key="one.id">
+        <p>
+          <bdi class="passages__title">{{ titleOf(one) }}</bdi>
+          <span v-if="one.label !== label" class="passages__fact">
+            {{ t("conceptReview.passages.spelled", { name: isolate(one.label) }) }}
+          </span>
+          <span v-if="one.confidence" class="passages__fact">
+            {{ t("interpretation.marks.confidence", { level: t(`interpretation.marks.levels.${one.confidence}`) }) }}
+          </span>
+        </p>
+        <ul v-if="one.passages.length" class="passages__places">
+          <li v-for="(passage, at) in one.passages" :key="at">
+            <RouterLink :to="rowOf(one, passage)">
+              {{ t("conceptReview.passages.place", { place: at + 1, words: isolate(wordsOf(passage)) }) }}
+            </RouterLink>
+          </li>
+          <li v-if="one.links > one.passages.length">
+            {{ t("conceptReview.passages.further", { count: one.links - one.passages.length }) }}
+          </li>
+        </ul>
+        <p v-else class="passages__fact">{{ t("conceptReview.passages.none") }}</p>
+        <button
+          :id="`${id}-${one.id}`"
+          type="button"
+          class="btn btn-sm secondary"
+          :aria-label="t('conceptReview.passages.editNamed', { title: isolate(titleOf(one)) })"
+          :aria-expanded="editing === one.id"
+          @click="editing = editing === one.id ? null : one.id"
+        >
+          {{ t("conceptReview.passages.edit") }}
+        </button>
+        <ConceptEditor v-if="editing === one.id" :concept-id="one.id" :facts="facts" :acts="acts" @close="close" @dirty="emit('dirty', $event)" />
+      </li>
+    </ul>
+    <button v-if="proposals.length > FEW" type="button" class="btn btn-sm secondary" :aria-expanded="all" @click="all = !all">
+      {{ all ? t("conceptReview.passages.fewer") : t("conceptReview.passages.all", { count: proposals.length }) }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.passages {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.passages h4,
+.passages p {
+  margin: 0;
+}
+
+.passages__documents,
+.passages__places {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.passages__documents > li {
+  display: grid;
+  gap: var(--space-0);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.passages__places {
+  gap: 0;
+}
+
+/* A target of 24 px of its own (WCAG 2.5.8). */
+.passages__places a {
+  display: inline-block;
+  padding-block: var(--space-0);
+}
+
+.passages__title {
+  margin-inline-end: var(--space-1);
+  font-weight: 600;
+}
+
+.passages__fact {
+  margin-inline-end: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+</style>

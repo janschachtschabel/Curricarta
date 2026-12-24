@@ -18,6 +18,8 @@ export const GLYPHS = {
   map: ["M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2v-13Z", "M9 4.5v13", "M15 6.5v13"],
   /* The register of curriculum documents: a page with its corner turned. */
   document: ["M6.5 3.5h7l4 4v13h-11v-17Z", "M13.5 3.5v4h4", "M9 12h6", "M9 15.5h6"],
+  /* The concepts the editors review: one that several places lead to. */
+  concepts: ["M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M19 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M12 18.5v-3.5", "M6.5 7l3.3 3", "M17.5 7l-3.3 3"],
   /* The lexicon the editors review: a book, open. */
   lexicon: ["M12 7c-2-1.5-5-2-8.5-1.5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5v-13C17 5 14 5.5 12 7Z", "M12 7v13"],
   /* A node of the tree, closed; turned a quarter to the right while it is open. */

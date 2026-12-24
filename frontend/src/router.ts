@@ -6,6 +6,7 @@ import { t } from "@/i18n/de";
 import { pageTitle } from "@/pageTitle";
 import { RETURN_PARAM } from "@/returnTarget";
 import { clearSession, ensureSession, hasRole } from "@/session";
+import ConceptReviewView from "@/views/ConceptReviewView.vue";
 import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
@@ -78,6 +79,14 @@ export const router = createRouter({
       props: true,
       // its own name once the document is loaded; it is reached from the document's page
       meta: { title: "app.titles.documentTree", requiresAuth: true, section: "sources" },
+    },
+    {
+      // where the list begins in the query (?ab=<key>), so a reload finds the place again
+      path: "/konzepte",
+      name: "concepts",
+      component: ConceptReviewView,
+      // the editors' (backend EDITORS): an admin is one of them
+      meta: { title: "app.titles.concepts", requiresRoles: ["redaktion", "admin"] },
     },
     {
       path: "/lexikon",
