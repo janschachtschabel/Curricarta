@@ -15,13 +15,13 @@ import psycopg
 from psycopg import errors
 
 from app.db.anchors import CV
+from app.db.concept_names import keep_former, take_name
 from app.db.concept_standing import (
     MANUAL,
     ConceptExists,
     Standing,
     check_granularity,
     confirmed_as,
-    keep_former,
     kept_text,
     key_of,
     named,
@@ -66,7 +66,7 @@ class ConceptLabel:
 
 class ConceptChange(TypedDict, total=False):
     """The fields to change, each as it is to be after; one not named stays. ``labels`` and ``broader`` are
-    all there are to be - but the label a concept had, kept as a hidden one when it is renamed."""
+    all there are to be - but the label a concept had, kept when it is renamed (app/db/concept_names.py)."""
 
     label: str
     qualifier: str
@@ -107,6 +107,8 @@ async def edit_concept(
             return revision
         fixed = {"granularities": CV + "ContentGranularities", "human": HUMAN, "manual": MANUAL}
         await connection.execute(_EDIT, values | fixed | {"id": concept_id})
+        if row.home_document_id is None and values["key"] != row.label_key:
+            await take_name(connection, row, values["key"], concept_id)
         await keep_former(connection, row, values["key"])
         return revision + 1
 

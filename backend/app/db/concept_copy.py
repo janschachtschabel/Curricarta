@@ -42,21 +42,24 @@ WHERE l.label_key = ANY(%(keys)s) AND l.role IN ('alt', 'hidden') AND c.home_doc
 """
 # Where the labels lead by a merge or as the former one of a concept renamed, as in app/db/concepts.py
 _LED_TO = """
-WITH RECURSIVE up (concept_class, language, label_key, qualifier, reached, led, former) AS (
-    SELECT concept_class, language, label_key, qualifier, id, false, false FROM concept
+WITH RECURSIVE up (concept_class, language, label_key, qualifier, seen, reached, led, former) AS (
+    SELECT concept_class, language, label_key, qualifier,
+        home_document_id IS NULL OR home_document_id = %(copy)s, id, false, false
+    FROM concept
     WHERE label_key = ANY(%(keys)s) AND concept_class <> 'competency'
         AND (home_document_id IS NULL OR merged_into_id IS NOT NULL)
     UNION
-    SELECT c.concept_class, l.language, l.label_key, '', c.id, true, true
+    SELECT c.concept_class, l.language, l.label_key, '', true, c.id, true, true
     FROM concept_label l JOIN concept c ON c.id = l.concept_id
     WHERE l.label_key = ANY(%(keys)s) AND l.role = 'hidden' AND c.concept_class <> 'competency'
         AND (c.home_document_id IS NULL OR c.home_document_id = %(copy)s OR c.merged_into_id IS NOT NULL)
     UNION
-    SELECT up.concept_class, up.language, up.label_key, up.qualifier, c.merged_into_id, true, up.former
+    SELECT up.concept_class, up.language, up.label_key, up.qualifier, up.seen, c.merged_into_id, true,
+        up.former
     FROM up JOIN concept c ON c.id = up.reached
     WHERE c.merged_into_id IS NOT NULL AND c.review_status_iri <> %(rejected)s
 )
-SELECT up.concept_class, up.language, up.label_key, up.qualifier, c.id, bool_or(up.led)
+SELECT up.concept_class, up.language, up.label_key, up.qualifier, bool_or(up.seen), c.id, bool_or(up.led)
 FROM up JOIN concept c ON c.id = up.reached
 WHERE c.merged_into_id IS NULL
     AND (c.home_document_id IS NULL OR (up.former AND c.home_document_id = %(copy)s))
@@ -224,15 +227,17 @@ async def _leads(
     connection: psycopg.AsyncConnection, copy: UUID, rows: Collection[dict[str, Any]]
 ) -> dict[Name, UUID]:
     """The labels of ``rows`` that lead to one concept alone, confirmed or a proposal of the copy: a label
-    without a qualifier by whatever is called so, as ``propose`` has it, one with it by its own alone."""
+    without a qualifier not by a homonym with one, which leaves it open what is meant where the copy sees it,
+    as ``propose`` has it; one with a qualifier by its own alone."""
     labels = {_label(row) for row in rows if not _is_competency(row)}
     cursor = await connection.execute(
         _LED_TO, {"keys": list({key for _, _, key, _ in labels}), "copy": copy, "rejected": REJECTED}
     )
     ends: dict[Name, dict[UUID, bool]] = defaultdict(dict)
-    for *of, qualifier, end, led in await cursor.fetchall():
-        for each in {"", qualifier}:
-            ends[(*of, each)][end] = ends[(*of, each)].get(end, False) or led
+    for *of, qualifier, seen, end, led in await cursor.fetchall():
+        ends[(*of, qualifier)][end] = ends[(*of, qualifier)].get(end, False) or led
+        if qualifier and seen:
+            ends[(*of, "")].setdefault(end, False)
     return {
         label: next(iter(ends[label]))
         for label in labels & ends.keys()

@@ -284,8 +284,11 @@ async def test_a_rejection_is_not_brought_where_the_label_leads_to_a_confirmed_c
 @pytest.mark.parametrize(
     ("named", "qualifier", "leads"),
     [
-        ("merged", "", True),
         ("merged", "Physik", True),
+        ("merged", "", False),  # the name alone is no name of one that needed a qualifier
+        ("merged both", "", True),
+        ("another's", "", True),
+        ("renamed", "", False),
         ("merged", "Chemie", False),  # another concept than the one merged away
         ("two ends", "", False),
         ("merged in the copy", "", False),  # into a proposal of its own
@@ -305,7 +308,18 @@ async def test_a_label_leads_to_one_concept_alone(
     copy = await copied(connection, document)
     home = copy.id if named == "merged in the copy" else None
     light = add_concept(sync, home, "Licht")
-    merge(sync, add_concept(sync, home, "Volt", qualifier="Physik"), light, uuid.uuid4())
+    physical = add_concept(sync, home, "Volt", qualifier="Physik")
+    if named == "renamed":
+        await edit_concept(connection, physical, 1, {"label": "Voltzahl", "qualifier": ""})
+        light = physical
+    else:
+        merge(sync, physical, light, uuid.uuid4())
+    if named in ("merged both", "another's"):
+        merge(sync, add_concept(sync, None, "Volt"), light, uuid.uuid4())
+    if named == "another's":  # its homonym says nothing to this document
+        other = add_document(sync, add_conversion(sync, b"\x02" * 32))
+        merge(sync, add_concept(sync, other, "Volt", qualifier="Chemie"), add_concept(sync, None, "Ohm"),
+              uuid.uuid4())  # fmt: skip
     if named == "two ends":
         merge(sync, add_concept(sync, None, "Volt"), add_concept(sync, None, "Ohm"), uuid.uuid4())
 
@@ -370,15 +384,19 @@ async def one_by_one(
         return None
 
     async def led(row: dict[str, Any]) -> uuid.UUID | None:
-        """Where the label leads by a merge or as a former one, if to one concept alone; one without a
-        qualifier by whatever is called so."""
+        """Where the label leads by a merge or as a former one, if to one concept alone. One without a
+        qualifier does not lead by a homonym that has one, but this must not lead elsewhere, if it is
+        everyone's or the copy's."""
         of = (row["concept_class"], row["language"], row["label_key"])
         called = await rows("concept_class = %s AND language = %s AND label_key = %s", *of)
         starts = [
             (each, False)
             for each in called
             if (each["home_document_id"] is None or each["merged_into_id"] is not None)
-            and row["qualifier"] in ("", each["qualifier"])
+            and (
+                row["qualifier"] == each["qualifier"]
+                or (not row["qualifier"] and each["home_document_id"] in (None, copy))
+            )
         ]
         if not row["qualifier"]:
             former = await rows(
@@ -394,7 +412,11 @@ async def one_by_one(
                 (at,) = await rows("id = %s", at["merged_into_id"])
             home = at["home_document_id"]
             if at["merged_into_id"] is None and (home is None or (renamed and home == copy)):
-                ends[at["id"]] = ends.get(at["id"], False) or renamed or at is not start
+                ends[at["id"]] = (
+                    ends.get(at["id"], False)
+                    or renamed
+                    or (at is not start and start["qualifier"] == row["qualifier"])
+                )
         return next(iter(ends)) if len(ends) == 1 and all(ends.values()) else None
 
     async def confirmed(row: dict[str, Any]) -> list[uuid.UUID]:
@@ -555,9 +577,8 @@ def a_mix(sync: psycopg.Connection, dice: random.Random, homes: Sequence[uuid.UU
             if dice.random() < 0.2:
                 former = dice.choice(LABELS)
                 sync.execute(
-                    "INSERT INTO concept_label (concept_id, label, label_key, role)"
-                    " VALUES (%s, %s, %s, 'hidden')",
-                    (concept, former, former.casefold()),
+                    "INSERT INTO concept_label (concept_id, label, label_key, role) VALUES (%s, %s, %s, %s)",
+                    (concept, former, former.casefold(), dice.choice(("hidden", "hidden", "ambiguous"))),
                 )
         if home is None:
             general = contents

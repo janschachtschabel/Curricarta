@@ -16,7 +16,7 @@ from app.db.concept_editing import (
     ConceptLabel,
     edit_concept,
 )
-from app.db.concept_merging import merge
+from app.db.concept_merging import merge, undo_merge
 from app.db.concept_standing import ConceptDecided, ConceptExists, NoConcept, StaleConcept
 from app.db.concepts import NewConcept, by_label, propose
 from app.vocab.form_values import FieldError
@@ -132,16 +132,17 @@ async def test_a_renamed_proposal_is_not_proposed_again(
 
 @pytest.mark.parametrize("carried", ["as its label", "beside its label", "by what was merged into it"])
 async def test_a_former_label_another_concept_carries_is_not_kept(
-    connection: psycopg.AsyncConnection, sync: psycopg.Connection, carried: str
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID], carried: str
 ) -> None:
-    concept = add_concept(sync, None, "Strom", qualifier="Fluss")
-    other = add_concept(sync, None, "Strom" if carried == "as its label" else "Ladung")
+    concept = add_concept(sync, None, "Strom")
+    named = {"qualifier": "Physik"} if carried == "as its label" else {}
+    other = add_concept(sync, None, "Strom" if named else "Ladung", **named)
     if carried == "beside its label":
         await edit_concept(connection, other, 1, {"labels": [ConceptLabel("Strom", "alt")]})
     if carried == "by what was merged into it":
-        await merge(connection, add_concept(sync, None, "Strom"), other, 1)
+        await merge(connection, add_concept(sync, homes[0], "Strom"), other, 1)
 
-    await edit_concept(connection, concept, 1, {"label": "Flusslauf", "qualifier": ""})
+    await edit_concept(connection, concept, 1, {"label": "Flusslauf"})
 
     assert sync.execute("SELECT count(*) FROM concept_label WHERE role = 'hidden'").fetchone() == (0,)
 
@@ -155,6 +156,127 @@ async def test_a_former_label_of_what_was_merged_into_the_concept_is_kept(
     await edit_concept(connection, concept, 1, {"label": "Ladungsbewegung"})
 
     assert sync.execute("SELECT concept_id, label FROM concept_label").fetchall() == [(concept, "Strom")]
+
+
+@pytest.mark.parametrize("why", ["renamed", "confirmed otherwise", "merged"])
+async def test_a_name_that_needed_a_qualifier_leads_nowhere(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID], why: str
+) -> None:
+    home = None if why == "renamed" else homes[1]
+    river = add_concept(sync, home, "Strom", qualifier="Fluss")
+    if why == "renamed":
+        await edit_concept(connection, river, 1, {"label": "Großer Fluss", "qualifier": ""})
+    elif why == "confirmed otherwise":
+        await confirmed(connection, river, label="Großer Fluss")
+    else:
+        await merge(connection, river, add_concept(sync, None, "Großer Fluss"), 1)
+    names = [] if why == "merged" else [("Strom", "ambiguous")]
+    assert sync.execute("SELECT label, role FROM concept_label").fetchall() == names
+
+    assert await by_label(connection, homes[0], ["strom"]) == {"strom": []}
+    electric = NewConcept("content", "Strom", CV + "orig_model", CV + "meth_llmChoice")
+    made = await propose(connection, homes[0], electric)
+
+    assert await row(connection, made, "home_document_id") == (homes[0],)
+    # whoever chooses among the candidates is shown it, by its former name too
+    hits = await search_concepts(connection, "Strom", document_id=None)
+    assert [hit.label for hit in hits] == ["Großer Fluss"]
+
+
+async def test_a_concept_called_by_its_ambiguous_label_has_no_second_name(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection
+) -> None:
+    concept = add_concept(sync, None, "Strom", qualifier="Fluss")
+    for revision, change in enumerate(
+        ({"label": "Fluss", "qualifier": ""}, {"label": "Strom"}, {"label": "Ladungsbewegung"}), 1
+    ):
+        await edit_concept(connection, concept, revision, change)  # type: ignore[arg-type]
+
+    # without a qualifier it was the one of the name
+    found = sync.execute("SELECT label, role FROM concept_label ORDER BY label").fetchall()
+    assert found == [("Fluss", "hidden"), ("Strom", "hidden")]
+
+
+@pytest.mark.parametrize("how", ["confirmed", "renamed", "merged", "merged in a group", "taken apart"])
+async def test_a_former_label_goes_to_who_is_called_so(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID], how: str
+) -> None:
+    # a document's own that was called so, and a confirmed one
+    own = add_concept(sync, homes[2], "Strom")
+    await edit_concept(connection, own, 1, {"label": "Fluss"})
+    first = add_concept(sync, None, "Ladung" if how == "taken apart" else "Strom")
+    second = add_concept(sync, None, "Strom") if how == "taken apart" else None
+    if second is not None:
+        await merge(connection, second, first, 1)
+        await edit_concept(connection, first, 1, {"label": "Strom"})
+    (revision,) = await row(connection, first, "revision")
+    await edit_concept(connection, first, revision, {"label": "Ladungsbewegung"})
+    assert sync.execute("SELECT count(*) FROM concept_label WHERE label = 'Strom'").fetchone() == (
+        1 if how == "taken apart" else 2,  # called so again meanwhile, the first took it from the other
+    )
+
+    if how == "confirmed":
+        second = await confirmed(connection, add_concept(sync, homes[0], "Strom"), label="Strom")
+    elif how == "renamed":
+        second = add_concept(sync, None, "Stromfluss")
+        await edit_concept(connection, second, 1, {"label": "Strom"})
+    elif how == "merged":
+        second = add_concept(sync, None, "Stromfluss")
+        await merge(connection, add_concept(sync, homes[0], "Strom"), second, 1)
+    elif how == "merged in a group":
+        group = [add_concept(sync, home, "Strom") for home in homes[:2]]
+        second = await confirmed(connection, *group, label="Stromfluss")
+    else:
+        assert second is not None
+        await undo_merge(connection, second, 2)
+
+    ((found,),) = (await by_label(connection, homes[2], ["strom"])).values()
+    assert found.id == second
+    held = sync.execute("SELECT concept_id FROM concept_label WHERE label = 'Strom'").fetchall()
+    assert held == ([(second,)] if how == "merged in a group" else [])
+    # who has the first one open is told that its names changed
+    with pytest.raises(StaleConcept):
+        await edit_concept(connection, first, revision + 1, {"definition": "Bewegung."})
+    if how.startswith("merged"):
+        again = NewConcept("content", "Strom", CV + "orig_model", CV + "meth_llmChoice")
+        assert await propose(connection, homes[2], again) == second
+
+
+async def test_a_former_label_stays_where_a_homonym_or_a_proposal_is_merged(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    first = add_concept(sync, None, "Strom")
+    await edit_concept(connection, first, 1, {"label": "Ladungsbewegung"})
+    river = add_concept(sync, homes[0], "Strom", qualifier="Fluss")
+
+    await merge(connection, river, add_concept(sync, None, "Fluss"), 1)
+    await merge(connection, add_concept(sync, homes[1], "Strom"), add_concept(sync, homes[1], "Bach"), 1)
+    await merge(connection, add_concept(sync, homes[2], "Strom"), first, 1)  # into itself
+    # homonyms confirmed under another name, and a proposal called so
+    rivers = [add_concept(sync, home, "Strom", qualifier="Wasser") for home in homes[1:]]
+    await confirmed(connection, *rivers, label="Großer Fluss")
+    await edit_concept(connection, add_concept(sync, homes[0], "Strömung"), 1, {"label": "Strom"})
+
+    held = "SELECT concept_id FROM concept_label WHERE label = 'Strom' AND role = 'hidden'"
+    assert sync.execute(held).fetchall() == [(first,)]
+
+
+async def test_a_former_label_is_kept_beside_who_does_not_take_it(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    # an ambiguous one is several concepts'; one merged into a document's proposal names nothing for others
+    river, electric = add_concept(sync, None, "Strom", qualifier="Fluss"), add_concept(sync, None, "Strom")
+    await edit_concept(connection, river, 1, {"label": "Großer Fluss"})
+    volt = add_concept(sync, None, "Volt")
+    await merge(connection, add_concept(sync, homes[0], "Volt"), add_concept(sync, homes[0], "Zahl"), 1)
+    await edit_concept(connection, volt, 1, {"label": "Spannung"})
+    held = "SELECT concept_id, label, role FROM concept_label ORDER BY label"
+    assert sync.execute(held).fetchall() == [(river, "Strom", "ambiguous"), (volt, "Volt", "hidden")]
+
+    # nor does it go to the concept it leads to already
+    await merge(connection, volt, electric, 2)
+    await edit_concept(connection, electric, 1, {"label": "Volt"})
+    assert (volt, "Volt", "hidden") in sync.execute(held).fetchall()
 
 
 async def test_two_renamed_alike_at_once_are_told_apart(

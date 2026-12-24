@@ -373,6 +373,32 @@ async def test_a_label_merged_away_is_not_proposed_again(
     assert await propose(connection, document, area) != survivor
 
 
+@pytest.mark.parametrize("whose", ["own", "another's", "everyone's"])
+async def test_a_homonym_merged_away_does_not_take_the_bare_label_along(
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    document: uuid.UUID,
+    other: uuid.UUID,
+    whose: str,
+) -> None:
+    river, resistance = add_concept(sync, None, "Großer Fluss"), add_concept(sync, None, "Resistanz")
+    home = {"own": document, "another's": other}.get(whose)
+    homonym = add_concept(sync, home, "Strom", qualifier="Fluss")
+    merge(sync, homonym, river, uuid.uuid4())
+
+    found = await by_label(connection, document, ["strom"])
+    made = await propose(connection, document, replace(CURRENT, label="Strom"))
+
+    # shown as it stands, with its qualifier, but for another document's
+    assert [row.id for row in found["strom"]] == ([] if whose == "another's" else [homonym])
+    assert made != river
+    # where the bare label was merged away too, the homonym that is seen leaves it open what is meant
+    sync.execute("DELETE FROM concept WHERE id = %s", (made,))
+    merge(sync, add_concept(sync, None, "Strom"), resistance, uuid.uuid4())
+    again = await propose(connection, document, replace(CURRENT, label="Strom"))
+    assert (again == resistance) == (whose == "another's")
+
+
 @pytest.mark.parametrize("whose", ["own", "another's"])
 async def test_a_label_rejected_and_merged_leads_nowhere(
     sync: psycopg.Connection,
