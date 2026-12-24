@@ -7,13 +7,16 @@ under them inherits it by the tree.
 Each decomposition is a blank node that says where it came from, whether it was reviewed and how sure the
 pipeline is of it. A concept lies in the scheme its IRI was given under, ``<base>concept/`` - read off the IRI
 (app/domain/concepts.py, ``concept_iri``), so it stays with it whatever the service's base is now. What tells
-homonyms apart is a concept's scope note, its label the one it has. The file's comment lines count what is
-generated, and what of it nobody reviewed (``ConceptExportRows.counted``).
+homonyms apart is a concept's scope note, its label the one it has. The concepts' confirmed alignments to
+authority data stand beside them (app/exports/alignments_rdf.py). The file's comment lines count what is
+generated, and what of it nobody reviewed (``ConceptExportRows.counted``), and give ESCO's notice where the
+file names an entry of it.
 """
 
 from rdflib import RDF, SKOS, XSD, BNode, Graph, Literal, Namespace, URIRef
 
 from app.db.concepts import ConceptClass
+from app.exports.alignments_rdf import ESCO_NOTICE, add_alignments_to, names_esco
 from app.exports.concepts_rows import ConceptExportRows, StatedConcept, StatedDecomposition
 from app.exports.kern_rdf import CUR, CV
 
@@ -34,7 +37,13 @@ def concepts_turtle(rows: ConceptExportRows) -> bytes:
         f"# revision: {rows.revision}\n"
         f"# generated decompositions: {counted['generated']}, not reviewed: {counted['unreviewed']}\n"
         f"# links to concepts: {counted['links']}, left out as not reviewed: {counted['unreviewed-links']}\n"
+        f"# alignments to authority data: {counted['alignments']}, left out as not reviewed: "
+        f"{counted['unreviewed-alignments']}\n"
+        "# exact matches told as close ones, as only one of a system can hold: "
+        f"{counted['exact-as-close']}\n"
     )
+    if names_esco(rows.alignments.stated):
+        head += f"# {ESCO_NOTICE}\n"
     return head.encode() + concepts_graph(rows).serialize(format="turtle", encoding="utf-8")
 
 
@@ -50,6 +59,7 @@ def concepts_graph(rows: ConceptExportRows) -> Graph:
         graph.add((URIRef(holder), CUR[relation], URIRef(concept)))
     for stated in rows.concepts:
         _concept(graph, stated)
+    add_alignments_to(graph, rows.alignments.stated)
     return graph
 
 

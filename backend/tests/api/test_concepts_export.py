@@ -26,6 +26,7 @@ from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 CV = "https://w3id.org/wlo/curriculum/vocab#"
+NONE = "alignments=0; unreviewed-alignments=0; exact-as-close=0"  # no alignment to count
 __all__ = ["client", "one_a_minute", "url"]  # the fixtures, shared with test_documents and test_kern_export
 
 
@@ -61,8 +62,14 @@ def test_the_export_is_made_anew_after_a_review(client: TestClient, url: str) ->
     assert before.headers["content-type"] == "text/turtle; charset=utf-8"
     assert before.headers["content-disposition"] == f'attachment; filename="concepts-{document}-r1.ttl"'
     assert before.headers["cache-control"] == "private, no-store"
-    assert before.headers["curricarta-generated"] == "generated=1; unreviewed=1; links=0; unreviewed-links=1"
-    assert after.headers["curricarta-generated"] == "generated=1; unreviewed=1; links=1; unreviewed-links=0"
+    assert (
+        before.headers["curricarta-generated"]
+        == f"generated=1; unreviewed=1; links=0; unreviewed-links=1; {NONE}"
+    )
+    assert (
+        after.headers["curricarta-generated"]
+        == f"generated=1; unreviewed=1; links=1; unreviewed-links=0; {NONE}"
+    )
     graph = Graph().parse(data=after.content, format="turtle")
     assert list(graph.objects(None, CUR.decomposes)) == [URIRef(DOC + "/1/s-1")]
     assert len(list(graph.subjects(RDF.type, CUR.ContentConcept))) == 1
@@ -84,7 +91,10 @@ def test_a_document_nobody_interpreted_gives_an_empty_graph(client: TestClient, 
     answer = concepts(client, document, header)
 
     assert answer.status_code == 200, answer.text
-    assert answer.headers["curricarta-generated"] == "generated=0; unreviewed=0; links=0; unreviewed-links=0"
+    assert (
+        answer.headers["curricarta-generated"]
+        == f"generated=0; unreviewed=0; links=0; unreviewed-links=0; {NONE}"
+    )
     assert len(Graph().parse(data=answer.content, format="turtle")) == 0
 
 

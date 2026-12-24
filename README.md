@@ -309,10 +309,17 @@ ungültig.
   - **Konzepte:** die verknüpften, dazu ihre Oberbegriffe und der Inhalt einer Kompetenz, mit Bezeichnung,
     Alternativen (`skos:altLabel`), Körnung und dem Zusatz bei Homonymen (`skos:scopeNote`). Vorschläge und
     verborgene Bezeichnungen (darunter die vor einer Umbenennung) gehen nicht hinaus.
+  - **Normdaten:** zu jedem genannten Konzept die bestätigten Verknüpfungen mit Wikidata, GND und ESCO
+    (`cur:Alignment` mit eigener IRI, dazu die Kurzform am Konzept, etwa `skos:closeMatch`), auch die der darin
+    aufgegangenen Konzepte. Vom Ziel stehen IRI, System und Fassung darin, nie Bezeichnung oder Beschreibung.
+    Brachte eine Zusammenlegung zwei bestätigte `exactMatch` desselben Systems zusammen, kann nur einer gelten:
+    Die Datei gibt beide als `closeMatch` aus, gespeichert bleiben sie, wie sie sind. Nennt die Datei Einträge
+    aus ESCO, steht deren Pflichtsatz in den Kommentarzeilen und als `dcterms:source` am Schema der Konzepte.
   - **Zählung:** Der Kopf `Curricarta-Generated` und die Kommentarzeilen der Datei nennen die erzeugten
-    Zerlegungen, die ungeprüften davon, die Bezüge und die als ungeprüft ausgelassenen
-    (`generated=3; unreviewed=2; links=1; unreviewed-links=4`). Ein nie gedeutetes Dokument gibt einen leeren
-    Graphen mit Nullen.
+    Zerlegungen, die ungeprüften davon, die Bezüge, die als ungeprüft ausgelassenen, ebenso die Verknüpfungen
+    und die ausgelassenen davon, dazu die als `closeMatch` ausgegebenen `exactMatch` (`generated=3;
+    unreviewed=2; links=1; unreviewed-links=4; alignments=2; unreviewed-alignments=1; exact-as-close=0`). Ein
+    nie gedeutetes Dokument gibt einen leeren Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
     Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
     anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein

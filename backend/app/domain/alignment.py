@@ -10,6 +10,7 @@ import re
 import unicodedata
 from decimal import Decimal
 from typing import Final, Literal
+from uuid import UUID
 
 from app.domain.concepts import folded_label, label_key
 
@@ -36,6 +37,12 @@ _QUALIFIER = re.compile(r" \((?:[^()]|\([^()]*\))*\)\Z")
 def target_iri(system: System, entry_id: str) -> str:
     """The IRI the system itself gives its entry (app/db/authority.py, Entry.id)."""
     return _NAMESPACE[system] + entry_id
+
+
+def alignment_iri(concept: str, alignment_id: UUID) -> str:
+    """The IRI of an alignment of the concept of the IRI ``concept`` (app/domain/concepts.py, concept_iri):
+    ``<base>alignment/<uuid>`` under the base that one was given under, whatever the service's is now."""
+    return f"{concept.rpartition('concept/')[0]}alignment/{alignment_id}"
 
 
 def base_key(label: str) -> str:
