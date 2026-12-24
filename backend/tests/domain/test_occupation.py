@@ -189,6 +189,12 @@ TRADES = names(
         ("Funkler/Holzwerker", {"99995"}),
         ("Funkler + Beifunkler", {"99995"}),
         ("Funkler & Holzwerker", {"99995"}),
+        # nor one before it
+        ("Holzwerker und Funkler", {"99995"}),
+        ("Holzwerker/Funkler", {"99995"}),
+        ("Holz- oder Lichtwerker, Funkler", {"99995"}),
+        ("Rahmenlehrplan Holzwerker/-in + Funkler/-in", {"99995"}),
+        ("Ausbildungsberufe Holzwerker sowie Glimmermann im Einzelfunkel", {"99992"}),
         # also behind what says nothing
         ("Funkler, Lehrplan 2020, Netztechnik", {"99995"}),
         ("Funkler in Klasse 10 (Netztechnik)", {"99995"}),
@@ -238,6 +244,15 @@ def test_one_occupation_in_all_its_forms_is_one_hit(text: str, code: str) -> Non
         "Funkler Fachstufe II",
         "Funkler (m/w/d)",
         "Funkler, 3-jährig",
+        "Lehrplan, Funkler/in",
+        "Berufsschule und Fachschule: Klasse 10, Funkler",
+        "Berufsfeld Licht. Und Funkler",
+        "Handreichung Netztechnik Funkler",
+        "Rahmenlehrplan Funkler Sachsen-Anhalt",
+        "Bayern, Funkler/in, Fachstufe",
+        "Funkler/in in Nordrhein-Westfalen",
+        "Funkler, Thüringer Lehrplan",
+        "Funkler (Sächsischer Lehrplan)",
     ],
 )
 def test_the_words_of_an_ordinary_title_say_nothing_of_the_occupation(text: str) -> None:

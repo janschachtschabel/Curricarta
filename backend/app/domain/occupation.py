@@ -20,32 +20,22 @@ from uuid import UUID
 
 from app.domain.concepts import folded_label
 from app.domain.iris import checked_base
-from app.domain.title_words import SAYS_NOTHING
+from app.domain.title_words import HYPHENS, WORD, tells_more
 from app.domain.wording import unbroken
 
 SEARCHED_SIGNS: Final = 4  # of a word at least, to look names up by it: "der" is part of too many
 
-_HYPHENS = "-\N{HYPHEN}\N{NON-BREAKING HYPHEN}"
-_WORD = re.compile(rf"[^\W_]+(?:[{_HYPHENS}][^\W_]+)*")
 _IN = "(?:in|IN)(?:nen|NEN)?"
-_BOTH = re.compile(rf"(?:\s?/\s?[{_HYPHENS}]|/|[*:_])(?:innen(?=[a-zäöüß])|{_IN}\b)|\({_IN}\)")
-_REST = re.compile(rf"[a-zäöüß]*(?:[{_HYPHENS}][^\W_]+)*")  # what makes both forms part of a longer word
+_BOTH = re.compile(rf"(?:\s?/\s?[{HYPHENS}]|/|[*:_])(?:innen(?=[a-zäöüß])|{_IN}\b)|\({_IN}\)")
+_REST = re.compile(rf"[a-zäöüß]*(?:[{HYPHENS}][^\W_]+)*")  # what makes both forms part of a longer word
 _INNER = re.compile(r"(?<=[a-zäöüß])In(?:nen)?\Z")  # "ElektronikerIn"
-_ADJECTIVE = re.compile(rf"\s?/\s?[{_HYPHENS}]?r\b|\(r\)")  # "Technische/r"
-_SPOUSE = re.compile(rf"\s?/\s?[{_HYPHENS}]?(mann|frau)\b", re.IGNORECASE)
+_ADJECTIVE = re.compile(rf"\s?/\s?[{HYPHENS}]?r\b|\(r\)")  # "Technische/r"
+_SPOUSE = re.compile(rf"\s?/\s?[{HYPHENS}]?(mann|frau)\b", re.IGNORECASE)
 _AND = re.compile(r"\s?/\s?|,? (?:und|oder|bzw\.|beziehungsweise) |, ")
 _BETWEEN: Final = frozenset({"für", "im", "fachrichtung", "schwerpunkt"})
 # The endings a woman's name adds "in" to and nothing else; others ("Köchin") are told beside the man's alone
 _WOMAN = re.compile(r"(?<=er|or|är)in\Z|(?<=ist|eur|ent|ant)in\Z", re.IGNORECASE)
 _WIFE = re.compile(r"frau\Z", re.IGNORECASE)
-_NUMBER = re.compile(r"[0-9]+[a-z]?|[IVX]+")
-_BESIDE = re.compile(r"[^\w.!?]*(?:(?:und|oder|bzw\.|beziehungsweise|sowie)(?=\W)[^\w.!?]*)?", re.IGNORECASE)
-_WHERE = re.compile(r"(?:für|im|in) (?:(?:der|die|das|den|dem) )?", re.IGNORECASE)
-# Behind a name: a field it has not
-_FIELD = re.compile(
-    r"(?:mit |in )?(?:der |dem |den )?(?:für|im|in|Fachrichtung(?:en)?|Schwerpunkt(?:en?)?)\b\W*\w",
-    re.IGNORECASE,
-)
 _PLURALS: Final = ("nen", "en", "e", "n")
 _TRAINING = re.compile(r"\bAusbildungsberuf(?:e?s|e)?\b", re.IGNORECASE)
 
@@ -146,7 +136,11 @@ def named_in(text: str, names: NameIndex) -> Named | Open | None:
         if not said:
             continue
         occupations = {(hit.name.code, hit.key): hit.name for hit in reversed(hits)}
-        if len(occupations) > 1 or any(_goes_on(passage, words, hit, hits) for hit in said):
+        spans = [(word.start, word.end) for word in words]
+        places = [(hit.start, hit.end) for hit in hits]
+        if len(occupations) > 1 or any(
+            tells_more(passage, spans, hit.start, hit.end, places) for hit in said
+        ):
             return Open(tuple(sorted(occupations.values(), key=lambda name: (name.code, name.name))))
         mention = passage[words[said[0].start].start : words[said[0].end - 1].end]
         closed = mention + ")" * (mention.count("(") > mention.count(")"))
@@ -163,8 +157,8 @@ def search_words(text: str) -> set[str]:
     """Words, as they are written, of which every name the text says has one as a part: a woman's form stands
     for the man's, too, and "Angestellter" for "Angestellte/r"."""
     found = set()
-    for word in _WORD.findall(_line(text)):
-        for part in re.split(f"[{_HYPHENS}]", word):
+    for word in WORD.findall(_line(text)):
+        for part in re.split(f"[{HYPHENS}]", word):
             if part.casefold() in _BETWEEN or _TRAINING.fullmatch(part):
                 continue
             if part[:1].isupper():
@@ -213,25 +207,6 @@ def _outermost(hits: Iterable[_Hit]) -> list[_Hit]:
     return kept
 
 
-def _goes_on(line: str, words: Sequence[_Word], hit: _Hit, hits: Sequence[_Hit]) -> bool:
-    """Whether the hit is followed by a field its name has not, or by any word with a capital letter that is
-    of no hit; what says nothing of the occupation is passed over."""
-    named = {words[other.start].start for other in hits}
-    at = words[hit.end - 1].end
-    while (beside := _BESIDE.match(line, at)) is not None:
-        at = beside.end()
-        if field := _FIELD.match(line, at):
-            where = _WHERE.match(line, at)
-            at = at if where is None else where.end()
-        if (word := _WORD.match(line, at)) is None or at in named:
-            return field is not None
-        said = word.group()
-        if said.casefold() not in SAYS_NOTHING and not _NUMBER.fullmatch(said):
-            return field is not None or any(sign.isupper() for sign in said)
-        at = word.end() + line.startswith(".", word.end())  # "1. Ausbildungsjahr"
-    return False
-
-
 def _singulars(word: str) -> set[str]:
     """What the word may be the plural of."""
     if word.endswith("leute"):
@@ -245,7 +220,7 @@ def _singulars(word: str) -> set[str]:
 def _words(line: str) -> Iterator[_Word]:
     """The line's words, a name written in both forms as one."""
     at = 0
-    while (found := _WORD.search(line, at)) is not None:
+    while (found := WORD.search(line, at)) is not None:
         said, at = found.group(), found.end()
         one = _folded(said)
         if one in _BETWEEN:
@@ -261,7 +236,7 @@ def _words(line: str) -> Iterator[_Word]:
             forms, at = (one[:-4] + "mann", one[:-4] + "frau"), spouse.end()
         elif (
             (joined := _AND.match(line, at)) is not None
-            and (other := _WORD.match(line, joined.end())) is not None
+            and (other := WORD.match(line, joined.end())) is not None
             and (pair := _pair(one, _folded(other.group()))) is not None
         ):
             forms, at = pair, other.end()
@@ -271,7 +246,7 @@ def _words(line: str) -> Iterator[_Word]:
 
 
 def _folded(word: str) -> str:
-    return folded_label(re.sub(f"[{_HYPHENS}]", "", word))
+    return folded_label(re.sub(f"[{HYPHENS}]", "", word))
 
 
 def _woman_too(man: str) -> tuple[str, str]:
