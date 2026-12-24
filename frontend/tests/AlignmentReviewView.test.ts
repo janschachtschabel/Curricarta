@@ -786,6 +786,25 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
   });
 
+  it.each([
+    ["the first press", 0],
+    ["a later one", 1],
+  ])("comes back at the concept's new revision, where %s was refused for the old one", async (_, before) => {
+    const { wrapper } = await chosen();
+    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
+    if (before) {
+      vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+      await press(items(wrapper)[0], LINK);
+    }
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(stale("concept"));
+    await press(items(wrapper)[0], LINK);
+    vi.mocked(api.reviewAlignment).mockClear();
+
+    await press(decided(wrapper), UNDO);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "confirmed", revision: 5, concept: { id: "k1", revision: 8 } }]]);
+  });
+
   it("sets nothing where the rejection did not go through", async () => {
     const { wrapper } = await chosen();
     vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));

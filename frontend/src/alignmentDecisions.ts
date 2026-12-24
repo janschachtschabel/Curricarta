@@ -197,6 +197,10 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
       if (now) {
         const { id, revision, concept_class, label, qualifier, definition } = now;
         list.hold({ ...row, concept: { id, revision, concept_class, label, qualifier, definition } });
+        // the rejection is taken back at the concept as the row shows it now, else that is refused as old
+        for (const { kind, back } of decisions.value) {
+          if (kind === "rejected" && back?.alignment.id === row.alignment?.id && back) back.concept = seen(now);
+        }
       }
     } else if (rejected !== null) {
       recount();
