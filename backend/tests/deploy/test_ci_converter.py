@@ -16,6 +16,7 @@ import yaml  # type: ignore[import-untyped]
 from app.conversion.models import MODELS_DIR, missing
 from tests.deploy.files import COMPOSE, ROOT, runs_of, triggers_of
 from tests.deploy.files import CONVERTER as OVERLAY
+from tests.embedding.dwarfs import REQUIRED, need
 
 BACKEND = ROOT / "backend"
 TEXT = (ROOT / ".github" / "workflows" / "converter.yml").read_text(encoding="utf-8")
@@ -53,10 +54,12 @@ def test_it_runs_where_what_the_converter_is_built_of_or_runs_changes() -> None:
         ".github/workflows/converter.yml",
         ".dockerignore",  # the image's build context
         "backend/app/conversion/**",
+        "backend/app/embedding/**",
         "backend/app/jobs/**",
         "backend/app/core/child.py",  # the converter's children: their memory limit, the peak line
         "backend/app/core/logging.py",  # what the child configures its logging with
         "backend/tests/conversion/**",
+        "backend/tests/embedding/**",
         "backend/tests/conftest.py",  # loaded by the tests in the image, without the net
         "backend/tests/support.py",
         "backend/pyproject.toml",
@@ -111,6 +114,27 @@ def test_docling_s_tests_run_the_image_s_code_in_the_converter_s_environment() -
     assert {name: value for name, value in given.items() if name not in ours}.items() <= CONVERTER[
         "environment"
     ].items()
+
+
+def test_the_embedders_tests_run_in_the_image_without_the_net_and_may_not_be_skipped() -> None:
+    # on models the tests make: the CI fetches none of the embedding's
+    run = _command(re.escape("tests/embedding/test_m2v.py tests/embedding/test_e5.py"))
+
+    assert "curricarta-convert:local" in run and "/models" not in run
+    for flag in ["--network none", "--read-only", "--tmpfs /tmp", "--cap-drop ALL", f"-e {REQUIRED}=1"]:
+        assert flag in run, flag
+    assert "app.embedding.fetch_models" not in _commands()
+
+
+def test_the_embedders_tests_fail_where_they_are_required_and_a_library_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(REQUIRED, raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        need("no_library_of_this_name")
+    monkeypatch.setenv(REQUIRED, "1")
+    with pytest.raises(ModuleNotFoundError):
+        need("no_library_of_this_name")
 
 
 def test_pytest_comes_from_the_lock_for_the_image_s_python() -> None:

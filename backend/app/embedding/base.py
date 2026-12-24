@@ -7,14 +7,14 @@ An embedder's class is named, not imported: the child that embeds imports it (ap
 with it the libraries only the converter's image has (``installed``).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.util import find_spec
 from typing import Final, Literal, Protocol
 
 EmbedderName = Literal["m2v", "e5"]  # as EMBEDDING_MODELS names them (app/core/settings_work.py)
-# What every embedder needs; e5's torch and transformers come with them in the converter's image
-LIBRARIES: Final = ("numpy", "tokenizers", "safetensors")
+LIBRARIES: Final = ("numpy", "tokenizers", "safetensors")  # what every embedder needs
+E5_LIBRARIES: Final = ("torch", "transformers")  # and e5 beside them
 
 
 class Embedder(Protocol):
@@ -54,6 +54,7 @@ EMBEDDERS: Final[Mapping[str, EmbedderModel]] = {
 }
 
 
-def installed() -> bool:
-    """Whether this image can embed; found, not imported: the child imports them."""
-    return all(find_spec(library) is not None for library in LIBRARIES)
+def installed(embedders: Collection[str] = ()) -> bool:
+    """Whether this image can embed, by each of ``embedders``; found, not imported: the child imports them."""
+    needed = LIBRARIES + E5_LIBRARIES if "e5" in embedders else LIBRARIES
+    return all(find_spec(library) is not None for library in needed)
