@@ -1,8 +1,11 @@
 """The key authority data is found by whatever its qualifier (plan M3c A1)."""
 
+import time
+
 import pytest
 
 from app.domain.alignment import base_key
+from app.domain.concepts import label_key
 
 
 @pytest.mark.parametrize(
@@ -19,10 +22,43 @@ from app.domain.alignment import base_key
         ("? (Zeichen)", "? (zeichen)"),  # nothing before it to find it by
         ("Die (Band)", "die"),
         ("Maße (Physik)", "maße"),
+        ("MASSE (Physik)", "masse"),
+        ("Folge (Reihe (Mathematik))", "folge"),
+        ("Folge (a (b) und (c))", "folge"),
+        ("Folge (a", "folge (a"),
+        ("Folge a)", "folge a)"),
     ],
 )
 def test_base_key_drops_only_a_closing_parenthesis(label: str, key: str) -> None:
     assert base_key(label) == key
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Folge (Mathematik)\N{ZERO WIDTH SPACE}",
+        "Folge (Mathematik) \N{LEFT-TO-RIGHT MARK} ",
+        "Folge (Mathematik)\N{SOFT HYPHEN}",
+        "Folge \N{ZERO WIDTH SPACE}(Mathematik)",
+        "Folge \N{SOFT HYPHEN}(Mathematik)",
+        "Fol\N{SOFT HYPHEN}ge\n(Mathe-\nmatik)",
+    ],
+    ids=["zero-width", "mark", "soft-hyphen", "before", "soft-hyphen-before", "parted"],
+)
+def test_what_a_key_leaves_out_hides_no_qualifier(label: str) -> None:
+    # one key, one base: else a word of two titles is found as one
+    assert label_key(label) == label_key("Folge (Mathematik)")
+    assert base_key(label) == "folge"
+
+
+@pytest.mark.parametrize("part", [" (", " (a", " ()", "()", " (a)", "( ", ")", " (()"])
+def test_no_label_takes_long_to_key(part: str) -> None:
+    label = "a (" + part * (500 // len(part)) + "b"
+    before = time.process_time()
+
+    assert base_key(label) == label_key(label)
+
+    assert time.process_time() - before < 0.5
 
 
 def test_a_label_without_a_letter_or_digit_has_no_base_key() -> None:

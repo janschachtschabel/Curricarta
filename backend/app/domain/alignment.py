@@ -6,19 +6,22 @@ several. Whoever looks for "Folge" has to see them all, or a word of two meaning
 
 import re
 
-from app.domain.concepts import label_key
+from app.domain.concepts import folded_label, label_key
 
-# After a space: "Schüler(innen)" has a part of the word in parentheses, not a qualifier
-_QUALIFIER = re.compile(r"\s\([^()]*\)\s*\Z")
+# After a space: "Schüler(innen)" has a part of the word in parentheses, not a qualifier. It may hold pairs of
+# its own, one deep
+_QUALIFIER = re.compile(r" \((?:[^()]|\([^()]*\))*\)\Z")
 
 
 def base_key(label: str) -> str:
     """The key (``label_key``) of ``label`` without the parenthesis it closes with; the label's own where it
     has none, or no letter or digit before it. ValueError where the label has no key."""
     key = label_key(label)
-    if (qualifier := _QUALIFIER.search(label)) is None:
+    # folded: what a key leaves out, as a zero width space at the end, would hide the qualifier
+    text = folded_label(label)
+    if (qualifier := _QUALIFIER.search(text)) is None:
         return key
     try:
-        return label_key(label[: qualifier.start()])
+        return label_key(text[: qualifier.start()])
     except ValueError:
         return key

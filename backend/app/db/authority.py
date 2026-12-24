@@ -15,12 +15,14 @@ from typing import Final, Literal, LiteralString
 from uuid import UUID
 
 import psycopg
+from psycopg.pq import TransactionStatus
 from psycopg.rows import class_row
 
 from app.core.ids import new_id
 from app.db.concepts import KEY_LIMIT, LABEL_LIMIT
 from app.domain.alignment import base_key
 from app.domain.concepts import label_key
+from app.domain.text import storable
 
 log = logging.getLogger(__name__)
 
@@ -112,10 +114,17 @@ async def replace_release(
     """Write a release of ``source`` and make it the active one, in one transaction: until it commits, and
     where anything fails, the one before is read. ``entries`` is read as it is written, ``BATCH`` at a time.
 
-    A label no key can be made of, or one past what the table takes, is left out and counted in the log: its
-    entry stays, with its other names. An entry whose own label is blank or past its limit fails the release
-    (CheckViolation), as an id that comes twice does (UniqueViolation): the reader of the files answers for
-    them. Called within a transaction, it leaves the last word to that: the caller may look at ``entries`` and
+    A label no key can be made of, or one the table does not take, is left out and counted in the log: its
+    entry stays, with its other names. Anything else the tables refuse fails the whole release, and the reader
+    of the files answers for it:
+
+    - an id that comes twice, or a relation that does (UniqueViolation);
+    - a text that is blank - None says that there is none - or past its limit, in signs: id and own label 500,
+      description 10,000, code 100, version 200, a relation's ends 500; a ``kind`` the table does not list, a
+      ``same_as`` that is no QID, a rank below 1 (CheckViolation);
+    - a NUL or a lone surrogate in any text but an alternative (DataError, UnicodeEncodeError).
+
+    Within a transaction of the caller's nothing is committed here: the caller may look at ``entries`` and
     roll back."""
     release = new_id()
     written = labels = left_out = 0
@@ -140,9 +149,10 @@ async def replace_release(
             made = await finished.fetchone()
         assert made is not None  # noqa: S101 - inserted above, in this transaction
         await connection.execute(_POINT, (source, release))
+    committed = connection.info.transaction_status is TransactionStatus.IDLE
     log.info(
-        "a release of %s written: %d entries, %d labels, %d labels left out, %d relations",
-        source, written, labels, left_out, related,
+        "a release of %s %s: %d entries, %d labels, %d labels left out, %d relations",
+        source, "committed" if committed else "not yet committed", written, labels, left_out, related,
     )  # fmt: skip
     return made
 
@@ -150,7 +160,8 @@ async def replace_release(
 async def drop_inactive(connection: psycopg.AsyncConnection, source: Source, batch: int = 50_000) -> int:
     """Delete every release of ``source`` but the active one, at most ``batch`` of their rows a transaction;
     how many entries, labels and relations went. Broken off, it leaves releases nobody reads, in part, for the
-    next call. One that another session is at is passed by."""
+    next call. One that another session is at is passed by. To be called outside a transaction: within one,
+    all batches are that one, and what they took is locked until it ends."""
     dropped = 0
     while True:
         async with connection.transaction():
@@ -181,6 +192,7 @@ def _keys(label: str) -> tuple[str, str] | None:
     if len(label) > LABEL_LIMIT:
         return None
     try:
+        storable(label)
         keys = label_key(label), base_key(label)
     except ValueError:
         return None

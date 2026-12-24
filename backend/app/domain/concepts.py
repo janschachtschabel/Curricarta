@@ -21,9 +21,14 @@ _SHARP_S = re.compile("[ß\N{LATIN CAPITAL LETTER SHARP S}]")
 _STAND_IN = "\N{LATIN LETTER WYNN}"
 
 
+def folded_label(label: str) -> str:
+    """``label`` folded as a wording is, its "ß" kept: its key but for the article."""
+    return folded(_SHARP_S.sub(_STAND_IN, label)).replace(_STAND_IN, "ß")
+
+
 def label_key(label: str) -> str:
     """``label`` as labels are compared; ValueError where it holds no letter or digit."""
-    key = folded(_SHARP_S.sub(_STAND_IN, label)).replace(_STAND_IN, "ß")
+    key = folded_label(label)
     if (article := _ARTICLE.match(key)) is not None:
         key = key[article.end() :]
     if not any(sign.isalnum() for sign in key):

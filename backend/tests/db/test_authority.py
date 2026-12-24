@@ -289,6 +289,47 @@ async def test_a_label_past_the_key_s_bytes_is_counted_out(
     assert fits not in caplog.text and "?!" not in caplog.text
 
 
+@pytest.mark.parametrize("sign", ["\0", "\ud800"], ids=["nul", "surrogate"])
+async def test_a_name_the_database_cannot_keep_is_counted_out(
+    connection: psycopg.AsyncConnection, caplog: pytest.LogCaptureFixture, sign: str
+) -> None:
+    caplog.set_level(logging.INFO, logger="app.db.authority")
+
+    await replaced(connection, entry("Q900000001", "Eins", f"Zwei{sign}", "Drei"))
+
+    assert await rows(connection, "SELECT label FROM authority_label ORDER BY label") == [
+        ("Drei",),
+        ("Eins",),
+    ]
+    assert "1 labels left out" in caplog.text
+
+
+async def test_the_log_says_whether_a_release_is_committed(
+    connection: psycopg.AsyncConnection, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="app.db.authority")
+    async with connection.transaction(force_rollback=True):
+        await replaced(connection, entry("Q900000001", "Eins"))
+    await replaced(connection, entry("Q900000001", "Eins"))
+
+    open_, done = (record.getMessage() for record in caplog.records)
+    assert "not yet committed" in open_
+    assert "committed" in done and "not yet" not in done
+
+
+async def test_a_load_clears_the_failure_before_it(connection: psycopg.AsyncConnection) -> None:
+    await replaced(connection, entry("Q900000001", "Alt"))
+    await connection.execute(
+        "UPDATE authority_source SET last_outcome = 'failed', last_attempt_at = '2026-01-01T00:00Z'"
+    )
+
+    made = await replaced(connection, entry("Q900000001", "Neu"), version="2")
+
+    assert await rows(connection, (
+        "SELECT active_release_id, last_outcome, last_attempt_at FROM authority_source"
+    )) == [(made.id, "loaded", made.loaded_at)]  # fmt: skip
+
+
 async def test_an_entry_no_key_names_stays_with_its_other_names(connection: psycopg.AsyncConnection) -> None:
     await replaced(connection, entry("Q900000001", "!!!", "Ausrufezeichen"))
 
