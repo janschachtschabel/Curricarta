@@ -198,12 +198,12 @@ def test_the_engines_offered_are_known_engines_each_named_once(value: str) -> No
 def test_the_embedding_models_are_named_the_fast_one_with_or_without_the_second() -> None:
     assert make_settings().embedding_model_list == ()
     assert make_settings(embedding_models="m2v").embedding_model_list == ("m2v",)
-    assert make_settings(embedding_models="m2v,e5").embedding_model_list == ("m2v", "e5")
+    assert make_settings(embedding_models="m2v,moz").embedding_model_list == ("m2v", "moz")
     # in the order they work in, however typed
-    assert make_settings(embedding_models="e5,m2v").embedding_model_list == ("m2v", "e5")
+    assert make_settings(embedding_models="moz,m2v").embedding_model_list == ("m2v", "moz")
 
 
-@pytest.mark.parametrize("value", ["bert", "m2v,bert", "m2v,m2v", "m2v, e5", "m2v,", ","])
+@pytest.mark.parametrize("value", ["bert", "m2v,bert", "m2v,m2v", "m2v, moz", "m2v,", ","])
 def test_the_embedding_models_are_known_models_each_named_once(value: str) -> None:
     with pytest.raises(ValidationError, match="embedding_models"):
         make_settings(embedding_models=value)
@@ -212,7 +212,7 @@ def test_the_embedding_models_are_known_models_each_named_once(value: str) -> No
 def test_the_second_embedding_model_is_not_named_alone() -> None:
     # it only sorts again what the first one finds (plan M3b V8)
     with pytest.raises(ValidationError, match="only together with m2v"):
-        make_settings(embedding_models="e5")
+        make_settings(embedding_models="moz")
 
 
 def test_the_sweep_keeps_jobs_a_quarter_the_audit_a_year_and_raw_answers_a_month_by_default() -> None:

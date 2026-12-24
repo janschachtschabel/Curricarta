@@ -9,10 +9,12 @@ A change that gives other vectors raises ``encoder`` in ``EMBEDDERS`` (app/embed
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from app.embedding.base import EMBEDDERS
-from app.embedding.tokens import LONGEST, Tokens
+from app.embedding.tokens import Tokens
+
+LONGEST: Final = 512  # the tokens of a text that count
 
 
 class M2v:

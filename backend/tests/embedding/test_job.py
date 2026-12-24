@@ -38,8 +38,8 @@ from tests.support import make_settings
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures, shared with tests.db
 
-M2V, E5 = standing_in(), standing_in(encoder=2)
-MODELS = {"m2v": M2V, "e5": E5}
+M2V, MOZ = standing_in(), standing_in(encoder=2)
+MODELS = {"m2v": M2V, "moz": MOZ}
 Embed = Callable[..., Awaitable[list[list[float] | None]]]
 
 
@@ -152,14 +152,14 @@ async def test_each_model_the_settings_name_embeds_in_their_order(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any, asked: list[Any]
 ) -> None:
     await contents(connection, document.id, "Strom")
-    both = a_context(context.pool, embedding_models="e5,m2v")
+    both = a_context(context.pool, embedding_models="moz,m2v")
 
     await embed_document(both, await a_job(connection, document.id), models=MODELS)
 
-    assert asked == [("m2v", ["Strom"]), ("e5", ["Strom"])]
-    assert await rows(connection, "SELECT model, model_version FROM embedding ORDER BY model DESC") == [
+    assert asked == [("m2v", ["Strom"]), ("moz", ["Strom"])]
+    assert await rows(connection, "SELECT model, model_version FROM embedding ORDER BY model") == [
         ("m2v", M2V.version),
-        ("e5", E5.version),
+        ("moz", MOZ.version),
     ]
 
 
@@ -355,7 +355,7 @@ async def test_the_progress_counts_the_texts_of_every_model_from_the_start(
 ) -> None:
     monkeypatch.setattr(embed_job, "ROUND", 2)
     await contents(connection, document.id, "Strom", "Spannung", "Leistung")
-    both = a_context(context.pool, embedding_models="m2v,e5")
+    both = a_context(context.pool, embedding_models="m2v,moz")
     job = await a_job(connection, document.id)
     said: list[tuple[int, int]] = []
 

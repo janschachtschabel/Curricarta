@@ -1,4 +1,4 @@
-"""``python -m app.embedding.fetch_models <folder> [m2v] [e5]``: the embedding models' files
+"""``python -m app.embedding.fetch_models <folder> [m2v] [moz]``: the embedding models' files
 (app/embedding/models.py) fetched into ``<folder>`` - MODELS_DIR's volume, beside Docling's - and checked
 against their list, by size and SHA-256; every model where none is named. Once, by the operator, in the
 converter's image (it carries huggingface_hub), with HF_HUB_OFFLINE=0: the image keeps the library offline.
@@ -23,7 +23,7 @@ log = logging.getLogger("app.embedding.fetch_models")  # also when run as __main
 
 REPOSITORIES: Final[Mapping[EmbedderName, str]] = {
     "m2v": "JanSchachtschabel/m2v-gte-256-int8-edu",
-    "e5": "intfloat/multilingual-e5-small",
+    "moz": "Mozilla/moz-embeddings-de-en",
 }
 
 
@@ -31,11 +31,13 @@ def download(name: EmbedderName, folder: Path) -> None:
     """The listed files of the model ``name`` at its pinned revision, from Hugging Face into ``folder``."""
     from huggingface_hub import snapshot_download  # in the converter's image alone
 
+    # by their paths in the repository, folders with them, which are the same in ours
+    listed = [Path(file.path).relative_to(model_folder(name, Path())) for file in EMBEDDING_FILES[name]]
     snapshot_download(
         REPOSITORIES[name],
         revision=EMBEDDERS[name].revision,
         local_dir=folder,
-        allow_patterns=[Path(file.path).name for file in EMBEDDING_FILES[name]],
+        allow_patterns=[path.as_posix() for path in listed],
     )
 
 
@@ -47,7 +49,7 @@ def main(
 ) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     if not args or set(args[1:]) - set(files):
-        log.error("usage: python -m app.embedding.fetch_models <folder> [m2v] [e5]")
+        log.error("usage: python -m app.embedding.fetch_models <folder> [m2v] [moz]")
         return 2
     directory = Path(args[0])
     wrong: list[str] = []

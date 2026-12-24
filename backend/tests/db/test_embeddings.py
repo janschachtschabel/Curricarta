@@ -171,7 +171,7 @@ async def test_a_text_embedded_is_not_due(connection: psycopg.AsyncConnection, d
 
     assert await due(connection, document.id) == [second]
     assert await due(connection, document.id, "0123456789ab/2") == [first, second]
-    assert await due_texts(connection, "e5", VERSION, document_id=document.id, limit=9) == [first, second]
+    assert await due_texts(connection, "moz", VERSION, document_id=document.id, limit=9) == [first, second]
 
 
 async def test_a_text_without_a_vector_is_done_for_the_version(
@@ -400,14 +400,14 @@ async def test_the_sweep_leaves_the_current_version(
     (found,) = await content_of(connection, document, "Strom")
     for version in ("old/1", "older/1", VERSION):
         await embed(connection, found, version=version)
-    await store_vectors(connection, "e5", "old/1", 2, [(found, (0.6, 0.8))])
+    await store_vectors(connection, "moz", "old/1", 2, [(found, (0.6, 0.8))])
 
     # a model it is told no version of stays: the caller may not have it, another replica may
     assert await sweep_vectors(connection, {}) == 0
     assert await sweep_vectors(connection, {M2V: VERSION}, batch=1) == 2
 
     cursor = await connection.execute("SELECT model, model_version FROM embedding ORDER BY model")
-    assert await cursor.fetchall() == [("e5", "old/1"), (M2V, VERSION)]
+    assert await cursor.fetchall() == [(M2V, VERSION), ("moz", "old/1")]
 
 
 async def test_the_sweep_takes_a_deleted_statement_s_vector(

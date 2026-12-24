@@ -70,15 +70,15 @@ class PipelineSettings(BaseModel):
     child_memory_limit_mb: Annotated[int, Field(ge=256, le=262144)] | None = None
 
 
-# The embedding models the interpretation knows (plan M3b V6, V7): m2v finds the candidates, e5 sorts them
-EMBEDDING_MODELS = ("m2v", "e5")
+# The embedding models the interpretation knows (plan M3b V6, V7): m2v finds the candidates, moz sorts them
+EMBEDDING_MODELS = ("m2v", "moz")
 
 
 class InterpretationSettings(BaseModel):
     # Whether documents are interpreted - statements decomposed and linked to concepts, by the model (plan
     # M3b V2): off, none is started and a job still waiting ends (interpretation_locked)
     interpretation_enabled: bool = False
-    # The embedding models of the search for candidates, comma-separated: m2v, or m2v,e5; none leaves
+    # The embedding models of the search for candidates, comma-separated: m2v, or m2v,moz; none leaves
     # the embedding out, and the words alone find the candidates
     embedding_models: str = ""
 
@@ -97,8 +97,8 @@ class InterpretationSettings(BaseModel):
             raise ValueError(f"names no model {unknown[0]!r}; the models are {', '.join(EMBEDDING_MODELS)}")
         if len(set(names)) < len(names):
             raise ValueError("names a model twice")
-        if "e5" in names and "m2v" not in names:
-            raise ValueError("names e5, which is taken only together with m2v")
+        if "moz" in names and "m2v" not in names:
+            raise ValueError("names moz, which is taken only together with m2v")
         return value
 
 

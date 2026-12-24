@@ -138,7 +138,7 @@ def test_every_model_a_setting_may_name_is_pinned_by_its_version_and_nothing_els
     assert tuple(EMBEDDERS) == EMBEDDING_MODELS
     assert {name: (model.version, model.dimensions) for name, model in EMBEDDERS.items()} == {
         "m2v": ("fe575dee8dcb/1", 256),
-        "e5": ("614241f622f5/1", 384),
+        "moz": ("6fcc01127112/1", 256),
     }
 
 

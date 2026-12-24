@@ -1,6 +1,6 @@
 """The job embed.run (plan M3b D1), the interpretation's step that asks no language model: the vectors of what
 is due of a document and of the concepts offered to it (app/db/embeddings.py), by each model EMBEDDING_MODELS
-names, m2v before e5. It runs where the models' libraries are installed (app/jobs/handlers.py).
+names, m2v before moz. It runs where the models' libraries are installed (app/jobs/handlers.py).
 
 A round is up to ``ROUND`` texts: read, embedded in a child process (app/embedding/child.py) while no
 connection is held, and kept a part at a time, each in a transaction that holds the job's lease. What is kept

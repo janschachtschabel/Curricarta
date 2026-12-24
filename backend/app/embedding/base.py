@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from typing import Final, Literal, Protocol
 
-EmbedderName = Literal["m2v", "e5"]  # as EMBEDDING_MODELS names them (app/core/settings_work.py)
+EmbedderName = Literal["m2v", "moz"]  # as EMBEDDING_MODELS names them (app/core/settings_work.py)
 LIBRARIES: Final = ("numpy", "tokenizers", "safetensors")  # what every embedder needs
-E5_LIBRARIES: Final = ("torch", "transformers")  # and e5 beside them
+MOZ_LIBRARIES: Final = ("torch", "transformers")  # and moz beside them
 
 
 class Embedder(Protocol):
@@ -49,12 +49,12 @@ class EmbedderModel:
 EMBEDDERS: Final[Mapping[str, EmbedderModel]] = {
     # Hugging Face JanSchachtschabel/m2v-gte-256-int8-edu
     "m2v": EmbedderModel("fe575dee8dcb944ddedc2a00f5d5bf47865aad6a", 1, 256, "app.embedding.m2v:M2v"),
-    # Hugging Face intfloat/multilingual-e5-small
-    "e5": EmbedderModel("614241f622f53c4eeff9890bdc4f31cfecc418b3", 1, 384, "app.embedding.e5:E5"),
+    # Hugging Face Mozilla/moz-embeddings-de-en
+    "moz": EmbedderModel("6fcc011271123ba4db6f3897821702145998799c", 1, 256, "app.embedding.moz:Moz"),
 }
 
 
 def installed(embedders: Collection[str] = ()) -> bool:
     """Whether this image can embed, by each of ``embedders``; found, not imported: the child imports them."""
-    needed = LIBRARIES + E5_LIBRARIES if "e5" in embedders else LIBRARIES
+    needed = LIBRARIES + MOZ_LIBRARIES if "moz" in embedders else LIBRARIES
     return all(find_spec(library) is not None for library in needed)
