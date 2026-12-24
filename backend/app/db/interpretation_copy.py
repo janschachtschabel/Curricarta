@@ -15,8 +15,8 @@ says, and the labels proposed in it, would reach readers who may not read it.
 A concept proposed in a frozen revision is that document's, and the copy may not name it: it is proposed in
 the copy (app/db/concept_copy.py) - its other labels, its definition and what is broader stay behind -, or
 named by the confirmed concept the editors merged it into. So are those the editors rejected, linked or
-not, lest they are proposed again - once, and none beside a concept confirmed since of the same label, or of
-the same operator and content.
+not, lest they are proposed again - once, and none beside a concept confirmed since, or one a nearer revision
+has, of the same label, or of the same operator and content.
 """
 
 from typing import Any
@@ -44,17 +44,17 @@ WITH RECURSIVE back (id, copy_of, owner_id, source_id, depth) AS (
 )
 SELECT id FROM back WHERE depth > 0 ORDER BY depth
 """
-# OFFSET 0 keeps the look into the copy one by the IRI: in tables not analyzed yet the planner compared every
-# decomposition with every statement of the copy instead, 8 s for 3,000
-_FITTING = """
-SELECT d.id, t.id FROM decomposition d JOIN statement s ON s.id = d.statement_id
-    CROSS JOIN LATERAL (
-        SELECT * FROM statement WHERE document_id = %(copy)s AND iri = s.iri OFFSET 0
-    ) AS t
-    JOIN vocab_concept k ON k.iri = t.statement_kind_iri
-WHERE d.document_id = %(source)s AND t.text_hash = d.text_hash AND k.notation = ANY(%(kinds)s)
+# The two are matched here, not by a join: in tables not analyzed yet the planner compared every decomposition
+# with every statement of the copy, 5 to 10 s for 3,000
+_OPEN = """
+SELECT t.iri, t.text_hash, t.id FROM statement t JOIN vocab_concept k ON k.iri = t.statement_kind_iri
+WHERE t.document_id = %(copy)s AND t.iri IS NOT NULL AND k.notation = ANY(%(kinds)s)
     AND t.review_status_iri <> %(rejected)s
     AND NOT EXISTS (SELECT FROM decomposition own WHERE own.statement_id = t.id)
+"""
+_OFFERED = """
+SELECT s.iri, d.text_hash, d.id FROM decomposition d JOIN statement s ON s.id = d.statement_id
+WHERE d.document_id = %(source)s
 """
 _DECOMPOSITION = """
 INSERT INTO decomposition (id, document_id, statement_id, position, text_hash, action_text, operator_iri,
@@ -117,26 +117,38 @@ async def adopt_interpretation(connection: psycopg.AsyncConnection, document_id:
         for revision in revisions:
             await lock_tree(connection, revision)
         await lock_concepts(connection)
-        return sum([await _adopt_from(connection, document_id, revision) for revision in revisions])
+        return sum(
+            [
+                await _adopt_from(connection, document_id, revision, revisions[:nearer])
+                for nearer, revision in enumerate(revisions)
+            ]
+        )
 
 
-async def _adopt_from(connection: psycopg.AsyncConnection, copy: UUID, source: UUID) -> int:
-    """What fits of ``source`` alone, where the copy has nothing yet; how many rows."""
+async def _adopt_from(
+    connection: psycopg.AsyncConnection, copy: UUID, source: UUID, nearer: list[UUID]
+) -> int:
+    """What fits of ``source`` alone, where the copy has nothing yet, not from ``nearer`` either; how many
+    rows."""
     asked = {
         "copy": copy, "source": source, "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
         "human": HUMAN, "proposed": PROPOSED, "rejected": REJECTED,
     }  # fmt: skip
-    cursor = await connection.execute(_FITTING, asked)
+    cursor = await connection.execute(_OPEN, asked)
+    open_ones = {(iri, hashed): statement for iri, hashed, statement in await cursor.fetchall()}
+    cursor = await connection.execute(_OFFERED, asked)
     rows = [
-        {"old": old, "new": new_id(), "statement": statement} for old, statement in await cursor.fetchall()
+        {"old": old, "new": new_id(), "statement": open_ones[iri, hashed]}
+        for iri, hashed, old in await cursor.fetchall()
+        if (iri, hashed) in open_ones
     ]
     await _write(connection, copy, "decomposition", _DECOMPOSITION, rows)
     taken = {row["old"]: row["new"] for row in rows}
-    return len(rows) + await _adopt_links(connection, asked, taken)
+    return len(rows) + await _adopt_links(connection, asked, taken, nearer)
 
 
 async def _adopt_links(
-    connection: psycopg.AsyncConnection, asked: dict[str, Any], taken: dict[UUID, UUID]
+    connection: psycopg.AsyncConnection, asked: dict[str, Any], taken: dict[UUID, UUID], nearer: list[UUID]
 ) -> int:
     """The links of nodes and statements, and those of the decompositions ``taken`` over by their new ids."""
     fitting: list[dict[str, Any]] = []
@@ -152,7 +164,9 @@ async def _adopt_links(
             ):
                 continue
             fitting.append({"decomposition": None} | link)
-    own = await own_concepts(connection, asked["copy"], asked["source"], {f["concept_id"] for f in fitting})
+    own = await own_concepts(
+        connection, asked["copy"], asked["source"], {f["concept_id"] for f in fitting}, nearer
+    )
     rows: dict[tuple[Any, ...], dict[str, Any]] = {}
     for link in fitting:
         held = {name: link[name] for name in ("node", "statement", "decomposition")}
