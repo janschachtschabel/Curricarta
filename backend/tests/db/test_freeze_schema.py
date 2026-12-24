@@ -251,6 +251,7 @@ CHANGING = {
     "gold_sample": "the gold standard's judgements on a revision",
     "decomposition": "N1's reading beside the document, run again and reviewed at any time (plan M3b V1)",
     "concept_link": "as a decomposition: what it, a title or a content statement names (plan M3b V1)",
+    "embedding": "the vectors of its texts: made anew with each model's version (plan M3b B3)",
 }
 
 
