@@ -132,6 +132,27 @@ describe("an entry of a row's values on a narrow screen", () => {
     expect(narrowRule(file, ".value-item__fields")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
   });
 
+  it("keeps the review of concepts to the page's width, a long word breaking anywhere", () => {
+    const of = (file: string, selector: string) =>
+      cssRules(stylesOf(source(file)))
+        .filter(({ selectors }) => selectors.includes(selector))
+        .map(({ body }) => body)
+        .join(";");
+    expect(of("views/ConceptReviewView.vue", ".concept-review__list")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const [file, block, prose] of [
+      ["components/ConceptGroupItem.vue", ".proposal", ".proposal p"],
+      ["components/ConceptPassages.vue", ".passages", ".passages__documents"],
+      ["components/ConceptEditor.vue", ".concept-editor", ".concept-editor p"],
+      ["components/ConceptMergeForm.vue", ".concept-merge", ".concept-merge p"],
+      ["components/ConceptExisting.vue", ".concept-existing", ".concept-existing p"],
+      ["components/ConceptDecisions.vue", ".decisions", ".decisions__list"],
+    ]) {
+      expect(of(file, block), file).toMatch(/min-inline-size:\s*0/);
+      expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);
+    }
+    expect(of("components/ConceptGroupFacts.vue", ".proposal-facts__heading")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
   it("lets a value's words and a level's label break anywhere rather than widen the panel", () => {
     expect(cssRules(stylesOf(source("components/ValueList.vue"))).find(({ selectors }) => selectors.includes(".value-list__words"))?.body).toMatch(
       /overflow-wrap:\s*anywhere/,

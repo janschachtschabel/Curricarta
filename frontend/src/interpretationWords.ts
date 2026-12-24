@@ -1,7 +1,7 @@
 // A document's interpretation in the page's words (plan M3b H1): the chain's steps, how the statements stand, what
 // was generated and what a person decided or chose, and a concept by its name. An unknown job kind or note is still
 // said, or left out where its code would say nothing to an editor.
-import type { BackCheck, ConceptBrief, ConceptHit, Decomposition, Interpretation, Run } from "@/api";
+import type { BackCheck, ConceptBrief, Decomposition, Interpretation, Run } from "@/api";
 import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { CV, statusOf } from "@/reviewStatus";
@@ -56,14 +56,17 @@ export function madeWords(row: { origin: string; review_status: string }): strin
     : t(`interpretation.marks.machine.${status}`);
 }
 
+/** What names a concept. */
+export type ConceptNamed = Pick<ConceptBrief, "label" | "qualifier" | "language">;
+
 /** A concept by its label, with what tells homonyms apart. */
-export function conceptName(concept: ConceptBrief | ConceptHit): string {
+export function conceptName(concept: Pick<ConceptNamed, "label" | "qualifier">): string {
   const { label, qualifier } = concept;
   return qualifier ? t("interpretation.concepts.named", { label, qualifier }) : label;
 }
 
 /** The language to mark a concept's name with: none where it is the page's own. */
-export function foreign(concept: ConceptBrief | ConceptHit): string | undefined {
+export function foreign(concept: Pick<ConceptNamed, "language">): string | undefined {
   return concept.language === "de" ? undefined : concept.language;
 }
 

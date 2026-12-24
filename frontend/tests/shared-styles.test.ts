@@ -226,7 +226,7 @@ describe("a link to a section of the page", () => {
   it("is drawn tall enough to hit, by the rule the back links have", () => {
     const rule = cssRules(STYLESHEET).find(({ selectors }) => selectors.includes(".section-link"));
     expect(rule?.selectors).toContain(".back-link");
-    for (const file of ["components/DocumentWays.vue", "views/LexiconReviewView.vue"]) {
+    for (const file of ["components/DocumentWays.vue", "views/ConceptReviewView.vue", "views/LexiconReviewView.vue"]) {
       const links = [...readFileSync(join(SRC, ...file.split("/")), "utf8").matchAll(/<a\b[^>]*href="#[^>]*>|<a\b[^>]*:href="`#[^>]*>/g)];
       expect(links.length, file).toBeGreaterThan(0);
       for (const [tag] of links) expect(tag, file).toContain('class="section-link"');

@@ -13,6 +13,7 @@ export const messages = {
       label: "Hauptnavigation",
       start: "Start",
       sources: "Quellen",
+      concepts: "Konzepte",
       lexicon: "Lexikon",
     },
     // What each page is called in the browser's title bar, its tabs and
@@ -25,6 +26,7 @@ export const messages = {
       conversion: "Blöcke",
       document: "Dokument",
       documentTree: "Baum des Dokuments",
+      concepts: "Konzepte prüfen",
       lexicon: "Lexikon prüfen",
     },
     roles: {
@@ -738,6 +740,170 @@ export const messages = {
   },
   // The page's own words for the refusals the server names by a code
   // (REFUSAL_CODES in refusals.ts), each saying why and what to do next.
+  // the editors' review of concepts (plan M3b H2; ConceptReviewView.vue)
+  conceptReview: {
+    heading: "Konzepte prüfen",
+    intro:
+      "Ein Konzept steht für einen Inhalt oder eine Kompetenz, von der Lehrpläne sprechen. Die Deutung der Dokumente " +
+      "schlägt Konzepte vor; hier entscheidest du darüber.",
+    means:
+      "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
+      "Das bleibt; umbenennen kannst du es danach noch. Verwerfen und Zusammenführen kannst du zurücknehmen.",
+    leave: {
+      title: "Seite verlassen?",
+      message: "Du hast etwas eingegeben, das noch nicht gespeichert ist. Gehst du weiter, geht es verloren.",
+      confirm: "Ohne Speichern gehen",
+      cancel: "Hier bleiben",
+    },
+    list: {
+      heading: "Offene Vorschläge",
+      loading: "Die Vorschläge werden geladen …",
+      loadFailed: "Die Vorschläge wurden nicht geladen.",
+      reloadFailed: "Die Liste wurde nicht neu geladen und ist vielleicht veraltet.",
+      moreFailed: "Weitere Vorschläge wurden nicht geladen.",
+      noneTitle: "Nichts zu prüfen",
+      noneBody:
+        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, sobald ein Dokument gedeutet wird und seine Texte ein " +
+        "Konzept nennen, das es noch nicht gibt.",
+      // read from where the reader was, not from the start
+      fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor können noch offene Vorschläge stehen.",
+      noneFromPlace: "Ab hier ist kein Vorschlag mehr offen.",
+      fromStart: "Von vorn anzeigen",
+      more: "Weitere laden",
+      shown: "{count} {count|Konzept|Konzepte} angezeigt, die ältesten Vorschläge zuerst.",
+    },
+    // one concept proposed (ConceptGroupItem.vue)
+    item: {
+      operator: "Operator",
+      content: "Inhalt",
+      contentState: { proposed: "noch nicht bestätigt", confirmed: "bestätigt", rejected: "verworfen", merged: "zusammengeführt" },
+      count: "{count} {count|Vorschlag|Vorschläge}",
+      most:
+        "Es gibt {count} {count|Vorschlag|Vorschläge} dafür. Hier stehen die {shown} ältesten, und nur für sie gilt, was du " +
+        "jetzt entscheidest. Die übrigen stehen danach weiter hinten in der Liste.",
+      exists: "Als bestätigtes Konzept gibt es das schon:",
+      existsOther: "Meinst du hier etwas anderes, gib einen Zusatz ein und bestätige es als eigenes Konzept.",
+      contentOpen: "Bestätigen lässt sich diese Kompetenz erst, wenn ihr Inhalt bestätigt ist.",
+      toContent: "Zum Inhalt",
+      contentRejected: "Der Inhalt dieser Kompetenz ist verworfen. Solange das gilt, lässt sie sich nicht bestätigen.",
+      reopenContent: "Verwerfen des Inhalts zurücknehmen",
+      confirm: "Bestätigen",
+      confirmApart: "Als eigenes Konzept bestätigen",
+      reject: "Verwerfen",
+      merge: "Mit vorhandenem zusammenführen",
+      mergeOther: "Mit einem anderen zusammenführen",
+      mergeInto: "Mit „{name}“ zusammenführen",
+      merging: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt …",
+    },
+    fields: {
+      label: "Bezeichnung",
+      qualifier: "Zusatz",
+      qualifierHint: "Nur nötig, wenn dasselbe Wort Verschiedenes meint, etwa „Elektrik“ bei „Spannung“.",
+      granularity: "Granularität",
+      granularityHint:
+        "Wie weit der Inhalt gefasst ist. Thema: ein ganzes Gebiet. Begriff: ein Fachbegriff, Gesetz oder Verfahren. " +
+        "Entität: ein einzelnes Ding, eine Person, ein Ort, ein Werk.",
+      granularityNone: "nicht festgelegt",
+    },
+    // where a concept is proposed (ConceptPassages.vue)
+    passages: {
+      heading: "Fundstellen",
+      untitled: "Dokument ohne Titel",
+      place: "Fundstelle {place}: {words}",
+      action: "{action} – {object}",
+      node: "Titel eines Abschnitts",
+      statement: "Aussage",
+      further: "und {count} weitere {count|Fundstelle|Fundstellen}",
+      none: "Keine Fundstelle mehr im Dokument.",
+      spelled: "dort „{name}“",
+      all: "Alle {count} {count|Dokument|Dokumente} zeigen",
+      fewer: "Weniger zeigen",
+      edit: "Einzeln ändern",
+      editNamed: "Einzeln ändern: Vorschlag aus „{title}“",
+    },
+    // the concept to merge into (ConceptMergeForm.vue)
+    merge: {
+      hint: "Wo jetzt dieses Konzept steht, gilt danach das andere. Gesucht wird unter den bestätigten.",
+      chosen: "Gewählt:",
+      submit: "Zusammenführen",
+      again: "Anderes wählen",
+      cancel: "Abbrechen",
+    },
+    // the concept a refusal names (ConceptExisting.vue)
+    existing: {
+      loading: "Das genannte Konzept wird geladen …",
+      loadFailed: "Das genannte Konzept wurde nicht geladen.",
+      facts: "{kind}, {state}",
+      states: {
+        proposed: "Vorschlag",
+        confirmed: "bestätigt",
+        rejected: "verworfen",
+        merged: "mit einem anderen zusammengeführt",
+      },
+      qualify: "Zusatz eingeben",
+      open: "Ansehen und ändern",
+    },
+    // one concept read and changed (ConceptEditor.vue)
+    editor: {
+      loading: "Das Konzept wird geladen …",
+      loadFailed: "Das Konzept wurde nicht geladen.",
+      proposed:
+        "Die Änderung gilt nur für den Vorschlag aus diesem einen Dokument und bestätigt ihn nicht. Heißt er danach anders, " +
+        "steht er für sich in der Liste.",
+      confirmed: "Die Änderung gilt für alle Dokumente. Die Adresse bleibt, und der alte Name führt weiter hierher.",
+      rejected: "Dieses Konzept ist verworfen. Ändern lässt es sich erst, wenn du das zurücknimmst.",
+      reopen: "Verwerfen zurücknehmen",
+      merged: "Dieses Konzept ist zusammengeführt mit:",
+      split: "Wieder trennen",
+      address: "Adresse",
+      definition: "Definition",
+      names: "Weitere Namen",
+      former: "Frühere Namen",
+      save: "Speichern",
+      close: "Schließen",
+      unchanged: "Du hast nichts geändert.",
+    },
+    // what was decided on this visit, each with the way back (ConceptDecisions.vue)
+    decisions: {
+      heading: "Deine Entscheidungen",
+      intro: "Was du entschieden hast, seit du auf dieser Seite bist. Verlässt du sie, ist die Liste weg.",
+      confirmed: "bestätigt",
+      rejected: "verworfen",
+      merged: "zusammengeführt mit",
+      undone: "zurückgenommen",
+      elsewhere: "inzwischen von jemand anderem geändert",
+      undo: "Zurücknehmen",
+      edit: "Ansehen und ändern",
+      mergeHint:
+        "Nimmst du es zurück, stehen beide wieder für sich. Hatte ein drittes Konzept diesen Namen früher, bekommt es ihn " +
+        "dadurch nicht zurück.",
+      keeping: "Diese bestätigten Kompetenzen gehören weiter zu „{name}“:",
+    },
+    // said once something is done, and why something was not
+    said: {
+      confirmed: "„{name}“ ist bestätigt und gilt jetzt für alle Dokumente.",
+      rejected: "„{name}“ ist verworfen.",
+      merged: "„{name}“ ist mit „{target}“ zusammengeführt.",
+      reopened: "„{name}“ ist wieder offen.",
+      split: "„{name}“ und „{target}“ stehen wieder für sich.",
+      changed: "„{name}“ ist gespeichert.",
+      gone: "„{name}“ steht nicht mehr in der Liste: Jemand anderes hat inzwischen darüber entschieden.",
+      contentGone: "Der Inhalt steht nicht mehr in der Liste. Die Liste ist neu geladen.",
+      toDecisions: "Deine Entscheidungen ansehen",
+    },
+    failed: {
+      confirm: "Das Konzept wurde nicht bestätigt.",
+      reject: "Der Vorschlag wurde nicht verworfen.",
+      merge: "Es wurde nicht zusammengeführt.",
+      mergePart: "Nur {done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt.",
+      undo: "Das wurde nicht zurückgenommen.",
+      undoPart: "Nur ein Teil wurde zurückgenommen; {count} {count|Vorschlag steht|Vorschläge stehen} noch aus.",
+      change: "Das Konzept wurde nicht geändert.",
+      meanwhile:
+        "Jemand hat das inzwischen geändert. Der neue Stand ist geladen, deine Eingaben stehen noch da. Sieh ihn dir an " +
+        "und entscheide dann noch einmal.",
+    },
+  },
   refusals: {
     forbidden: "Dafür fehlt deinem Konto die nötige Rolle. Rollen vergibt die Administration.",
     // the backend's code for every 503, not only the database's

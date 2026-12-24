@@ -134,6 +134,21 @@ describe("the guards", () => {
       await router.push("/");
     }
   });
+
+  it("the review of concepts is not reachable without the role", async () => {
+    setToken("curricarta_token");
+
+    for (const [roles, page] of [
+      [["nutzer"], "start"],
+      [["redaktion"], "concepts"],
+      [["admin"], "concepts"],
+    ] as const) {
+      setSession({ id: "0190-a", name: "Konto", roles: [...roles] });
+      await router.push("/konzepte");
+      expect(router.currentRoute.value.name, roles.join()).toBe(page);
+      await router.push("/");
+    }
+  });
 });
 
 describe("a token the server stops accepting", () => {

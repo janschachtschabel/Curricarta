@@ -1,0 +1,143 @@
+<script setup lang="ts">
+/**
+ * What was decided on this visit, the last first (plan M3b H2; conceptDecisions.ts): a merge and a rejection with the
+ * button that takes them back - in place of a question before -, a confirmation with the concept to be renamed. What
+ * stands in the way of taking back is named, and opened here (ConceptEditor).
+ */
+import { nextTick, ref } from "vue";
+
+import { isolate } from "@/bidi";
+import AppIcon from "@/components/AppIcon.vue";
+import ConceptEditor from "@/components/ConceptEditor.vue";
+import ConceptExisting from "@/components/ConceptExisting.vue";
+import NoticeText from "@/components/NoticeText.vue";
+import type { ConceptActs, Decision } from "@/conceptDecisions";
+import type { ProposalFacts } from "@/conceptProposals";
+import { focusIsFree } from "@/focusRescue";
+import { t } from "@/i18n/de";
+import { conceptName, foreign } from "@/interpretationWords";
+
+defineProps<{ decisions: Decision[]; facts: ProposalFacts; acts: ConceptActs }>();
+const emit = defineEmits<{ dirty: [dirty: boolean] }>();
+
+/** The concept open below a decision. */
+const open = ref<{ decision: number; concept: string } | null>(null);
+const entryId = (decision: Decision) => `concept-decision-${decision.id}`;
+
+function toggle(decision: Decision, concept: string): void {
+  const same = open.value?.decision === decision.id && open.value.concept === concept;
+  open.value = same ? null : { decision: decision.id, concept };
+}
+
+/** Undone, the button is gone: the keyboard to the entry, which says so. */
+async function undo(decision: Decision, acts: ConceptActs): Promise<void> {
+  await acts.undo(decision);
+  await nextTick();
+  if (focusIsFree()) document.getElementById(entryId(decision))?.focus();
+}
+
+async function close(decision: Decision): Promise<void> {
+  open.value = null;
+  await nextTick();
+  const entry = document.getElementById(entryId(decision));
+  (entry?.parentElement?.querySelector<HTMLElement>("[data-test=decision-edit], [data-test=decision-undo]") ?? entry)?.focus();
+}
+</script>
+
+<template>
+  <section class="decisions" aria-labelledby="concept-decisions">
+    <h2 id="concept-decisions" tabindex="-1">{{ t("conceptReview.decisions.heading") }}</h2>
+    <p>{{ t("conceptReview.decisions.intro") }}</p>
+    <ol class="decisions__list">
+      <li v-for="decision in decisions" :key="decision.id">
+        <p :id="entryId(decision)" tabindex="-1">
+          <bdi class="decisions__name" :lang="foreign(decision.name)">{{ conceptName(decision.name) }}</bdi>
+          {{ t(`conceptReview.decisions.${decision.kind}`) }}
+          <bdi v-if="decision.target" class="decisions__name" :lang="foreign(decision.target)">{{ conceptName(decision.target) }}</bdi>
+          <template v-if="decision.undone"> – {{ t(`conceptReview.decisions.${decision.undone}`) }}</template>
+        </p>
+        <p v-if="decision.target" class="field__hint">{{ t("conceptReview.decisions.mergeHint") }}</p>
+        <template v-if="decision.target && decision.keeping.length">
+          <p>{{ t("conceptReview.decisions.keeping", { name: isolate(conceptName(decision.target)) }) }}</p>
+          <ul>
+            <li v-for="one in decision.keeping" :key="one.id"><bdi :lang="foreign(one)">{{ conceptName(one) }}</bdi></li>
+          </ul>
+        </template>
+        <template v-if="decision.problem">
+          <p class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="decision.problem.notice" /></p>
+          <ConceptExisting
+            v-for="concept in decision.problem.code === 'stale_revision' || decision.problem.code === 'concept_decided' ? [] : decision.problem.concepts"
+            :key="concept"
+            :concept-id="concept"
+            :ways="['open']"
+            @open="toggle(decision, concept)"
+          />
+        </template>
+        <button
+          v-if="decision.open.length"
+          type="button"
+          class="btn btn-sm secondary"
+          data-test="decision-undo"
+          :aria-disabled="decision.busy || undefined"
+          :aria-describedby="entryId(decision)"
+          @click="undo(decision, acts)"
+        >
+          {{ t("conceptReview.decisions.undo") }}
+        </button>
+        <button
+          v-if="decision.concept"
+          type="button"
+          class="btn btn-sm secondary"
+          data-test="decision-edit"
+          :aria-describedby="entryId(decision)"
+          :aria-expanded="open?.decision === decision.id"
+          @click="toggle(decision, decision.concept)"
+        >
+          {{ t("conceptReview.decisions.edit") }}
+        </button>
+        <ConceptEditor
+          v-if="open?.decision === decision.id"
+          :key="open.concept"
+          :concept-id="open.concept"
+          :facts="facts"
+          :acts="acts"
+          @close="close(decision)"
+          @dirty="emit('dirty', $event)"
+        />
+      </li>
+    </ol>
+  </section>
+</template>
+
+<style scoped>
+.decisions,
+.decisions__list,
+.decisions__list > li {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.decisions h2,
+.decisions p {
+  margin: 0;
+}
+
+.decisions__list {
+  gap: var(--space-2);
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.decisions__list ul {
+  margin: 0;
+}
+
+.decisions__name {
+  font-weight: 600;
+}
+</style>
