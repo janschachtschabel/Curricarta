@@ -1150,8 +1150,8 @@ export const messages = {
         "{count} {count|Aussage ist|Aussagen sind} zu lang für das Sprachmodell. Kürze sie im Baum und lege den Rest als " +
         "eigene Aussage an. In einem festgeschriebenen Dokument geht das nur in einer Entwurfskopie.",
       stale:
-        "{count} {count|Aussage wurde|Aussagen wurden} nach der Zerlegung geändert; die Zerlegung ist überholt. " +
-        "Ein neuer Lauf würde sie ersetzen, solange dort nichts entschieden ist.",
+        "{count} {count|Aussage wurde|Aussagen wurden} geändert, nachdem sie zerlegt oder Konzepten zugeordnet {count|war|waren}; " +
+        "das ist überholt. Ein neuer Lauf würde es ersetzen, solange dort nichts entschieden ist.",
       titlesStale:
         "{count} {count|Titel wurde|Titel wurden} nach der Zuordnung der Konzepte geändert; sie ist überholt. " +
         "Wähle die Konzepte im Baum neu, oder verwirf sie.",
@@ -1180,11 +1180,14 @@ export const messages = {
       end: "Das Ende des Dokuments ist erreicht. Übrig {count|ist|sind} noch {count} {count|Stelle|Stellen}.",
       again: "Keine weitere. Von vorn beginnen?",
       done: {
-        unreviewed: "Alles ist geprüft.",
+        unreviewed: "Nichts Ungeprüftes mehr.",
         stale: "Überholtes gibt es nicht mehr.",
         held: "Ausgelassenes gibt es nicht mehr.",
       },
       failed: "Die nächste Stelle wurde nicht gefunden.",
+      gone: "Diese Zeile gibt es nicht mehr; der Baum wird neu geladen. „{next}“ beginnt von vorn.",
+      // after "rowFiltered", at a row arrived at
+      unfilter: "„{all}“ über dem Baum blendet sie wieder ein.",
     },
     // in the row's panel (RowInterpretation.vue)
     row: {

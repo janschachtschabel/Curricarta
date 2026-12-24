@@ -286,7 +286,7 @@ describe("how the statements stand", () => {
       counts("cut", 2),
       counts("unformed", 3),
     ]);
-    expect(counts("stale", 1)).toMatch(/^1 Aussage wurde nach der Zerlegung geändert/);
+    expect(counts("stale", 1)).toMatch(/^1 Aussage wurde geändert, .* Konzepten zugeordnet/);
     expect(start(wrapper).text()).toBe(t("interpretation.resume"));
   });
 
@@ -348,7 +348,7 @@ describe("how the statements stand", () => {
     expect(text).not.toContain("aufteil");
     expect(text).not.toContain("Der nächste Lauf");
     expect(text).toContain("Entwurfskopie");
-    expect(text).toContain("Ein neuer Lauf würde sie ersetzen");
+    expect(text).toContain("Ein neuer Lauf würde es ersetzen");
   });
 
   it("says that there is none yet", async () => {

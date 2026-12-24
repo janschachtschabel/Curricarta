@@ -47,7 +47,8 @@ const route = useRoute();
 const { document: document_, tree, form, rows, loading, missing, hidden, failure, load } = useDocumentTree(
   toRef(props, "id"),
 );
-const { addressed, selectedRow, selected, page, cited, showPage, leaveRow, atOwnRoute } = useTreeAddress(rows);
+const { notHeld, said, forgetNotHeld, sayNotHeld, addressed, selectedRow, selected, page, cited, showPage, leaveRow, atOwnRoute } =
+  useTreeAddress(rows);
 // a change not yet saved in the row's form: another row or page takes it along, another page of the source not
 const draftOpen = ref(false);
 const { leaving, answer } = useLeaveGuard(draftOpen, {
@@ -63,17 +64,9 @@ const heading = computed(() =>
 const source = ref<InstanceType<typeof SourcePane> | null>(null);
 const panel = ref<InstanceType<typeof RowPanel> | null>(null);
 const treeView = ref<InstanceType<typeof TreeView> | null>(null);
-const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({ selected, treeView, panel, source });
-// a row the address named that the tree does not hold: said above tree and panel, seen at once however narrow,
-// and in the page's region, there from the start - words in a region inserted with them are often not read;
-// both until a row is chosen or another document read
-const notHeld = ref(false);
-const said = ref("");
-
-function forgetNotHeld(): void {
-  notHeld.value = false;
-  said.value = "";
-}
+const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
+  selected, treeView, panel, source, reading: { addressed, loading, failure, load, sayNotHeld },
+});
 
 const { creating, pending, picking, discardWords: discard, createAtTop, create, answer: answerPending, created, cancel } =
   useTreeAdding({
@@ -120,11 +113,8 @@ watch(tree, async (now, before) => {
   if (!now || before || addressed.value === null) return;
   await nextTick();
   if (!atOwnRoute()) return;
-  if (!selectedRow.value) {
-    leaveRow();
-    notHeld.value = true;
-    said.value = t("documents.tree.notHeld"); // emptied in between: said again for another document
-  } else if (arrived.value !== selected.value && focusIsFree()) treeView.value?.focusRow(selectedRow.value.key);
+  if (!selectedRow.value) sayNotHeld();
+  else if (arrived.value !== selected.value && focusIsFree()) treeView.value?.focusRow(selectedRow.value.key);
 });
 const side = ref<HTMLElement | null>(null);
 watch(selected, (key) => {

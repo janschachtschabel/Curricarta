@@ -60,12 +60,13 @@ SELECT (SELECT count(DISTINCT statement_id) FROM made WHERE NOT stale) AS decomp
     (SELECT count(*) FROM outdated) AS stale, (SELECT count(*) FROM open) AS unreviewed
 """  # noqa: S608 - fixed parts
 # The titles linked, with what each link was read from and whether it is to review; a rejected node or a link
-# turned down says nothing
+# turned down says nothing. The link's document is its node's (0042) and not asked for: found by it, where the
+# statistics are older than the document, all its links were gone through for each of its nodes
 _TITLES = """
 SELECT n.id, n.original_title, array_agg(l.text_hash) AS read_from,
     array_agg(l.review_status_iri = %(proposed)s) AS proposed
 FROM node n JOIN concept_link l ON l.node_id = n.id
-WHERE n.document_id = %(document)s AND l.document_id = %(document)s
+WHERE n.document_id = %(document)s
     AND n.review_status_iri <> %(rejected)s AND l.review_status_iri <> %(rejected)s
 GROUP BY n.id
 """

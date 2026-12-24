@@ -7,7 +7,7 @@
  *
  * It lies beside the document: where the tree is closed to change, it is reviewed still, and says so. How an act went
  * is said in a region of its own; where the keyboard lost what it rested on, it goes to the section's heading.
- * From here it goes on to the next row still to be seen to (InterpretationNext).
+ * From here it goes on to the next row still to be seen to (InterpretationNext), or hears that this one is gone.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from "vue";
 
@@ -21,11 +21,11 @@ import StatementDecompositions from "@/components/StatementDecompositions.vue";
 import type { Row } from "@/documentTree";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
-import { wayKind } from "@/interpretationWay";
+import { wayKind, wayStep } from "@/interpretationWay";
 import { sayAnew } from "@/liveRegion";
 import { statusOf } from "@/reviewStatus";
 import { rowName } from "@/rowHeading";
-import { readRow, rowActs, type RowReading } from "@/rowInterpretation";
+import { hasOpen, readRow, rowActs, type RowReading } from "@/rowInterpretation";
 import { useSectionReading } from "@/sectionReading";
 
 const props = defineProps<{
@@ -36,11 +36,12 @@ const props = defineProps<{
   /** Told what did not succeed once another row was chosen, this section gone. */
   onLate?: (words: string) => void;
 }>();
+const emit = defineEmits<{ gone: [words: string] }>();
 
 const headingId = useId();
 const heading = ref<HTMLElement | null>(null);
 const status = ref("");
-/** The acts told so far: after each, something may be left to see to no more. */
+/** What was done about the row so far: after each act, nothing may be left to see to. */
 const acted = ref(0);
 const { shown, failure, hidden, load, retry } = useSectionReading<RowReading>(
   () => readRow(props.documentId, props.row),
@@ -82,8 +83,16 @@ const empty = computed(() => shown.value !== null && !shown.value.decompositions
 const ownLinks = computed(() => shown.value !== null && (shown.value.links.length > 0 || (!shown.value.decompositions.length && linkable.value)));
 
 onMounted(load);
-// the tree read again: the row's object is another, its wording maybe too
-watch(() => props.row, load);
+// The tree read again: the row's object is another, its wording maybe too. Rejected itself, or shortened, it may have
+// been the last to see to: asked where something was open here, or on the way through the document.
+watch(
+  () => props.row,
+  async () => {
+    const wanted = wayStep.value?.documentId === props.documentId || hasOpen(shown.value);
+    await load();
+    if (wanted) acted.value += 1;
+  },
+);
 </script>
 
 <template>
@@ -125,7 +134,8 @@ watch(() => props.row, load);
         />
       </template>
     </template>
-    <InterpretationNext v-if="!hidden" :document-id="documentId" :kind="wayKind(documentId)" :after="stored.id" :acted="acted" />
+    <InterpretationNext v-if="!hidden" :document-id="documentId" :kind="wayKind(documentId)" :after="stored.id" :acted="acted"
+      @gone="(words) => emit('gone', words)" />
     <!-- both in the page from the start, so each change of their text is read out -->
     <PartialState :notice="shown ? failure : null" :retry="!hidden" @retry="retry()" />
     <p class="visually-hidden" role="status" data-test="row-interpretation-status">{{ status }}</p>

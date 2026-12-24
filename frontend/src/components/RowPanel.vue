@@ -23,6 +23,7 @@
 import { computed, nextTick, ref, useId, watch } from "vue";
 
 import type { Form, Tree } from "@/api";
+import InterpretationNext from "@/components/InterpretationNext.vue";
 import RowActions from "@/components/RowActions.vue";
 import RowCreator from "@/components/RowCreator.vue";
 import RowDetail from "@/components/RowDetail.vue";
@@ -34,6 +35,7 @@ import ValueSection from "@/components/ValueSection.vue";
 import type { Row, RowKey } from "@/documentTree";
 import { t } from "@/i18n/de";
 import type { AnchorTaking } from "@/anchorDraft";
+import { wayKind } from "@/interpretationWay";
 import { sayAnew } from "@/liveRegion";
 import type { CreateTarget } from "@/rowCreate";
 import { dropWords, type DropOutcome } from "@/rowDrop";
@@ -270,9 +272,10 @@ defineExpose({ addAnchor, focus: toHeading });
       />
       <RowDetail :row="row" :form="form" :fields="!editing" @show="(page) => emit('show', page)" />
       <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable"
-        :on-late="(words) => (status = sayAnew(status, words))" />
+        :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" />
     </template>
     <p v-else>{{ t("documents.tree.detail.none") }}</p>
+    <InterpretationNext v-if="!row && !creating" :document-id="documentId" :kind="wayKind(documentId)" :after="null" />
     <!-- always in the page, so the first word is read out -->
     <p class="row-panel__status" role="status">{{ status }}</p>
   </section>

@@ -223,7 +223,9 @@ async def test_a_window_set_too_small_for_any_statement_fails_the_run(
     assert (model.asked, await jobs_made(connection, LINK_KIND)) == ([], 0)
     [(outcome, result)] = await n1_runs(connection, document)
     assert (outcome, result["failure"], result["cut"]) == ("failed", "prefix_too_long", [])
-    assert result["too_long"] == []  # it is the window's fault, not theirs
+    # none can be asked as things stand, and whoever reads the document is told so of each
+    assert [each["text_hash"] for each in result["too_long"]] == [text_hash(text) for text in said]
+    assert await count_due(connection, document.id) == {"due": 0, "cut": 0, "unformed": 0, "too_long": 5}
     assert await rows(connection, "SELECT count(*) FROM decomposition") == [(0,)]
     assert await started(connection, document, context) == "done"
     assert await decomposed(connection, document) == said
