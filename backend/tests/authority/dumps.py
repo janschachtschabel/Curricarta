@@ -36,19 +36,24 @@ def sql_row(row: Sequence[Value]) -> bytes:
 def sql_table(
     table: str, columns: Sequence[str], rows: Iterable[bytes], *, row_a_line: bool = False
 ) -> bytes:
-    """The dump of a table whose rows are written already (``sql_row``), all in one line or one a line."""
+    """The dump of a table whose rows are written already (``sql_row``): in two statements, as a large one
+    has many, each in one line or with one row a line."""
+    listed = list(rows)
+    half = (len(listed) + 1) // 2
     head = "".join(f"  `{column}` varbinary(255) NOT NULL,\n" for column in columns)
     first, between = (b"\n", b",\n") if row_a_line else (b" ", b",")
-    return (
-        (
-            f"-- MariaDB dump\n\nCREATE TABLE `{table}` (\n"
-            f"{head}  PRIMARY KEY (`{columns[0]}`)\n) ENGINE=InnoDB;\n"
-            f"/*!40000 ALTER TABLE `{table}` DISABLE KEYS */;\nINSERT INTO `{table}` VALUES"
-        ).encode()
-        + first
-        + between.join(rows)
-        + b";\nUNLOCK TABLES;\n-- Dump completed on 2026-01-02\n"
+    before = (
+        f"-- MariaDB dump\n\nCREATE TABLE `{table}` (\n"
+        f"{head}  PRIMARY KEY (`{columns[0]}`)\n) ENGINE=InnoDB;\n"
+        f"/*!40000 ALTER TABLE `{table}` DISABLE KEYS */;\n"
     )
+    statements = [
+        f"INSERT INTO `{table}` VALUES".encode() + first + between.join(part) + b";\n"
+        for part in (listed[:half], listed[half:])
+        if part
+    ]
+    after = b"UNLOCK TABLES;\n-- Dump completed on 2026-01-02\n"
+    return before.encode() + b"".join(statements) + after
 
 
 def item(page: int, number: int) -> bytes:

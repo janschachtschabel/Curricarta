@@ -72,6 +72,88 @@ def test_a_block_of_another_subject_adds_no_name(tmp_path: Path) -> None:
     assert subjects(tmp_path, record(ONE, preferred("Erfundenes")) + other) == [subject("Erfundenes")]
 
 
+def test_signs_need_no_space_before_them(tmp_path: Path) -> None:
+    text = (
+        f"<https://d-nb.info/gnd/900000-X> a gndo:SubjectHeadingSensoStricto;\n"
+        f"\t{preferred('Erfundenes')};\n"
+        '\tgndo:variantNameForTheSubjectHeading "Eins", "Zwei"@de-DE,\n\t\t"a\\tb\\bc\\nd\\re\\ff";\n'
+        "\towl:sameAs <https://www.wikidata.org/entity/Q900000001>.\n"
+    )
+
+    assert subjects(tmp_path, text) == [
+        subject("Erfundenes", "Eins", "Zwei", "a\tb\bc\nd\re\ff", number="900000-X", same_as="Q900000001")
+    ]
+
+
+def test_a_number_that_comes_again_counts_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    # after another record, there without a name too, and in the other file
+    text = record(ONE, preferred("Eins")) + record("9000000-2", preferred("Zwei"))
+    text += record(ONE, preferred("Drei")) + record("9000000-2")
+    places = record(ONE, preferred("Vier"))
+
+    with caplog.at_level(logging.INFO, "app.authority.gnd"):
+        found = list(read_gnd(tmp_path, gnd(tmp_path, text, places)))
+
+    assert found == [subject("Eins"), subject("Zwei", number="9000000-2")]
+    assert "left out: 3 records of a number named before, 0 unreadable ones" in caplog.text
+
+
+def test_a_number_first_unreadable_is_read_where_it_comes_again(tmp_path: Path) -> None:
+    text = record(ONE) + record("9000000-2", preferred("Zwei")) + record(ONE, preferred("Eins"))
+
+    assert subjects(tmp_path, text) == [subject("Zwei", number="9000000-2"), subject("Eins")]
+
+
+@pytest.mark.parametrize(
+    "same_as",
+    ["", f"owl:sameAs {ITEM}", f"owl:sameAs {ITEM} , {ITEM.replace('1>', '2>')}"],
+    ids=["no item", "an item", "two items"],
+)
+def test_a_reading_without_an_item_is_warned_of(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, same_as: str
+) -> None:
+    text = record(ONE, preferred("Geheim"), *filter(None, [same_as]))
+
+    assert len(list(read_gnd(tmp_path, gnd(tmp_path, text)))) == 2
+
+    assert [each.getMessage() for each in caplog.records if each.levelno == logging.WARNING] == (
+        [] if same_as else ["gnd read: no record names a Wikidata item; are the links of another form?"]
+    )
+
+
+def test_what_stands_in_brackets_is_not_the_record_s(tmp_path: Path) -> None:
+    other = f"a gndo:Other ,\n\t\t\tgndo:Second ;\n\t\t{preferred('Fremdes')} ;\n\t\towl:sameAs {ITEM}"
+    part = 'gndo:part [\n\t\t\tgndo:definition "]"\n\t\t]'
+    text = record(
+        ONE,
+        f"gndo:related [ {other} ;\n\t\t{part}\n\t] ,\n\t[ {other}\n\t]",
+        preferred("Wort [A"),
+        'gndo:variantNameForTheSubjectHeading "Zwei"',
+    )
+
+    assert subjects(tmp_path, text) == [subject("Wort [A", "Zwei")]
+
+
+def test_a_literal_over_lines_ends_with_its_quotes(tmp_path: Path) -> None:
+    # in the block of another subject it costs no record; what looks like one within it is none
+    other = f'_:node1 gndo:definition """x\ny \\""" z\n{record("9000000-3", preferred("Fremdes"))}""" .\n'
+    text = record(ONE, preferred("Eins")) + other + record("9000000-2", preferred("Zwei")) + other
+
+    assert subjects(tmp_path, text) == [subject("Eins"), subject("Zwei", number="9000000-2")]
+
+
+@pytest.mark.parametrize(
+    "end",
+    ['_:node1 gndo:definition """x .\n', f"<https://d-nb.info/gnd/{ONE}> gndo:related [\n\ta gndo:Other .\n"],
+    ids=["a literal", "a bracket"],
+)
+def test_what_stays_open_at_the_end_is_refused(tmp_path: Path, end: str) -> None:
+    text = record(ONE, preferred("Eins")) + end
+
+    with pytest.raises(DumpUnreadable, match=f"{SUBJECTS} ends within a statement"):
+        list(read_gnd(tmp_path, gnd(tmp_path, text)))
+
+
 def test_a_list_ends_with_its_block(tmp_path: Path) -> None:
     text = f"<https://d-nb.info/gnd/{ONE}> {preferred('Erfundenes')} ,\n\n"
 
@@ -106,6 +188,16 @@ BROKEN = {
     "no name": record(ONE),
     "a blank name": record(ONE, preferred(" ")),
     "a name too long": record(ONE, preferred("x" * 501)),
+    "a literal over lines": record(
+        ONE,
+        preferred("Wort"),
+        'gndo:definition """x\n\tgndo:variantNameForTheWork "falsch" ;\ny \\""" ,\n# z"""',
+        'gndo:variantNameForTheWork "Zwei"',
+    ),
+    "a literal over lines beside the number": (
+        f'<https://d-nb.info/gnd/{ONE}> gndo:definition """x\ny""" ;\n\t{preferred("Wort")} .\n'
+    ),
+    "a bracket that stays open": record(ONE, preferred("Wort"), "gndo:related [ a gndo:Other"),
     "no number": f"<https://d-nb.info/gnd/{ONE} a gndo:Subject ;\n\t{preferred('Wort')} .\n",
 }
 
@@ -118,9 +210,9 @@ def test_an_unreadable_record_is_left_out(
         found = subjects(tmp_path, broken + record("9000000-2", preferred("Danach")))
 
     assert found == [subject("Danach", number="9000000-2")]
-    assert [message.getMessage() for message in caplog.records] == [
+    assert [message.getMessage() for message in caplog.records if message.levelno == logging.INFO] == [
         "gnd read: 2 entries, 0 of them with a Wikidata item, 0 with several and so none; "
-        "left out: 1 unreadable records"
+        "left out: 0 records of a number named before, 1 unreadable ones"
     ]
 
 

@@ -33,6 +33,30 @@ def test_a_title_with_quotes_and_commas_is_read_whole(tmp_path: Path, row_a_line
     ]
 
 
+def test_a_title_with_signs_no_line_holds_is_read(tmp_path: Path) -> None:
+    pages = [page(1, b"'a\\nb\\rc\\td\\Ze'")]
+
+    assert list(read_wikidata(tmp_path, wikidata(tmp_path, [item(1, ONE)], pages))) == [
+        entry(ONE, "a\nb\rc\td\x1ae")
+    ]
+
+
+@pytest.mark.parametrize("marked", [False, True])
+def test_a_reading_without_a_disambiguation_page_is_warned_of(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, marked: bool
+) -> None:
+    mark = [sql_row((1, "disambiguation", "", None))] if marked else []
+    pinned = wikidata(tmp_path, [item(1, ONE), *mark], [page(1, "Geheim")])
+
+    assert len(list(read_wikidata(tmp_path, pinned))) == 1
+
+    assert [each.getMessage() for each in caplog.records if each.levelno == logging.WARNING] == (
+        []
+        if marked
+        else ["wikidata read: no page is marked as a disambiguation page; is the mark's name new?"]
+    )
+
+
 def test_a_disambiguation_page_is_marked(tmp_path: Path) -> None:
     # the marks lie before the item and after it: their order says nothing
     mark = [sql_row((number, "disambiguation", "", None)) for number in (1, 2, 4)]
@@ -106,7 +130,10 @@ def test_an_unreadable_row_is_passed_over(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, row: bytes, row_a_line: bool
 ) -> None:
     pinned = wikidata(
-        tmp_path, [item(1, ONE), item(2, ONE + 1)], [row, page(2, "Danach")], row_a_line=row_a_line
+        tmp_path,
+        [item(1, ONE), item(2, ONE + 1)],
+        [row, page(2, "Danach"), page(3, "Ohne")],
+        row_a_line=row_a_line,
     )
 
     with caplog.at_level(logging.INFO, "app.authority.wikidata"):
@@ -212,7 +239,7 @@ def test_the_columns_are_found_by_name(tmp_path: Path) -> None:
 @pytest.mark.anyio
 async def test_the_tables_take_what_is_read(tmp_path: Path, database_url: str) -> None:
     migrate(database_url)
-    pages = [page(1, "Wort_(Erfindung)"), page(2, "!!!"), page(3, "x" * 500)]
+    pages = [page(1, "Wort_(Erfindung)"), page(2, "(-)"), page(3, "x" * 500)]
     pinned = wikidata(tmp_path, [item(1, ONE), item(2, ONE + 1), item(3, ONE + 2)], pages)
 
     async with await psycopg.AsyncConnection.connect(database_url) as connection:

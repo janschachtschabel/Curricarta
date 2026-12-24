@@ -1,9 +1,10 @@
 """The subject headings (Sachbegriffe) and places (Geografika) of the GND (plan M3c B2), read from the DNB's
 Turtle dumps line by line, as the DNB writes them: a record begins with its subject at a line's start, its
 statements follow on lines that begin with a space, and a list goes on after a line that ends with a comma. A
-parser of all Turtle would hold the whole graph.
+parser of all Turtle would hold the whole graph. A literal over several lines is not read: its record counts
+as unreadable. What stands in brackets, a node within the record, is passed over.
 
-The GND writes a qualifier in angle brackets, "Folge <Mathematik>"; here it is in parentheses, as Wikipedia
+The GND writes a qualifier in angle brackets, "Wort <Zusatz>"; here it is in parentheses, as Wikipedia
 has it and the labels are compared (app/domain/alignment.py).
 """
 
@@ -32,6 +33,7 @@ _QID = re.compile(rb"<https?://www\.wikidata\.org/entity/(Q[1-9][0-9]{0,15})>")
 _STRING: Final = rb'"((?:[^"\\]++|\\.)*+)"(?:@[A-Za-z0-9-]+)?'
 _STRINGS = re.compile(_STRING)
 _LIST = re.compile(_STRING + rb"(?:\s*,\s*" + _STRING + rb")*+\s*[,;.]")
+_ESCAPED_SIGN = re.compile(rb"\\.")
 _ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
 _ESCAPED: Final = {
     "t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f", '"': '"', "'": "'", "\\": "\\",
@@ -53,37 +55,43 @@ def read_gnd(folder: Path, dump: Dump) -> Iterator[Entry]:
     """An entry for each record; what was left out is logged at the end. ``same_as`` is the Wikidata item the
     record names, None where it names several.
 
-    One record is held at a time: a number that comes again after another record is a second entry, which the
-    table refuses. DumpUnreadable where a file is cut short, has no record or too many unreadable ones
-    (``Count``) - it shows after the file's entries: whoever takes them commits when the reading has ended."""
+    A number that comes again, after another record or in the other file, is passed over and counted: the
+    first entry holds. For that the numbers are held in memory, some 85 bytes each. DumpUnreadable where a
+    file is cut short, has no record or too many unreadable ones (``Count``) - it shows after
+    the file's entries: whoever takes them commits when the reading has ended."""
     files = [(named(folder, dump, part), kind) for part, kind in FILES]
-    entries = linked = several = unreadable = 0
+    seen: set[str] = set()
+    linked = several = again = unreadable = 0
     for path, kind in files:
         count = Count(path.name, "records")
-        before = entries
         for record in _records(path, count):
             count.read += 1
+            if record.number in seen:
+                again += 1
+                continue
             try:
                 label = entry_label(_label(record))
             except ValueError:
                 count.miss(record.line)
                 continue
             item = next(iter(record.items)) if len(record.items) == 1 else None
-            entries += 1
+            seen.add(record.number)
             linked += item is not None
             several += len(record.items) > 1
             yield Entry(
                 record.number, kind, label, None, None, item, False, (*record.preferred[1:], *record.variants)
             )
         count.check()
-        if entries == before:
+        if count.unreadable == count.read:
             raise DumpUnreadable(f"{path.name} holds no record")
         unreadable += count.unreadable
     log.info(
         "gnd read: %d entries, %d of them with a Wikidata item, %d with several and so none; "
-        "left out: %d unreadable records",
-        entries, linked, several, unreadable,
+        "left out: %d records of a number named before, %d unreadable ones",
+        len(seen), linked, several, again, unreadable,
     )  # fmt: skip
+    if not linked + several:
+        log.warning("gnd read: no record names a Wikidata item; are the links of another form?")
 
 
 def _label(record: _Record) -> str:
@@ -99,13 +107,22 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
     block about it."""
     record: _Record | None = None
     inside = more = False  # in a block of the record; in a list that goes on
+    quoted = False  # in a literal that goes on
+    depth = 0  # of the brackets around a line of the record
     predicate = last = b""
     for number, line in lines(path):
-        if not (text := line.strip()) or text.startswith(b"#"):
+        text = line.strip()
+        if not quoted and (not text or text.startswith(b"#")):
             continue
         last = text
+        if quoted:
+            quoted = not _turns(text)
+            continue
+        quoted = _turns(text)
         if not line[:1].isspace():
-            more = False
+            if record is not None and depth:
+                record.readable = False
+            more, depth = False, 0
             inside = (subject := _RECORD.fullmatch(text)) is not None
             if subject is None:
                 if text.startswith(_GND) and not _ABOUT.match(text):  # a record whose number cannot be read
@@ -119,6 +136,15 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
             text = subject[2] or b""
         if not inside or record is None:
             continue
+        if quoted:
+            record.readable = False
+            continue
+        if depth or b"[" in text:
+            within, bare = depth > 0, _STRINGS.sub(b"", text)
+            depth += bare.count(b"[") - bare.count(b"]")
+            if within:
+                more = text.endswith(b",")
+                continue
         if not more:
             predicate, _, text = text.partition(b" ")
         more = text.endswith(b",")
@@ -130,10 +156,15 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
                 names.extend(_names(text))
             except ValueError:  # an encoding other than UTF-8 is one too
                 record.readable = False
-    if not last.endswith(b"."):
+    if quoted or depth or not last.endswith(b"."):
         raise DumpUnreadable(f"{path.name} ends within a statement")
     if record is not None:
         yield record
+
+
+def _turns(text: bytes) -> bool:
+    """Whether a literal in three quotes begins on this line, or ends on it, and goes on beyond."""
+    return b'"""' in text and _ESCAPED_SIGN.sub(b"", text).count(b'"""') % 2 == 1
 
 
 def _names(text: bytes) -> list[str]:

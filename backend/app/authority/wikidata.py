@@ -83,6 +83,8 @@ def read_wikidata(folder: Path, dump: Dump) -> Iterator[Entry]:
         "%d without an item, %d of an item named before, %d unreadable rows",
         entries, disambiguations, elsewhere, without, again, of_props.unreadable + of_pages.unreadable,
     )  # fmt: skip
+    if not disambiguations:  # titles of several meanings would pass for ones of a single meaning
+        log.warning("wikidata read: no page is marked as a disambiguation page; is the mark's name new?")
 
 
 def _items(path: Path, count: Count) -> dict[int, int]:
