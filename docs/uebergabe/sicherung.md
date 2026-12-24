@@ -116,7 +116,8 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 - **Einbettungsmodell nach Migration 0047.** Sie löscht die Vektoren von `m2v`. Ein Image davor nimmt `moz` allein
   nicht an: Beim Rollback `EMBEDDING_MODELS` dort wieder auf `m2v,moz` setzen, wenn der Ordner
   `/models/embedding/m2v` noch da ist; ohne dessen Dateien startet sein Einbetter nicht, dann `EMBEDDING_MODELS`
-  leer lassen. Den Ordner deshalb erst löschen, wenn kein Weg zurück mehr gewünscht ist. Die Suche dieses Images
+  leer lassen und ohne das Profil `interpretation` starten (in Compose nennt der Dienst `embedder` die Modelle
+  noch einmal selbst). Den Ordner deshalb erst löschen, wenn kein Weg zurück mehr gewünscht ist. Die Suche dieses Images
   findet Kandidaten über die Wörter, bis sein Einbetter die Vektoren von `m2v` neu gerechnet hat, je Dokument
   beim nächsten Lauf der Deutung; mit leerem `EMBEDDING_MODELS` bleibt es dabei.
   Was ein solches Image nach 0047 an Vektoren von `m2v` schreibt, bleibt stehen und stört nicht: Das neuere
