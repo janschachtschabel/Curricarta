@@ -2,6 +2,7 @@
 plan M3b E4), at the edge the estimate tells, and how the jobs end that it speaks of. A model stands in
 (FunctionModel), never a provider."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +12,13 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 from pydantic_ai.usage import RequestUsage
 
+from app.db.decompositions import count_due
 from app.embedding.base import EMBEDDERS
 from app.pipeline import n1_reckoned
 from app.pipeline.interpretation import LINK_KIND
 from tests.db.concept_rows import add_concept
 from tests.db.test_candidates import embed
+from tests.llm.test_client import llm_settings
 from tests.pipeline.n1_link_support import (
     MEASURE,
     Chooser,
@@ -67,6 +70,22 @@ async def test_a_run_past_the_budget_ends_before_its_first_request(
     assert await started(connection, document, context) == "done"
     assert await decomposed(connection, document) == said
     assert await jobs_made(connection, LINK_KIND) == 1
+
+
+async def test_a_run_past_the_budget_leaves_standing_what_the_last_one_noted(
+    setup: Any, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan(connection, "Sie messen Strom.", "Sie messen " + "Strom " * 3_000 + "genau.")
+    context = n1_context(pool, tmp_path, Decomposer(), database_url)
+    small = replace(context, llm=llm_settings(llm_context_tokens=20_000, llm_max_output_tokens=1_000))
+    assert await started(connection, document, small) == "done"
+    await left(connection, document, 10)
+
+    # its window holds the long one by now, the account's budget does not
+    assert await started(connection, document, context) == "run_over_budget"
+
+    assert (await count_due(connection, document.id))["too_long"] == 1
 
 
 async def test_a_start_after_a_break_is_watched_for_the_rest_alone(

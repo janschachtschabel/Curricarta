@@ -54,6 +54,12 @@ export async function readRow(documentId: string, row: Row): Promise<RowReading>
   return { decompositions: [], links, labels: {} };
 }
 
+/** Whether something read of the row is proposed still, of the wording there is now. */
+export function hasOpen(read: RowReading | null): boolean {
+  const rows = read ? [...read.links, ...read.decompositions, ...read.decompositions.flatMap(({ links }) => links)] : [];
+  return rows.some((one) => one.applies && !one.stale && statusOf(one.review_status) === "proposed");
+}
+
 interface Section {
   /** Reads the row again. */
   load: () => Promise<void>;

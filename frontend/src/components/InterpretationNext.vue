@@ -3,12 +3,13 @@
  * On to the next row of a document's interpretation that is unreviewed, outdated or left out (plan M3b H3;
  * interpretationWay.ts), after the row `after`, or to the first: it is chosen in the tree, whose page takes the keyboard
  * to its panel and says its place (treeJumps.ts). At the end it does not start over by itself, but offers it. That none
- * is left is said once an act on the row (`acted`) saw to the last one, too.
+ * is left is said once an act on the row (`acted`) saw to the last one, too. Where the row `after` is no more, the page
+ * is told (`gone`): it reads its tree again and offers the way from the beginning.
  */
 import { onUnmounted, ref, watch } from "vue";
 import { isNavigationFailure, NavigationFailureType, useRouter } from "vue-router";
 
-import { getNextInterpretation, type NextKind, type NextRow } from "@/api";
+import { ApiError, getNextInterpretation, type NextKind, type NextRow } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { ROW_PARAM } from "@/documentTree";
@@ -25,6 +26,7 @@ const props = defineProps<{
   /** Counts the acts on the row: after each it is asked whether anything is left. */
   acted?: number;
 }>();
+const emit = defineEmits<{ gone: [words: string] }>();
 
 const router = useRouter();
 const busy = ref(false);
@@ -46,11 +48,11 @@ async function take(step: WayStep): Promise<void> {
   if (refused && wayStep.value === step) wayStep.value = before;
 }
 
-/** Nothing of the kind is left anywhere: a kind gone through gives way to what is to review. */
+/** Nothing of the kind is left anywhere: the way is through, and what is offered next is what is to review. */
 function sayDone(): void {
   atEnd.value = false;
   said.value = sayAnew(said.value, t(`interpretation.way.done.${props.kind}`));
-  if (wayStep.value?.kind !== "unreviewed") wayStep.value = null;
+  wayStep.value = null;
 }
 
 function stay(found: NextRow): void {
@@ -73,7 +75,9 @@ async function go(): Promise<void> {
       await take(step);
     } else stay(found);
   } catch (error) {
-    problem.value = failureNotice(error, t("interpretation.way.failed"));
+    if (error instanceof ApiError && error.code === "no_statement") {
+      emit("gone", t("interpretation.way.gone", { next: t(`interpretation.way.next.${props.kind}`) }));
+    } else problem.value = failureNotice(error, t("interpretation.way.failed"));
   } finally {
     busy.value = false;
   }

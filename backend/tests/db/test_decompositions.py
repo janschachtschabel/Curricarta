@@ -25,6 +25,7 @@ from app.db.decompositions import (
     replace_decompositions,
 )
 from app.db.freezing import freeze
+from app.db.interpretation_status import _TITLES
 from app.db.interpretations import interpretation_of
 from app.db.nodes import write_subtree
 from app.db.runs import RunStart, finish_run, stage_iri, start_run, x5_owed
@@ -380,3 +381,17 @@ async def test_the_notes_are_not_compared_with_each_statement(
     conditions = [line for line in plan if re.match(r".*(Filter|Cond):", line)]
     compared = {name for line in conditions for name in re.findall(r"(\w+)\W*text_hash", line)}
     assert compared == {"d", "s"}  # a decomposition's own with its statement's
+
+
+async def test_the_links_of_a_title_are_found_by_its_node(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # found by the document, all its links were gone through for each of its nodes where the statistics were
+    # older than the document: here a plan that compares row by row is all there is
+    for way in ("hashjoin", "mergejoin", "seqscan"):
+        await connection.execute(sql.SQL("SET {} = off").format(sql.Identifier(f"enable_{way}")))
+    cursor = await connection.execute(sql.SQL("EXPLAIN ") + sql.SQL(_TITLES), asking(document.id))
+    plan = [str(line).strip() for (line,) in await cursor.fetchall()]
+
+    assert any("concept_link_once" in line for line in plan)
+    assert not any("concept_link_of_document" in line or "l.document_id" in line for line in plan)

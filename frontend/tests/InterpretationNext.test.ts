@@ -58,6 +58,10 @@ function button(label: string): HTMLButtonElement {
 async function press(label: string): Promise<void> {
   button(label).focus();
   button(label).click();
+  await settled();
+}
+
+async function settled(): Promise<void> {
   await flushPromises();
   await flushPromises();
 }
@@ -66,6 +70,8 @@ const next = (kind: "unreviewed" | "stale" | "held") => t(`interpretation.way.ne
 const zeile = () => router.currentRoute.value.query.zeile;
 const heading = () => document.querySelector(".row-panel h2");
 const place = () => document.querySelector("[data-test=jump-status]")?.textContent;
+/** The place arrived at is said a task later than the row is shown (treeJumps.ts). */
+const placed = (words: string) => vi.waitFor(() => expect(place()).toBe(words));
 const said = () => document.querySelector("[data-test=interpretation-way]")?.textContent;
 
 beforeEach(() => {
@@ -103,7 +109,7 @@ describe("the way through an interpretation, in the row's panel", () => {
     expect(chosen?.getAttribute("aria-selected")).toBe("true");
     expect(scrolled.mock.contexts).toContain(chosen);
     expect(document.activeElement).toBe(heading());
-    expect(place()).toBe(t("interpretation.way.place.unreviewed", { position: 3, total: 41 }));
+    await placed(t("interpretation.way.place.unreviewed", { position: 3, total: 41 }));
     expect(place()).toContain("3 von 41");
   });
 
@@ -114,6 +120,7 @@ describe("the way through an interpretation, in the row's panel", () => {
 
     expect(asked.mock.calls).toEqual([["d1", "unreviewed", "a"]]);
     expect(zeile()).toBe("node:b");
+    await placed(t("interpretation.way.place.unreviewed", { position: 1, total: 2 }));
     document.querySelector<HTMLElement>("[data-key='node:a']")?.click();
     await flushPromises();
     expect(place()).toBe("");
@@ -134,7 +141,7 @@ describe("the way through an interpretation, in the row's panel", () => {
       ["d1", "unreviewed", "s2"],
       ["d1", "unreviewed", null],
     ]);
-    expect(place()).toBe(t("interpretation.way.place.unreviewed", { position: 1, total: 1 }));
+    await placed(t("interpretation.way.place.unreviewed", { position: 1, total: 1 }));
     expect(document.activeElement).toBe(heading());
   });
 
@@ -195,15 +202,161 @@ describe("the way through an interpretation, in the row's panel", () => {
   });
 
   it("says why it did not go on, and is there to press again", async () => {
-    vi.spyOn(api, "getNextInterpretation").mockRejectedValue(new ApiError("server", 404, "no_statement"));
+    vi.spyOn(api, "getNextInterpretation").mockRejectedValue(new ApiError("server", 403, "file_hidden"));
     await open("/dokumente/d1/baum?zeile=statement:s1");
 
     await press(next("unreviewed"));
 
     const alert = document.querySelector(".interpretation-next [role=alert]");
     expect(alert?.textContent).toContain(t("interpretation.way.failed"));
-    expect(alert?.textContent).toContain(refusalText("no_statement"));
+    expect(alert?.textContent).toContain(refusalText("file_hidden"));
     expect(document.activeElement).toBe(button(next("unreviewed")));
+  });
+
+  it("names a row the status filter hides as hidden, with the way to show it", async () => {
+    answering(row("statement", "s2", 1, 2));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    button(t("documents.tree.filter.option", { label: statusWord(statusIri("rejected")), nodes: 0, statements: 0 })).click();
+    await flushPromises();
+    expect(document.querySelector("[role=treeitem]")).toBeNull();
+
+    await press(next("unreviewed"));
+
+    const where = t("interpretation.way.place.unreviewed", { position: 1, total: 2 });
+    const show = t("interpretation.way.unfilter", { all: t("documents.tree.filter.all") });
+    await placed(`${where}. ${t("documents.tree.jump.rowFiltered")} ${show}`);
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe("the way where others change the tree meanwhile", () => {
+  /** The tree as it is read first, and as it is from then on. */
+  function changing(now: Tree["nodes"]) {
+    return vi.spyOn(api, "getTree").mockResolvedValueOnce(tree_(NODES)).mockImplementation(() => Promise.resolve(tree_(now)));
+  }
+  const without = [node_("a", { children: [node_("b", { statements: [statement_("s2")] })] })];
+  const added = [node_("a", { statements: [statement_("s1"), statement_("s3", { position: 2 })] })];
+
+  it("reads the tree again where the row it goes on from is gone, and offers to begin anew", async () => {
+    const read = changing(without);
+    const asked = vi
+      .spyOn(api, "getNextInterpretation")
+      .mockRejectedValueOnce(new ApiError("server", 404, "no_statement"))
+      .mockResolvedValueOnce(row("statement", "s2", 1, 1));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await press(next("unreviewed"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(zeile()).toBeUndefined();
+    const status = document.querySelector(".row-panel__status")?.textContent;
+    expect(status).toBe(t("interpretation.way.gone", { next: next("unreviewed") }));
+    expect(document.activeElement).toBe(heading());
+
+    await press(next("unreviewed"));
+    expect(asked.mock.lastCall).toEqual(["d1", "unreviewed", null]);
+    expect(zeile()).toBe("statement:s2");
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("reads the tree again for a row it does not hold yet, and arrives there", async () => {
+    const read = changing(added);
+    answering(row("statement", "s3", 2, 2));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await press(next("unreviewed"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(heading()?.textContent).toContain(t("documents.tree.detail.statement"));
+    expect(document.querySelector("[data-key='statement:s3']")?.getAttribute("aria-selected")).toBe("true");
+    await placed(t("interpretation.way.place.unreviewed", { position: 2, total: 2 }));
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("says that the next row is gone where the tree read again does not hold it either", async () => {
+    changing(NODES);
+    answering(row("statement", "s3", 2, 2));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await press(next("unreviewed"));
+
+    expect(document.querySelector("[data-test=tree-status]")?.textContent).toBe(t("documents.tree.notHeld"));
+    expect(zeile()).toBeUndefined();
+    expect(document.activeElement).toBe(heading());
+    expect(button(next("unreviewed"))).toBeTruthy();
+  });
+
+  it("says that the tree was not read again, and arrives once it is", async () => {
+    vi.spyOn(api, "getTree")
+      .mockResolvedValueOnce(tree_(NODES))
+      .mockRejectedValueOnce(new ApiError("network", 0))
+      .mockResolvedValueOnce(tree_(added));
+    answering(row("statement", "s3", 2, 2));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await press(next("unreviewed"));
+    expect(document.querySelector("[data-test=tree-status]")?.textContent).toBe("");
+    expect(document.body.textContent).toContain(t("documents.tree.loadFailed"));
+
+    await press(t("states.retry"));
+    expect(zeile()).toBe("statement:s3");
+    await placed(t("interpretation.way.place.unreviewed", { position: 2, total: 2 }));
+  });
+});
+
+describe("that nothing is left", () => {
+  /** The words of the statement's one decomposition as it stands. */
+  function reads(changes: Parameters<typeof decompositionOf>[1], after = changes) {
+    const answer = (one: typeof changes) => readOf({ decompositions: [decompositionOf("z1", { links: [], ...one })] });
+    vi.mocked(api.getStatementInterpretation).mockResolvedValueOnce(answer(changes)).mockImplementation(() => Promise.resolve(answer(after)));
+  }
+
+  it("is said once the last open statement is rejected itself", async () => {
+    const asked = answering(none(0));
+    reads({}, { applies: false });
+    vi.spyOn(api, "setReview").mockResolvedValue({ revisions: [{ id: "s1", revision: 2 }], nodes: [] });
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    const toggles = [...document.querySelectorAll<HTMLButtonElement>(".row-panel button[aria-pressed]")];
+    toggles.find((one) => one.textContent?.trim() === statusWord(statusIri("rejected")))?.click();
+    await settled();
+
+    expect(asked.mock.calls).toEqual([["d1", "unreviewed", "s1"]]);
+    expect(said()).toBe(t("interpretation.way.done.unreviewed"));
+  });
+
+  async function reworded(): Promise<void> {
+    vi.spyOn(api, "editStatement").mockImplementation((id) => Promise.resolve(statement_(id, { revision: 2 })));
+    await shown?.get(".row-panel textarea").setValue("Kurz.");
+    await press(t("documents.tree.form.save"));
+  }
+
+  it("is said once the last one left out is shortened", async () => {
+    const asked = answering(row("statement", "s2", 1, 1), none(0));
+    vi.mocked(api.getStatementInterpretation).mockImplementation((_, id) => Promise.resolve(readOf({ statement_id: id, decompositions: [] })));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    wayStep.value = { documentId: "d1", kind: "held", key: "statement:s1", position: 1, total: 1 };
+    await settled();
+    await press(next("held"));
+
+    await reworded();
+
+    expect(asked.mock.lastCall).toEqual(["d1", "held", "s2"]);
+    expect(said()).toBe(t("interpretation.way.done.held"));
+
+    await reworded(); // through with the way: said once
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not said, nor asked, as a row is saved that had nothing open", async () => {
+    const asked = answering();
+    reads({ review_status: statusIri("confirmed") });
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await reworded();
+
+    expect(asked).not.toHaveBeenCalled();
+    expect(said()).toBe("");
   });
 });
 
@@ -223,12 +376,24 @@ describe("the way there from the document's page", () => {
     const ways = [...document.querySelectorAll("[data-test=interpretation-counts] button")].map((one) => one.textContent?.trim());
     expect(ways).toEqual([next("unreviewed"), next("stale"), next("held")]);
 
+    let heard: string | null | undefined;
+    const listen = async (): Promise<void> => {
+      if (heard !== undefined || !document.querySelector("[data-test=jump-status]")) return;
+      heard = null;
+      for (let turn = 0; turn < 50; turn++) await Promise.resolve(); // the end of the task it came in
+      heard = place();
+    };
+    const watching = new MutationObserver(() => void listen());
+    watching.observe(document.body, { childList: true, subtree: true });
+
     await press(next("stale"));
+    watching.disconnect();
 
     expect(router.currentRoute.value.name).toBe("documentTree");
     expect(zeile()).toBe("statement:s2");
     expect(document.activeElement).toBe(heading());
-    expect(place()).toBe(t("interpretation.way.place.stale", { position: 1, total: 1 }));
+    await placed(t("interpretation.way.place.stale", { position: 1, total: 1 }));
+    expect(heard).toBe(""); // the region came empty, so that what it says after is read out
 
     await press(next("stale"));
     expect(asked.mock.calls).toEqual([

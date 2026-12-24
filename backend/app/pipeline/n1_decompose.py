@@ -156,12 +156,12 @@ class _Batches:
     async def run(
         self, batches: Sequence[Sequence[DueStatement]], too_long: Sequence[DueStatement]
     ) -> dict[str, object]:
+        self.counts["too_long"] = len(too_long)
+        if too_long:  # first of all: a run that fails tells them too
+            await self._note_too_long(too_long)
         if not batches and not await self._answered_before():  # the window is set too small, it seems
             message = f"none of {len(too_long)} statements fits the model's window"
             raise PermanentError("prefix_too_long", message)
-        self.counts["too_long"] = len(too_long)
-        if too_long:
-            await self._note_too_long(too_long)
         stage = self.asking.agent(n1.SCHEMA, n1.SCHEMA_NAME, n1.INSTRUCTIONS)
 
         async def ask(batch: Sequence[DueStatement]) -> Failure | None:

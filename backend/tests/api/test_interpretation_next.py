@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
+from app.db.interpretation_status import LinkedTitles, linked_titles
 from app.domain.wording import text_hash
 from tests.api.interpreted import Interpreted, a_document, at, editor, interpreting, made, stranger
 from tests.api.test_documents import client, hidden_from_its_owner, url
@@ -213,6 +214,41 @@ def numbers(client: TestClient, made: Interpreted) -> dict[str, tuple[int, int]]
 
 def test_the_numbers_are_those_of_the_status(client: TestClient, made: Interpreted, rows: Rows) -> None:
     assert numbers(client, made) == {"unreviewed": (3, 1), "stale": (0, 0), "held": (0, 0)}
+
+
+def test_what_a_person_wrote_is_walked_as_what_the_model_did(
+    client: TestClient, url: str, made: Interpreted, rows: Rows
+) -> None:
+    human, by_hand = CV + "orig_human", CV + "meth_manual"
+    change(url, "UPDATE decomposition SET origin_iri = %s", human)
+    change(
+        url, "UPDATE concept_link SET origin_iri = %s, method_iri = %s, review_status_iri = %s",
+        human, by_hand, CONFIRMED,
+    )  # fmt: skip
+    order = [str(each) for each in (made.statement, rows.deep, rows.last)]
+    assert walked(client, made, "unreviewed") == order  # taken back, it is to review; as chosen, it is not
+
+    change(url, "UPDATE node SET original_title = 'Spannung messen' WHERE id = %s", rows.beside)
+    change(url, "UPDATE statement SET verbatim = 'Neu.', text_hash = %s", text_hash("Neu."))
+    assert walked(client, made, "stale") == [*order[:2], str(rows.beside), order[2]]
+    assert numbers(client, made) == {"unreviewed": (0, 0), "stale": (3, 1), "held": (0, 0)}
+
+
+@pytest.mark.parametrize("module", ["app.api.interpretation", "app.db.interpretation_next"])
+def test_titles_and_statements_are_read_as_of_one_moment(
+    client: TestClient, url: str, made: Interpreted, rows: Rows, monkeypatch: pytest.MonkeyPatch, module: str
+) -> None:
+    async def decided_meanwhile(connection: psycopg.AsyncConnection, document: UUID) -> LinkedTitles:
+        change(url, "UPDATE concept_link SET review_status_iri = %s", CONFIRMED)
+        change(url, "UPDATE decomposition SET review_status_iri = %s", CONFIRMED)
+        return await linked_titles(connection, document)
+
+    monkeypatch.setattr(f"{module}.linked_titles", decided_meanwhile)
+    if module == "app.api.interpretation":
+        told = client.get(at(made), headers=made.header).json()
+        assert (told["statements"]["unreviewed"], told["titles"]["unreviewed"]) == (3, 1)
+    else:
+        assert following(client, made, "unreviewed") == row("statement", made.statement, 1, 4)
 
 
 def test_a_place_that_is_not_of_the_document_is_none(client: TestClient, url: str, made: Interpreted) -> None:

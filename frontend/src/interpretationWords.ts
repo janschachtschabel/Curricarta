@@ -1,7 +1,7 @@
 // A document's interpretation in the page's words (plan M3b H1): the chain's steps, how the statements stand, what
 // was generated and what a person decided or chose, and a concept by its name. An unknown job kind or note is still
 // said, or left out where its code would say nothing to an editor.
-import type { BackCheck, ConceptBrief, Decomposition, Interpretation, NextKind, Run } from "@/api";
+import type { BackCheck, ConceptBrief, Decomposition, Interpretation, NextKind } from "@/api";
 import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { CV, statusOf } from "@/reviewStatus";
