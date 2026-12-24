@@ -27,8 +27,11 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "sync", "url"]  # the fixtures, shared with test_decompositions
 
 
-async def concepts_of(connection: psycopg.AsyncConnection, home: uuid.UUID) -> list[tuple[Any, ...]]:
-    """The proposals of ``home`` without their ids: a competency's content by what it is by now."""
+async def named_concepts(
+    connection: psycopg.AsyncConnection, home: uuid.UUID
+) -> dict[uuid.UUID, tuple[Any, ...]]:
+    """The proposals of ``home``, each by what it is without its id: a competency's content by what that is by
+    now."""
     cursor = await connection.execute(
         "SELECT id, concept_class, language, label_key, qualifier, operator_iri, content_concept_id,"
         " review_status_iri FROM concept WHERE home_document_id = %s",
@@ -37,8 +40,8 @@ async def concepts_of(connection: psycopg.AsyncConnection, home: uuid.UUID) -> l
     rows = await cursor.fetchall()
     ends = await canonical(connection, [row[6] for row in rows if row[6]])
     named = {row[0]: row[1:5] for row in rows}
-    return sorted(
-        (
+    return {
+        row[0]: (
             row[1],
             "" if row[6] else str(row[2:5]),
             str(row[5]),
@@ -46,7 +49,11 @@ async def concepts_of(connection: psycopg.AsyncConnection, home: uuid.UUID) -> l
             row[7],
         )
         for row in rows
-    )
+    }
+
+
+async def concepts_of(connection: psycopg.AsyncConnection, home: uuid.UUID) -> list[tuple[Any, ...]]:
+    return sorted((await named_concepts(connection, home)).values())
 
 
 async def idents(connection: psycopg.AsyncConnection, home: uuid.UUID) -> dict[str, uuid.UUID]:
@@ -107,6 +114,57 @@ async def test_a_rejection_taken_back_in_a_nearer_revision_does_not_return(
     # what a link names comes along, as the nearer revision has it
     ((of, name, *_, status),) = await concepts_of(connection, third.id)
     assert (of, name, status) == ("content", "('de', 'ohm', '')", PROPOSED)
+
+
+async def test_a_merge_in_a_nearer_revision_is_followed(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    top = await frozen(connection, document)
+    volt = add_concept(sync, document.id, "Volt")
+    ampere = add_competency(sync, document.id, volt)
+    held = (await interpretation_of(connection, document.id)).decompositions[0]
+    expresses = NewLink(
+        Holder("decomposition", held.id), "expresses", ampere, held.text_hash, MODEL, CV + "meth_llmChoice"
+    )
+    links = [mentions(Holder("node", top), volt, "Optik"), expresses]
+    assert await add_links(connection, document.id, links) == 2
+    second = await next_revision(connection, document)
+    light = add_concept(sync, None, "Licht")
+    merge(sync, add_concept(sync, second.id, "Volt"), light, uuid.uuid4())
+    third = await copied(connection, second)
+
+    await adopt_interpretation(connection, third.id)
+
+    read = await interpretation_of(connection, third.id)
+    assert [link.concept_id for link in read.links] == [light]
+    cursor = await connection.execute(
+        "SELECT id, content_concept_id FROM concept WHERE home_document_id = %s", (third.id,)
+    )
+    ((competency, content),) = await cursor.fetchall()
+    assert content == light
+    assert [link.concept_id for each in read.decompositions for link in each.links] == [competency]
+
+
+async def test_what_the_copy_has_itself_goes_before_a_nearer_merge(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    top = await frozen(connection, document)
+    volt, ohm = add_concept(sync, document.id, "Volt"), add_concept(sync, document.id, "Ohm")
+    add_competency(sync, document.id, ohm, review_status_iri=REJECTED)
+    assert await add_links(connection, document.id, [mentions(Holder("node", top), volt, "Optik")]) == 1
+    second = await next_revision(connection, document)
+    light = add_concept(sync, None, "Licht")
+    for label in ("Volt", "Ohm"):
+        merge(sync, add_concept(sync, second.id, label), light, uuid.uuid4())
+    third = await copied(connection, second)
+    own = {add_concept(sync, third.id, "Volt"), add_competency(sync, third.id, light)}
+
+    await adopt_interpretation(connection, third.id)
+
+    # its own Volt is named; the rejected competency of Ohm is the one of Licht it has
+    assert set((await named_concepts(connection, third.id)).keys()) == own
+    (link,) = (await interpretation_of(connection, third.id)).links
+    assert link.concept_id in own
 
 
 async def test_a_rejected_competency_names_the_confirmed_content_of_the_label(
@@ -171,7 +229,17 @@ async def one_by_one(
                 )
                 if await content_of(each) == wanted
             ]
-        return sorted(found, key=lambda each: each["review_status_iri"] != REJECTED)
+        return sorted(
+            found, key=lambda each: (each["review_status_iri"] != REJECTED, each["merged_into_id"] is None)
+        )
+
+    async def merged(row: dict[str, Any]) -> uuid.UUID | None:
+        """The confirmed concept that the nearest revision with ``row`` merged it into."""
+        for revision in nearer:
+            if there := await held(revision, row):
+                last = await end(there[0]["id"])
+                return last if await rows("id = %s AND home_document_id IS NULL", last) else None
+        return None
 
     async def confirmed(row: dict[str, Any]) -> list[uuid.UUID]:
         """The confirmed concepts the label names: that of the label alone, where there is one."""
@@ -208,6 +276,8 @@ async def one_by_one(
             return last
         if own := await held(copy, content):
             return await end(own[0]["id"])
+        if (into := await merged(content)) is not None:
+            return into
         ends = {await end(each) for each in await confirmed(content)}
         return ends.pop() if len(ends) == 1 else (content["label_key"], content["qualifier"])
 
@@ -215,6 +285,8 @@ async def one_by_one(
         if standing := await held(copy, row):
             found: uuid.UUID = standing[0]["id"]
             return found
+        if (into := await merged(row)) is not None:
+            return into
         content = None
         if row["content_concept_id"] is not None:
             content = await content_of(row)
@@ -337,14 +409,22 @@ async def test_the_copy_has_the_concepts_that_proposing_one_by_one_makes(
         ]  # fmt: skip
         await add_links(connection, revision.id, links)
 
-    async def adopted() -> tuple[list[tuple[Any, ...]], int]:
+    async def adopted() -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+        """The copy's concepts, and its links: the statement and place, the relation, and what they name."""
         async with connection.transaction(force_rollback=True):
             for _ in range(2):  # a second time nothing comes
                 taken = await adopt_interpretation(connection, copy.id)
-            links = (await interpretation_of(connection, copy.id)).decompositions
             assert taken == 0
-            return await concepts_of(connection, copy.id), sum(len(each.links) for each in links)
+            named = await named_concepts(connection, copy.id)
+            links = [
+                (each.statement_id, each.position, link.relation,
+                 str(named.get(link.concept_id, link.concept_id)))
+                for each in (await interpretation_of(connection, copy.id)).decompositions
+                for link in each.links
+            ]  # fmt: skip
+            return sorted(named.values()), sorted(links)
 
     at_once = await adopted()
+    assert at_once[1]
     monkeypatch.setattr("app.db.interpretation_copy.own_concepts", one_by_one)
     assert at_once == await adopted()

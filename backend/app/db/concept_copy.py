@@ -62,8 +62,9 @@ async def own_concepts(
     its links name: the confirmed concept it was merged into, else a proposal of the copy's own, made where it
     has none. The rejected proposals of ``source`` are made too, and rejected, linked or not - but those a
     proposal of the copy or a confirmed concept names by now, or one of ``nearer``, the revisions between the
-    two, the nearest first: whatever was decided there stands, and what is made has its status. In the
-    caller's transaction, under ``lock_concepts``."""
+    two, the nearest first: whatever was decided there stands, what is made has its status, and what was
+    merged into a confirmed concept there is that one, unless the copy has its own. In the caller's
+    transaction, under ``lock_concepts``."""
     proposals, standing = await _of(connection, source), await _of(connection, copy)
     between = [await _of(connection, revision) for revision in nearer]
     rows = dict(standing)
@@ -75,11 +76,12 @@ async def own_concepts(
     same = await _confirmed_competencies(connection, rows.values())
     own: dict[Name, UUID] = {}  # the copy's by their names, those made among them
     decided: dict[Name, str] = {}  # the review status of what the nearer revisions have
+    merged: dict[Name, UUID] = {}  # and the confirmed concept it was merged into, where it was
 
     def meant(label: Name) -> Name | UUID | None:
         """What a content of the label is in the copy: a confirmed concept, or the label of a proposal."""
         if label not in own:
-            return confirmed.get(label) or label
+            return merged.get(label) or confirmed.get(label) or label
         if (end := ends.get(own[label])) is None:  # made just now
             return label
         return _label(rows[end]) if end in standing else end
@@ -102,14 +104,14 @@ async def own_concepts(
     made: list[dict[str, Any]] = []
 
     def make(row: dict[str, Any]) -> None:
-        if (named := name(row)) in own:
+        if (named := name(row)) in own or named in merged:
             return
         if (content := row["content_concept_id"]) is not None:
             if (end := ends[content]) not in rows:
                 content = end
             elif (label := _label(rows[end])) in own:
                 content = own[label]
-            elif (content := confirmed.get(label)) is None:
+            elif (content := merged.get(label) or confirmed.get(label)) is None:
                 make(rows[end])
                 content = own[label]
         own[named] = new_id()
@@ -127,8 +129,10 @@ async def own_concepts(
                 if _is_competency(row) == competencies:
                     if some is standing:
                         own.setdefault(name(row), row["id"])
-                    else:
-                        decided.setdefault(name(row), row["review_status_iri"])
+                    elif (held := name(row)) not in decided:
+                        decided[held] = row["review_status_iri"]
+                        if ends[row["id"]] not in rows:
+                            merged[held] = ends[row["id"]]
         for row in proposals.values():
             if _is_competency(row) == competencies and (
                 row["id"] in wanted or (row["review_status_iri"] == REJECTED and not told(row))
@@ -137,10 +141,13 @@ async def own_concepts(
     async with connection.cursor() as cursor:
         await cursor.executemany("INSERT INTO entity (id, kind) VALUES (%(new)s, 'concept')", made)
         await cursor.executemany(_COPY, made)
-    return {
-        concept: own[name(proposals[ends[concept]])] if ends[concept] in proposals else ends[concept]
-        for concept in linked & proposals.keys()  # a confirmed one is named as it is, merged since or not
-    }
+    named: dict[UUID, UUID] = {}
+    for concept in linked & proposals.keys():  # a confirmed one is named as it is, merged since or not
+        named[concept] = end = ends[concept]
+        if end in proposals:
+            held = name(proposals[end])
+            named[concept] = own[held] if held in own else merged[held]
+    return named
 
 
 def _label(row: dict[str, Any]) -> Name:
