@@ -9,7 +9,9 @@ two starts the second finds the first's; the admission's lock and the job come a
 
 It starts where INTERPRETATION_ENABLED is set (409 ``interpretation_locked``), of a document X5 has checked as
 it stands (``not_checked``), frozen or not, and never of an import from MEM-Schule, whose wording is not ours
-to hand to a provider (``not_interpretable``). Its status says so before a start does (``closed``).
+to hand to a provider (``not_interpretable``). Its status says so before a start does (``closed``). Nor does
+it start beside a repair (409 ``job_open``), which writes statements anew, as no repair starts beside it
+(app/api/documents.py); a start alone says so, as it passes with the job.
 
 The status is for who reads the document and its entry's content, as is all that was read of it
 (app/api/interpretation_rows.py); reading and reviewing go on while the switch is off. A step's job is
@@ -37,8 +39,9 @@ from app.db.documents import Document
 from app.db.interpretation_status import last_runs, linked_titles, statement_counts
 from app.db.nodes import lock_tree
 from app.db.runs import RunOutcome, done_stages, x5_owed
-from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue
+from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue, last_jobs
 from app.jobs.state import job_state
+from app.pipeline.extraction import REPAIR_KIND, unique_key
 from app.pipeline.interpretation import RUN_KIND, interpretation_key, last_step, open_interpretation
 
 router = APIRouter(prefix="/api/v1", tags=["interpretation"], responses=AUTH_RESPONSES)
@@ -66,7 +69,7 @@ class StatementCountsOut(BaseModel):
     unformed: int
     too_long: int  # the model's window did not hold them in the last run, which left them out
     stale: int  # with a decomposition or a link of another wording, not rejected
-    unreviewed: int  # with a decomposition or a link nobody decided on
+    unreviewed: int  # with a decomposition or a link nobody decided on, its concept not rejected
 
 
 class TitleCountsOut(BaseModel):
@@ -112,7 +115,8 @@ class InterpretationOut(BaseModel):
         409: {
             "model": ErrorBody,
             "description": "interpretation_locked: switched off (INTERPRETATION_ENABLED); not_checked: X5 "
-            "has not checked the document as it stands; not_interpretable: an import from MEM-Schule",
+            "has not checked the document as it stands; not_interpretable: an import from MEM-Schule; "
+            "job_open: a repair of the document waits or runs (details.job_id)",
         },
         429: {"model": ErrorBody, "description": "too_many_jobs, too_many_starts: wait and try again"},
     },
@@ -135,6 +139,7 @@ async def start_interpretation(
                     raise OpenJob(step.job_id)
                 if closed is not None:
                     raise _refusal(closed)
+                await _no_repair(connection, document.id)
                 await readable_content(connection, who, settings, document)
                 await admit_model_start(connection, who.account_id, settings)
                 job_id = await enqueue(
@@ -203,6 +208,18 @@ async def _closed(
     if "X5" not in await done_stages(connection, document.id) or await x5_owed(connection, document.id):
         return "not_checked"
     return None
+
+
+async def _no_repair(connection: psycopg.AsyncConnection, document_id: UUID) -> None:
+    key = unique_key(document_id)
+    job = (await last_jobs(connection, [key])).get(key)
+    if job is not None and job.kind == REPAIR_KIND and job.status in ("queued", "running"):
+        raise Refusal(
+            409,
+            "job_open",
+            "A repair of the document waits or runs: interpret it once that has ended.",
+            details={"job_id": str(job.id)},  # its owner's
+        )
 
 
 def _refusal(closed: Closed) -> Refusal:

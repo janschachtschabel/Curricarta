@@ -7,7 +7,7 @@ stopped, or still goes on, only what it noted on its way (app/db/decompose_notes
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final, get_args
+from typing import Any, Final, LiteralString, get_args
 from uuid import UUID
 
 import psycopg
@@ -22,12 +22,31 @@ from app.domain.wording import text_hash
 
 NOTED: Final = ("empty", "cut", "unformed")  # the lists a run keeps as it goes
 
+# Of the concepts the links proposed in {links} name, those that led to a rejected one. How each stands is
+# carried along, not joined at the end: with statistics older than the document, each rejected concept of the
+# service was compared there with each concept named
+_REFUSED: Final[LiteralString] = """named (id, next, rejected) AS (
+    SELECT c.id, c.merged_into_id, c.review_status_iri = %(rejected)s
+    FROM (SELECT DISTINCT concept_id FROM {links} AND review_status_iri = %(proposed)s) AS l
+        JOIN concept c ON c.id = l.concept_id
+    UNION ALL
+    SELECT named.id, c.merged_into_id, c.review_status_iri = %(rejected)s
+    FROM named JOIN concept c ON c.id = named.next
+), refused AS (
+    SELECT id FROM named WHERE next IS NULL AND rejected
+)"""
+# A link l to review. NOT IN: the refused are hashed once, not looked through for each link
+_TO_REVIEW: Final[LiteralString] = (
+    "l.review_status_iri = %(proposed)s AND l.concept_id NOT IN (SELECT id FROM refused)"
+)
 # Of the statements not rejected, and as app/db/interpretations.py has it what applies: of a kind decomposed,
 # and a competency where learners are addressed. To review is what is proposed and reads as the text does now;
 # what an outdated or a rejected decomposition is linked to is not. Outdated is what was read of another
 # wording and not turned down: a decomposition, whose links were read of the same as it was, or a link of the
-# statement's own
-STANDING: Final = """said AS (
+# statement's own.
+# Nor is a link to a concept the editors rejected to review, itself or what it was merged into (``_REFUSED``):
+# confirmed, it would say nothing; another concept is to be chosen
+STANDING: Final = f"""{_REFUSED.format(links="concept_link WHERE document_id = %(document)s")}, said AS (
     SELECT s.id, s.text_hash, s.statement_kind_iri IN (
         SELECT iri FROM vocab_concept WHERE notation = ANY(%(kinds)s)
     ) AS decomposed, EXISTS (
@@ -43,33 +62,35 @@ STANDING: Final = """said AS (
     SELECT statement_id FROM made WHERE NOT stale AND status = %(proposed)s
     UNION
     SELECT made.statement_id FROM made JOIN concept_link l ON l.decomposition_id = made.id
-    WHERE NOT stale AND status <> %(rejected)s AND l.review_status_iri = %(proposed)s
+    WHERE NOT stale AND status <> %(rejected)s AND {_TO_REVIEW}
         AND (l.relation <> 'expresses' OR learners)
     UNION
     SELECT said.id FROM said JOIN concept_link l ON l.statement_id = said.id AND l.text_hash = said.text_hash
-    WHERE l.review_status_iri = %(proposed)s
+    WHERE {_TO_REVIEW}
 ), outdated AS (
     SELECT statement_id FROM made WHERE stale AND status <> %(rejected)s
     UNION
     SELECT said.id FROM said JOIN concept_link l ON l.statement_id = said.id AND l.text_hash <> said.text_hash
     WHERE l.review_status_iri <> %(rejected)s
-)"""
+)"""  # noqa: S608 - fixed parts
 _COUNTS = f"""
-WITH {STANDING}
+WITH RECURSIVE {STANDING}
 SELECT (SELECT count(DISTINCT statement_id) FROM made WHERE NOT stale) AS decomposed,
     (SELECT count(*) FROM outdated) AS stale, (SELECT count(*) FROM open) AS unreviewed
 """  # noqa: S608 - fixed parts
 # The titles linked, with what each link was read from and whether it is to review; a rejected node or a link
 # turned down says nothing. The link's document is its node's (0042) and not asked for: found by it, where the
 # statistics are older than the document, all its links were gone through for each of its nodes
-_TITLES = """
-SELECT n.id, n.original_title, array_agg(l.text_hash) AS read_from,
-    array_agg(l.review_status_iri = %(proposed)s) AS proposed
-FROM node n JOIN concept_link l ON l.node_id = n.id
-WHERE n.document_id = %(document)s
-    AND n.review_status_iri <> %(rejected)s AND l.review_status_iri <> %(rejected)s
-GROUP BY n.id
-"""
+_TITLES = f"""
+WITH RECURSIVE titled AS (
+    SELECT n.id, n.original_title, l.text_hash, l.concept_id, l.review_status_iri
+    FROM node n JOIN concept_link l ON l.node_id = n.id
+    WHERE n.document_id = %(document)s
+        AND n.review_status_iri <> %(rejected)s AND l.review_status_iri <> %(rejected)s
+), {_REFUSED.format(links="titled WHERE true")}
+SELECT id, original_title, array_agg(text_hash) AS read_from, array_agg({_TO_REVIEW}) AS proposed
+FROM titled l GROUP BY id, original_title
+"""  # noqa: S608 - fixed parts
 _RUNS = """
 SELECT DISTINCT ON (result ->> 'part') result ->> 'part' AS part, outcome, started_at, finished_at, result
 FROM extraction_run
@@ -83,7 +104,7 @@ class StatementCounts:
     """Statements of the document: ``decomposed`` as they read now, ``due`` to be; ``cut`` and ``unformed``,
     which the model failed on as they read now, whichever run it was, and ``too_long``, which its window did
     not hold in the last run, are not due; ``stale`` with something read in another wording and not rejected,
-    ``unreviewed`` with something nobody decided on."""
+    ``unreviewed`` with something nobody decided on, but for links to a concept the editors rejected."""
 
     decomposed: int
     due: int

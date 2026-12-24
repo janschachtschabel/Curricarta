@@ -415,14 +415,16 @@ ungültig.
   sobald X5 das Dokument geprüft hat (409 `not_checked`) und Befunde eines Arbeitspakets eine
   Reparatur verlangen (409 `nothing_to_repair`), zugelassen als Modelljob. Er teilt den
   Schlüssel der Extraktion: Ein Start, während eine Extraktion oder Reparatur wartet oder läuft,
-  gibt diese zurück (200), in beide Richtungen. `findings` nennt dem Eigentümer nach X5 in
+  gibt diese zurück (200), in beide Richtungen. Solange ein Schritt der Deutung wartet oder läuft, startet sie
+  nicht (409 `job_open`). `findings` nennt dem Eigentümer nach X5 in
   `repairable` die Pakete, die eine Reparatur fragen würde; `extraction.kind` sagt jedem Leser,
   welcher Art der letzte Job ist.
 - Deutung: `POST /api/v1/documents/{id}/interpretation` startet den Job `interpret.run` – nur durch den
   Eigentümer und solange er den Inhalt lesen darf, zugelassen als Modelljob, auch an einem festgeschriebenen
   Dokument. Wartet oder läuft schon ein Schritt der Folge, kommt dieser zurück (200). Sonst 409
   `interpretation_locked` (`INTERPRETATION_ENABLED` aus), `not_checked` (X5 hat das Dokument nicht so geprüft,
-  wie es jetzt ist) oder `not_interpretable` (Import aus MEM-Schule). `GET /api/v1/documents/{id}/interpretation`
+  wie es jetzt ist), `not_interpretable` (Import aus MEM-Schule) oder `job_open` (eine Reparatur wartet oder
+  läuft). `GET /api/v1/documents/{id}/interpretation`
   nennt jedem Leser des Inhalts den Schalter (`enabled`), warum ein Start gerade nicht geht (`closed`), den
   offenen, sonst den letzten Schritt (`step`; `job_id` nur für Eigentümer und Admin, abgebrochen wird über
   `POST /api/v1/jobs/{id}/cancel`), Aussagen nach ihrem Stand (`decomposed`, `due`, `stale`, `unreviewed`;
@@ -440,6 +442,8 @@ ungültig.
   Zerlegungen und Verknüpfungen, `PUT /api/v1/documents/{id}/interpretation/links` verknüpft eine Stelle mit
   einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
   bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
+  `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
+  wählen.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
   seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
@@ -852,7 +856,8 @@ ungültig.
   kein Anlass. Die Frage ist die von X4 hinter demselben Präfix, dazu die Befunde in Worten – mit
   dem Block, Wert oder Schlüssel, der falsch war – und die Wortlaute, die die Redaktion hält oder
   verworfen hat (Promptversion `x6-repair/1`). Die Antwort ersetzt die unangetasteten Aussagen des
-  Pakets; bestätigte, verworfene und von Hand geschriebene bleiben und kommen nicht doppelt, ein
+  Pakets; bestätigte, verworfene und von Hand geschriebene bleiben und kommen nicht doppelt, ebenso solche, deren
+  Zerlegung oder Verknüpfung mit einem Konzept jemand bestätigt, verworfen oder gesetzt hat; ein
   Verweis auf Inhalt geht dann auf die gehaltene Aussage. Eine Antwort außerhalb des Schemas lässt
   das Paket, wie es war, zählt aber als Reparatur (Warnung `x6.unanswered`), ebenso eine Antwort
   ohne Aussage für ein Paket, das welche hat (Warnung `x6.empty_answer`). Danach prüft X5 das
@@ -1096,7 +1101,9 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen Inhalt, ersetzt der
     nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur Prüfung stehen.
   - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie
-    abgelehnt haben, kommt nicht wieder. Ein Text ohne Konzept wird erst nach einer Änderung des Textes, des
+    abgelehnt haben, kommt nicht wieder. Ob ein Text noch derselbe ist, sagt ein Hash, der Schreibweisen
+    zusammenfasst (Groß- und Kleinschreibung, Umbrüche, Nummern davor) und auch „Maße“ und „Masse“: Wer das eine
+    in das andere berichtigt, prüft die Verknüpfung selbst. Ein Text ohne Konzept wird erst nach einer Änderung des Textes, des
     Modells oder der Frage wieder gefragt, einer mit abgelehntem Konzept auch, sobald dieses wieder offen ist.
   - **Ende ohne Ergebnis:** beide Modellschritte mit `budget_exhausted`, `run_over_budget`, `model_refused`,
     `model_unanswered`, `answer_cut`, `prefix_too_long`, `model_not_configured`, `document_gone` oder

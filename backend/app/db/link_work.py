@@ -20,11 +20,10 @@ from psycopg.rows import class_row
 
 from app.db.anchors import CV
 from app.db.concept_links import LEARNERS, Holder, HolderKind
-from app.db.decompositions import HUMAN, PLACE, PROPOSED, REJECTED
+from app.db.decompositions import HUMAN, LINK_DECIDED, PLACE, PROPOSED, REJECTED
 from app.domain.interpretation import DECOMPOSED_KINDS
 from app.domain.wording import text_hash
 
-_DECIDED = "(l.origin_iri = %(human)s OR l.review_status_iri <> %(proposed)s)"
 # A decomposition d of the statement s of the kind k, as it stands and may be linked
 _CURRENT = """
 d.document_id = %(document)s AND d.text_hash = s.text_hash AND k.notation = ANY(%(kinds)s)
@@ -57,7 +56,7 @@ SELECT said.kind, said.id, said.text, said.text_hash, said.path, ARRAY(
 FROM said
 WHERE NOT EXISTS (
     SELECT FROM concept_link l
-    WHERE (l.node_id = said.id OR l.statement_id = said.id OR l.decomposition_id = said.id) AND {_DECIDED}
+    WHERE (l.node_id = said.id OR l.statement_id = said.id OR l.decomposition_id = said.id) AND {LINK_DECIDED}
 )
 ORDER BY said.positions, said.statement, said.position
 """  # noqa: S608 - fixed parts
@@ -71,7 +70,8 @@ WHERE d.operator_iri IS NOT NULL AND {_CURRENT}
         SELECT FROM statement_addressee a WHERE a.statement_id = s.id AND a.addressee_iri = %(learners)s
     )
     AND NOT EXISTS (
-        SELECT FROM concept_link l WHERE l.decomposition_id = d.id AND l.relation = 'expresses' AND {_DECIDED}
+        SELECT FROM concept_link l
+        WHERE l.decomposition_id = d.id AND l.relation = 'expresses' AND {LINK_DECIDED}
     )
 """  # noqa: S608 - fixed parts
 _EXPRESSIBLE = f"""
@@ -88,7 +88,7 @@ ORDER BY d.id, m.id
 """  # noqa: S608 - fixed parts
 _DROP = f"""
 DELETE FROM concept_link l WHERE l.document_id = %(document)s AND l.relation = 'mentions'
-    AND coalesce(l.node_id, l.statement_id, l.decomposition_id) = ANY(%(only)s) AND NOT {_DECIDED}
+    AND coalesce(l.node_id, l.statement_id, l.decomposition_id) = ANY(%(only)s) AND NOT {LINK_DECIDED}
 """  # noqa: S608 - fixed parts
 
 

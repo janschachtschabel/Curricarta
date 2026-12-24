@@ -1,7 +1,9 @@
 """A repair keeps the statements the editors named elsewhere without touching them (plan M3a I, J): one a rule
-links, one an assessment assesses - neither counts the statement's revision -, as it keeps one they changed
-(app/pipeline/x6_unit.py); and it is told not to bring them again (app/pipeline/x6_units.py)."""
+links, one an assessment assesses, one whose interpretation a person decided on - none counts the statement's
+revision -, as it keeps one they changed (app/pipeline/x6_unit.py); and it is told not to bring them again
+(app/pipeline/x6_units.py)."""
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
@@ -10,20 +12,25 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from app.db.assessments import add_assessment
+from app.db.concept_links import Holder, HolderKind, NewLink, add_links
+from app.db.decompositions import NewDecomposition, replace_decompositions
 from app.db.findings import Finding, add_findings
+from app.db.interpretation_review import InterpretationItem, review_interpretation, set_link
 from app.db.rules import edit_rule
 from app.db.runs import RunStart, start_run
 from app.db.source_queries import Reader
 from app.domain.assessments import AssessmentDraft
 from app.pipeline.x6_unit import Rewritten, rewrite_unit
 from app.pipeline.x6_units import repairable_units
+from tests.db.concept_rows import add_concept
 from tests.db.test_freeze_naming import framed
+from tests.pipeline.n1_link_support import sync
 from tests.pipeline.test_run import CV, rows, setup
 from tests.pipeline.test_x4_unit import read, statement, statements_of
 from tests.pipeline.test_x6_unit import written
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
-__all__ = ["setup"]  # the fixture, shared with test_run
+__all__ = ["setup", "sync"]  # the fixtures
 
 
 async def named_by(connection: psycopg.AsyncConnection, document: Any, node: UUID, kind: str) -> UUID:
@@ -65,6 +72,136 @@ async def test_a_repair_keeps_a_statement_a_rule_links_or_an_assessment_assesses
         psycopg.sql.SQL("SELECT statement_id FROM {}").format(psycopg.sql.Identifier(table))
     )
     assert await kept.fetchall() == [(said,)]
+
+
+async def _confirmed(connection: psycopg.AsyncConnection, document: UUID, kind: Any, row: UUID) -> None:
+    seen = InterpretationItem(kind, row, 1)
+    await review_interpretation(connection, document, [seen], CV + "rev_confirmed")
+
+
+async def _rejected(connection: psycopg.AsyncConnection, document: UUID, kind: Any, row: UUID) -> None:
+    seen = InterpretationItem(kind, row, 1)
+    await review_interpretation(connection, document, [seen], CV + "rev_rejected")
+
+
+async def _taken_back(connection: psycopg.AsyncConnection, document: UUID, kind: Any, row: UUID) -> None:
+    await _confirmed(connection, document, kind, row)
+    await review_interpretation(connection, document, [InterpretationItem(kind, row, 2)], CV + "rev_proposed")
+
+
+async def _undecided(connection: psycopg.AsyncConnection, document: UUID, kind: Any, row: UUID) -> None:
+    """Nobody saw it yet."""
+
+
+async def interpreted(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, wording: str, run: UUID
+) -> dict[str, UUID]:
+    """The statement of this wording as the model read it: of content, linked itself; else decomposed, with
+    the decomposition linked."""
+    ((said, hashed, kind),) = await rows(
+        connection, "SELECT id, text_hash, statement_kind_iri FROM statement WHERE verbatim = %s", wording
+    )
+    of, holder = "statement", said
+    found: dict[str, UUID] = {}
+    if kind != CV + "kind_content":
+        new = NewDecomposition("Erklären", "alt")
+        assert await replace_decompositions(connection, document.id, run, said, hashed, [new]) == 1
+        ((holder,),) = await rows(connection, "SELECT id FROM decomposition WHERE statement_id = %s", said)
+        of, found["decomposition"] = "decomposition", holder
+    kinds: dict[str, HolderKind] = {"statement": "statement", "decomposition": "decomposition"}
+    concept = add_concept(sync, None, f"Zu {wording}")
+    link = NewLink(
+        Holder(kinds[of], holder), "mentions", concept, hashed,
+        origin=CV + "orig_model", method=CV + "meth_llmChoice",
+    )  # fmt: skip
+    assert await add_links(connection, document.id, [link]) == 1
+    ((found["concept_link"],),) = await rows(
+        connection, "SELECT id FROM concept_link WHERE concept_id = %s", concept
+    )
+    return found
+
+
+Decide = Callable[[psycopg.AsyncConnection, UUID, Any, UUID], Awaitable[None]]
+
+
+@pytest.mark.parametrize(
+    ("wording", "kind", "decide", "stays"),
+    [
+        ("Erklären alt", "decomposition", _confirmed, True),
+        ("Erklären alt", "decomposition", _rejected, True),
+        ("Erklären alt", "concept_link", _confirmed, True),
+        ("Erklären alt", "concept_link", _rejected, True),
+        ("Licht alt", "concept_link", _confirmed, True),
+        ("Licht alt", "concept_link", _rejected, True),
+        ("Erklären alt", "decomposition", _undecided, False),
+        ("Erklären alt", "decomposition", _taken_back, False),
+        ("Licht alt", "concept_link", _undecided, False),
+        ("Licht alt", "concept_link", _taken_back, False),
+    ],
+)
+async def test_a_repair_keeps_a_statement_whose_interpretation_a_person_decided_on(
+    setup: Any, sync: psycopg.Connection, wording: str, kind: str, decide: Decide, stays: bool
+) -> None:
+    _, connection = setup
+    document, job, _, x6, unit = await written(connection)
+    read_as = await interpreted(connection, sync, document, wording, x6)
+    await decide(connection, document.id, kind, read_as[kind])
+
+    made = await rewrite_unit(
+        connection, job, document, unit, read(statement(wording), statement("Neu")), run_id=x6
+    )
+
+    # the answer's wording is written anew where the statement goes, left out where it stays
+    assert made == (Rewritten(1, 1) if stays else Rewritten(2, 0))
+    assert [verbatim for _, _, verbatim, _ in await statements_of(connection, document)] == [wording, "Neu"]
+    left = await rows(connection, "SELECT id FROM decomposition UNION ALL SELECT id FROM concept_link")
+    assert {row for (row,) in left} == (set(read_as.values()) if stays else set())
+
+
+@pytest.mark.parametrize("wording", ["Erklären alt", "Licht alt"])
+async def test_a_repair_keeps_a_statement_a_person_linked_by_hand(
+    setup: Any, sync: psycopg.Connection, wording: str
+) -> None:
+    _, connection = setup
+    document, job, _, x6, unit = await written(connection)
+    read_as = await interpreted(connection, sync, document, wording, x6)
+    ((holder, of),) = await rows(
+        connection,
+        "SELECT coalesce(decomposition_id, statement_id), decomposition_id IS NULL FROM concept_link",
+    )
+    chosen = Holder("statement" if of else "decomposition", holder)
+    by_hand = await set_link(
+        connection, document.id, chosen, add_concept(sync, None, "Von Hand"), replaces=None
+    )
+
+    await rewrite_unit(connection, job, document, unit, read(statement("Neu")), run_id=x6)
+
+    left = await rows(connection, "SELECT id FROM concept_link")
+    assert {row for (row,) in left} == {read_as["concept_link"], by_hand.id}
+
+
+async def test_a_statement_so_interpreted_is_none_a_repair_is_asked_for_and_is_told_to_the_model(
+    setup: Any, sync: psycopg.Connection
+) -> None:
+    _, connection = setup
+    document, _, _, x6, unit = await written(connection)
+    x2 = await start_run(connection, RunStart(document.id, None, None, "X2", None, None, None, None))
+    await connection.execute(
+        "UPDATE extraction_run SET outcome = 'done', finished_at = now(), result = %s WHERE id = %s",
+        (Jsonb({"packages": [unit.package.as_result()]}), x2),
+    )
+    read_as = await interpreted(connection, sync, document, "Erklären alt", x6)
+    ((said,),) = await rows(connection, "SELECT id FROM statement WHERE verbatim = 'Erklären alt'")
+    await add_findings(connection, document.id, x6, [Finding("t.rule", "violation", said, "Fehler")])
+    assert len(await repairable_units(connection, document.id, None)) == 1
+
+    await _confirmed(connection, document.id, "decomposition", read_as["decomposition"])
+    assert await repairable_units(connection, document.id, None) == []
+
+    ((other,),) = await rows(connection, "SELECT id FROM statement WHERE verbatim = 'Licht alt'")
+    await add_findings(connection, document.id, x6, [Finding("t.rule", "violation", other, "Fehler")])
+    [asked] = await repairable_units(connection, document.id, None)
+    assert asked.kept == ("Erklären alt",)
 
 
 @pytest.mark.parametrize("kind", ["rule", "assessment"])

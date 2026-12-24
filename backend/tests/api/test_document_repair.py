@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.api.app import create_app
 from app.llm.settings import LLMSettings
+from app.pipeline.interpretation import EMBED_KIND, interpretation_keys
 from tests.api.test_document_findings import finding
 from tests.api.test_document_units import a_run, package
 from tests.api.test_documents import (
@@ -65,6 +66,16 @@ def checked(url: str, document: dict[str, Any], *, defect: bool = True) -> None:
     if defect:
         finding(url, document["id"], document["x4"], "x4.unknown_block", "warning", document["id"],
                 details={"unit": "E1"})  # fmt: skip
+
+
+def an_open_job(url: str, owner: UUID, document: str, kind: str, key: str) -> str:
+    [(job,)] = rows(
+        url,
+        "INSERT INTO job (id, kind, lane, payload, unique_key)"
+        " VALUES (gen_random_uuid(), %s, %s, jsonb_build_object('document_id', %s::text), %s) RETURNING id",
+        kind, str(owner), document, key,
+    )  # fmt: skip
+    return str(job)
 
 
 def repair(client: TestClient, document: str, header: dict[str, str] | None = None) -> Any:
@@ -140,6 +151,24 @@ def test_a_document_not_checked_or_with_nothing_to_repair_is_refused_and_no_job_
 
     assert (before_x5.status_code, before_x5.json()["code"]) == (409, "not_checked")
     assert (nothing.status_code, nothing.json()["code"]) == (409, "nothing_to_repair")
+    assert rows(url, "SELECT count(*) FROM job WHERE kind = %s", REPAIR) == [(0,)]
+
+
+@pytest.mark.parametrize("step", range(4))  # of the chain, the last embedding too
+def test_a_repair_is_refused_while_the_document_is_interpreted(
+    client: TestClient, url: str, step: int
+) -> None:
+    # it writes statements anew: what the model answers for those it replaces would be paid for and dropped
+    owner, header = an_account(url)
+    document = extracted(client, url, header, owner)
+    checked(url, document)
+    job = an_open_job(url, owner, document["id"], EMBED_KIND, interpretation_keys(UUID(document["id"]))[step])
+    spend_all(url, owner)  # the document's reason goes first
+
+    refused = repair(client, document["id"], header)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "job_open")
+    assert refused.json()["details"] == {"job_id": job}
     assert rows(url, "SELECT count(*) FROM job WHERE kind = %s", REPAIR) == [(0,)]
 
 

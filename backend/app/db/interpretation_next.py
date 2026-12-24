@@ -2,7 +2,7 @@
 a node, its statements, then its children. What counts is what the status counts
 (app/db/interpretation_status.py, app/db/decompositions.py), whose numbers ``total`` comes to:
 
-- ``unreviewed``, with something nobody decided on;
+- ``unreviewed``, with something nobody decided on, a link to a concept the editors rejected not among it;
 - ``stale``, with something read in another wording and not rejected;
 - ``held``, statements the model failed on, or whose length kept them from being asked.
 """

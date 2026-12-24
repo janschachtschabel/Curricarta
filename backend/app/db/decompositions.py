@@ -15,7 +15,7 @@ A statement the model found nothing to decompose in has no row to say so: its ru
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final
+from typing import Final, LiteralString
 from uuid import UUID
 
 import psycopg
@@ -32,13 +32,19 @@ TEXT_LIMIT: Final = 20_000  # signs of a text quoted, as the migration's checks 
 MODEL, HUMAN = CV + "orig_model", CV + "orig_human"
 PROPOSED, REJECTED = CV + "rev_proposed", CV + "rev_rejected"
 
+# A link l a person decided on: set by hand, confirmed or rejected
+LINK_DECIDED: Final[LiteralString] = "(l.origin_iri = %(human)s OR l.review_status_iri <> %(proposed)s)"
 # A decomposition d a person decided on, itself or a link of it
-_DECIDED = """
+_DECIDED: LiteralString = f"""
 (d.origin_iri = %(human)s OR d.review_status_iri <> %(proposed)s OR EXISTS (
-    SELECT FROM concept_link l WHERE l.decomposition_id = d.id
-        AND (l.origin_iri = %(human)s OR l.review_status_iri <> %(proposed)s)
+    SELECT FROM concept_link l WHERE l.decomposition_id = d.id AND {LINK_DECIDED}
 ))
 """
+# A statement s a person decided on something of: a decomposition or a link, its own or a decomposition's
+STATEMENT_DECIDED: Final[LiteralString] = f"""(
+    EXISTS (SELECT FROM decomposition d WHERE d.statement_id = s.id AND {_DECIDED})
+    OR EXISTS (SELECT FROM concept_link l WHERE l.statement_id = s.id AND {LINK_DECIDED})
+)"""  # noqa: S608 - fixed parts
 # A statement s to decompose, k its kind
 _TO_DECOMPOSE = "k.notation = ANY(%(kinds)s) AND s.review_status_iri <> %(rejected)s"
 _STANDING = f"""
