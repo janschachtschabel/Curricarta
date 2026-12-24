@@ -1,7 +1,8 @@
 -- The area a node lies in (plan M3c E1; cur-kern.ttl, cur:inArea, cur:AreaConcept): a third relation of the links
 -- to concepts (0042), of a node by its title to an area concept (0041). At the node alone: its statements and
 -- what lies under it inherit the area by the tree. An image that knows the two others only goes on writing them:
--- what it writes fits as before.
+-- what it writes fits as before. It cannot read the third: a node with such a row gets no answer for its concepts,
+-- and its export names a confirmed area as cur:mentions (docs/uebergabe/sicherung.md, "Rollback").
 ALTER TABLE concept_link
     DROP CONSTRAINT concept_link_relation_check,
     ADD CONSTRAINT concept_link_relation_check CHECK (relation IN ('mentions', 'expresses', 'inArea')),

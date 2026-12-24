@@ -100,6 +100,15 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   läuft gegen das neuere Schema, denn `/ready` nimmt eine Datenbank, die voraus ist, als bereit an;
   nur ein fehlender Stand macht es unbereit. Im Rolling Update ist das ohnehin der Zustand, solange
   alte Pods noch bedienen.
+- **Verknüpfungen mit Bereichen (Migration 0046) vor einem Rollback löschen.** Ein Image davor schreibt weiter, kann aber
+  Verknüpfungen eines Knotens mit einem Bereich (`inArea`) nicht lesen: Der Abschnitt „Deutung“ eines solchen
+  Knotens bleibt mit einem Fehler stehen, und der Export der Konzepte nennt einen bestätigten Bereich ohne
+  Warnung als `cur:mentions`. Im Rolling Update geht das vorüber; bis kein alter Pod mehr bedient, die
+  Konzepte nicht exportieren. Vor einem Rollback auf ein solches Image die Dienste `api` und `worker`
+  stoppen, sichern (unten) und dann in der Datenbank `DELETE FROM concept_link WHERE relation = 'inArea'` ausführen.
+  Damit gehen auch die Prüfentscheidungen an diesen Verknüpfungen; die Konzepte der Bereiche
+  bleiben. Nach der Rückkehr zum neueren Image legt der nächste Lauf der Deutung die Verknüpfungen neu an,
+  als Vorschläge.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine

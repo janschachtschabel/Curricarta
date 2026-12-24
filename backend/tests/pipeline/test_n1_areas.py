@@ -57,7 +57,7 @@ async def test_a_title_that_recurs_becomes_an_area(setup: Any, tmp_path: Path, d
     pool, connection = setup
     document = await a_document(connection)
     first, second, _ = await titled(
-        connection, document, JUDGING, "die URTEILS\N{SOFT HYPHEN}kompetenz", "Sachen"
+        connection, document, "Urteils\N{SOFT HYPHEN}kompetenz", "die URTEILSKOMPETENZ", "Sachen"
     )
 
     context = n1_context(pool, tmp_path, None, database_url)
@@ -76,7 +76,8 @@ async def test_a_title_that_recurs_becomes_an_area(setup: Any, tmp_path: Path, d
     ]  # fmt: skip
     links = await links_of(connection, document, "inArea")
     assert {link.holder: link.mention_text for link in links} == {
-        Holder("node", first): JUDGING, Holder("node", second): "die URTEILS\N{SOFT HYPHEN}kompetenz",
+        Holder("node", first): "Urteils\N{SOFT HYPHEN}kompetenz",
+        Holder("node", second): "die URTEILSKOMPETENZ",
     }  # fmt: skip
     assert {
         (link.concept_id, link.origin, link.rule_id, link.method, link.review_status, link.stale)
@@ -98,6 +99,7 @@ async def test_a_title_that_stands_once_does_not(setup: Any, tmp_path: Path, dat
     await titled(
         connection, document, JUDGING, "Sachkompetenz", "\N{EN DASH}", "\N{EN DASH}", "x " * 300, "x " * 300
     )
+    await titled(connection, document, "2", "2", "2.1", "2.1")  # nor do digits alone name an area
     await titled(connection, document, JUDGING, review_status=CV + "rev_rejected")
     add_to_another = await a_document(connection)
     await titled(connection, add_to_another, JUDGING)
@@ -106,6 +108,17 @@ async def test_a_title_that_stands_once_does_not(setup: Any, tmp_path: Path, dat
 
     assert await concepts_of(connection, document.id) == []
     assert await n1_runs(connection, document) == []
+
+
+async def test_titles_of_several_sections_are_one_area(setup: Any, tmp_path: Path, database_url: str) -> None:
+    pool, connection = setup
+    document = await a_document(connection)
+    nodes = await titled(connection, document, "2.1 Urteilskompetenz", "3.1.2. Urteilskompetenz", JUDGING)
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    assert set(await areas(connection, document)) == set(nodes)
+    assert await concepts_of(connection, document.id) == [JUDGING]
 
 
 async def test_a_unit_of_the_same_title_is_no_area(setup: Any, tmp_path: Path, database_url: str) -> None:
@@ -138,6 +151,20 @@ async def test_a_confirmed_area_is_taken_at_its_first_node(
 
     assert await areas(connection, document) == {first: judging, second: methods}
     assert await concepts_of(connection, document.id) == []
+
+
+async def test_a_confirmed_area_goes_before_the_document_s_own_proposal(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_document(connection)
+    add_concept(sync, document.id, JUDGING, **AREA)
+    judging = add_concept(sync, None, JUDGING, **AREA)
+    [only] = await titled(connection, document, JUDGING)
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    assert await areas(connection, document) == {only: judging}
 
 
 async def test_another_document_s_proposal_is_not_taken(

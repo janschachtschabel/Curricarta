@@ -1107,6 +1107,9 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet, entsteht per Regel eine
     Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen Inhalt, ersetzt der
     nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur Prüfung stehen.
+    Ein Bereichsknoten, dessen Titel im Dokument mindestens zweimal steht oder einen bestätigten Bereich
+    benennt, wird vorab und ohne Sprachmodell mit diesem Bereich verknüpft (`cur:inArea`); eine
+    Abschnittsnummer vor dem Titel („2.1“) zählt nicht mit.
   - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie
     abgelehnt haben, kommt nicht wieder. Ob ein Text noch derselbe ist, sagt ein Hash, der Schreibweisen
     zusammenfasst (Groß- und Kleinschreibung, Umbrüche, Nummern davor) und auch „Maße“ und „Masse“: Wer das eine

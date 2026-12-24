@@ -15,7 +15,6 @@ from app.db.concept_links import Holder, NewLink, add_links
 from app.db.concepts import NewConcept, propose
 from app.db.link_choice import RULE
 from app.domain.interpretation import link_confidence
-from app.domain.wording import unbroken
 
 AREA_RULE: Final = "n1.area"
 TITLES_AT_ONCE: Final = 100  # every other writer of concepts waits meanwhile
@@ -50,7 +49,7 @@ async def _link(
             continue
         if (area := title.concept) is None:
             new = NewConcept(
-                "area", " ".join(unbroken(title.label).split()), origin=RULE, rule_id=AREA_RULE,
+                "area", title.label, origin=RULE, rule_id=AREA_RULE,
                 method=CV + "meth_pattern", confidence=sure, run_id=run_id,
             )  # fmt: skip
             area = await propose(connection, document_id, new)

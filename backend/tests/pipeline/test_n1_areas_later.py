@@ -97,6 +97,32 @@ async def test_a_title_changed_is_linked_to_the_area_it_names_now(
     assert label == "Sachkompetenz"
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("2.1 Urteilskompetenz", JUDGING), ("1. Weltkrieg", "Weltkrieg"), ("Maße", "Masse")],
+)
+async def test_a_title_changed_as_its_hash_does_not_see_is_of_one_area_with_its_like(
+    setup: Any, tmp_path: Path, database_url: str, before: str, after: str
+) -> None:
+    """A wording's hash drops every numbering and joins "ß" and "ss"; an area's key tells them apart."""
+    pool, connection = setup
+    document = await a_document(connection)
+    await titled(connection, document, before, before)
+    context = n1_context(pool, tmp_path, None, database_url)
+    assert await linked(connection, document, context) == "done"
+    await connection.execute(
+        "UPDATE node SET original_title = %s WHERE document_id = %s", (after, document.id)
+    )
+    await titled(connection, document, after)
+
+    assert await linked(connection, document, context) == "done"
+
+    now = await areas(connection, document)
+    assert (len(now), len(set(now.values()))) == (3, 1)
+    [(label,)] = await rows(connection, "SELECT pref_label FROM concept WHERE id = ANY(%s)", [*now.values()])
+    assert label == after
+
+
 async def test_an_area_decided_on_does_not_keep_a_topic_from_its_content(
     setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
 ) -> None:
@@ -186,7 +212,9 @@ async def test_a_title_changed_since_the_plan_is_no_area(
 async def test_two_workers_at_once_propose_an_area_once(
     setup: Any, tmp_path: Path, database_url: str
 ) -> None:
-    """Of a run whose plan is out of date by the time it holds the locks nothing is made twice."""
+    """Of a run whose plan is out of date by the time it holds the locks nothing is made twice. What it pins
+    ``propose`` and ``add_links`` see to by themselves, without the second look under the locks: that has the
+    test before this one."""
     pool, connection = setup
     document = await a_document(connection)
     nodes = await titled(connection, document, JUDGING, JUDGING)

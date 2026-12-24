@@ -5,10 +5,13 @@ A title that recurs in the document names an area; one that stands there once on
 called so, which recurs over the documents. What a person decided on is left alone: a node whose link they
 confirmed, rejected or set, whatever it says by now, and an area they rejected in this document, though
 another document's was confirmed since. A link a run made of another title than the node has, or of a node
-that is no area any more, is outdated and goes. The numbering before a title is part of its key, as of any
-label's: "2.1 Urteilskompetenz" and "3.1 Urteilskompetenz" are two.
+that is no area any more, is outdated and goes.
+
+The number of a section before a title is not the area's: "2.1 Urteilskompetenz" and "3.1 Urteilskompetenz"
+are one (``area_label``). A single number may be the name's own ("1. Weltkrieg") and stays.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
@@ -19,9 +22,11 @@ from app.db.anchors import CV
 from app.db.concepts import checked_label, led_to
 from app.db.decompositions import HUMAN, LINK_DECIDED, PLACE, PROPOSED, REJECTED
 from app.db.link_choice import named_by
-from app.domain.wording import text_hash
+from app.domain.wording import text_hash, unbroken
 
 AREA_RECURS: Final = 2  # nodes of one title, from which on it names an area
+# of two levels at least, before a blank and a letter
+_SECTION = re.compile(r"\d{1,2}(?:\.\d{1,2})+\.? (?=[^\W\d_])")
 
 _AREAS = f"""
 WITH RECURSIVE {PLACE}
@@ -31,7 +36,8 @@ ORDER BY p.positions
 """  # noqa: S608 - fixed parts
 # A rejected node's links stay as they are: its readers leave them out, and taken back it is linked still
 _LINKS = f"""
-SELECT l.id, l.node_id, l.text_hash, {LINK_DECIDED} FROM concept_link l JOIN node n ON n.id = l.node_id
+SELECT l.id, l.node_id, l.text_hash, l.mention_text, {LINK_DECIDED}
+FROM concept_link l JOIN node n ON n.id = l.node_id
 WHERE l.document_id = %(document)s AND l.relation = 'inArea' AND n.review_status_iri <> %(rejected)s
 """  # noqa: S608 - fixed parts
 _OWN = """
@@ -51,7 +57,7 @@ class AreaNode:
 @dataclass(frozen=True)
 class AreaTitle:
     """A title that names an area, and the nodes of it still to be linked: to ``concept``, or to one to be
-    proposed. ``label`` is the title as it stands first in the document."""
+    proposed. ``label`` is what the title that stands first in the document says as one (``area_label``)."""
 
     label_key: str
     label: str
@@ -69,6 +75,21 @@ class AreasDue:
         return bool(self.titles or self.outdated)
 
 
+def area_label(title: str) -> str:
+    """The title as the label of an area: on one line, without soft hyphens and the number of its section."""
+    line = " ".join(unbroken(title).replace("\N{SOFT HYPHEN}", "").split())
+    return line[section.end() :] if (section := _SECTION.match(line)) else line
+
+
+def _key(title: str) -> str | None:
+    """The key of the area a title names; None where it names none - without a letter, or too long."""
+    try:
+        key = checked_label(area_label(title))
+    except ValueError:
+        return None
+    return key if any(sign.isalpha() for sign in key) else None
+
+
 async def areas_due(connection: psycopg.AsyncConnection, document_id: UUID) -> AreasDue:
     """What of the document is to be done, its titles in its order; nothing (more) once it is done."""
     asked = {
@@ -77,32 +98,34 @@ async def areas_due(connection: psycopg.AsyncConnection, document_id: UUID) -> A
     }  # fmt: skip
     cursor = await connection.execute(_AREAS, asked)
     nodes = {row: AreaNode(row, title, text_hash(title)) for row, title in await cursor.fetchall()}
+    by_key: dict[str, list[AreaNode]] = {}
+    key_of = {node.id: _key(node.title) for node in nodes.values()}
+    for node_id, key in key_of.items():
+        if key is not None:
+            by_key.setdefault(key, []).append(nodes[node_id])
     cursor = await connection.execute(_LINKS, asked)
     settled: set[UUID] = set()
     outdated = []
-    for link, node, read_from, decided in await cursor.fetchall():
-        if decided or (node in nodes and nodes[node].text_hash == read_from):
+    for link, node, read_from, said, decided in await cursor.fetchall():
+        # the key too: the hash drops every numbering, and does not tell "Maße" from "Masse"
+        if decided or (
+            node in nodes and nodes[node].text_hash == read_from and key_of[node] == _key(said or "")
+        ):
             settled.add(node)
         else:
             outdated.append(link)
-    by_key: dict[str, list[AreaNode]] = {}
-    for each in nodes.values():
-        try:
-            by_key.setdefault(checked_label(each.title), []).append(each)
-        except ValueError:  # signs alone, or too long for a label: it names nothing
-            continue
     open_ones = {
         key: tuple(each for each in named if each.id not in settled) for key, named in by_key.items()
     }
     keys = [key for key, some in open_ones.items() if some]
-    names = await named_by(connection, document_id, keys, "area")
+    names = await named_by(connection, document_id, keys, "area", confirmed_first=True)
     turned_down = await _turned_down(connection, document_id, keys)
     found = [name.concept for name in names.values() if name.concept is not None]
     cursor = await connection.execute(_CONFIRMED, (found,))
     confirmed = {concept for (concept,) in await cursor.fetchall()}
     return AreasDue(
         [
-            AreaTitle(key, by_key[key][0].title, open_ones[key], names[key].concept)
+            AreaTitle(key, area_label(by_key[key][0].title), open_ones[key], names[key].concept)
             for key in keys
             if not names[key].rejected
             and key not in turned_down
