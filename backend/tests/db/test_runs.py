@@ -94,6 +94,24 @@ async def test_a_run_is_started_and_ended_once_with_what_it_made(
     assert (ended, again) == (True, False)
 
 
+@pytest.mark.parametrize(
+    ("made_by_it", "kept"), [({"asked": 2}, {"empty": [1], "asked": 2}), (None, {"empty": [1]})]
+)
+async def test_what_a_run_noted_while_it_went_stays_beside_what_it_made(
+    connection: psycopg.AsyncConnection,
+    made: dict[str, Any],
+    made_by_it: dict[str, Any] | None,
+    kept: dict[str, Any],
+) -> None:
+    run = await start_run(connection, run_of(made, await a_job(connection, made)))
+    await connection.execute("""UPDATE extraction_run SET result = '{"empty": [1]}' WHERE id = %s""", (run,))
+
+    await finish_run(connection, run, "failed", made_by_it)
+
+    cursor = await connection.execute("SELECT result FROM extraction_run WHERE id = %s", (run,))
+    assert await cursor.fetchone() == (kept,)
+
+
 async def test_a_stage_is_done_for_a_document_once_a_run_of_any_job_is(
     connection: psycopg.AsyncConnection, made: dict[str, Any]
 ) -> None:

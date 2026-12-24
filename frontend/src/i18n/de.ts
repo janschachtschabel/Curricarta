@@ -681,10 +681,11 @@ export const messages = {
         "Ein Abschnitt des Dokuments ist zu lang, als dass das Sprachmodell ihn zusammen mit Titelei und " +
         "Rahmenteilen lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
       document_gone: "Das Dokument gibt es nicht mehr; der Auftrag ist entfallen.",
-      // a repair needs the extraction to have come to its check (X5)
+      // a repair needs the extraction to have come to its check (X5), the interpretation a check of the
+      // document as it stands
       document_not_checked:
-        "Die Extraktion des Dokuments ist noch nicht bis zur Prüfung gelaufen. Setze sie erst fort; danach " +
-        "lässt es sich reparieren und erneut prüfen.",
+        "Das Dokument ist noch nicht auf dem jetzigen Stand geprüft. Setze die Extraktion fort, oder prüfe das " +
+        "Dokument nach einer Bearbeitung erneut; danach starte den Auftrag noch einmal.",
       // the editors took away a node a stage still wrote to, while it waited for the tree
       node_gone:
         "Ein Knoten wurde gelöscht, an dem die Stufe noch schreiben wollte. Eine neue Reparatur " +
@@ -693,6 +694,10 @@ export const messages = {
       interpretation_locked:
         "Die Deutung ist auf diesem Server ausgeschaltet; der Auftrag wurde nicht ausgeführt. Einschalten kann sie " +
         "nur die Administration.",
+      // an import from MEM-Schule: its wording is not handed to the model's provider
+      not_interpretable:
+        "Ein aus MEM-Schule übernommener Lehrplan wird nicht gedeutet: Sein Wortlaut geht nicht an den Anbieter " +
+        "des Sprachmodells.",
       // the catalogue of MEM-Schule's plans: the other graphs were read, the job names the refused ones
       mem_refused:
         "Der MEM-Endpunkt hat eine Antwort gegeben, die sich nicht lesen ließ; Näheres steht in der " +

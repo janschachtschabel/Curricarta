@@ -40,8 +40,9 @@ _START = """
         %(profile)s, %(release)s, %(raw)s, %(graph)s)
 """
 _FINISH = """
-    UPDATE extraction_run SET outcome = %s, result = %s, finished_at = now()
-    WHERE id = %s AND outcome IS NULL
+    UPDATE extraction_run SET outcome = %(outcome)s, finished_at = now(),
+        result = coalesce(result || %(result)s::jsonb, %(result)s::jsonb, result)
+    WHERE id = %(id)s AND outcome IS NULL
 """
 _DONE_BY = "SELECT stage_iri FROM extraction_run WHERE job_id = %s AND outcome = 'done' ORDER BY started_at"
 _DONE = """
@@ -119,9 +120,11 @@ async def finish_run(
     result: dict[str, Any] | None = None,
 ) -> bool:
     """End the run with ``outcome`` and what it made, in the caller's transaction - the one that
-    writes the stage's result; False where it had ended already, and nothing changes."""
+    writes the stage's result -, beside what the run noted while it went (app/pipeline/n1_decompose.py);
+    False where it had ended already, and nothing changes."""
     cursor = await connection.execute(
-        _FINISH, (outcome, Jsonb(result) if result is not None else None, run_id)
+        _FINISH,
+        {"outcome": outcome, "result": Jsonb(result) if result is not None else None, "id": run_id},
     )
     return cursor.rowcount == 1
 
