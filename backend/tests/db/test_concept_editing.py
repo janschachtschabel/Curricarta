@@ -146,6 +146,17 @@ async def test_a_former_label_another_concept_carries_is_not_kept(
     assert sync.execute("SELECT count(*) FROM concept_label WHERE role = 'hidden'").fetchone() == (0,)
 
 
+async def test_a_former_label_of_what_was_merged_into_the_concept_is_kept(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection
+) -> None:
+    concept = add_concept(sync, None, "Strom")
+    await merge(connection, add_concept(sync, None, "Strom", qualifier="Physik"), concept, 1)
+
+    await edit_concept(connection, concept, 1, {"label": "Ladungsbewegung"})
+
+    assert sync.execute("SELECT concept_id, label FROM concept_label").fetchall() == [(concept, "Strom")]
+
+
 async def test_two_renamed_alike_at_once_are_told_apart(
     url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection
 ) -> None:
