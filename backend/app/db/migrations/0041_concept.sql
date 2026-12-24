@@ -93,11 +93,13 @@ CREATE INDEX concept_of_merge ON concept (merge_id) WHERE merge_id IS NOT NULL;
 CREATE INDEX concept_of_label_key ON concept (label_key);
 -- the search for candidates (plan M3b E3): words in any form, and parts of words. Of what every document's
 -- search looks through alone: proposals may be many more, each found by its own document only, which reads them
--- one by one (app/db/candidate_words.py) - with them here, most rows a word leads to were read for nothing
+-- one by one (app/db/candidate_words.py) - with them here, most rows a word leads to were read for nothing.
+-- What is new goes into the index at once: the list it waits in otherwise (fastupdate) is read whole for each
+-- word until a vacuum
 CREATE INDEX concept_pref_label_words ON concept USING gin (to_tsvector('german', pref_label))
-    WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
+    WITH (fastupdate = off) WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
 CREATE INDEX concept_pref_label_trigrams ON concept USING gin (pref_label gin_trgm_ops)
-    WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
+    WITH (fastupdate = off) WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
 
 -- A concept's other names: another word for it (skos:altLabel), one to find it by alone (skos:hiddenLabel), one
 -- that names it in some contexts only (cur:ambiguousLabel), and the words that speak for such a context
@@ -115,8 +117,10 @@ CREATE TABLE concept_label (
     PRIMARY KEY (concept_id, role, language, label)
 );
 CREATE INDEX concept_label_of_key ON concept_label (label_key);
-CREATE INDEX concept_label_words ON concept_label USING gin (to_tsvector('german', label)) WHERE widely;
-CREATE INDEX concept_label_trigrams ON concept_label USING gin (label gin_trgm_ops) WHERE widely;
+CREATE INDEX concept_label_words ON concept_label USING gin (to_tsvector('german', label))
+    WITH (fastupdate = off) WHERE widely;
+CREATE INDEX concept_label_trigrams ON concept_label USING gin (label gin_trgm_ops)
+    WITH (fastupdate = off) WHERE widely;
 
 -- The concept is locked as it is read: confirmed or merged meanwhile, it would leave this name behind
 CREATE FUNCTION concept_label_widely() RETURNS trigger LANGUAGE plpgsql AS $$
