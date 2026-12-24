@@ -13,8 +13,8 @@ revision it goes back to. The way back ends all the same at a document of anothe
 says, and the labels proposed in it, would reach readers who may not read it.
 
 A concept proposed in a frozen revision is that document's, and the copy may not name it: it is proposed in
-the copy (app/db/concept_copy.py) - its other labels, its definition and what is broader stay behind -, or
-named by the confirmed concept the editors merged it into. So are those the editors rejected, linked or
+the copy (app/db/concept_copy.py) with its other labels - its definition and what is broader stay behind -, or
+named by the concept the editors merged it into, or its label. So are those the editors rejected, linked or
 not, lest they are proposed again - once, and none beside a concept confirmed since, or one a nearer revision
 has, of the same label, or of the same operator and content.
 """
