@@ -1,27 +1,27 @@
-// Concepts looked up as the words are typed (plan M3b H1; ConceptPicker.vue): asked once the typing rests, the answer
-// to words changed meanwhile dropped, and what was found for the words before gone as soon as they change - nobody
-// takes what they no longer asked for.
-import { onUnmounted, ref, watch, type Ref } from "vue";
+// Something looked up by its name as the words are typed (plan M3b H1; SearchPicker.vue): asked once the typing rests,
+// the answer to words changed meanwhile dropped, and what was found for the words before gone as soon as they change -
+// nobody takes what they no longer asked for.
+import { onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 
-import { findConcepts, MOST_SEARCHED, type ConceptClass, type ConceptHit } from "@/api";
-import { t } from "@/i18n/de";
+import { MOST_SEARCHED } from "@/api";
 import { failureNotice, type Notice } from "@/notice";
 
 /** The most hits asked for: more than one list shows at a glance, few enough to walk by keys. */
 export const MOST_FOUND = 20;
 const REST_MS = 300;
 
-export interface ConceptSearch {
+export interface WordSearch<Hit> {
   /** What was found for the words as they are; null before an answer. */
-  hits: Ref<ConceptHit[] | null>;
+  hits: Readonly<Ref<Hit[] | null>>;
   searching: Ref<boolean>;
   failure: Ref<Notice | null>;
   /** Asks at once, as after a failure. */
   ask: () => Promise<void>;
 }
 
-export function useConceptSearch(words: Ref<string>, scope: () => { documentId?: string; conceptClass: ConceptClass }): ConceptSearch {
-  const hits = ref<ConceptHit[] | null>(null);
+/** `failed` says that a search did not go through. */
+export function useWordSearch<Hit>(words: Ref<string>, find: (asked: string) => Promise<Hit[]>, failed: string): WordSearch<Hit> {
+  const hits = shallowRef<Hit[] | null>(null);
   const searching = ref(false);
   const failure = ref<Notice | null>(null);
   let generation = 0;
@@ -42,12 +42,12 @@ export function useConceptSearch(words: Ref<string>, scope: () => { documentId?:
     if (!asked) return;
     searching.value = true;
     try {
-      const found = await findConcepts(asked, { ...scope(), limit: MOST_FOUND });
+      const found = await find(asked);
       if (mine !== generation) return;
       hits.value = found;
     } catch (error) {
       if (mine !== generation) return;
-      failure.value = failureNotice(error, t("interpretation.picker.failed"));
+      failure.value = failureNotice(error, failed);
     }
     searching.value = false;
   }

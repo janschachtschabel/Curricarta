@@ -848,7 +848,7 @@ describe("the interpretation on a narrow screen", () => {
 
   it("lets its texts break anywhere and its marks wrap rather than widen the page", () => {
     expect(rule("ConceptLinks.vue", ".concept-links__item")).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(rule("ConceptPicker.vue", ".concept-picker__list li")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(rule("SearchPicker.vue", ".search-picker__list li")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule("StatementDecompositions.vue", ".decompositions__item")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule("InterpretationMarks.vue", ".marks")).toMatch(/flex-wrap:\s*wrap/);
     // the shared pill keeps to one line; a sentence in it has to wrap
