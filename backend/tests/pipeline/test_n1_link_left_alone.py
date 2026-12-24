@@ -8,6 +8,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db import concept_review
 from app.db.concept_links import Holder, NewLink, add_links
 from app.db.interpretation_review import set_link
 from app.db.nodes import write_subtree
@@ -22,9 +23,11 @@ from tests.pipeline.n1_link_support import (
     a_plan_of,
     choice,
     concepts_of,
+    first_candidate,
     holder_of,
     linked,
     links_of,
+    meanwhile,
     sync,
 )
 from tests.pipeline.n1_support import n1_context, n1_runs
@@ -81,9 +84,11 @@ async def test_what_a_person_decided_on_is_left_alone(
 
     assert (model.asked, await links_of(connection, document)) == ([], before)
     assert voltage not in {link.concept_id for link in before} and len(before) == 2
-    # nor is a competency said of what a person set
-    assert [link.holder for link in await links_of(connection, document, "expresses")] == [
-        await holder_of(connection, document, "Licht")
+    # the content set by hand says a competency; the one rejected says none, nor any longer
+    [expressed] = await links_of(connection, document, "expresses")
+    assert expressed.holder == await holder_of(connection, document, "Spannung")
+    assert await rows(connection, "SELECT pref_label FROM concept WHERE id = %s", expressed.concept_id) == [
+        ("Kraft messen",)
     ]
 
 
@@ -127,14 +132,13 @@ async def test_a_rejected_node_and_an_area_s_title_are_not_linked(
 @pytest.mark.parametrize(
     "change",
     [
-        "UPDATE decomposition SET origin_iri = %(human)s",
         "UPDATE decomposition SET review_status_iri = %(rejected)s",
         "UPDATE decomposition SET text_hash = repeat('0', 64)",
         "UPDATE statement SET review_status_iri = %(rejected)s WHERE statement_kind_iri <> %(content)s",
     ],
-    ids=["written by a person", "rejected", "of another wording", "of a rejected statement"],
+    ids=["rejected", "of another wording", "of a rejected statement"],
 )
-async def test_a_decomposition_that_does_not_stand_as_the_run_s_own_is_not_linked(
+async def test_a_decomposition_that_does_not_stand_is_not_linked(
     setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, change: Any
 ) -> None:
     pool, connection = setup
@@ -144,7 +148,7 @@ async def test_a_decomposition_that_does_not_stand_as_the_run_s_own_is_not_linke
     [(hashed,)] = await rows(connection, "SELECT text_hash FROM decomposition WHERE id = %s", holder.id)
     link = NewLink(holder, "mentions", voltage, hashed, CV + "orig_model", CV + "meth_llmChoice")
     assert await add_links(connection, document.id, [link]) == 1
-    values = {"human": CV + "orig_human", "rejected": CV + "rev_rejected", "content": CV + "kind_content"}
+    values = {"rejected": CV + "rev_rejected", "content": CV + "kind_content"}
     await connection.execute(change, values)
     model = Chooser()
 
@@ -192,5 +196,72 @@ async def test_a_link_a_person_set_or_rejected_settles_its_holder_whatever_that_
 
     assert await linked(connection, document, n1_context(pool, tmp_path, model, database_url)) == "done"
 
-    assert (model.asked, await n1_runs(connection, document)) == ([], [])
+    assert model.asked == []
     assert len(await links_of(connection, document)) == 2
+    # by hand is still a content linked, and says its competency; one rejected leaves nothing to do
+    expected = 1 if decided[0] == "orig_human" else 0
+    assert len(await links_of(connection, document, "expresses")) == expected
+    assert len(await n1_runs(connection, document)) == expected
+
+
+async def test_a_decomposition_a_person_wrote_is_linked_as_a_run_s(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    add_concept(sync, None, "Spannung")
+    document = await a_plan_of(connection, "Spannung", "Licht", operator=MEASURE)
+    await connection.execute(
+        "UPDATE decomposition SET origin_iri = %s, review_status_iri = %s",
+        (CV + "orig_human", CV + "rev_confirmed"),
+    )
+    model = Chooser()
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, model, database_url)) == "done"
+
+    assert model.texts == [["Licht"]]
+    assert len(await links_of(connection, document)) == 2
+    assert len(await links_of(connection, document, "expresses")) == 2
+
+
+async def test_a_text_noted_to_name_none_is_linked_once_a_concept_bears_its_label(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung")
+    model = Chooser(choice)
+    context = n1_context(pool, tmp_path, model, database_url)
+    assert await linked(connection, document, context) == "done"
+    assert await links_of(connection, document) == []
+
+    voltage = add_concept(sync, None, "Spannung")
+    assert await linked(connection, document, context) == "done"
+
+    assert (len(model.asked), [link.concept_id for link in await links_of(connection, document)]) == (
+        1, [voltage],
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("by", ["candidate", "label"])
+async def test_a_text_that_named_a_rejected_concept_is_asked_again_once_that_is_open_again(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, by: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Strom im Netz")
+    refused = add_concept(sync, document.id, "Strom")
+
+    async def reject() -> None:
+        [(revision,)] = await rows(connection, "SELECT revision FROM concept WHERE id = %s", refused)
+        await concept_review.reject(connection, {refused: revision})
+
+    model = Chooser(first_candidate if by == "candidate" else lambda entry: choice(entry, newLabel="Strom"))
+    context = n1_context(pool, tmp_path, meanwhile(model, reject), database_url)
+    for _ in range(2):  # not asked again while the rejection stands
+        assert await linked(connection, document, context) == "done"
+    assert (len(model.asked), await links_of(connection, document)) == (1, [])
+
+    [(revision,)] = await rows(connection, "SELECT revision FROM concept WHERE id = %s", refused)
+    await concept_review.reopen(connection, {refused: revision})
+    assert await linked(connection, document, context) == "done"
+
+    assert len(model.asked) == 2
+    assert [link.concept_id for link in await links_of(connection, document)] == [refused]

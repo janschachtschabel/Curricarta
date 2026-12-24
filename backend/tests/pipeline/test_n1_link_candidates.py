@@ -83,3 +83,17 @@ async def test_nothing_of_another_document_reaches_the_question(
 
     assert model.asked[0][0].candidates == ("Haushalt",)
     assert "Fremd" not in model.prompts[0] and str(general) not in model.prompts[0]
+
+
+async def test_an_entry_is_offered_forty_candidates(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Strom im Netz")
+    for number in range(42):
+        add_concept(sync, None, f"Strom {number}")
+    model = Chooser()
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, model, database_url)) == "done"
+
+    assert len(model.asked[0][0].candidates) == 40

@@ -1054,9 +1054,12 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   (bestätigte Konzepte und die Vorschläge desselben Dokuments; ohne Einbettungsmodelle findet sie allein die
   Wortsuche) oder schlägt ein neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede
   Antwort sofort geschrieben. Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet,
-  entsteht per Regel eine Kompetenz. Was Menschen entschieden haben, bleibt; was sie abgelehnt haben, kommt
-  nicht wieder. Ein neuer Start fragt nur, was noch offen ist; ein Text ohne Konzept wird erst nach einer
-  Änderung des Textes, des Modells oder der Frage wieder gefragt. Der Job endet wie `interpret.run` mit
+  entsteht per Regel eine Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen
+  Inhalt, ersetzt der nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur
+  Prüfung stehen. Was Menschen entschieden haben, bleibt; was sie abgelehnt haben, kommt nicht wieder. Ein
+  neuer Start fragt nur, was noch offen ist; ein Text ohne Konzept wird erst nach einer Änderung des Textes,
+  des Modells oder der Frage wieder gefragt, einer mit abgelehntem Konzept auch, sobald dieses wieder offen
+  ist. Der Job endet wie `interpret.run` mit
   `budget_exhausted`, `model_refused`, `model_unanswered`, `answer_cut`, `prefix_too_long`,
   `model_not_configured`, `document_gone` oder `not_interpretable`, nie aber mit `document_not_checked`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.

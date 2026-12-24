@@ -7,8 +7,11 @@ rule ``n1.label``: a text that is the label of one concept, beyond doubt, is lin
 a homonym is not guessed (app/db/link_choice.py). The others the model is asked about, ten at a time and one
 request after the other: each offers the candidates found just before it (app/db/candidates.py) - confirmed
 concepts and the document's own proposals, what the batch before proposed among them -, and the answer chooses
-some by their numbers or names a new label, which is proposed. Last, the rule ``n1.competency``: a
-decomposition of learners with a known operator expresses the competency of that and of its content.
+some by their numbers or names a new label, which is proposed. Before each batch is paid for its texts are
+looked at once more: one whose label a batch before proposed is linked by the rule, one an editor settled
+since is left out. Last, the rule ``n1.competency``: a decomposition of learners with a known operator
+expresses the competency of that and of its content, a content a person chose too; where that is another by
+now, the link of the one before is replaced, unless a person decided on it, and the proposal stays.
 
 The document is not asked to stand checked, unlike in the first step: editors change it beside the chain, and
 the texts are read as they are now. Each answer is written as soon as it is there, in one transaction
@@ -19,7 +22,8 @@ made again.
 
 A text that names no concept, or only a rejected one, is noted in the run's result, and one the model fails on
 alone where the fault is the text's (app/pipeline/in_vain.py): by its hash, so that it is not paid for again
-while the model and the question are the same (app/db/decompose_notes.py). What an answer leaves out stays to
+while the model and the question are the same (app/db/decompose_notes.py) - nor, of a rejected concept, before
+that is open again. What an answer leaves out stays to
 be asked. A model silent, a budget spent and a provider's error end the run as they end interpret.run's, once
 the competencies of what is linked are made.
 
@@ -43,8 +47,8 @@ import psycopg
 from app.db.candidates import Sought, candidates_for
 from app.db.decompose_notes import Asker, begin_notes, held_entries, was_answered
 from app.db.documents import Document, document_for_job
-from app.db.link_choice import named_by, some_to_express
-from app.db.link_work import expressible, unlinked
+from app.db.link_choice import named_by, to_express
+from app.db.link_work import unlinked
 from app.db.runs import RunStart, start_run
 from app.embedding.base import EMBEDDERS
 from app.jobs.context import JobContext
@@ -116,12 +120,10 @@ async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker:
     return LinkPlan(
         known=[entry for entry in entries if named[entry.label_key].concept is not None],
         to_ask=[entry for entry in open_ones if entry.hash not in noted],
-        rejected=sum(named[entry.label_key].rejected for entry in entries),
+        rejected=sum(bool(named[entry.label_key].rejected) for entry in entries),
         held=sum(entry.hash in noted for entry in open_ones),
         nameless=nameless,
-        competencies=await some_to_express(
-            connection, document_id, await expressible(connection, document_id)
-        ),
+        competencies=(await to_express(connection, document_id)).anything,
     )
 
 
@@ -164,7 +166,7 @@ async def _run(document: Document, plan: LinkPlan, writer: LinkWriter) -> dict[s
     await writer.competencies()
     if requests is not None:
         requests.end()
-    return await writer.finish(asked=len(to_ask))
+    return await writer.finish(asked=len(to_ask) - writer.spared)
 
 
 async def _ask_all(
@@ -192,7 +194,10 @@ async def _ask_all(
         return await _ask(batch, requests, stage, writer)
 
     for batch in batches:
-        await ask_in_halves(batch, ask, requests.in_vain)
+        if requests.stopped:
+            break
+        if still := await writer.still_open(batch):
+            await ask_in_halves(still, ask, requests.in_vain)
     if requests.to_settle:
         await writer.settle(requests.in_vain)
     return requests

@@ -4,11 +4,12 @@ row after that, so progress is told behind it. Under the locks everything is loo
 still reads as it was read and waits for a link, and where a concept leads by now."""
 
 from collections import Counter
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import batched
+from types import MappingProxyType
 from typing import Final
 from uuid import UUID
 
@@ -20,8 +21,8 @@ from app.db.concept_links import NewLink, add_links
 from app.db.concepts import End, NewConcept, led_to, lock_concepts
 from app.db.decompose_notes import Asker, note, was_answered
 from app.db.decompositions import MODEL
-from app.db.link_choice import RULE, express, named_by, propose_content
-from app.db.link_work import Unlinked, drop_outdated, expressible, unlinked
+from app.db.link_choice import RULE, Named, express, named_by, propose_content, to_express
+from app.db.link_work import Unlinked, drop_outdated, unlinked
 from app.db.nodes import lock_tree
 from app.db.runs import finish_run
 from app.domain.interpretation import link_confidence
@@ -53,6 +54,7 @@ class LinkWriter:
     done: int = 0
     made: int = 0  # links to contents
     expressed: int = 0  # links to competencies
+    spared: int = 0  # texts settled before they were asked about
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
 
@@ -86,6 +88,18 @@ class LinkWriter:
             await self._tell(made, counts, dropped, done=counts.total() + dropped.total())
         return no_more
 
+    async def still_open(self, batch: Sequence[LinkEntry]) -> Sequence[LinkEntry]:
+        """Those of ``batch`` still to be asked about: one whose label names a concept by now is linked to it,
+        one settled meanwhile is counted."""
+        async with self.context.pool.connection() as connection:
+            named = await named_by(connection, self.document_id, [entry.label_key for entry in batch])
+            due = await self._due(connection, batch)
+        if all(named[entry.label_key].open and due[entry.label_key] for entry in batch):
+            return batch
+        still = await self.known(batch)
+        self.spared += len(batch) - len(still)
+        return still
+
     async def answered(
         self,
         batch: Sequence[LinkEntry],
@@ -101,7 +115,7 @@ class LinkWriter:
             offered = [each.candidate for choices in read.made.values() for each in choices]
             ends = await led_to(connection, {each.concept_id for each in offered if each is not None})
             links: list[NewLink] = []
-            nothing: list[LinkEntry] = []
+            nothing: dict[LinkEntry, set[UUID]] = {}
             for entry, item in zip(batch, items, strict=True):
                 if (choices := read.made.get(item.key)) is None:
                     continue  # left out
@@ -116,16 +130,15 @@ class LinkWriter:
                     dropped["candidate_gone"] += len(choices)
                     continue
                 dropped["candidate_gone"] += len(choices) - len(there)
-                chosen = [
-                    (choice, concept)
-                    for choice in there
-                    if (concept := await self._concept(connection, choice, ends, granularities)) is not None
+                named = [
+                    (choice, await self._concept(connection, choice, ends, granularities)) for choice in there
                 ]
+                chosen = [(choice, name.concept) for choice, name in named if name.concept is not None]
                 links += [
                     self._chosen(each, choice, concept) for choice, concept in chosen for each in holders
                 ]
                 if not chosen:
-                    nothing.append(entry)
+                    nothing[entry] = {concept for _, name in named for concept in name.rejected}
                     await drop_outdated(connection, self.document_id, [each.holder for each in holders])
                 counts["linked" if chosen else "rejected" if choices else "none"] += 1
             made = await self._link(connection, links)
@@ -146,12 +159,10 @@ class LinkWriter:
     async def competencies(self) -> None:
         """Link the decompositions that say a competency of a content they are linked to."""
         async with self.context.pool.connection() as connection:
-            found = await expressible(connection, self.document_id)
-        ids = list(dict.fromkeys(each.decomposition_id for each in found))
-        for some in batched(ids, KEPT_AT_ONCE, strict=False):
+            found = await to_express(connection, self.document_id)
+        for some in batched(found.decompositions, KEPT_AT_ONCE, strict=False):
             async with self._writing() as connection:
-                due = await expressible(connection, self.document_id, only=some)
-                made, left = await express(connection, self.document_id, self.run_id, due)
+                made, left = await express(connection, self.document_id, self.run_id, some)
             self.expressed += made
             self.dropped += left
 
@@ -197,11 +208,11 @@ class LinkWriter:
         choice: Choice,
         ends: Mapping[UUID, End],
         granularities: Mapping[str, str],
-    ) -> UUID | None:
-        """The concept chosen, as it leads by now, or the new label's; None where the editors rejected it."""
+    ) -> Named:
+        """The concept chosen, as it leads by now, or the new label's; or the one the editors rejected."""
         if choice.candidate is not None:
             end = ends[choice.candidate.concept_id]
-            return None if end.rejected else end.id
+            return Named(rejected=frozenset({end.id})) if end.rejected else Named(end.id)
         assert choice.label is not None  # noqa: S101 - a choice has the one or the other (read_choices)
         new = NewConcept(
             "content", choice.label, origin=MODEL, method=CV + "meth_llmChoice",
@@ -237,14 +248,18 @@ class LinkWriter:
         held: Sequence[tuple[Failure, LinkEntry]],
         *,
         answered: bool = False,
-        nothing: Sequence[LinkEntry] = (),
+        nothing: Mapping[LinkEntry, Collection[UUID]] = MappingProxyType({}),
     ) -> None:
+        """Note the entries ``held``, and those that name ``nothing``, each with the rejected it led to."""
         assert self.asker is not None  # noqa: S101 - it asked
         await note(
             connection,
             self.run_id,
             answered=answered,
-            empty=[{"entry": entry.hash} for entry in nothing],
+            empty=[
+                {"entry": entry.hash} | ({"rejected": sorted(map(str, ids))} if ids else {})
+                for entry, ids in nothing.items()
+            ],
             cut=[{"entry": entry.hash, "cap": self.asker.cap} for kind, entry in held if kind == "cut"],
             unformed=[{"entry": entry.hash} for kind, entry in held if kind == "unformed"],
         )
