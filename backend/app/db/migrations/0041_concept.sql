@@ -91,9 +91,13 @@ CREATE INDEX concept_of_target ON concept (merged_into_id) WHERE merged_into_id 
 CREATE INDEX concept_of_merge ON concept (merge_id) WHERE merge_id IS NOT NULL;
 -- the concepts of a label, and the editors' groups of proposals by it
 CREATE INDEX concept_of_label_key ON concept (label_key);
--- the search for candidates (plan M3b E3): words in any form, and parts of words
-CREATE INDEX concept_pref_label_words ON concept USING gin (to_tsvector('german', pref_label));
-CREATE INDEX concept_pref_label_trigrams ON concept USING gin (pref_label gin_trgm_ops);
+-- the search for candidates (plan M3b E3): words in any form, and parts of words. Of what every document's
+-- search looks through alone: proposals may be many more, each found by its own document only, which reads them
+-- one by one (app/db/candidate_words.py) - with them here, most rows a word leads to were read for nothing
+CREATE INDEX concept_pref_label_words ON concept USING gin (to_tsvector('german', pref_label))
+    WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
+CREATE INDEX concept_pref_label_trigrams ON concept USING gin (pref_label gin_trgm_ops)
+    WHERE home_document_id IS NULL OR merged_into_id IS NOT NULL;
 
 -- A concept's other names: another word for it (skos:altLabel), one to find it by alone (skos:hiddenLabel), one
 -- that names it in some contexts only (cur:ambiguousLabel), and the words that speak for such a context
@@ -105,11 +109,36 @@ CREATE TABLE concept_label (
         CHECK (language ~ '^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$' AND length(language) <= 35),
     label_key text NOT NULL CHECK (has_text(label_key) AND octet_length(label_key) <= 2000),
     role text NOT NULL CHECK (role IN ('alt', 'hidden', 'ambiguous', 'context', 'counter')),
+    -- whether the concept is confirmed or merged, as the indexes of its own label ask: an index sees no other
+    -- table. Kept by the triggers below, given by nobody
+    widely boolean NOT NULL DEFAULT false,
     PRIMARY KEY (concept_id, role, language, label)
 );
 CREATE INDEX concept_label_of_key ON concept_label (label_key);
-CREATE INDEX concept_label_words ON concept_label USING gin (to_tsvector('german', label));
-CREATE INDEX concept_label_trigrams ON concept_label USING gin (label gin_trgm_ops);
+CREATE INDEX concept_label_words ON concept_label USING gin (to_tsvector('german', label)) WHERE widely;
+CREATE INDEX concept_label_trigrams ON concept_label USING gin (label gin_trgm_ops) WHERE widely;
+
+-- The concept is locked as it is read: confirmed or merged meanwhile, it would leave this name behind
+CREATE FUNCTION concept_label_widely() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    SELECT home_document_id IS NULL OR merged_into_id IS NOT NULL INTO NEW.widely
+    FROM concept WHERE id = NEW.concept_id FOR SHARE;
+    NEW.widely := coalesce(NEW.widely, false);  -- there is no such concept: for the foreign key to say
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER concept_label_widely BEFORE INSERT OR UPDATE OF concept_id ON concept_label
+    FOR EACH ROW EXECUTE FUNCTION concept_label_widely();
+
+CREATE FUNCTION concept_labels_follow() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE concept_label SET widely = NOT widely WHERE concept_id = NEW.id
+        AND widely <> (NEW.home_document_id IS NULL OR NEW.merged_into_id IS NOT NULL);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER concept_labels_follow AFTER UPDATE OF home_document_id, merged_into_id ON concept
+    FOR EACH ROW EXECUTE FUNCTION concept_labels_follow();
 
 -- What is broader than a concept (skos:broader), directly; it goes with either of the two
 CREATE TABLE concept_broader (

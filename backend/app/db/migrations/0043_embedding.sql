@@ -22,6 +22,12 @@ CREATE TABLE embedding (
     CONSTRAINT embedding_has_a_direction CHECK (l2_norm(vector) > 0)
 );
 CREATE INDEX embedding_of_document ON embedding (document_id) WHERE document_id IS NOT NULL;
+-- The confirmed concepts' of the model whose vectors a search compares one and all (app/db/candidates.py),
+-- themselves in the index: in the table they lie scattered among the other documents', which are many more. No
+-- index by nearness (plan M3b V5). Of that model alone, whose vectors are short: an index takes no row over
+-- 2,704 bytes, some 1,300 dimensions
+CREATE INDEX embedding_of_everyone ON embedding (model_version) INCLUDE (subject_id, vector)
+    WHERE model = 'm2v' AND document_id IS NULL AND vector IS NOT NULL;
 
 -- A proposal confirmed is everyone's (0041), and so are its vectors: left with the document that proposed it
 -- they would go with that, and the concept would be found by its words alone until it is embedded again

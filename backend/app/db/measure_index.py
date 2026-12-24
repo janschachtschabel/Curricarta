@@ -1,9 +1,10 @@
 """An approximate index held against the exact search by vectors (plan M3b I1, V5), on the measure's own
 database (app/db/measure_candidates.py ``--hnsw``): what the search would give up, and win, where the plan's
-limit is passed. The service has no such index, and its query would not take one as it stands: it chooses
-the vectors first (app/db/candidates.py, ``offered_m2v``). Compared is the query it would come to, for the
-confirmed concepts alone: the document's own proposals are few and stay exact. What is offered in the end is
-put together here from the channels (``offered_by``), as the service has no place to hand it another list.
+limit is passed. The service has no such index, and its query would not take one as it stands: it compares
+every vector the document may see (app/db/candidates.py, ``by_m2v``). Compared is the query it would come to,
+for the confirmed concepts alone: the document's own proposals are few and stay exact. What is offered in the
+end is put together here from the channels (``offered_by``), as the service has no place to hand it another
+list.
 """
 
 from collections.abc import Callable, Sequence

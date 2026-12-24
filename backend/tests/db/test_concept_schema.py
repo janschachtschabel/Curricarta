@@ -404,27 +404,27 @@ def test_a_document_s_proposals_go_with_it_and_confirmed_concepts_stay(
 
 
 @pytest.mark.parametrize(
-    ("query", "index"),
+    ("table", "label", "index"),
     [
-        ("SELECT FROM concept WHERE pref_label % 'Strom'", "concept_pref_label_trigrams"),
-        (
-            "SELECT FROM concept WHERE to_tsvector('german', pref_label) @@ to_tsquery('german', 'Strom')",
-            "concept_pref_label_words",
-        ),
-        ("SELECT FROM concept_label WHERE label % 'Strom'", "concept_label_trigrams"),
-        (
-            "SELECT FROM concept_label WHERE to_tsvector('german', label) @@ to_tsquery('german', 'Strom')",
-            "concept_label_words",
-        ),
+        ("concept", "pref_label", "concept_pref_label"), ("concept_label", "label", "concept_label"),
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    ("asks", "how"),
+    [
+        ("{} % 'Strom'", "trigrams"),
+        ("to_tsvector('german', {}) @@ to_tsquery('german', 'Strom')", "words"),
     ],
 )
 def test_the_words_of_a_label_are_found_by_an_index(
-    connection: psycopg.Connection, query: str, index: str
+    connection: psycopg.Connection, table: str, label: str, index: str, asks: str, how: str
 ) -> None:
+    everyone_s = "widely" if label == "label" else "(home_document_id IS NULL OR merged_into_id IS NOT NULL)"
+    query = f"SELECT FROM {table} WHERE {asks.format(label)} AND {everyone_s}"
     # as the search for candidates asks (plan M3b E3); an empty table is read as a whole unless told not to
     for scan in ("seqscan", "indexscan", "indexonlyscan"):  # what is left is the bitmap a GIN index gives
         connection.execute(f"SET enable_{scan} = off".encode())
 
     plan = connection.execute(f"EXPLAIN {query}".encode()).fetchall()
 
-    assert any(f"on {index}" in line for (line,) in plan)
+    assert any(f"on {index}_{how}" in line for (line,) in plan)
