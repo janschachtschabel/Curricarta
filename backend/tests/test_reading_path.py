@@ -170,5 +170,5 @@ def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
             "node_id": one("SELECT id FROM node WHERE document_id = %s"),
             "statement_id": one("SELECT id FROM statement WHERE document_id = %s"),
             "concept_id": one("SELECT concept_id FROM concept_link WHERE id = %s", link),
-            "sector": "school", "page": "1", "q": "Strom",
+            "sector": "school", "page": "1", "q": "Strom", "kind": "unreviewed",
         }  # fmt: skip
