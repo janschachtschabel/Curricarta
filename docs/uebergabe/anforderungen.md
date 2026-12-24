@@ -114,6 +114,8 @@ Was die Deutung an den Anbieter des Sprachmodells schickt (`OPENAI_BASE_URL`), n
 - die Kandidaten mit Bezeichnung, Zusatz und Oberbegriff: bestätigte Konzepte, gleich aus welchem Dokument, und Vorschläge desselben Dokuments;
 - die Listen der Ontologie, aus denen das Modell wählt, und die Kopfzeilen mit Trace- und Request-ID (oben, „Tracing?“).
 
+Die Wahl unter Normdaten (`align.choose`) schickt, nur wenn sie eigens gestartet wird, von bestätigten Konzepten Bezeichnung, Zusatz, Alternativen, einen bestätigten Oberbegriff und die Definition, dazu die Kandidaten: Titel der Wikipedia oder Fertigkeiten aus ESCO mit dem Anfang ihrer Beschreibung. Texte aus Dokumenten und Kennungen sind nicht dabei.
+
 Nie dabei sind Importe aus MEM-Schule, die Vorschläge anderer Dokumente, Vektoren, die Kennungen von Dokumenten, Aussagen und Konzepten sowie Namen und Tokens der Konten. Die Einbettungen rechnet der Einbetter selbst.
 
 Vorschläge sieht, wer ihr Dokument mit Inhalt lesen darf: Eigentümer, Redaktion und Admin. Bestätigen kann nur die Redaktion (oder ein Admin); erst damit sieht jedes Konto das Konzept, und sein Name wird Kandidat für alle Dokumente. Wer eine Bezeichnung bestätigt, gibt sie also frei.

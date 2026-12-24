@@ -575,6 +575,9 @@ export const messages = {
       // whose number is not known before (a new item has the GND looked up again)
       align_concepts:
         "Die bestätigten Konzepte werden in den Normdaten nachgeschlagen: bisher {done} {done|Abfrage|Abfragen}.",
+      // the cases the rules left open: the model chooses among the entries found, or none
+      align_choose:
+        "Das Sprachmodell wählt für offene Fälle passende Einträge der Normdaten: {done} von {total} {total|Konzept|Konzepten} fertig.",
     },
     trouble: "Der Server antwortet gerade nicht; der Stand wird weiter abgefragt.",
     // why there is nothing left to ask (jobWatch.ts, JobGone); for a fetch and the seed's check alike
@@ -657,15 +660,18 @@ export const messages = {
       result_not_storable: "Das Ergebnis ließ sich nicht speichern. Melde das bitte der Administration.",
       lease_lost: "Der Auftrag wurde unterbrochen, weil sein Dienst ausfiel. Versuch es noch einmal.",
       // extract.run, interpret.run and interpret.link (backend app/pipeline/run.py, asking.py, unit_question.py)
-      // charged to the document's owner, whoever started it; a new start goes on from the last stage done
+      // charged to the document's owner, whoever started it, and align.choose to who starts it (backend
+      // app/pipeline/n2_choose.py); a new start goes on from the last stage done
       budget_exhausted:
-        "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; der Auftrag ist beendet. " +
+        "Das Token-Budget des Kontos, auf das der Auftrag gebucht wird (bei einem Dokument das seines " +
+        "Eigentümers), ist aufgebraucht; der Auftrag ist beendet. " +
         "Was schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget.",
       // the watch after X2 and before the interpretation asks (backend app/pipeline/watch.py, n1_reckoned.py):
       // nothing of the rest was asked or charged
       run_over_budget:
-        "Das restliche Token-Budget des Kontos, dem das Dokument gehört, reicht voraussichtlich nicht für den " +
+        "Das restliche Token-Budget des Kontos, auf das der Auftrag gebucht wird (bei einem Dokument das seines " +
+        "Eigentümers), reicht voraussichtlich nicht für den " +
         "Rest des Auftrags. Er wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
         "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget, oder warte, bis laufende Aufträge fertig sind.",

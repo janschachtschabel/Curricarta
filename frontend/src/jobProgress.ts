@@ -27,6 +27,8 @@ export const JOB_PROGRESS: Readonly<Record<string, readonly string[]>> = {
   interpret_link: ["done", "total"],
   // align.run (backend app/pipeline/alignment.py)
   align_concepts: ["done"],
+  // align.choose (backend app/pipeline/n2_write.py)
+  align_choose: ["done", "total"],
 };
 
 /** The progress in the page's words; none for a code it has no words for, or numbers missing. */

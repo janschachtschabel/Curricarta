@@ -30,7 +30,6 @@ import psycopg
 from pydantic_ai.models import Model
 
 from app.db.decompositions import DueStatement
-from app.db.documents import Document
 from app.jobs.context import JobContext
 from app.jobs.queue import Job
 from app.llm.client import cost_weights
@@ -211,15 +210,15 @@ def projected_links(texts: int, model: Model, ontology_dir: Path, *, purpose: st
 
 
 async def watch_requests(
-    context: JobContext, job: Job, document: Document, reckon: Callable[[], Awaitable[Reckoned]]
+    context: JobContext, job: Job, account_id: UUID, reckon: Callable[[], Awaitable[Reckoned]]
 ) -> None:
-    """Before a job's first request: PermanentError ``run_over_budget`` where the account has less left than
-    the requests ``reckon`` counts need. Nothing is counted where the watch is off or the account has no
-    limit."""
+    """Before a job's first request, N2's too: PermanentError ``run_over_budget`` where the account has less
+    left than the requests ``reckon`` counts need. Nothing is counted where the watch is off or the account
+    has no limit."""
     if not context.settings.extract_budget_watch or context.llm is None:
         return
     async with context.pool.connection() as connection:
-        if (await usage_of(connection, document.owner_id)).token_limit is None:
+        if (await usage_of(connection, account_id)).token_limit is None:
             return
     reckoned = await reckon()
     if not reckoned.requests:
@@ -227,4 +226,4 @@ async def watch_requests(
     weights = cost_weights(context.llm)
     said = f"{len(reckoned.requests)} requests of {reckoned.requests[0].purpose}"
     expected, room = reckoned.expected(weights), reckoned.room(weights)
-    await hold_against(context, job, document, expected, room, reckoned=said)
+    await hold_against(context, job, account_id, expected, room, reckoned=said)

@@ -46,13 +46,13 @@ DELETE FROM alignment a USING unnest(%(sources)s::uuid[], %(systems)s::text[], %
 WHERE a.source_id = read.source_id AND a.system = read.system AND a.source_hash <> read.source_hash
     AND a.revision = 1 AND a.review_status_iri = %(proposed)s AND a.origin_iri <> %(human)s
 """
-# What a rule proposed and nobody has seen, but for the target wanted
+# What was proposed by a rule, or by the model, and nobody has seen, but for the target wanted
 _DROP_UNWANTED = """
 DELETE FROM alignment a USING unnest(%(sources)s::uuid[], %(targets)s::text[])
     AS wanted (source_id, target_iri)
 WHERE a.source_id = wanted.source_id AND a.system = %(system)s
     AND a.target_iri IS DISTINCT FROM wanted.target_iri
-    AND a.revision = 1 AND a.review_status_iri = %(proposed)s AND a.origin_iri = %(rule)s
+    AND a.revision = 1 AND a.review_status_iri = %(proposed)s AND a.origin_iri = %(origin)s
 """
 # What stands of a concept itself, and what was decided of any that is the same since they were merged
 _STANDING = f"""
@@ -179,14 +179,16 @@ async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[New
 
 
 async def drop_unwanted(
-    connection: psycopg.AsyncConnection, system: System, wanted: Mapping[UUID, str | None]
-) -> None:
+    connection: psycopg.AsyncConnection, system: System, wanted: Mapping[UUID, str | None], *,
+    origin: str = RULE,
+) -> None:  # fmt: skip
     """Take away what a rule proposed for each source in ``system`` but the target ``wanted`` there, whatever
-    label it was read from: nothing where that is None. What a person decided on or has touched stays, and so
-    does what the model proposed. The caller holds ``lock_concepts``."""
+    label it was read from: all of it where that is None. What a person decided on or has touched stays, and
+    so does what the model proposed - or that alone goes, where it is the ``origin``. The caller holds
+    ``lock_concepts``."""
     values = {
         "sources": list(wanted), "targets": list(wanted.values()), "system": system, "proposed": PROPOSED,
-        "rule": RULE,
+        "origin": origin,
     }  # fmt: skip
     await connection.execute(_DROP_UNWANTED, values)
 

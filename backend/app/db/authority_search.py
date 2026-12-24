@@ -1,6 +1,6 @@
 """The only way authority data is read (plan M3c C2; migration authority): by the key of a title (``titled``),
-by the item a GND record names (``of_items``), by words (``skills_like``), and as the editors ask
-(``entries_like``).
+by the item a GND record names (``of_items``), by words (``skills_like``), as the editors ask
+(``entries_like``), and by id (``of_ids``).
 
 Each search is one statement and finds the active release by its pointer there (``authority_source``): a swap
 between two leaves each whole, and every entry says of which ``version`` it is. The pointer is joined, not
@@ -65,6 +65,13 @@ FROM (
     ) AS g
 ) AS f {_ENTRY}
 ORDER BY asked, rank
+"""  # noqa: S608 - fixed parts
+_BY_ID = f"""
+SELECT f.entry_id AS asked, {_SHOWN}, 1 AS rank
+FROM (
+    SELECT s.active_release_id AS release_id, i.id AS entry_id
+    FROM authority_source s CROSS JOIN unnest(%(ids)s::text[]) AS i (id) WHERE s.source = %(source)s
+) AS f {_ENTRY}
 """  # noqa: S608 - fixed parts
 # The entry whose id was typed, then the title typed whole, then the others of its key
 _BY_WORDING = f"""
@@ -161,6 +168,14 @@ async def of_items(connection: psycopg.AsyncConnection, items: Collection[str]) 
     """The GND's records that name each of these Wikidata items, by QID, each of them in the answer."""
     found = await _found(connection, recorded(items))
     return {item: found.get(item, []) for item in items}
+
+
+async def of_ids(
+    connection: psycopg.AsyncConnection, source: Source, ids: Collection[str]
+) -> dict[str, Found]:
+    """The entries with these ids; one the active release does not know is left out."""
+    values = {"source": source, "ids": list(dict.fromkeys(ids))}
+    return {id: entry for id, [entry] in (await _found(connection, (_BY_ID, values))).items()}
 
 
 async def entries_like(

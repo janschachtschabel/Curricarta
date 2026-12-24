@@ -1108,8 +1108,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `MAX_JOBS_IN_FLIGHT` (Standard 20) dürfen warten oder laufen, sonst 429 `too_many_jobs` mit
   `Retry-After: 60`. Höchstens `MODEL_STARTS_PER_MINUTE` (Standard 10) Starts je Minute, sonst 429
   `too_many_starts`.
-- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run` und `interpret.link`. Endet ein Versuch
-  eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
+- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
+  Endet ein Versuch eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
 - Deutung: Aussagen in Handlungen und Gegenstände zerlegen und mit Konzepten verknüpfen, auch an einem
@@ -1163,6 +1163,12 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
     nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.
+- Offene Fälle der Normdaten: `align.choose` lässt das Sprachmodell dort wählen, wo die Regeln von `align.run`
+  in Wikidata oder ESCO Kandidaten, aber keinen eindeutigen Eintrag fanden; jede Wahl ist ein Vorschlag. Er fragt je Fall, Modell und
+  Fassung der Frage einmal, zehn Fälle je Anfrage, und bucht auf das Konto, das ihn startet (Zweck `n2.choose`,
+  Rohantworten unter `runs/<Lauf>/n2/`). Vorher rechnet `docker compose -f deploy/docker-compose.yml exec -T
+  worker python -m app.pipeline.n2_reckoned <Konto-ID>`, was er fragen wird: Das Konto braucht `left_needed`
+  übrig, sonst endet der Job vor der ersten Anfrage mit `run_over_budget`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher

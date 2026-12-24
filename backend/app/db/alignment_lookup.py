@@ -25,13 +25,14 @@ SOURCE_HASH: Final[LiteralString] = r"""encode(sha256(
 _ALIGNED: Final[dict[System, ConceptClass]] = {
     "wikidata": "content", "gnd": "content", "esco": "competency",
 }  # fmt: skip
-# The entries' names are German: another language's word of the same letters, a label or an alternative, would
-# name another thing
-_DUE: Final[LiteralString] = f"""
-SELECT c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
+# A DueSource of the concept c. The entries' names are German: another language's word of the same letters, a
+# label or an alternative, would name another thing
+NAMES: Final[LiteralString] = f"""c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
     SELECT l.label FROM concept_label l WHERE l.concept_id = c.id AND l.role = 'alt' AND l.language = 'de'
     ORDER BY l.label COLLATE "C"
-) AS alternatives, {SOURCE_HASH} AS source_hash
+) AS alternatives, {SOURCE_HASH} AS source_hash"""  # noqa: S608 - fixed parts
+_DUE: Final[LiteralString] = f"""
+SELECT {NAMES}
 FROM concept c
 WHERE c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.concept_class = %(class)s
     AND c.language = 'de'

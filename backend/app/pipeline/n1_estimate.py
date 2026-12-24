@@ -72,8 +72,8 @@ async def interpretation_estimate(
         "job_ends_as": await _ends_as(connection, settings, document),
         "weights": {"cached_input": str(weights.cached_input), "output": str(weights.output)},
         "assumptions": dict(ASSUMPTIONS),
-        "decompose": statements | await _sums(decompose, weights),
-        "link": texts | await _sums(link, weights) | {"more_with_full_lists": link.more_with_full_lists},
+        "decompose": statements | await sums(decompose, weights),
+        "link": texts | await sums(link, weights) | {"more_with_full_lists": link.more_with_full_lists},
     }
 
 
@@ -134,7 +134,8 @@ def _texts(basis: str, plan: LinkPlan, texts: int, too_long: int) -> dict[str, A
     }  # fmt: skip
 
 
-async def _sums(part: Reckoned, weights: Weights) -> dict[str, Any]:
+async def sums(part: Reckoned, weights: Weights) -> dict[str, Any]:
+    """The requests of one job as an estimate prints them; so N2's too (app/pipeline/n2_reckoned.py)."""
     more, charged = await part.one_always_cut(weights)
     _, tokens = await part.one_always_cut(FULL)
     return {

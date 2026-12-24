@@ -210,7 +210,7 @@ async def _ask_all(
     settings, llm = context.settings, context.llm
     try:
         await watch_requests(
-            context, writer.job, document,
+            context, writer.job, document.owner_id,
             lambda: link_requests(
                 context.pool.connection, batches, document.id, versions_of(settings), llm, model,
                 settings.ontology_dir, purpose=PURPOSE,

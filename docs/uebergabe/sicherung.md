@@ -263,7 +263,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |
-| Verknüpfungen der Konzepte mit Normdaten: `alignment`, `alignment_lookup`, `alignment_run` | bleiben wie das bestätigte Konzept, auch abgelehnte: Sie werden nicht wieder vorgeschlagen. Ein neuer Lauf ersetzt nur Vorschläge zu einer früheren Bezeichnung, die niemand geprüft hat | Worker | – |
+| Verknüpfungen der Konzepte mit Normdaten: `alignment`, `alignment_lookup`, `alignment_run` | bleiben wie das bestätigte Konzept, auch abgelehnte: Sie werden nicht wieder vorgeschlagen. Ein neuer Lauf ersetzt nur Vorschläge, die niemand geprüft hat: zu einer früheren Bezeichnung, und wo Regel oder Modell inzwischen anders entscheiden | Worker | – |
 | Normdaten: `authority_release`, `authority_source`, `authority_entry`, `authority_label`, `authority_relation` | ein Stand, sobald ein neuer seinen Platz genommen hat; der jetzige bleibt. Jederzeit aus den Dateien neu zu laden | Laden | – |
 | `entity`, `work`, `job_lane` | bleiben: klein und Ziel fremder Schlüssel; eine gelöschte Spur ließe das Einreihen ihres nächsten Jobs scheitern | – | – |
 
