@@ -20,6 +20,9 @@ others nor the document's next step waiting, and the run ends done. Is it the mo
 ``answer_cut`` or ``model_unanswered``. A statement too long for the model's window is counted, not asked and
 not held back; where no other is due in a document never answered, the run ends as ``prefix_too_long``.
 
+Before the first request the job is held against what the account has left (app/pipeline/n1_reckoned.py), and
+ends as ``run_over_budget`` where that is too little.
+
 A budget spent and a provider's error end the run as they end X4's: the batches asking are written first, and
 the next job asks the rest alone. No finding is written (V16) and nothing of the document changes, so X5
 owes it no check.
@@ -55,9 +58,10 @@ from app.pipeline.interpretation import RUN_KIND, enqueue_next, next_made, repor
 from app.pipeline.n1_batches import batches_of, question_of
 from app.pipeline.n1_lists import Choices, choices_of
 from app.pipeline.n1_read import ReadDecompositions, read_decompositions
-from app.pipeline.n1_requests import Requests
+from app.pipeline.n1_reckoned import decompose_requests, watch_requests
+from app.pipeline.n1_requests import Requests, asker_for
 from app.pipeline.prompts import n1
-from app.pipeline.side_by_side import ask_side_by_side
+from app.pipeline.side_by_side import ask_side_by_side, at_once
 from app.vocab.lookup import current_release
 
 PURPOSE: Final = "n1.decompose"  # as the ledger books its requests
@@ -73,10 +77,8 @@ async def interpret_document(context: JobContext, job: Job) -> None:
         document = None if document_id is None else await document_for_job(connection, document_id)
         if document is None:
             raise PermanentError("document_gone", "the document to interpret is gone")
-        if document.mem_iri is not None:
-            raise PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
-        if "X5" not in await done_stages(connection, document.id) or await x5_owed(connection, document.id):
-            raise PermanentError("document_not_checked", "X5 has not checked the document as it stands")
+        if (refused := await refusal_of(connection, document)) is not None:
+            raise refused
         async with connection.transaction():
             await hold_lease(connection, job)
             await adopt_interpretation(connection, document.id)
@@ -89,11 +91,18 @@ async def interpret_document(context: JobContext, job: Job) -> None:
         await enqueue_next(connection, context.settings, job, document.id, RUN_KIND)
 
 
+async def refusal_of(connection: psycopg.AsyncConnection, document: Document) -> PermanentError | None:
+    """What the job ends by where ``document`` is not to be interpreted."""
+    if document.mem_iri is not None:
+        return PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
+    if "X5" not in await done_stages(connection, document.id) or await x5_owed(connection, document.id):
+        return PermanentError("document_not_checked", "X5 has not checked the document as it stands")
+    return None
+
+
 def asker_of(context: JobContext) -> Asker | None:
     """What the worker would ask with; None where it has no language model - a run says so (``model_of``)."""
-    if context.llm is None:
-        return None
-    return Asker(context.llm.openai_model, n1.PROMPT_VERSION, context.llm.llm_max_output_tokens)
+    return None if context.llm is None else asker_for(context.llm, n1.PROMPT_VERSION)
 
 
 async def _decompose(context: JobContext, job: Job, document: Document, due: Sequence[DueStatement]) -> None:
@@ -105,6 +114,14 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
         release = await current_release(connection)
     # the tokenizer over every wording: beside the event loop
     batches, too_long = await asyncio.to_thread(batches_of, due, choices, context.llm)
+    settings = context.settings
+    # before the run begins: ended here, the job leaves none behind
+    await watch_requests(
+        context, job, document,
+        lambda: decompose_requests(
+            batches, choices, model, settings.ontology_dir, purpose=PURPOSE, at_once=at_once(settings)
+        ),
+    )  # fmt: skip
     async with context.pool.connection() as connection:
         async with connection.transaction():
             await hold_lease(connection, job)  # an attempt that lost it starts no run that would never end

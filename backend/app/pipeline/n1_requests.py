@@ -5,11 +5,18 @@ further begins; what is asking is answered and written, and the run ends by what
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.db.decompose_notes import Asker
 from app.llm.calls import StageAgent
 from app.llm.metering import BudgetExhausted
+from app.llm.settings import LLMSettings
 from app.pipeline.asking import AnswerCut, Asking, Unanswered
 from app.pipeline.in_vain import Failure, InVain
 from app.pipeline.side_by_side import PROVIDER_ERRORS, fail_by_provider, first_of
+
+
+def asker_for(llm: LLMSettings, prompt_version: str) -> Asker:
+    """What a worker with these settings asks with; the notes of the runs before are read by it."""
+    return Asker(llm.openai_model, prompt_version, llm.llm_max_output_tokens)
 
 
 @dataclass

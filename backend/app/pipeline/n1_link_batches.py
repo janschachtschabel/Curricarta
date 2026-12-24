@@ -1,5 +1,6 @@
 """The requests of N1's choice of concepts (plan M3b E5): the texts to link, each asked once for all that says
-it (``entries_of``), those that go into one question (``batches_of``), and its text (``question_of``).
+it (``entries_of``), those that go into one question (``batches_of``), the candidates offered for them
+(``candidates_of``), and its text (``question_of``).
 
 Texts are one entry where their label's key is one (app/domain/concepts.py): "die Stromstärke" as an object
 and "Stromstärke" as a title. The entry shows and is searched by the first of them in the document's order.
@@ -9,13 +10,18 @@ shows fewer.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
+from uuid import UUID
 
-from app.db.candidates import Candidate
+import psycopg
+
+from app.core.settings import Settings
+from app.db.candidates import Candidate, Sought, candidates_for
 from app.db.link_work import Unlinked
 from app.domain.concepts import label_key
+from app.embedding.base import EMBEDDERS
 from app.llm.budget import count_tokens
 from app.llm.settings import LLMSettings
 from app.pipeline.n1_batches import packed, room_beside
@@ -61,6 +67,28 @@ def batches_of(entries: Sequence[LinkEntry], llm: LLMSettings) -> tuple[list[Seq
     """The entries of each request, in their order, and how many are too long for any."""
     said = ((entry, f"{entry.text}\n{entry.context}") for entry in entries)
     return packed(said, room_beside(link_task([]), llm), llm, ENTRIES_PER_REQUEST)
+
+
+def versions_of(settings: Settings) -> dict[str, str]:
+    """The version of each embedding model configured, by its name."""
+    return {name: EMBEDDERS[name].version for name in settings.embedding_model_list}
+
+
+async def candidates_of(
+    connection: psycopg.AsyncConnection,
+    entries: Sequence[LinkEntry],
+    document_id: UUID,
+    versions: Mapping[str, str],
+) -> list[list[Candidate]]:
+    """The candidates the search finds for each entry now; by its words alone without ``versions``."""
+    return await candidates_for(
+        connection,
+        [Sought(entry.said_by[0].holder.id, entry.text) for entry in entries],
+        document_id=document_id,
+        versions=versions,
+        variant="text_m2v_moz",  # a model without a version is left out
+        limit=MOST_CANDIDATES,
+    )
 
 
 def question_of(

@@ -28,8 +28,9 @@ model nothing (app/sources/mem/import_job.py).
 The requests are reckoned for the model the settings name, as the worker builds it - its cap, whether
 it takes a cache breakpoint, the weights its tokens are charged by (``charged_at_most``: what the
 budget must hold, every answer at its cap; ``charged_expected``: what the run is expected to charge,
-app/pipeline/reckoned.py) -, without its key: it is never asked. JSON on stdout;
-exit code 1 for a document that is not there, 2 for a call amiss.
+app/pipeline/reckoned.py) -, without its key: it is never asked. JSON on stdout; with ``--interpretation``
+behind the document, what its interpretation will ask instead (app/pipeline/n1_estimate.py), read in one
+snapshot; exit code 1 for a document that is not there, 2 for a call amiss.
 """
 
 import asyncio
@@ -56,12 +57,14 @@ from app.db.documents import Document, document_for_job
 from app.db.pool import CONNECTION_OPTIONS
 from app.db.profile import x1_state
 from app.db.runs import done_stages
+from app.db.snapshot import snapshot
 from app.domain.lexicon import active_cues
 from app.jobs.outcome import PermanentError
 from app.llm.client import build_model, cost_weights
 from app.llm.metering import Weights
 from app.llm.settings import LLMSettings
 from app.pipeline.ground import Ground, ground_of
+from app.pipeline.n1_estimate import interpretation_estimate
 from app.pipeline.prompts import x1_outline, x1_profile
 from app.pipeline.reckoned import (
     Request,
@@ -83,6 +86,7 @@ from app.vocab.lookup import concept_texts
 
 log = logging.getLogger("app.pipeline.estimate")  # also when run as __main__
 _NEVER_SENT = "reckoning-only"
+_INTERPRETATION = "--interpretation"
 
 
 @dataclass(frozen=True)
@@ -241,11 +245,19 @@ def summary(
     }
 
 
-async def _reckoned(settings: Settings, llm: LLMSettings, document_id: UUID) -> dict[str, Any] | None:
+async def _reckoned(
+    settings: Settings, llm: LLMSettings, document_id: UUID, *, interpretation: bool
+) -> dict[str, Any] | None:
     # the worker's model, built as the worker builds it; a key it never sends stands in for its own
     model = build_model(llm.model_copy(update={"openai_api_key": SecretStr(_NEVER_SENT)}))
     try:
         url = settings.database_url.get_secret_value()
+        if interpretation:
+            async with snapshot(url) as connection:
+                document = await document_for_job(connection, document_id)
+                if document is None:
+                    return None
+                return await interpretation_estimate(connection, settings, llm, document, model)
         async with await psycopg.AsyncConnection.connect(url, **CONNECTION_OPTIONS) as connection:
             document = await document_for_job(connection, document_id)
             if document is None:
@@ -262,15 +274,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
+    if interpretation := _INTERPRETATION in args:
+        args.remove(_INTERPRETATION)
     try:
         document_id = UUID(args[0]) if len(args) == 1 else None
     except ValueError:
         document_id = None
     if document_id is None:
-        log.error("usage: python -m app.pipeline.estimate <document id>")
+        log.error("usage: python -m app.pipeline.estimate <document id> [--interpretation]")
         return 2
     made = asyncio.run(
-        _reckoned(settings, LLMSettings(), document_id), loop_factory=asyncio.SelectorEventLoop
+        _reckoned(settings, LLMSettings(), document_id, interpretation=interpretation),
+        loop_factory=asyncio.SelectorEventLoop,
     )
     if made is None:
         log.error("no document %s", document_id)

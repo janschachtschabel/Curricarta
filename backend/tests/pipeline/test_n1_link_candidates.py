@@ -60,7 +60,7 @@ async def test_the_place_moz_gives_a_candidate_makes_the_link_no_surer(
     async def found(*_: Any, **__: Any) -> list[list[Candidate]]:
         return [[Candidate(concept, "Strom", None, {"text": 1, "moz": 1}, 0.1)]]
 
-    monkeypatch.setattr("app.pipeline.n1_link.candidates_for", found)
+    monkeypatch.setattr("app.pipeline.n1_link_batches.candidates_for", found)
     context = n1_context(pool, tmp_path, Chooser(first_candidate), database_url)
     assert await linked(connection, document, context) == "done"
 

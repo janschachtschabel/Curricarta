@@ -23,9 +23,10 @@ made again.
 A text that names no concept, or only a rejected one, is noted in the run's result, and one the model fails on
 alone where the fault is the text's (app/pipeline/in_vain.py): by its hash, so that it is not paid for again
 while the model and the question are the same (app/db/decompose_notes.py) - nor, of a rejected concept, before
-that is open again. What an answer leaves out stays to
-be asked. A model silent, a budget spent and a provider's error end the run as they end interpret.run's, once
-the competencies of what is linked are made.
+that is open again. What an answer leaves out stays to be asked. A run the account's budget will not hold
+(app/pipeline/n1_reckoned.py) ends before its first request, as ``run_over_budget``. This, a model silent, a
+budget spent and a provider's error end the run as they end interpret.run's, once the competencies of what is
+linked are made.
 
 A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
 notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
@@ -44,13 +45,11 @@ from uuid import UUID
 
 import psycopg
 
-from app.db.candidates import Sought, candidates_for
 from app.db.decompose_notes import Asker, begin_notes, held_entries, was_answered
 from app.db.documents import Document, document_for_job
 from app.db.link_choice import named_by, to_express
 from app.db.link_work import unlinked
 from app.db.runs import RunStart, start_run
-from app.embedding.base import EMBEDDERS
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
@@ -60,10 +59,18 @@ from app.pipeline.asking import Asking, ended, model_of
 from app.pipeline.extraction import document_in
 from app.pipeline.in_vain import Failure, ask_in_halves
 from app.pipeline.interpretation import LINK_KIND, enqueue_next, next_made, report_step, unlocked
-from app.pipeline.n1_link_batches import LinkEntry, batches_of, entries_of, question_of
+from app.pipeline.n1_link_batches import (
+    LinkEntry,
+    batches_of,
+    candidates_of,
+    entries_of,
+    question_of,
+    versions_of,
+)
 from app.pipeline.n1_link_read import read_choices
 from app.pipeline.n1_link_write import LinkWriter
-from app.pipeline.n1_requests import Requests
+from app.pipeline.n1_reckoned import link_requests, watch_requests
+from app.pipeline.n1_requests import Requests, asker_for
 from app.pipeline.prompts import n1_link
 from app.vocab.lookup import current_release
 
@@ -107,9 +114,7 @@ async def link_document(context: JobContext, job: Job) -> None:
 
 def link_asker(context: JobContext) -> Asker | None:
     """What the worker would ask with; None where it has no language model - a run that needs one says so."""
-    if context.llm is None:
-        return None
-    return Asker(context.llm.openai_model, n1_link.PROMPT_VERSION, context.llm.llm_max_output_tokens)
+    return None if context.llm is None else asker_for(context.llm, n1_link.PROMPT_VERSION)
 
 
 async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker | None) -> LinkPlan:
@@ -188,6 +193,18 @@ async def _ask_all(
             "prefix_too_long", f"none of {too_long} texts fits the model's window"
         )
         return requests
+    settings, llm = context.settings, context.llm
+    try:
+        await watch_requests(
+            context, writer.job, document,
+            lambda: link_requests(
+                context.pool.connection, batches, document.id, versions_of(settings), llm, model,
+                settings.ontology_dir, purpose=PURPOSE,
+            ),
+        )  # fmt: skip
+    except PermanentError as over:  # raised once the competencies are made, which cost nothing
+        requests.broken = over
+        return requests
     stage = asking.agent(n1_link.SCHEMA, n1_link.SCHEMA_NAME, n1_link.INSTRUCTIONS)
 
     async def ask(batch: Sequence[LinkEntry]) -> Failure | None:
@@ -211,14 +228,8 @@ async def _ask(
     if requests.stopped or context.llm is None:
         return None
     async with context.pool.connection() as connection:
-        candidates = await candidates_for(
-            connection,
-            [Sought(entry.said_by[0].holder.id, entry.text) for entry in batch],
-            document_id=writer.document_id,
-            versions={name: EMBEDDERS[name].version for name in context.settings.embedding_model_list},
-            variant="text_m2v_moz",  # a model without a version is left out
-            limit=n1_link.MOST_CANDIDATES,
-        )
+        versions = versions_of(context.settings)
+        candidates = await candidates_of(connection, batch, writer.document_id, versions)
     items, task = await asyncio.to_thread(question_of, batch, candidates, context.llm)
     answer = await requests.answer(stage, task)
     if answer is None or isinstance(answer, str):
