@@ -39,6 +39,7 @@ def read_esco(folder: Path, dump: Dump) -> Iterator[Entry]:
     """The entries of the files ``dump`` lists, under ``folder``. A skill and an occupation are named by their
     IRI, an ISCO group by its code, as the KldB's key names it. Of two with one name the first counts."""
     named: set[str] = set()
+    read: Counter[str] = Counter()
     amiss: Counter[str] = Counter()
     for name, kind, code_column in _FILES:
         for entry in _read(_path(folder, dump, name), kind, code_column, amiss):
@@ -46,11 +47,14 @@ def read_esco(folder: Path, dump: Dump) -> Iterator[Entry]:
                 amiss["twice"] += 1
                 continue
             named.add(entry.id)
+            read[kind] += 1
             yield entry
     log.info(
-        "esco read: %d entries; %d left out for their label, %d as named before, %d group without a code; "
+        "esco read: %d skills, %d occupations, %d ISCO groups; "
+        "%d left out for their label, %d as named before, %d groups without a code; "
         "%d descriptions cut, %d occupations without a group",
-        len(named), amiss["label"], amiss["twice"], amiss["isco"], amiss["description"], amiss["occupation"],
+        read["skill"], read["occupation"], read["isco"],
+        amiss["label"], amiss["twice"], amiss["isco"], amiss["description"], amiss["occupation"],
     )  # fmt: skip
 
 
@@ -89,18 +93,31 @@ def _records(path: Path, columns: tuple[str, ...]) -> Iterator[tuple[int, list[s
     """The fields of ``columns`` in each record, without the space around them, and the line it ends on."""
     try:
         with path.open(encoding="utf-8-sig", newline="") as opened:
-            records = csv.reader(opened, strict=True)  # strict: a quote left open at the end is told
-            head = next(records, [])
-            if missing := [column for column in columns if column not in head]:
-                raise DumpUnreadable(f"{path.name} has no column {', '.join(missing)}")
-            places = [head.index(column) for column in columns]
-            for record in records:
-                if not record:
-                    continue
-                if len(record) != len(head):
-                    raise DumpUnreadable(
-                        f"{path.name}, line {records.line_num}: {len(record)} fields, not {len(head)}"
-                    )
-                yield records.line_num, [record[place].strip() for place in places]
-    except (csv.Error, UnicodeDecodeError) as error:
-        raise DumpUnreadable(f"{path.name} is no CSV file that can be read") from error
+            reader = csv.reader(opened, strict=True)  # strict: a quote left open at the end is told
+            try:
+                head = next(reader, [])
+                places = _places(path, head, columns)
+                line = 0
+                for record in reader:
+                    if not record:
+                        continue
+                    line = reader.line_num
+                    if len(record) != len(head):
+                        raise DumpUnreadable(
+                            f"{path.name}, line {line}: {len(record)} fields, not {len(head)}"
+                        )
+                    yield line, [record[place].strip() for place in places]
+            except csv.Error as error:  # its text names a rule, not what the line holds
+                raise DumpUnreadable(f"{path.name}, line {reader.line_num}: {error}") from error
+    except UnicodeDecodeError as error:
+        raise DumpUnreadable(f"{path.name} is no CSV file that can be read: it is not in UTF-8") from error
+    if not line:
+        raise DumpUnreadable(f"{path.name} has no record under its head")
+
+
+def _places(path: Path, head: list[str], columns: tuple[str, ...]) -> list[int]:
+    if missing := [column for column in columns if column not in head]:
+        raise DumpUnreadable(f"{path.name} has no column {', '.join(missing)}")
+    if doubled := [column for column in columns if head.count(column) > 1]:
+        raise DumpUnreadable(f"{path.name} has the column {', '.join(doubled)} twice")
+    return [head.index(column) for column in columns]

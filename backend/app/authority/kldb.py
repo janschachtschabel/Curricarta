@@ -3,9 +3,10 @@ as entries and relations for app/db/authority.py: the codes of five digits from 
 names of occupations from the directory of these, as alternatives of their code, and the ISCO groups a code
 leads to.
 
-A table is found by the words of its head, not by a row's number: the first sheet with such a row is read, all
-else around it passed by. What no release takes is left out and counted, in a line of the log at the end of
-each of the two readings; neither that nor a DumpUnreadable says what a cell holds.
+A table is found by the words of its head, not by a row's number, in every sheet that has such a row: several
+are one table in parts. All else around it is passed by. What no release takes is left out and counted, in a
+line of the log at the end of each of the two readings; neither that nor a DumpUnreadable says what a cell
+holds.
 """
 
 import logging
@@ -17,7 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 from app.authority.files import Dump, DumpUnreadable
-from app.authority.sheet import rows, sheet_count
+from app.authority.sheet import BareNumber, rows, sheet_count
 from app.db.authority import Entry, Relation
 from app.db.concepts import LABEL_LIMIT
 
@@ -41,6 +42,7 @@ KEY: Final = Table("key-isco08.xlsx", (("kldb",), ("isco",), ("schwerpunkt",)))
 
 _KLDB = re.compile(r"[0-9]{5}")
 _ISCO = re.compile(r"[0-9]{4}")
+_DIGITS = re.compile(r"[0-9]+")
 
 
 def read_kldb(folder: Path, dump: Dump) -> tuple[Iterator[Entry], Iterator[Relation]]:
@@ -54,7 +56,9 @@ def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
     amiss: Counter[str] = Counter()
     names: dict[str, dict[str, None]] = {}  # of each code, in the file's order
     for code, name in _table(_path(folder, dump, NAMES), NAMES):
-        if _KLDB.fullmatch(code) is None:
+        if _shortened(code, 5):
+            amiss["short"] += 1
+        elif _KLDB.fullmatch(code) is None:
             amiss["uncoded"] += 1
         elif not name:
             amiss["unnamed"] += 1
@@ -64,7 +68,9 @@ def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
         raise _no_code(NAMES)
     read: set[str] = set()
     for code, label in _table(_path(folder, dump, SYSTEMATIC), SYSTEMATIC):
-        if _KLDB.fullmatch(code) is None:
+        if _shortened(code, 5):
+            amiss["short"] += 1
+        elif _KLDB.fullmatch(code) is None:
             amiss["level"] += 1
         elif code in read:
             amiss["twice"] += 1
@@ -80,9 +86,10 @@ def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
         raise _no_code(SYSTEMATIC)
     log.info(
         "kldb read: %d entries; %d rows of other levels, %d left out for their label, %d as named before; "
-        "%d names without a code, %d codes without a name, %d names of a code that is no entry",
+        "%d names without a code, %d codes without a name, %d names of a code that is no entry; "
+        "%d numbers of fewer digits than a code, their zeros perhaps lost",
         len(read), amiss["level"], amiss["label"], amiss["twice"], amiss["uncoded"], amiss["unnamed"],
-        sum(len(of_code) for code, of_code in names.items() if code not in read),
+        sum(len(of_code) for code, of_code in names.items() if code not in read), amiss["short"],
     )  # fmt: skip
 
 
@@ -91,6 +98,9 @@ def _relations(folder: Path, dump: Dump) -> Iterator[Relation]:
     amiss: Counter[str] = Counter()
     groups: dict[str, dict[str, bool]] = {}  # of each code, whether it is the main one
     for kldb, isco, main in _table(_path(folder, dump, KEY), KEY):
+        if _shortened(kldb, 5) or _shortened(isco, 4):
+            amiss["short"] += 1
+            continue
         if _KLDB.fullmatch(kldb) is None or _ISCO.fullmatch(isco) is None:
             amiss["uncoded"] += 1
             continue
@@ -105,8 +115,9 @@ def _relations(folder: Path, dump: Dump) -> Iterator[Relation]:
             yield Relation(kldb, isco, rank)
     log.info(
         "the key of kldb to isco read: %d relations; %d rows left out without both codes, %d as named "
-        "before; %d codes of several groups without one main group",
-        sum(map(len, groups.values())), amiss["uncoded"], amiss["twice"], amiss["mains"],
+        "before; %d codes of several groups without one main group; "
+        "%d numbers of fewer digits than a code, their zeros perhaps lost",
+        sum(map(len, groups.values())), amiss["uncoded"], amiss["twice"], amiss["mains"], amiss["short"],
     )  # fmt: skip
 
 
@@ -117,25 +128,43 @@ def _path(folder: Path, dump: Dump, table: Table) -> Path:
     raise DumpUnreadable(f"the dump of {dump.source} lists no file {table.file}")
 
 
+def _shortened(cell: str, digits: int) -> bool:
+    """Whether the cell is a number that may be a code without its leading zeros: counted, never guessed."""
+    return isinstance(cell, BareNumber) and len(cell) < digits
+
+
 def _no_code(table: Table) -> DumpUnreadable:
     return DumpUnreadable(f"{table.file} has no code of five digits, with what belongs to it, under its head")
 
 
 def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
-    """The cells of the table's columns in each row under its head, without the space around them; a row
-    empty in all of them is passed by."""
+    """The cells of the table's columns in each row under its head, of every sheet that has one; a row empty
+    in all of them is passed by. The head is the last row that can be it before the first code of any level:
+    a title may have its words too."""
+    headed = False
     for sheet in range(sheet_count(path)):
-        read = rows(path, sheet=sheet)
-        for head in read:
-            if (places := _places(head, table)) is None:
+        places: list[int] | None = None
+        before: list[tuple[str, ...]] | None = []  # under the head, until the first code; None after it
+        for row in rows(path, sheet=sheet):
+            if before is not None and (found := _places(row, table)) is not None:
+                places, before, headed = found, [], True
                 continue
-            for row in read:
-                cells = tuple(row[place].strip() if place < len(row) else "" for place in places)
-                if any(cells):
-                    yield cells
-            return
-    wanted = ", ".join(" or ".join(words) for words in table.columns)
-    raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
+            if places is None:
+                continue
+            cells = tuple(row[place] if place < len(row) else "" for place in places)
+            if not any(cells):
+                continue
+            if before is None:
+                yield cells
+                continue
+            before.append(cells)
+            if _DIGITS.fullmatch(cells[0]):
+                yield from before
+                before = None
+        yield from before or ()
+    if not headed:
+        wanted = ", ".join(" or ".join(words) for words in table.columns)
+        raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
 
 
 def _places(row: tuple[str, ...], table: Table) -> list[int] | None:

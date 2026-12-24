@@ -31,6 +31,9 @@ Row = Sequence[str]
 SKILLS_HEAD = ("conceptType", "conceptUri", "preferredLabel", "altLabels", "status", "description")
 OCCUPATIONS_HEAD = ("description", "conceptUri", "iscoGroup", "preferredLabel", "altLabels", "code")
 GROUPS_HEAD = ("conceptUri", "code", "preferredLabel", "altLabels", "description")
+ONE_SKILL: Sequence[Row] = [("X", f"{SKILL}9", "Etwas", "", "", "")]
+ONE_OCCUPATION: Sequence[Row] = [("", f"{OCCUPATION}9", "9990", "Jemand", "", "")]
+ONE_GROUP: Sequence[Row] = [(f"{GROUP}9990", "9990", "Alle", "", "")]
 
 
 def _written(folder: Path, name: str, rows: Sequence[Row]) -> None:
@@ -41,9 +44,9 @@ def _written(folder: Path, name: str, rows: Sequence[Row]) -> None:
 
 def _folder(
     folder: Path,
-    skills: Sequence[Row] = (),
-    occupations: Sequence[Row] = (),
-    groups: Sequence[Row] = (),
+    skills: Sequence[Row] = ONE_SKILL,
+    occupations: Sequence[Row] = ONE_OCCUPATION,
+    groups: Sequence[Row] = ONE_GROUP,
 ) -> Path:
     _written(folder, "skills_de.csv", [SKILLS_HEAD, *skills])
     _written(folder, "occupations_de.csv", [OCCUPATIONS_HEAD, *occupations])
@@ -74,7 +77,7 @@ def test_alternatives_come_one_a_line(tmp_path: Path) -> None:
     others = "Glimmer knicken\r\n\n Glimmer, gefaltet \nGlimmer falten\nGlimmer knicken"
     folder = _folder(tmp_path, [_skill(1, "Glimmer falten", others)])
 
-    [entry] = read_esco(folder, DUMP)
+    entry = next(read_esco(folder, DUMP))
 
     assert entry.alternatives == ("Glimmer knicken", "Glimmer, gefaltet")
 
@@ -86,7 +89,7 @@ def test_a_code_keeps_its_leading_zeros(tmp_path: Path) -> None:
         groups=[(f"{GROUP}0", "0", "Wachen", "", ""), (f"{GROUP}0999", "0999", "Glimmerwachen", "", "")],
     )
 
-    assert [entry.code for entry in read_esco(folder, DUMP)] == ["0999", "0", "0999"]
+    assert [entry.code for entry in read_esco(folder, DUMP)] == [None, "0999", "0", "0999"]
 
 
 @pytest.mark.parametrize(
@@ -103,11 +106,31 @@ def test_a_missing_column_is_named(tmp_path: Path, name: str, column: str) -> No
 
 
 def test_a_byte_order_mark_hides_no_column(tmp_path: Path) -> None:
-    folder = _folder(tmp_path, groups=[(f"{GROUP}9998", "9998", "Glimmerberufe", "", "")])
+    folder = _folder(tmp_path)
     path = folder / "esco" / "ISCOGroups_de.csv"
-    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes() + b"\r\n")  # and a blank line is no record
 
-    assert [entry.id for entry in read_esco(folder, DUMP)] == ["9998"]
+    assert [entry.id for entry in read_esco(folder, DUMP)][2:] == ["9990"]
+
+
+def test_a_line_break_within_a_field_stays(tmp_path: Path) -> None:
+    folder = _folder(tmp_path, [_skill(1, "Glimmer falten", description="Erst\r\ndann")])
+
+    assert next(read_esco(folder, DUMP)).description == "Erst\r\ndann"
+
+
+def test_a_column_that_comes_twice_is_refused(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    path = folder / "esco" / "skills_de.csv"
+    path.write_text(path.read_text(encoding="utf-8").replace("status", "altLabels"), encoding="utf-8")
+
+    with pytest.raises(DumpUnreadable, match=r"^skills_de\.csv has the column altLabels twice$"):
+        list(read_esco(folder, DUMP))
+
+
+def test_a_file_without_a_record_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(DumpUnreadable, match=r"^occupations_de\.csv has no record under its head$"):
+        list(read_esco(_folder(tmp_path, occupations=[]), DUMP))
 
 
 @pytest.mark.parametrize(
@@ -140,7 +163,7 @@ def _amiss(tmp_path: Path) -> Path:
             ("", f"{OCCUPATION}1", "", "Glimmerfalter", "", ""),
             ("", f"{OCCUPATION}2", "C9998", "Glimmerknicker", "", ""),
         ],
-        [(f"{GROUP}9998", "", "Glimmerberufe", "", "")],
+        [(f"{GROUP}9998", "", "Glimmerberufe", "", ""), (f"{GROUP}99988", "99988", "Glimmerberufe", "", "")],
     )
 
 
@@ -158,7 +181,8 @@ def test_what_no_release_takes_is_left_out_and_counted(
     assert entries[1].description == "d" * 10_000
     assert [entry.code for entry in entries] == [None] * 4
     assert caplog.messages == [
-        "esco read: 4 entries; 3 left out for their label, 1 as named before, 1 group without a code; "
+        "esco read: 2 skills, 2 occupations, 0 ISCO groups; "
+        "3 left out for their label, 1 as named before, 2 groups without a code; "
         "1 descriptions cut, 2 occupations without a group"
     ]
 
@@ -166,10 +190,12 @@ def test_what_no_release_takes_is_left_out_and_counted(
 @pytest.mark.parametrize(
     ("ending", "reason"),
     [
-        (b'X,http://data.europa.eu/esco/skill/1,"Glimmer', "is no CSV file that can be read"),
-        (b"X,http://data.europa.eu/esco/skill/1,Glimmer\r\n", r"line 2: 3 fields, not 6"),
+        (b'X,http://data.europa.eu/esco/skill/1,"Glimmer', "line 3: unexpected end of data"),
+        (b"X,http://data.europa.eu/esco/skill/1," + b"g" * 131_073, "line 3: field larger than field limit"),
+        (b"X,http://data.europa.eu/esco/skill/1,Glimmer\r\n", r"line 3: 3 fields, not 6"),
         (b"X,http://data.europa.eu/esco/skill/1,Gl\xfcck,,,\r\n", "is no CSV file that can be read"),
     ],
+    ids=["open-quote", "long-field", "few-fields", "no-utf-8"],
 )
 def test_a_file_cut_short_or_of_another_form_is_refused(tmp_path: Path, ending: bytes, reason: str) -> None:
     folder = _folder(tmp_path)

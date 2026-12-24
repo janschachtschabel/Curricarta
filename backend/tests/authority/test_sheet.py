@@ -5,12 +5,13 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Literal
+from xml.sax.saxutils import quoteattr
 
 import pytest
 
 from app.authority import sheet
 from app.authority.files import DumpUnreadable
-from app.authority.sheet import rows, sheet_count
+from app.authority.sheet import BareNumber, rows, sheet_count
 from tests.authority.workbooks import MAIN, packed, workbook
 
 
@@ -45,9 +46,26 @@ def test_an_empty_cell_keeps_its_column(tmp_path: Path) -> None:
     assert list(rows(path)) == [("", "1", "", "", "2", "3"), ()]
 
 
-def test_a_number_shown_with_leading_zeros_has_them(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("shown", "read"),
+    [
+        ("00000", "01999"),
+        ("000000", "001999"),
+        ("00000;@", "01999"),
+        ("00000_-", "01999"),
+        ("[$-407]00000", "01999"),
+        ("00000;-00000", "01999"),
+        ('* "Nr; "00\\-000', "01999"),
+        ("0", "1999"),
+        ("#,##0", "1999"),
+        ("0.00", "1999"),
+        ("@", "1999"),
+    ],
+)
+def test_a_number_has_the_leading_zeros_its_format_shows(tmp_path: Path, shown: str, read: str) -> None:
     styles = (
-        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="00000"/></numFmts>'
+        f'<styleSheet xmlns="{MAIN}"><numFmts>'
+        f'<numFmt numFmtId="164" formatCode={quoteattr(shown)}/></numFmts>'
         '<cellStyleXfs><xf numFmtId="164"/></cellStyleXfs>'
         '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
     )
@@ -58,7 +76,27 @@ def test_a_number_shown_with_leading_zeros_has_them(tmp_path: Path) -> None:
         more={"xl/styles.xml": styles},
     )
 
-    assert list(rows(path)) == [("01999", "1999", "7", "12")]
+    [row] = rows(path)
+
+    assert row == (read, "1999", "7", "12")
+    # a number whose format says no width is told from one that has all its digits, and from a text
+    assert [isinstance(cell, BareNumber) for cell in row] == [read == "1999", True, True, False]
+
+
+def test_an_empty_text_and_an_error_are_empty_cells(tmp_path: Path) -> None:
+    path = packed(
+        tmp_path / "a.xlsx",
+        '<row><c t="s"/><c t="s"><v></v></c><c t="e"><v>#N/A</v></c><c t="str"><v> a </v></c></row>',
+    )
+
+    assert list(rows(path)) == [("", "", "", "a")]
+
+
+def test_an_escaped_sign_is_read_as_itself(tmp_path: Path) -> None:
+    text = "a_x000D_\nb_x005F_x000D_ c_x0000__xD83D_d_x00e4_"
+    path = packed(tmp_path / "a.xlsx", f'<row>{_inline(text)}<c t="str"><v>_x0041_</v></c></row>')
+
+    assert list(rows(path)) == [("a\r\nb_x000D_ cd\u00e4", "A")]
 
 
 def test_sheets_come_in_the_order_of_the_workbook(tmp_path: Path) -> None:
@@ -70,16 +108,22 @@ def test_sheets_come_in_the_order_of_the_workbook(tmp_path: Path) -> None:
         list(rows(path, sheet=2))
 
 
-def test_a_row_read_is_forgotten(tmp_path: Path) -> None:
-    path = packed(tmp_path / "a.xlsx", "<row><c><v>1</v></c></row>" * 50_000)
+@pytest.mark.parametrize(
+    ("content", "count"),
+    [("<row><c><v>1</v></c></row>" * 50_000, 50_000), (f"<row>{'<c/>' * 100_000}</row>", 1),
+     ("<x/>" * 100_000, 0)],
+    ids=["rows", "empty-cells", "other-elements"],
+)  # fmt: skip
+def test_what_is_read_is_forgotten(tmp_path: Path, content: str, count: int) -> None:
+    path = packed(tmp_path / "a.xlsx", content)
 
     tracemalloc.start()
     try:
-        assert sum(1 for _ in rows(path)) == 50_000
+        assert sum(1 for _ in rows(path)) == count
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    assert peak < 5_000_000  # held whole, they take some 20 MB
+    assert peak < 5_000_000  # held whole, each takes some 10 MB or more
 
 
 def test_a_member_past_its_limit_is_refused(tmp_path: Path) -> None:
@@ -171,4 +215,44 @@ def test_what_is_no_workbook_is_refused(tmp_path: Path) -> None:
 
     for path in (page, cut, other, packed_otherwise):
         with pytest.raises(DumpUnreadable, match=path.name):
+            list(rows(path))
+
+
+def _whole(folder: Path) -> tuple[Path, str]:
+    return packed(folder / "a.xlsx", "<row><c><v>1</v></c></row>"), "xl/worksheets/sheet1.xml"
+
+
+def test_a_sheet_named_from_the_root_is_found(tmp_path: Path) -> None:
+    path, _ = _whole(tmp_path)
+    name = "xl/_rels/workbook.xml.rels"
+    with zipfile.ZipFile(path) as archive:
+        related = archive.read(name).decode().replace('Target="', 'Target="/xl/')
+
+    assert list(rows(packed(path, "<row><c><v>1</v></c></row>", more={name: related}))) == [("1",)]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"no XML", b'<?xml version="1.0" encoding="shift_jis"?><a/>',
+     b'<?xml version="1.0" encoding="x"?><a/>'],
+    ids=["no-xml", "several-bytes-a-sign", "unknown-encoding"],
+)  # fmt: skip
+def test_a_member_no_parser_reads_is_refused(tmp_path: Path, content: bytes) -> None:
+    path = packed(tmp_path / "a.xlsx", "", more={"xl/worksheets/sheet1.xml": content})
+
+    with pytest.raises(DumpUnreadable, match=r"a\.xlsx is no spreadsheet"):
+        list(rows(path))
+
+
+def test_an_encrypted_or_damaged_member_is_refused(tmp_path: Path) -> None:
+    path, name = _whole(tmp_path)
+    whole = path.read_bytes()
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo(name)
+    data = info.header_offset + 30 + len(name)
+    flags = whole.rindex(name.encode()) - 46 + 8  # in the member's entry of the directory
+
+    for place, byte in ((data, 0xFF), (flags, 0x01)):
+        path.write_bytes(whole[:place] + bytes([byte]) + whole[place + 1 :])
+        with pytest.raises(DumpUnreadable, match=r"a\.xlsx is no spreadsheet"):
             list(rows(path))

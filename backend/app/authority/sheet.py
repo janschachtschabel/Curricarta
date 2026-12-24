@@ -33,14 +33,24 @@ _RELATIONSHIP: Final = "{http://schemas.openxmlformats.org/package/2006/relation
 _TEXTS: Final = "xl/sharedStrings.xml"
 _STYLES: Final = "xl/styles.xml"
 _REFERENCE = re.compile(r"([A-Z]{1,3})[0-9]{1,7}")
-_ZEROS = re.compile(r"0{2,20}")  # a number format that shows a code's leading zeros
+# In a number format: a text of its own, a sign escaped, one left as wide as another, one that fills the cell,
+# a condition or a language, and the signs that stand for themselves
+_BESIDE = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]|[ ()+-]')
+_ZEROS = re.compile(r"0{2,20}")  # what is left of one that shows a code's leading zeros
+_ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _NUMBER = re.compile(r"[0-9]+")
 # What zipfile, zlib and expat raise for the file's own bytes; NotImplementedError and RuntimeError are
-# zipfile's for a feature it lacks and an encrypted member, LookupError is of an encoding nobody knows
+# zipfile's for a feature it lacks and an encrypted member, LookupError and ValueError are of an encoding
+# nobody knows, or expat does not read, and of a name in none
 _UNREADABLE: Final = (
     zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, LookupError,
-    ET.ParseError, expat.ExpatError,
+    ValueError, ET.ParseError, expat.ExpatError,
 )  # fmt: skip
+
+
+class BareNumber(str):
+    """A whole number whose format does not say how many digits it shows: if it is a code, leading zeros of it
+    may be lost, and the file cannot tell."""
 
 
 def sheet_count(path: Path) -> int:
@@ -54,8 +64,9 @@ def sheet_count(path: Path) -> int:
 
 def rows(path: Path, *, sheet: int = 0) -> Iterator[tuple[str, ...]]:
     """The rows of a sheet, the first where none is named, each up to its last cell that is not empty; an
-    empty cell before it is "". A number is the text the file has for it, with the leading zeros its format
-    shows; a row the file leaves out is not told."""
+    empty cell before it, or one with an error, is "". The space around a text is left out. A number is the
+    text the file has for it, with the leading zeros its format shows, else a BareNumber where it is whole; a
+    row the file leaves out is not told."""
     try:
         with zipfile.ZipFile(path) as archive:
             sheets = _sheets(archive)
@@ -63,10 +74,24 @@ def rows(path: Path, *, sheet: int = 0) -> Iterator[tuple[str, ...]]:
                 raise DumpUnreadable(f"{path.name} has no sheet {sheet + 1}")
             texts = [_text(item) for item in _elements(archive, _TEXTS, "si")]
             widths = _widths(archive)
-            for number, row in enumerate(_elements(archive, sheets[sheet], "row"), start=1):
-                if number > ROW_LIMIT:
-                    raise DumpUnreadable(f"{path.name} has more than {ROW_LIMIT} rows in a sheet")
-                yield _cells(path, row, texts, widths)
+            values: list[str] = []
+            column, count = -1, 0
+            for element in _elements(archive, sheets[sheet], "c", "row"):  # a row ends after its cells
+                if element.tag == f"{_MAIN}row":
+                    count += 1
+                    if count > ROW_LIMIT:
+                        raise DumpUnreadable(f"{path.name} has more than {ROW_LIMIT} rows in a sheet")
+                    yield tuple(values)
+                    values, column = [], -1
+                    continue
+                reference = element.get("r")
+                column = column + 1 if reference is None else _column(path, reference)
+                if not (value := _value(path, element, texts, widths)):
+                    continue
+                if column >= COLUMN_LIMIT:
+                    raise DumpUnreadable(f"{path.name} has a cell past column {COLUMN_LIMIT}")
+                values.extend([""] * (column + 1 - len(values)))
+                values[column] = value
     except _UNREADABLE as error:
         raise _no_spreadsheet(path) from error
 
@@ -95,27 +120,12 @@ def _widths(archive: zipfile.ZipFile) -> list[int]:
     formats: dict[str | None, int] = {}
     for style in _elements(archive, _STYLES, "numFmt", "cellXfs"):
         if style.tag == f"{_MAIN}numFmt":
-            code = style.get("formatCode", "")
-            formats[style.get("numFmtId")] = len(code) if _ZEROS.fullmatch(code) else 0
+            # its first section, which is that of numbers above zero
+            digits = _BESIDE.sub("", style.get("formatCode", "")).split(";")[0]
+            formats[style.get("numFmtId")] = len(digits) if _ZEROS.fullmatch(digits) else 0
         else:
             return [formats.get(each.get("numFmtId"), 0) for each in style.iterfind(f"{_MAIN}xf")]
     return []
-
-
-def _cells(path: Path, row: ET.Element, texts: list[str], widths: list[int]) -> tuple[str, ...]:
-    values: list[str] = []
-    column = -1
-    for cell in row.iterfind(f"{_MAIN}c"):
-        reference = cell.get("r")
-        column = column + 1 if reference is None else _column(path, reference)  # without one: the next
-        value = _value(path, cell, texts, widths)
-        if not value:
-            continue
-        if column >= COLUMN_LIMIT:
-            raise DumpUnreadable(f"{path.name} has a cell past column {COLUMN_LIMIT}")
-        values.extend([""] * (column + 1 - len(values)))
-        values[column] = value
-    return tuple(values)
 
 
 def _column(path: Path, reference: str) -> int:
@@ -133,27 +143,41 @@ def _value(path: Path, cell: ET.Element, texts: list[str], widths: list[int]) ->
     if kind == "inlineStr":
         inline = cell.find(f"{_MAIN}is")
         return "" if inline is None else _text(inline)
-    value = cell.findtext(f"{_MAIN}v", "")
+    value = cell.findtext(f"{_MAIN}v", "").strip()
+    if not value or kind == "e":
+        return ""
     if kind == "s":
         if not _NUMBER.fullmatch(value) or len(value) > 9 or int(value) >= len(texts):
             raise DumpUnreadable(f"{path.name} names a shared text it does not have")
         return texts[int(value)]
     if kind == "n" and _NUMBER.fullmatch(value):
         style = cell.get("s", "0")
-        if _NUMBER.fullmatch(style) and len(style) <= 9 and int(style) < len(widths):
-            return value.zfill(widths[int(style)])
-    return value
+        known = _NUMBER.fullmatch(style) and len(style) <= 9 and int(style) < len(widths)
+        width = widths[int(style)] if known else 0
+        return value.zfill(width) if width else BareNumber(value)
+    return _unescaped(value).strip()
 
 
 def _text(element: ET.Element) -> str:
     """A text and its runs; not the reading aid (rPh) that may stand beside them."""
     parts = (*element.iterfind(f"{_MAIN}t"), *element.iterfind(f"{_MAIN}r/{_MAIN}t"))
-    return "".join(part.text or "" for part in parts)
+    return "".join(_unescaped(part.text or "") for part in parts).strip()
+
+
+def _unescaped(text: str) -> str:
+    """``text`` with the signs Excel writes as _x000D_; one no text can hold in the store falls away."""
+
+    def sign(found: re.Match[str]) -> str:
+        code = int(found[1], 16)
+        return "" if code == 0 or 0xD800 <= code <= 0xDFFF else chr(code)
+
+    return _ESCAPED.sub(sign, text)
 
 
 def _elements(archive: zipfile.ZipFile, name: str, *tags: str) -> Iterator[ET.Element]:
     """The elements of a member that have one of ``tags`` (of the spreadsheet's own names, where none is
-    given), each forgotten as the next is asked for; none where the archive lacks a member it may lack."""
+    given), as they end, each forgotten as the next is asked for, and all outside them as it ends; none where
+    the archive lacks a member it may lack."""
     if name in (_TEXTS, _STYLES) and name not in archive.NameToInfo:
         return
     wanted = {tag if tag.startswith("{") else f"{_MAIN}{tag}" for tag in tags}
@@ -161,16 +185,21 @@ def _elements(archive: zipfile.ZipFile, name: str, *tags: str) -> Iterator[ET.El
         _refuse_doctype(member)
     with _Member(archive, name) as member:
         around: list[ET.Element] = []
+        within = 0  # how many of those around are wanted
         # a member that declares a document type, and so any entity, was refused above
         for event, element in ET.iterparse(member, ("start", "end")):  # noqa: S314
             if event == "start":
                 around.append(element)
+                within += element.tag in wanted
                 continue
             around.pop()
             if element.tag in wanted:
+                within -= 1
                 yield element
-                if around:
-                    around[-1].clear()
+            elif within:
+                continue
+            if around:
+                around[-1].clear()
 
 
 class _Member:

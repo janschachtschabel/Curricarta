@@ -95,6 +95,62 @@ def test_a_code_in_a_cell_of_a_number_is_text(tmp_path: Path) -> None:
     assert list(relations) == [Relation("99998", "9998", 1)]
 
 
+def test_a_number_that_may_have_lost_its_zeros_is_counted_apart(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    folder = _folder(
+        tmp_path,
+        [["9998", 4, "Glimmer"], [9998, 5, "Glimmerwache"], ["99998", 5, "Glimmerberufe"]],
+        [["Glimmerwächter/in", 9998], ["Glimmerfalter/in", "99998"]],
+        [_key(9998, "9998", 1), _key("99998", 998, 1), _key("99998", 9998, 1)],
+    )
+
+    with caplog.at_level(logging.INFO, logger="app.authority.kldb"):
+        entries, relations = read_kldb(folder, DUMP)
+        assert [entry.id for entry in entries] == ["99998"]
+        assert list(relations) == [Relation("99998", "9998", 1)]
+
+    assert "; 1 rows of other levels" in caplog.messages[0]
+    assert "; 0 names without a code" in caplog.messages[0]
+    assert caplog.messages[0].endswith("; 2 numbers of fewer digits than a code, their zeros perhaps lost")
+    assert "; 1 rows left out without both codes" in caplog.messages[1]  # the line under the table
+    assert caplog.messages[1].endswith("; 2 numbers of fewer digits than a code, their zeros perhaps lost")
+
+
+def test_a_table_in_parts_is_read_from_every_sheet(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    parts: list[Rows] = [
+        [*NAMES_HEAD, ["Glimmerfalter/in", "99998"]],
+        [["Hinweise"]],
+        [["KldB 2010", None, "Berufsbenennungen"], ["99998", None, "Glimmerknicker/in"]],
+    ]
+    workbook(folder / "kldb" / NAMES.file, *parts)
+
+    [entry] = read_kldb(folder, DUMP)[0]
+
+    assert entry.alternatives == ("Glimmerfalter/in", "Glimmerknicker/in")
+
+
+def test_the_last_head_before_a_code_counts(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    workbook(
+        folder / "kldb" / SYSTEMATIC.file,
+        [["Klassifikation (KldB 2010)", None, "Bezeichnungen"], [],
+         ["KldB 2010", "Bezeichnung", "Erläuterung"], ["9", "Glimmer", "Alles"],
+         ["Schlüssel", "x", "Bezeichnung"], ["99998", "Glimmerberufe", "Alle"]],
+    )  # fmt: skip
+
+    assert [entry.label for entry in read_kldb(folder, DUMP)[0]] == ["Glimmerberufe"]
+
+
+def test_a_main_group_stays_so_when_it_comes_again(tmp_path: Path) -> None:
+    key = [_key("99998", "9993", 2), _key("99998", "9991", 1), _key("99998", "9991", 2)]
+
+    relations = read_kldb(_folder(tmp_path, key=key), DUMP)[1]
+
+    assert list(relations) == [Relation("99998", "9991", 1), Relation("99998", "9993", 2)]
+
+
 def test_the_main_group_of_a_code_comes_first(tmp_path: Path) -> None:
     key = [
         _key("99998", "9993", 2), _key("99998", "9992", 3), _key("99997", "9990", None),
@@ -129,7 +185,8 @@ def _amiss(tmp_path: Path) -> Path:
          ["99996", 5, "g" * 501]],
         [["Glimmerfalter/in", "99998"], ["Ohne", None], [None, "99998"], ["Fremd", "99990"], []],
         [_key("99998", "9998", 1), _key("99998", "9998", 2), _key("99998", "998", 2),
-         _key("99997", "9998", 2), _key("99997", "9997", 2)],
+         _key("99997", "9998", 2), _key("99997", "9997", 2),
+         _key("99996", "9998", None)],
     )  # fmt: skip
 
 
@@ -139,13 +196,15 @@ def test_what_is_left_out_is_counted_not_named(tmp_path: Path, caplog: pytest.Lo
     with caplog.at_level(logging.INFO, logger="app.authority.kldb"):
         entries, relations = read_kldb(folder, DUMP)
         assert [entry.label for entry in entries] == ["Glimmerberufe"]
-        assert len(list(relations)) == 3
+        assert len(list(relations)) == 4
 
     assert caplog.messages == [
         "kldb read: 1 entries; 1 rows of other levels, 2 left out for their label, 1 as named before; "
-        "1 names without a code, 1 codes without a name, 1 names of a code that is no entry",
-        "the key of kldb to isco read: 3 relations; 2 rows left out without both codes, 1 as named before; "
-        "1 codes of several groups without one main group",
+        "1 names without a code, 1 codes without a name, 1 names of a code that is no entry; "
+        "0 numbers of fewer digits than a code, their zeros perhaps lost",
+        "the key of kldb to isco read: 4 relations; 2 rows left out without both codes, 1 as named before; "
+        "1 codes of several groups without one main group; "
+        "0 numbers of fewer digits than a code, their zeros perhaps lost",
     ]
 
 
