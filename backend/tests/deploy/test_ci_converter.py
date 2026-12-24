@@ -118,7 +118,7 @@ def test_docling_s_tests_run_the_image_s_code_in_the_converter_s_environment() -
 
 def test_the_embedders_tests_run_in_the_image_without_the_net_and_may_not_be_skipped() -> None:
     # on models the tests make: the CI fetches none of the embedding's
-    run = _command(re.escape("tests/embedding/test_m2v.py tests/embedding/test_e5.py"))
+    run = _command(re.escape("tests/embedding/test_m2v.py tests/embedding/test_moz.py"))
 
     assert "curricarta-convert:local" in run and "/models" not in run
     for flag in ["--network none", "--read-only", "--tmpfs /tmp", "--cap-drop ALL", f"-e {REQUIRED}=1"]:

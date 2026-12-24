@@ -1,6 +1,7 @@
-"""e5 (plan M3b V7, D2): intfloat/multilingual-e5-small, by torch and transformers. A text's vector is the
-normalized mean of the model's last layer over its tokens. The model tells queries from passages by a word in
-front; texts and concepts are each other's likes here, so both sides are ``query: ``.
+"""moz (plan M3b V7, D2b): Mozilla/moz-embeddings-de-en, German and English, by torch and transformers. A
+text's vector is the mean of the BERT's last layer over its tokens, taken through a linear layer with a file
+of its own, and normalized. The model marks a query by a word in front and a document by none, and wants the
+word on both sides where short titles are compared with each other, as texts and concepts are here.
 
 A change that gives other vectors raises ``encoder`` in ``EMBEDDERS`` (app/embedding/base.py).
 """
@@ -11,16 +12,17 @@ from pathlib import Path
 from typing import Any, Final
 
 from app.embedding.base import EMBEDDERS
-from app.embedding.tokens import LONGEST, Tokens
+from app.embedding.tokens import Tokens
 
 PREFIX: Final = "query: "
+LONGEST: Final = 256  # the tokens of a text the model was made for, with <s>, the prefix and </s>
 STACK: Final = 32  # the texts that go through the model together
 
 
-class E5:
-    name = "e5"
-    version = EMBEDDERS["e5"].version
-    dimensions = EMBEDDERS["e5"].dimensions
+class Moz:
+    name = "moz"
+    version = EMBEDDERS["moz"].version
+    dimensions = EMBEDDERS["moz"].dimensions
 
     def __init__(self, directory: Path) -> None:
         import torch  # in the converter's image alone, as transformers
@@ -32,7 +34,7 @@ class E5:
         said.set_verbosity_error()
         self._torch: Any = torch
         self._tokens = Tokens(directory / "tokenizer.json")
-        self._tokens.tokenizer.enable_truncation(LONGEST)  # with <s>, the prefix and </s>
+        self._tokens.tokenizer.enable_truncation(LONGEST)
         model, loaded = AutoModel.from_pretrained(
             str(directory),
             local_files_only=True,
@@ -44,8 +46,24 @@ class E5:
         # the library fills what the file lacks at random, with a mere report: vectors without a meaning
         amiss = sorted(map(str, [*loaded["missing_keys"], *loaded["mismatched_keys"]]))
         if amiss:
-            raise RuntimeError(f"e5's weights do not fit its class: {', '.join(amiss)}")
+            raise RuntimeError(f"moz's weights do not fit its class: {', '.join(amiss)}")
         self._model: Any = model.eval()
+        self._weight, self._bias = self._linear(directory / "2_Dense" / "model.safetensors")
+
+    def _linear(self, path: Path) -> tuple[Any, Any]:
+        """The linear layer's weight and bias: RuntimeError names the parts that are not as we reckon with."""
+        from safetensors.torch import load_file
+
+        parts: dict[str, Any] = load_file(str(path))
+        width = self._model.config.hidden_size
+        wanted = {"linear.weight": (self.dimensions, width), "linear.bias": (self.dimensions,)}
+        found = {key: tuple(part.shape) for key, part in parts.items()}
+        amiss = sorted(key for key in wanted.keys() | found.keys() if wanted.get(key) != found.get(key))
+        if amiss:
+            raise RuntimeError(
+                f"moz's linear layer is not of the parts and shapes it needs: {', '.join(amiss)}"
+            )
+        return parts["linear.weight"].float(), parts["linear.bias"].float()
 
     def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
         vectors: list[list[float] | None] = [None] * len(texts)
@@ -68,5 +86,6 @@ class E5:
             layer = self._model(input_ids=ids, attention_mask=mask).last_hidden_state
             weight = mask.unsqueeze(-1).to(layer.dtype)
             mean = (layer * weight).sum(dim=1) / weight.sum(dim=1)
-            vectors: list[list[float]] = torch.nn.functional.normalize(mean, dim=1).tolist()
+            made = torch.nn.functional.linear(mean, self._weight, self._bias)
+            vectors: list[list[float]] = torch.nn.functional.normalize(made, dim=1).tolist()
         return vectors

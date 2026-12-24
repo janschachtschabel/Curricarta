@@ -1,5 +1,5 @@
 """Embedders the tests start in a child process: one that reckons a vector of a text's trigrams, without a
-model or a library, and some that go wrong. They take the place of m2v and e5 through ``models`` alone, the
+model or a library, and some that go wrong. They take the place of m2v and moz through ``models`` alone, the
 argument of ``embed_in_child`` and ``embed_document``; no setting names one."""
 
 import hashlib

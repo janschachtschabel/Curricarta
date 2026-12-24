@@ -1017,7 +1017,7 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender
   Job enden, mit `interpretation_locked`. Vorgesehen ist die Folge `interpret.run`, `embed.run`,
   `interpret.link` und ein letztes `embed.run` für neue Konzepte. `EMBEDDING_MODELS` nennt die
-  Einbettungsmodelle, kommagetrennt (`m2v` und `e5`; `e5` nur zusammen mit `m2v`); leer (Standard) entfällt
+  Einbettungsmodelle, kommagetrennt (`m2v` und `moz`; `moz` nur zusammen mit `m2v`); leer (Standard) entfällt
   `embed.run`. Wer Modelle nennt, braucht einen Worker, der `embed.run` ausführt: Ohne ihn wartet der Schritt,
   und die Deutung bleibt offen (das Dokument lässt sich nicht löschen), bis jemand den Job abbricht oder ein
   solcher Worker läuft.
@@ -1254,7 +1254,7 @@ Die Docling-Tests (`tests/conversion/test_docling_e2e.py`) laufen nur, wo Doclin
 und werden sonst übersprungen – mit `CURRICARTA_REQUIRE_DOCLING=1` scheitern sie stattdessen.
 Der Workflow `.github/workflows/converter.yml` baut das Image, holt die Modelle und startet den Dienst mit
 dem Konverter wie unten beschrieben (der Block wörtlich) und führt diese Tests im Image aus, ohne Netz und
-mit schreibgeschützter Wurzel, dazu die der Einbettungsmodelle (`tests/embedding/test_m2v.py`, `test_e5.py`) an
+mit schreibgeschützter Wurzel, dazu die der Einbettungsmodelle (`tests/embedding/test_m2v.py`, `test_moz.py`) an
 Zwergmodellen, die sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
 gebaut wird oder was er ausführt (Pfadfilter in der Datei), sonst von Hand; jeder Lauf lädt rund 2 GB
 Pakete und 600 MB Modelle.
@@ -1287,14 +1287,18 @@ er nicht, und nichts ändert sich. Zum Einschalten:
 1. Erst den Konverter einrichten wie oben, samt `run --rm models`: `up` startet auch ihn, und die API wartet auf ihn.
 2. In `deploy/docker-compose.yml` unter `x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS`
    einkommentieren. Sie gelten für API und Worker; der Einbetter hat dieselben Werte in seiner Datei.
-3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal die Modelle `m2v` und `e5` holen
-   (rund 580 MB, nach `/models/embedding` im selben Volume) und mit dem Profil starten:
+3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal die Modelle `m2v` und `moz` holen
+   (rund 220 MB, nach `/models/embedding` im selben Volume) und mit dem Profil starten:
 
 ```bash
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
 ```
+
+`moz` ist [Mozilla/moz-embeddings-de-en](https://huggingface.co/Mozilla/moz-embeddings-de-en) (Lizenz MIT, rund
+125 MB, 256 Dimensionen). Es kennt nur Deutsch und Englisch; für Texte in anderen Sprachen sagen seine Vektoren
+wenig. Es liest von einem Text höchstens 256 Token, was darüber hinausgeht, wird abgeschnitten (bei `m2v` nach 512).
 
 Von da an braucht jedes `up`, `stop` und `down` das Profil: Ein `up` ohne es lässt einen alten Einbetter
 weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interpretation` in der Shell oder in

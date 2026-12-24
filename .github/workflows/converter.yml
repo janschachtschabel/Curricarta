@@ -86,7 +86,7 @@ jobs:
           -e PYTHONPATH=/testlibs -e CURRICARTA_REQUIRE_DOCLING=1
           curricarta-convert:local
           python -m pytest tests/conversion/test_docling_e2e.py -p no:cacheprovider -rA
-      # m2v and e5 (plan M3b D2) on dwarf models the tests make: the embedding's own files are not fetched
+      # m2v and moz (plan M3b D2) on dwarf models the tests make: the embedding's own files are not fetched
       - name: The embedders' tests in the image
         run: >-
           docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL
@@ -96,7 +96,7 @@ jobs:
           -v "$PWD/backend/pyproject.toml:/srv/backend/pyproject.toml:ro"
           -e PYTHONPATH=/testlibs -e CURRICARTA_REQUIRE_EMBEDDING=1
           curricarta-convert:local
-          python -m pytest tests/embedding/test_m2v.py tests/embedding/test_e5.py -p no:cacheprovider
+          python -m pytest tests/embedding/test_m2v.py tests/embedding/test_moz.py -p no:cacheprovider
       - name: Start the service with the converter
         run: |
           docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml up -d

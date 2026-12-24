@@ -77,7 +77,7 @@ def handlers_for(
 
     known = make_handlers(context)
     embedders = context.settings.embedding_model_list if EMBED_KIND in known else ()
-    if not embedding.installed(embedders):  # e5 named, and torch or transformers not here
+    if not embedding.installed(embedders):  # moz named, and torch or transformers not here
         known.pop(EMBED_KIND, None)
     handlers = select_handlers(known, kinds)
     check_models(handlers, models, embedders=embedders)

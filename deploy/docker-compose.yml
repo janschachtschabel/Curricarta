@@ -45,7 +45,7 @@ x-app: &app
     # The interpretation, off by default; its embedding models only with the embedder beside the service
     # (docker-compose.converter.yml, profile interpretation), which has the same two values:
     # INTERPRETATION_ENABLED: "true"
-    # EMBEDDING_MODELS: m2v,e5
+    # EMBEDDING_MODELS: m2v,moz
 
 services:
   postgres:

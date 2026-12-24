@@ -4,6 +4,7 @@ before a worker embeds with them."""
 
 import hashlib
 import logging
+import re
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -54,7 +55,8 @@ def test_every_model_s_files_are_pinned_in_its_own_folder() -> None:
         }
         for file in files:
             # the fetch removes a file that came wrong: none may name a place outside the folder
-            assert Path("/models", *file.path.split("/")).parent == model_folder(name, Path("/models"))
+            assert ".." not in file.path.split("/") and "\\" not in file.path
+            assert Path("/models", *file.path.split("/")).is_relative_to(model_folder(name, Path("/models")))
             assert len(file.sha256) == 64 and set(file.sha256) <= set("0123456789abcdef") and file.size > 0
 
 
@@ -85,17 +87,17 @@ def test_a_download_that_fails_is_told_and_the_next_model_fetched_all_the_same(
     def broken(name: EmbedderName, folder: Path) -> None:
         asked.append(name)
         folder.mkdir(parents=True)
-        (folder / "model.bin").write_bytes(CONTENT if name == "e5" else b"we1ghts")
+        (folder / "model.bin").write_bytes(CONTENT if name == "moz" else b"we1ghts")
         if name == "m2v":
             raise ConnectionError("the net is down")
 
     assert fetch_models.main([str(tmp_path)], download=broken, files=PINNED) == 1
 
-    assert asked == ["m2v", "e5"]
+    assert asked == ["m2v", "moz"]
     assert "m2v: the download raised ConnectionError" in caplog.text
-    assert "embedding/m2v/model.bin" in caplog.text and "embedding/e5/model.bin" not in caplog.text
+    assert "embedding/m2v/model.bin" in caplog.text and "embedding/moz/model.bin" not in caplog.text
     assert not (tmp_path / "embedding" / "m2v" / "model.bin").exists()
-    assert (tmp_path / "embedding" / "e5" / "model.bin").exists()
+    assert (tmp_path / "embedding" / "moz" / "model.bin").exists()
 
 
 def test_a_file_copied_by_hand_needs_no_download(tmp_path: Path) -> None:
@@ -105,15 +107,41 @@ def test_a_file_copied_by_hand_needs_no_download(tmp_path: Path) -> None:
 
     assert fetch(tmp_path, "m2v", net=net) == 0
     # and only the model that is not there is asked for
-    assert fetch(tmp_path, "m2v", "e5", net=net) == 0
-    assert net.asked == [("e5", tmp_path / "embedding" / "e5")]
+    assert fetch(tmp_path, "m2v", "moz", net=net) == 0
+    assert net.asked == [("moz", tmp_path / "embedding" / "moz")]
+
+
+def test_a_file_in_a_folder_of_the_model_s_own_is_compared_removed_and_copied_as_any_other(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sha256 = hashlib.sha256(CONTENT).hexdigest()
+    paths = ("embedding/moz/model.bin", "embedding/moz/2_Dense/model.bin")  # of one name, as moz has them
+    files: dict[EmbedderName, tuple[ModelFile, ...]] = {
+        "moz": tuple(ModelFile(path, len(CONTENT), sha256) for path in paths)
+    }
+    outer, inner = (tmp_path / path for path in paths)
+
+    def net(name: EmbedderName, folder: Path) -> None:
+        (folder / "2_Dense").mkdir(parents=True)
+        (folder / "model.bin").write_bytes(CONTENT)
+        (folder / "2_Dense" / "model.bin").write_bytes(b"we1ghts")
+
+    assert fetch_models.main([str(tmp_path), "moz"], download=net, files=files) == 1
+    assert paths[1] in caplog.text and paths[0] not in caplog.text
+    assert outer.exists() and not inner.exists()
+
+    embeds = {EMBED_KIND: anything}
+    with pytest.raises(ModelsMissing, match=re.escape(f"files {paths[1]} are not")):
+        check_models(embeds, tmp_path, embedders=("moz",), embedding_files=files)
+    inner.write_bytes(CONTENT)
+    check_models(embeds, tmp_path, embedders=("moz",), embedding_files=files)
 
 
 def test_without_a_name_every_model_is_fetched(tmp_path: Path) -> None:
     net = Net()
 
     assert fetch(tmp_path, net=net) == 0
-    assert [name for name, _ in net.asked] == ["m2v", "e5"]
+    assert [name for name, _ in net.asked] == ["m2v", "moz"]
 
 
 @pytest.mark.parametrize("arguments", [[], ["folder", "m3v"]])
@@ -124,7 +152,7 @@ def test_a_call_amiss_fetches_nothing_and_says_how(
 
     assert fetch_models.main(arguments, download=net, files=PINNED) == 2
     assert net.asked == []
-    assert "usage: python -m app.embedding.fetch_models <folder> [m2v] [e5]" in caplog.text
+    assert "usage: python -m app.embedding.fetch_models <folder> [m2v] [moz]" in caplog.text
 
 
 @pytest.mark.parametrize("name", EMBEDDING_FILES)
@@ -138,13 +166,15 @@ def test_the_download_asks_for_the_pinned_revision_and_the_listed_files_alone(
     fetch_models.download(name, tmp_path)
 
     ((repository, told),) = asked
-    repositories = {"m2v": "JanSchachtschabel/m2v-gte-256-int8-edu", "e5": "intfloat/multilingual-e5-small"}
+    repositories = {"m2v": "JanSchachtschabel/m2v-gte-256-int8-edu", "moz": "Mozilla/moz-embeddings-de-en"}
     assert repository == repositories[name]
     assert told == {
         "revision": EMBEDDERS[name].revision,
         "local_dir": tmp_path,
-        "allow_patterns": [Path(file.path).name for file in EMBEDDING_FILES[name]],
+        "allow_patterns": [file.path.removeprefix(f"embedding/{name}/") for file in EMBEDDING_FILES[name]],
     }
+    # a model's folder may have folders of its own: a file is asked for by its path in the repository
+    assert ("2_Dense/model.safetensors" in told["allow_patterns"]) == (name == "moz")
 
 
 async def anything(job: Job) -> Any:
@@ -156,12 +186,12 @@ def test_a_worker_that_embeds_does_not_start_without_its_models(tmp_path: Path) 
     embeds = {EMBED_KIND: anything}
 
     check_models(embeds, tmp_path, embedders=("m2v",), embedding_files=PINNED)
-    with pytest.raises(ModelsMissing, match=r"embedding/e5/model\.bin") as missing:
-        check_models(embeds, tmp_path, embedders=("m2v", "e5"), embedding_files=PINNED)
+    with pytest.raises(ModelsMissing, match=r"embedding/moz/model\.bin") as missing:
+        check_models(embeds, tmp_path, embedders=("m2v", "moz"), embedding_files=PINNED)
 
-    assert f"python -m app.embedding.fetch_models {tmp_path} m2v e5" in str(missing.value)
+    assert f"python -m app.embedding.fetch_models {tmp_path} m2v moz" in str(missing.value)
     # a worker of other kinds, or without a model configured, needs none
-    check_models({"source.convert": anything}, tmp_path, embedders=("e5",), embedding_files=PINNED)
+    check_models({"source.convert": anything}, tmp_path, embedders=("moz",), embedding_files=PINNED)
     check_models(embeds, tmp_path / "none", embedding_files=PINNED)
 
 
@@ -181,13 +211,13 @@ def having(monkeypatch: pytest.MonkeyPatch, *libraries: str) -> None:
 SMALL = ("numpy", "tokenizers", "safetensors")
 
 
-def test_e5_needs_torch_and_transformers_beside_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_moz_needs_torch_and_transformers_beside_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
     having(monkeypatch, *SMALL)
-    assert installed() and installed(("m2v",)) and not installed(("m2v", "e5"))
+    assert installed() and installed(("m2v",)) and not installed(("m2v", "moz"))
     having(monkeypatch, *SMALL, "torch")
-    assert not installed(("m2v", "e5"))
+    assert not installed(("m2v", "moz"))
     having(monkeypatch, *SMALL, "torch", "transformers")
-    assert installed(("m2v", "e5"))
+    assert installed(("m2v", "moz"))
 
 
 def test_a_worker_s_start_goes_by_the_models_its_settings_name(
@@ -201,6 +231,6 @@ def test_a_worker_s_start_goes_by_the_models_its_settings_name(
     with pytest.raises(ModelsMissing, match=r"fetch_models .* m2v$"):
         handlers_for(context("m2v"), (EMBED_KIND,), tmp_path)
     assert set(handlers_for(context(""), (EMBED_KIND,), tmp_path)) == {EMBED_KIND}
-    # an image that cannot reckon with e5 has no such kind: its worker would fail every job
+    # an image that cannot reckon with moz has no such kind: its worker would fail every job
     with pytest.raises(UnknownJobKind, match=EMBED_KIND):
-        handlers_for(context("m2v,e5"), (EMBED_KIND,), tmp_path)
+        handlers_for(context("m2v,moz"), (EMBED_KIND,), tmp_path)

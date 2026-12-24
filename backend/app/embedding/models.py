@@ -34,31 +34,36 @@ EMBEDDING_FILES: Final[Mapping[EmbedderName, tuple[ModelFile, ...]]] = {
             "80f23f38f5d90260494a4a2f74a463fe652765e43de1c7ccd215c3a433025092",
         ),
     ),
-    "e5": (
+    "moz": (
         ModelFile(
-            f"{_FOLDER}/e5/model.safetensors",
-            470641600,
-            "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
+            f"{_FOLDER}/moz/model.safetensors",
+            122852752,
+            "9154f9cb3f7fb3bc2354432e1bb5886aa0c0861daf46540c9d205bd2bfd9c9be",
         ),
         ModelFile(
-            f"{_FOLDER}/e5/tokenizer.json",
-            17082730,
-            "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+            f"{_FOLDER}/moz/2_Dense/model.safetensors",
+            394400,
+            "584ec6c09095a3470443b74505a02d97e70932bac540563f087b1f39fe812b5f",
         ),
         ModelFile(
-            f"{_FOLDER}/e5/config.json",
-            655,
-            "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
+            f"{_FOLDER}/moz/tokenizer.json",
+            1848688,
+            "56367211e3fcd7c16c32cb869b37929a8f45e89f8437e1688b7f9aee0e2aeade",
         ),
         ModelFile(
-            f"{_FOLDER}/e5/tokenizer_config.json",
-            443,
-            "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+            f"{_FOLDER}/moz/config.json",
+            755,
+            "1cee39461cc29c7f2606be38de356b74a5b7c5148f5190b256eab133e37e5bb6",
         ),
         ModelFile(
-            f"{_FOLDER}/e5/special_tokens_map.json",
-            167,
-            "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+            f"{_FOLDER}/moz/tokenizer_config.json",
+            320,
+            "801fa91e1f70c6eea313d2e6c428caf69cfc93e8294aebff955004583fef3713",
+        ),
+        ModelFile(
+            f"{_FOLDER}/moz/2_Dense/config.json",
+            124,
+            "96538bdd60645b2027533a781a3300aeef6ca861a3b1b7d87c685200f9149990",
         ),
     ),
 }

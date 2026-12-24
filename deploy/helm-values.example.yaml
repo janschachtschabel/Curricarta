@@ -27,7 +27,7 @@ env:                          # for every container of the service
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
   # LLM_MAX_OUTPUT_TOKENS: "16000"   # for API and worker alike, here and never under one of them
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
-  # EMBEDDING_MODELS: m2v,e5         # alike; the models only with the embedder enabled and its models fetched
+  # EMBEDDING_MODELS: m2v,moz        # alike; the models only with the embedder enabled and its models fetched
   # RETENTION_JOBS_DAYS: "90"        # here or under retention, never under the API or the worker alone:
   # RETENTION_AUDIT_DAYS: "365"      # the sweep reads them (0 keeps everything)
   # RETENTION_RAW_ANSWERS_DAYS: "30"
@@ -153,7 +153,7 @@ converter:
     requests: { cpu: "2", memory: 3Gi }
     limits: { cpu: "4", memory: 6Gi }
   tmpEmptyDir: { mountPath: /tmp, sizeLimit: 1Gi }   # in place of the pods' 256Mi: the file, EasyOCR's folder
-  volumes:                    # the models (~600 MB, the embedder's ~580 MB beside them), written by the fetches alone
+  volumes:                    # the models (~600 MB, the embedder's ~220 MB beside them), written by the fetches alone
     models: { mountPath: /models, readOnly: true, existingClaim: curricarta-models, size: 2Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
@@ -175,12 +175,12 @@ embedder:
   podLabels: { curricarta/role: worker }
   command: [python, -m, app.jobs.worker]
   probes:
-    # up to 15 min for its start: it reads the models' files whole (~580 MB) and compares their hashes before
+    # up to 15 min for its start: it reads the models' files whole (~220 MB) and compares their hashes before
     # /health answers. Liveness counts from the first answer on
     startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 90 }
     liveness: { port: 9000, path: /health, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
   terminationGracePeriodSeconds: 30
-  resources:                  # not measured: torch, e5's 470 MB and 32 texts at a time in a child process
+  resources:                  # not measured: torch, moz's 125 MB and 32 texts at a time in a child process
     requests: { cpu: "1", memory: 1Gi }
     limits: { cpu: "2", memory: 3Gi }
   volumes:                    # the converter's claim; its own files under embedding/
@@ -218,7 +218,7 @@ embeddingModelsFetch:
   image: convertImage
   backoffLimit: 0
   activeDeadlineSeconds: 1800
-  command: [python, -m, app.embedding.fetch_models, /models, m2v, e5]
+  command: [python, -m, app.embedding.fetch_models, /models, m2v, moz]
   env:                        # as modelsFetch
     HF_HUB_OFFLINE: "0"
     HF_HOME: /tmp/huggingface

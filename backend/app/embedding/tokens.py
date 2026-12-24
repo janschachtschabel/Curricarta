@@ -4,9 +4,8 @@ alone - transformers would build a tokenizer of its own from it -, and the token
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
-LONGEST: Final = 512  # the tokens of a text either model reads
 _WORD_MARK = "▁"  # where a word begins, in a tokenizer of pieces; alone it says nothing of a text
 
 
@@ -15,6 +14,7 @@ class Tokens:
         from tokenizers import Tokenizer  # in the converter's image alone
 
         self.tokenizer: Any = Tokenizer.from_file(str(path))
+        # the file may bring a cut and a filling of its own: neither is ours
         self.tokenizer.no_truncation()
         self.tokenizer.no_padding()
         self._unknown = _unknown(json.loads(path.read_text(encoding="utf-8"))["model"])
