@@ -1,7 +1,7 @@
 // A document's interpretation in the page's words (plan M3b H1): the chain's steps, how the statements stand, what
 // was generated and what a person decided or chose, and a concept by its name. An unknown job kind or note is still
 // said, or left out where its code would say nothing to an editor.
-import type { BackCheck, ConceptBrief, Decomposition, Interpretation, Run } from "@/api";
+import type { BackCheck, ConceptBrief, Decomposition, Interpretation, NextKind, Run } from "@/api";
 import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { CV, statusOf } from "@/reviewStatus";
@@ -86,48 +86,56 @@ export function checkWords(checks: readonly BackCheck[]): string[] {
   return checks.flatMap((check) => words[check] ?? []);
 }
 
+/** A count that is not zero, with the kind its rows are gone through by, where it leads to them. */
+export interface CountLine {
+  key: string;
+  text: string;
+  next?: NextKind;
+}
+
+/** The kind of row each count names; a run's counts name none. */
+const LEADS: Partial<Record<string, NextKind>> = {
+  unreviewed: "unreviewed",
+  titlesUnreviewed: "unreviewed",
+  stale: "stale",
+  titlesStale: "stale",
+  too_long: "held",
+  cut: "held",
+  unformed: "held",
+};
+
 /** The counts of the last run of a part, once it ended. */
 function endedCounts(found: Interpretation, part: "decompose" | "link"): Record<string, number> {
   return found.runs.find((run) => run.part === part && run.finished_at)?.counts ?? {};
 }
 
 /**
- * The statements too long for the model, as the last run found them; none once the document was checked anew (X5): they
- * may have been shortened since, and only the next run tells.
- */
-function tooLong(found: Interpretation, runs: readonly Run[]): number {
-  const since = Date.parse(found.runs.find((run) => run.part === "decompose")?.started_at ?? "");
-  const checked = runs.some((run) => run.stage === "X5" && Date.parse(run.started_at) > since);
-  return checked ? 0 : (endedCounts(found, "decompose").too_long ?? 0);
-}
-
-/** The statements a next run would decompose: `due` holds those too long too, which none does. */
-export function dueCount(found: Interpretation, runs: readonly Run[]): number {
-  return Math.max(0, found.statements.due - tooLong(found, runs));
-}
-
-/**
  * How the statements stand, each count that is not zero as a sentence with what to do about it. Where no run can start,
- * what only a run changes is left out. The last runs say what they left open, once they ended; `runs` are those of the
- * document's stages.
+ * what only a run changes is left out. The last runs say what they left open, once they ended. Those of one kind stand
+ * together, and the last of them leads to its rows: one way for all of them.
  */
-export function countLines(found: Interpretation, runs: readonly Run[]): string[] {
-  const { statements } = found;
+export function countLines(found: Interpretation): CountLine[] {
+  const { statements, titles } = found;
   const [decompose, link] = [endedCounts(found, "decompose"), endedCounts(found, "link")];
   const startable = found.closed === null;
   const counts = {
     decomposed: statements.decomposed,
     unreviewed: statements.unreviewed,
-    due: startable ? dueCount(found, runs) : 0,
+    titlesUnreviewed: titles.unreviewed,
+    due: startable ? statements.due : 0,
     unanswered: startable ? (decompose.unanswered ?? 0) : 0,
-    too_long: tooLong(found, runs),
     stale: statements.stale,
+    titlesStale: titles.stale,
+    too_long: statements.too_long,
     cut: statements.cut,
     unformed: statements.unformed,
     linkUnanswered: startable ? (link.unanswered ?? 0) : 0,
     linkHeld: ["none", "cut", "unformed", "held", "too_long"].reduce((sum, kind) => sum + (link[kind] ?? 0), 0),
   };
-  return (Object.keys(counts) as (keyof typeof counts)[])
-    .filter((key) => counts[key] > 0)
-    .map((key) => t(`interpretation.counts.${key}`, { count: counts[key] }));
+  const lines = (Object.keys(counts) as (keyof typeof counts)[]).filter((key) => counts[key] > 0);
+  return lines.map((key, at) => ({
+    key,
+    text: t(`interpretation.counts.${key}`, { count: counts[key] }),
+    next: LEADS[key] === LEADS[lines[at + 1] ?? ""] ? undefined : LEADS[key],
+  }));
 }

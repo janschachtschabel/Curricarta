@@ -11,7 +11,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
-import { getInterpretation, type CurriculumDocument, type Interpretation, type Job, type Run } from "@/api";
+import { getInterpretation, type CurriculumDocument, type Interpretation, type Job } from "@/api";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import InterpretationCounts from "@/components/InterpretationCounts.vue";
@@ -27,7 +27,7 @@ import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch
 import { sayAnew } from "@/liveRegion";
 import { useSectionReading } from "@/sectionReading";
 
-const props = defineProps<{ document: CurriculumDocument; runs: Run[]; refresh: number }>();
+const props = defineProps<{ document: CurriculumDocument; refresh: number }>();
 
 const section = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
@@ -152,14 +152,13 @@ onUnmounted(() => asking?.stop());
       </template>
       <p v-else-if="stepLine" class="interpretation__note">{{ t("interpretation.last", { line: stepLine }) }}</p>
       <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
-      <InterpretationCounts :found="shown" :runs="runs" :document-id="document.id" />
+      <InterpretationCounts :found="shown" :document-id="document.id" />
       <InterpretationStart
         v-if="!hidden && !open && !followed"
         :document-id="document.id"
         :own="document.own"
         :found="shown"
         :begun="begun"
-        :runs="runs"
         @started="onStarted"
         @refused="loadAnew"
       />

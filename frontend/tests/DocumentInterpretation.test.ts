@@ -2,7 +2,7 @@ import { flushPromises, mount, RouterLinkStub, type VueWrapper } from "@vue/test
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type Interpretation, type InterpretationStep, type Job, type Run } from "@/api";
+import { ApiError, type Interpretation, type InterpretationStep, type Job } from "@/api";
 import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
 import { t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
@@ -28,9 +28,9 @@ function reading(...answers: Parameters<typeof interpretationOf>[0][]) {
   });
 }
 
-async function open(changes: Parameters<typeof documentOf>[0] = {}, runs: Run[] = []): Promise<VueWrapper> {
+async function open(changes: Parameters<typeof documentOf>[0] = {}): Promise<VueWrapper> {
   shown = mount(DocumentInterpretation, {
-    props: { document: documentOf(changes), runs, refresh: 0 },
+    props: { document: documentOf(changes), refresh: 0 },
     global: { stubs: { RouterLink: RouterLinkStub } },
     attachTo: document.body,
   });
@@ -40,7 +40,7 @@ async function open(changes: Parameters<typeof documentOf>[0] = {}, runs: Run[] 
 
 const start = (wrapper: VueWrapper) => wrapper.find<HTMLElement>("[data-test=interpretation-start]");
 const said = (wrapper: VueWrapper) => wrapper.get("[data-test=interpretation-status]").text();
-const counted = (wrapper: VueWrapper) => wrapper.findAll("[data-test=interpretation-counts] li").map((one) => one.text());
+const counted = (wrapper: VueWrapper) => wrapper.findAll("[data-test=interpretation-counts] li").map((one) => one.get("[data-test=count]").text());
 const running = (id: string, kind: string): Job => ({ ...job("running"), id, kind });
 
 beforeEach(() => {
@@ -271,14 +271,18 @@ describe("how the statements stand", () => {
   const counts = (key: string, count: number) => t(`interpretation.counts.${key}`, { count });
 
   it("is said with what to do about it, each count that is not zero", async () => {
-    reading({ statements: { decomposed: 40, unreviewed: 30, due: 5, stale: 1, cut: 2, unformed: 3 } });
+    const statements = { decomposed: 40, unreviewed: 30, due: 5, too_long: 4, stale: 1, cut: 2, unformed: 3 };
+    reading({ statements, titles: { unreviewed: 6, stale: 1 } });
     const wrapper = await open();
 
     expect(counted(wrapper)).toEqual([
       counts("decomposed", 40),
       counts("unreviewed", 30),
+      counts("titlesUnreviewed", 6),
       counts("due", 5),
       counts("stale", 1),
+      counts("titlesStale", 1),
+      counts("too_long", 4),
       counts("cut", 2),
       counts("unformed", 3),
     ]);
@@ -289,15 +293,13 @@ describe("how the statements stand", () => {
   it("names what the last runs left open, of a run that ended", async () => {
     const run = { started_at: "2026-12-24T10:00:00Z", finished_at: "2026-12-24T10:05:00Z", outcome: "done" };
     const runs: Interpretation["runs"] = [
-      { ...run, part: "decompose", counts: { decomposed: 4, unanswered: 2, too_long: 1, cut: 9 } },
+      { ...run, part: "decompose", counts: { decomposed: 4, unanswered: 2, too_long: 9, cut: 9 } },
       { ...run, part: "link", counts: { linked: 4, unanswered: 1, cut: 1, unformed: 1, held: 2 } },
     ];
     reading({ statements: { due: 3 }, runs });
     expect(counted(await open())).toEqual([
-      // the one too long is no run's to do
-      counts("due", 2),
+      counts("due", 3),
       counts("unanswered", 2),
-      counts("too_long", 1),
       counts("linkUnanswered", 1),
       counts("linkHeld", 4),
     ]);
@@ -316,7 +318,6 @@ describe("how the statements stand", () => {
     counts: { linked: 4 },
     ...changes,
   });
-  const check = (started_at: string): Run => ({ stage: "X5", attempt: 1, state: "done", started_at, finished_at: started_at, failure: null });
 
   // the status does not tell what waits at the links: the start is there whatever the last runs say
   it.each<[string, Partial<Interpretation["statements"]>, Record<string, number>]>([
@@ -325,31 +326,23 @@ describe("how the statements stand", () => {
     ["texts are held that another model may answer", {}, { linked: 3, held: 1 }],
   ])("keeps the start though no statement is due, of a frozen document too: %s", async (_, statements, counts) => {
     reading({ ...DONE, statements: { ...DONE.statements, ...statements }, runs: [linkRun({ counts })] });
-    const wrapper = await open({ frozen_at: "2026-12-23T10:00:00Z" }, [check("2026-12-23T09:00:00Z")]);
+    const wrapper = await open({ frozen_at: "2026-12-23T10:00:00Z" });
 
     expect(start(wrapper).exists()).toBe(true);
     expect(wrapper.text()).toContain(t("interpretation.nothingDue"));
     expect(t("interpretation.nothingDue")).toContain("kostet er nichts");
   });
 
-  it("counts statements too long as nothing to do, until the document was checked anew", async () => {
-    const decompose = { ...linkRun(), part: "decompose" as const, started_at: "2026-12-24T10:00:00Z", counts: { too_long: 2 } };
-    const state = { ...DONE, statements: { decomposed: 4, due: 2 }, runs: [decompose, linkRun()] };
-    reading(state);
-    const before = await open({}, [check("2026-12-24T09:00:00Z")]);
-    expect(counted(before)).toEqual([counts("decomposed", 4), counts("too_long", 2)]);
-    expect(before.text()).toContain(t("interpretation.nothingDue"));
-    before.unmount();
+  it("counts statements too long as nothing to do", async () => {
+    reading({ ...DONE, statements: { decomposed: 4, too_long: 2 }, runs: [linkRun()] });
+    const wrapper = await open();
 
-    // shortened since: how many are too long now only the next run tells
-    reading(state);
-    const after = await open({}, [check("2026-12-24T12:00:00Z")]);
-    expect(counted(after)).toEqual([counts("decomposed", 4), counts("due", 2)]);
-    expect(after.text()).not.toContain(t("interpretation.nothingDue"));
+    expect(counted(wrapper)).toEqual([counts("decomposed", 4), counts("too_long", 2)]);
+    expect(wrapper.text()).toContain(t("interpretation.nothingDue"));
   });
 
   it("does not send anybody to a place that is not there, nor promises a run on a locked server", async () => {
-    reading({ closed: "interpretation_locked", statements: { cut: 1, stale: 1 }, runs: [{ ...linkRun(), part: "decompose", counts: { too_long: 1 } }] });
+    reading({ closed: "interpretation_locked", statements: { cut: 1, stale: 1, too_long: 1 } });
     const text = (await open()).text();
 
     expect(text).not.toContain("aufteil");

@@ -9,14 +9,18 @@ import { CV } from "./treeFixtures";
 
 export const OPERATOR = "https://example.org/operators#messen";
 
-export function interpretationOf(changes: Partial<Omit<Interpretation, "statements">> & { statements?: Partial<Interpretation["statements"]> } = {}): Interpretation {
+export function interpretationOf(changes: Partial<Omit<Interpretation, "statements" | "titles">> & {
+  statements?: Partial<Interpretation["statements"]>;
+  titles?: Partial<Interpretation["titles"]>;
+} = {}): Interpretation {
   return {
     enabled: true,
     closed: null,
     step: null,
     runs: [],
     ...changes,
-    statements: { decomposed: 0, due: 0, cut: 0, unformed: 0, stale: 0, unreviewed: 0, ...changes.statements },
+    statements: { decomposed: 0, due: 0, cut: 0, unformed: 0, too_long: 0, stale: 0, unreviewed: 0, ...changes.statements },
+    titles: { stale: 0, unreviewed: 0, ...changes.titles },
   };
 }
 

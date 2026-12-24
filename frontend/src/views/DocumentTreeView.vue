@@ -63,7 +63,7 @@ const heading = computed(() =>
 const source = ref<InstanceType<typeof SourcePane> | null>(null);
 const panel = ref<InstanceType<typeof RowPanel> | null>(null);
 const treeView = ref<InstanceType<typeof TreeView> | null>(null);
-const { note: jumpNote, toPanel, toRow, toSource } = useTreeJumps({ selected, treeView, panel, source });
+const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({ selected, treeView, panel, source });
 // a row the address named that the tree does not hold: said above tree and panel, seen at once however narrow,
 // and in the page's region, there from the start - words in a region inserted with them are often not read;
 // both until a row is chosen or another document read
@@ -124,7 +124,7 @@ watch(tree, async (now, before) => {
     leaveRow();
     notHeld.value = true;
     said.value = t("documents.tree.notHeld"); // emptied in between: said again for another document
-  } else if (focusIsFree()) treeView.value?.focusRow(selectedRow.value.key);
+  } else if (arrived.value !== selected.value && focusIsFree()) treeView.value?.focusRow(selectedRow.value.key);
 });
 const side = ref<HTMLElement | null>(null);
 watch(selected, (key) => {

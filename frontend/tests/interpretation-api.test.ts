@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findConcepts,
   getInterpretation,
+  getNextInterpretation,
   getNodeInterpretation,
   getStatementInterpretation,
   linkConcept,
@@ -28,12 +29,16 @@ describe("the interpretation's requests", () => {
     await getInterpretation("d1");
     await getStatementInterpretation("d1", "s1");
     await getNodeInterpretation("d1", "a");
+    await getNextInterpretation("d1", "stale", null);
+    await getNextInterpretation("d1", "held", "s1");
 
     expect(asked.mock.calls.map(([path, init]) => [init?.method ?? "GET", path])).toEqual([
       ["POST", "/api/v1/documents/d%2F1/interpretation"],
       ["GET", "/api/v1/documents/d1/interpretation"],
       ["GET", "/api/v1/documents/d1/interpretation/statements/s1"],
       ["GET", "/api/v1/documents/d1/interpretation/nodes/a"],
+      ["GET", "/api/v1/documents/d1/interpretation/next?kind=stale"],
+      ["GET", "/api/v1/documents/d1/interpretation/next?kind=held&after=s1"],
     ]);
   });
 

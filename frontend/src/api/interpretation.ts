@@ -30,10 +30,28 @@ export interface StatementCounts {
   cut: number;
   /** The model's answer never in form; a start leaves them out. */
   unformed: number;
-  /** Decomposed in another wording. */
+  /** Too long for the model's window in the last run. */
+  too_long: number;
+  /** With a decomposition or a link of another wording, not rejected. */
   stale: number;
   /** With a decomposition or a link nobody decided on. */
   unreviewed: number;
+}
+
+/** The nodes by the concepts their titles are linked to, as the statements by theirs. */
+export type TitleCounts = Pick<StatementCounts, "stale" | "unreviewed">;
+
+/** What a row is still to be seen to for: a decision, another wording since, no answer of the model. */
+export type NextKind = "unreviewed" | "stale" | "held";
+
+/** The next row of a kind in the tree's order; none of it where none is left in that direction. */
+export interface NextRow {
+  kind: "statement" | "node" | null;
+  id: string | null;
+  /** Among those of the kind there are now, from 1. */
+  position: number | null;
+  /** Statements and titles, as the status counts them; 0 once all are seen to. */
+  total: number;
 }
 
 /** The last run of a part of the interpretation. */
@@ -53,6 +71,7 @@ export interface Interpretation {
   /** None before the first start. */
   step: InterpretationStep | null;
   statements: StatementCounts;
+  titles: TitleCounts;
   runs: InterpretationRun[];
 }
 
@@ -141,6 +160,12 @@ export function startInterpretation(documentId: string): Promise<Job> {
 /** How far it has come; 403 `file_hidden`, 404 `no_document`. */
 export function getInterpretation(documentId: string): Promise<Interpretation> {
   return apiFetch<Interpretation>(path(documentId));
+}
+
+/** The next row of the kind after the statement or node `after`, the first without; 404 `no_statement`: it is gone. */
+export function getNextInterpretation(documentId: string, kind: NextKind, after: string | null): Promise<NextRow> {
+  const query = new URLSearchParams({ kind, ...(after === null ? {} : { after }) });
+  return apiFetch<NextRow>(`${path(documentId)}/next?${query.toString()}`);
 }
 
 /** What was read of a statement; 403 `file_hidden`, 404 `no_document`, `no_statement`. */

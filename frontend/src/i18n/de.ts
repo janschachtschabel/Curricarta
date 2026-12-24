@@ -1141,6 +1141,8 @@ export const messages = {
       decomposed: "{count} {count|Aussage ist|Aussagen sind} zerlegt.",
       unreviewed:
         "{count} {count|Aussage ist|Aussagen sind} noch ungeprüft. Öffne sie im Baum und bestätige oder verwirf, was dort steht.",
+      titlesUnreviewed:
+        "Bei {count} {count|Titel|Titeln} sind Konzepte noch ungeprüft. Bestätige oder verwirf sie ebenso im Baum.",
       due: "{count} {count|Aussage ist|Aussagen sind} noch nicht zerlegt. Der nächste Lauf holt das nach.",
       unanswered:
         "Bei {count} {count|Aussage|Aussagen} gab das Sprachmodell im letzten Lauf keine Antwort. Der nächste Lauf fragt noch einmal.",
@@ -1150,6 +1152,9 @@ export const messages = {
       stale:
         "{count} {count|Aussage wurde|Aussagen wurden} nach der Zerlegung geändert; die Zerlegung ist überholt. " +
         "Ein neuer Lauf würde sie ersetzen, solange dort nichts entschieden ist.",
+      titlesStale:
+        "{count} {count|Titel wurde|Titel wurden} nach der Zuordnung der Konzepte geändert; sie ist überholt. " +
+        "Wähle die Konzepte im Baum neu, oder verwirf sie.",
       cut:
         "Bei {count} {count|Aussage|Aussagen} brach die Antwort des Sprachmodells ab. Neue Läufe lassen sie aus; " +
         "bitte die Administration um eine längere Antwort, oder kürze sie im Baum und lege den Rest als eigene Aussage an. " +
@@ -1162,6 +1167,24 @@ export const messages = {
       linkHeld:
         "Zu {count} {count|Text|Texten} hat das Sprachmodell kein Konzept genannt; neue Läufe lassen sie aus. " +
         "Fehlt dort eines, wähle es im Baum selbst.",
+    },
+    // from one row of a kind to the next, from the counts and in the row's panel (InterpretationNext.vue)
+    way: {
+      next: { unreviewed: "Nächste ungeprüfte", stale: "Nächste überholte", held: "Nächste ausgelassene" },
+      // at the row arrived at (treeJumps.ts)
+      place: {
+        unreviewed: "Ungeprüft: {position} von {total}",
+        stale: "Überholt: {position} von {total}",
+        held: "Ausgelassen: {position} von {total}",
+      },
+      end: "Das Ende des Dokuments ist erreicht. Übrig {count|ist|sind} noch {count} {count|Stelle|Stellen}.",
+      again: "Keine weitere. Von vorn beginnen?",
+      done: {
+        unreviewed: "Alles ist geprüft.",
+        stale: "Überholtes gibt es nicht mehr.",
+        held: "Ausgelassenes gibt es nicht mehr.",
+      },
+      failed: "Die nächste Stelle wurde nicht gefunden.",
     },
     // in the row's panel (RowInterpretation.vue)
     row: {

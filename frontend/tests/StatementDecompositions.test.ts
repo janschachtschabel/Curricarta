@@ -40,6 +40,8 @@ async function open(row = STATEMENT, editable = true): Promise<VueWrapper> {
 }
 
 const status = (wrapper: VueWrapper) => wrapper.get("[data-test=row-interpretation-status]").text();
+/** The buttons that change something here: not the way on to the next row. */
+const acts = (wrapper: VueWrapper) => wrapper.findAll("button").filter((one) => !one.element.closest(".interpretation-next"));
 const button = (wrapper: VueWrapper, label: string) => wrapper.findAll("button").filter((one) => one.text() === label);
 /** The toggles that set the review status of what is named `name`. */
 function toggles(wrapper: VueWrapper, name: string, at?: string) {
@@ -121,7 +123,7 @@ describe("a statement's decompositions", () => {
     expect(wrapper.text()).toContain(t("interpretation.row.stale"));
     expect(wrapper.text()).toContain(t("interpretation.row.staleReplaced"));
     // it and its concept may be turned down, not confirmed; no concept is chosen for it
-    expect(wrapper.findAll("button").map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen", "Vorgeschlagen", "Verworfen"]);
+    expect(acts(wrapper).map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen", "Vorgeschlagen", "Verworfen"]);
   });
 
   it("offers to take back the decision that keeps an outdated one", async () => {
@@ -158,7 +160,7 @@ describe("a statement's decompositions", () => {
     const wrapper = await open();
 
     expect(wrapper.text()).toContain(t("interpretation.row.notApplies"));
-    expect(wrapper.findAll("button")).toHaveLength(0);
+    expect(acts(wrapper)).toHaveLength(0);
   });
 
   it("shows texts of the document as text, never as markup", async () => {
@@ -601,7 +603,7 @@ describe("a node without a title", () => {
     vi.spyOn(api, "getNodeInterpretation").mockImplementation(() => Promise.resolve({ node_id: "a", links: [] }));
     const untitled = rowsOf([node_("a", { fields: { original_title: null, code: "1" } })]).get("node:a") as Row;
 
-    expect((await open(untitled)).findAll("button")).toHaveLength(0);
+    expect(acts(await open(untitled))).toHaveLength(0);
   });
 });
 
@@ -635,7 +637,7 @@ describe("the section of a row", () => {
     const wrapper = await open();
 
     expect(wrapper.text()).toContain(refusalText("file_hidden"));
-    expect(wrapper.findAll("button")).toHaveLength(0);
+    expect(acts(wrapper)).toHaveLength(0);
   });
 
   it("is reviewed where the document is closed to change, and says why", async () => {
@@ -661,7 +663,7 @@ describe("the section of a row", () => {
     reading(readOf({ decompositions: [] }));
     const rejected = rowsOf([node_("a", { statements: [statement_("s1", { review_status: CV + "rev_rejected" })] })]).get("statement:s1") as Row;
 
-    expect((await open(rejected)).findAll("button")).toHaveLength(0);
+    expect(acts(await open(rejected))).toHaveLength(0);
   });
 });
 
