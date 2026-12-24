@@ -1,5 +1,5 @@
 """The search for candidate concepts (app/db/candidates.py; plan M3b E3): by words and parts of words, by the
-vectors of one model's version, the two ranked together, and by e5 anew - among the confirmed concepts and
+vectors of one model's version, the two ranked together, and by moz anew - among the confirmed concepts and
 the document's own proposals alone, always in one order."""
 
 import hashlib
@@ -29,7 +29,7 @@ from tests.db.test_nodes import connection, url
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures, shared with test_editing
 
-VERSIONS = {"m2v": "0123456789ab/1", "e5": "ba9876543210/1"}
+VERSIONS = {"m2v": "0123456789ab/1", "moz": "ba9876543210/1"}
 REJECTED = CV + "rev_rejected"
 SIGNS = "& | ! ' :* \\ <-> ( \" %"
 
@@ -201,7 +201,7 @@ async def test_vectors_of_another_version_are_never_compared(
     older = known(sync, None, "Ladung")
     embed(sync, older, None, "Ladung", (1.0, 0.0), version="0123456789ab/0")
     other = known(sync, None, "Feld")
-    embed(sync, other, None, "Feld", (1.0, 0.0, 0.0), model="e5")
+    embed(sync, other, None, "Feld", (1.0, 0.0, 0.0), model="moz")
     sought = seek(sync, document.id, "Kapazität", (0.6, 0.8))
     embed(sync, sought.subject_id, document.id, sought.text, (0.0, 1.0, 0.0), version="0123456789ab/2")
 
@@ -235,7 +235,7 @@ async def test_a_subject_without_a_vector_is_searched_by_its_words(
         before, vector = (sought.text, None) if has == "no vector" else ("Linse", (1.0, 0.0))
         embed(sync, sought.subject_id, document.id, before, vector)
 
-    (only,) = await found(connection, document, sought, "text_m2v_e5")
+    (only,) = await found(connection, document, sought, "text_m2v_moz")
 
     assert (only.label, dict(only.ranks)) == ("Widerstand", {"text": 1})
     assert await found(connection, document, sought, "m2v") == []
@@ -263,7 +263,7 @@ async def test_without_a_version_of_a_model_its_channel_falls_away(
     known(sync, None, "Optik", (1.0, 0.0))
     sought = seek(sync, document.id, "Widerstand", (1.0, 0.0))
 
-    assert await labels(connection, document, sought, "text_m2v_e5", versions={}) == ["Widerstand"]
+    assert await labels(connection, document, sought, "text_m2v_moz", versions={}) == ["Widerstand"]
     assert await labels(connection, document, sought, "m2v", versions={}) == []
 
 
@@ -282,7 +282,7 @@ async def test_a_label_of_operators_and_quotes_is_searched_as_words(
     assert {hit.label for hit in await search_concepts(connection, text, document_id=None)} >= expected
 
 
-@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v_e5"])
+@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v_moz"])
 async def test_no_other_document_s_proposal_is_a_candidate(
     connection: psycopg.AsyncConnection,
     sync: psycopg.Connection,
@@ -317,7 +317,7 @@ async def test_a_proposal_confirmed_is_every_document_s_candidate(
     assert await labels(connection, document, sought, "m2v") == ["Widerstand"]
 
 
-@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v", "text_m2v_e5"])
+@pytest.mark.parametrize("variant", ["text", "m2v", "text_m2v", "text_m2v_moz"])
 async def test_the_same_question_gives_the_same_list(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, variant: Variant
 ) -> None:
@@ -325,9 +325,9 @@ async def test_the_same_question_gives_the_same_list(
         known(sync, None, "Widerstand", (0.6, 0.8), qualifier=qualifier) for qualifier in "abcdefgh"
     ]  # fmt: skip
     for concept in alike:
-        embed(sync, concept, None, "Widerstand", (0.6, 0.8), model="e5")
+        embed(sync, concept, None, "Widerstand", (0.6, 0.8), model="moz")
     sought = seek(sync, document.id, "Widerstand", (1.0, 0.0))
-    embed(sync, sought.subject_id, document.id, sought.text, (1.0, 0.0), model="e5")
+    embed(sync, sought.subject_id, document.id, sought.text, (1.0, 0.0), model="moz")
     # the rows lie otherwise in the table, the last first
     for concept in reversed(alike):
         sync.execute("UPDATE concept SET revision = revision + 1 WHERE id = %s", (concept,))
@@ -357,35 +357,35 @@ async def test_a_tie_of_the_two_channels_goes_by_the_id(
     assert [first.concept_id, second.concept_id] == sorted([by_vector, by_words])
 
 
-async def test_e5_reorders_the_pool_and_adds_nothing(
+async def test_moz_reorders_the_pool_and_adds_nothing(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     place = {"eins": (1.0, 0.0), "zwei": (0.96, 0.28), "drei": (0.8, 0.6), "vier": (0.6, 0.8)}
     concepts = {label: known(sync, None, label, vector) for label, vector in place.items()}
     outside = known(sync, None, "fünf", (0.0, 1.0))
-    # e5 has the third nearest, then the second; the first and the fourth it has not embedded
+    # moz has the third nearest, then the second; the first and the fourth it has not embedded
     for concept, vector in (
         (concepts["drei"], (0.0, 1.0)),
         (concepts["zwei"], (0.6, 0.8)),
         (outside, (0.0, 1.0)),
     ):
-        embed(sync, concept, None, "?", vector, model="e5")
+        embed(sync, concept, None, "?", vector, model="moz")
     sought = seek(sync, document.id, "Kapazität", (1.0, 0.0))
-    # nor does it count what another version of e5 said
-    embed(sync, concepts["eins"], None, "?", (0.0, 1.0, 0.0), model="e5", version="ba9876543210/0")
-    embed(sync, concepts["drei"], None, "?", (0.0, 1.0, 0.0), model="e5", version="ba9876543210/0")
-    before = await found(connection, document, sought, "text_m2v_e5", pool=4)
-    embed(sync, sought.subject_id, document.id, sought.text, (0.0, 1.0), model="e5")
+    # nor does it count what another version of moz said
+    embed(sync, concepts["eins"], None, "?", (0.0, 1.0, 0.0), model="moz", version="ba9876543210/0")
+    embed(sync, concepts["drei"], None, "?", (0.0, 1.0, 0.0), model="moz", version="ba9876543210/0")
+    before = await found(connection, document, sought, "text_m2v_moz", pool=4)
+    embed(sync, sought.subject_id, document.id, sought.text, (0.0, 1.0), model="moz")
 
-    after = await found(connection, document, sought, "text_m2v_e5", pool=4)
+    after = await found(connection, document, sought, "text_m2v_moz", pool=4)
 
     assert [each.label for each in before] == ["eins", "zwei", "drei", "vier"]
     assert [(each.label, dict(each.ranks)) for each in after] == [
-        ("drei", {"m2v": 3, "e5": 1}), ("zwei", {"m2v": 2, "e5": 2}), ("eins", {"m2v": 1}),
+        ("drei", {"m2v": 3, "moz": 1}), ("zwei", {"m2v": 2, "moz": 2}), ("eins", {"m2v": 1}),
         ("vier", {"m2v": 4}),
     ]  # fmt: skip
     # the pool is reordered before it is cut
-    assert await labels(connection, document, sought, "text_m2v_e5", pool=4, limit=1) == ["drei"]
+    assert await labels(connection, document, sought, "text_m2v_moz", pool=4, limit=1) == ["drei"]
 
 
 async def test_a_candidate_comes_with_what_tells_it_from_its_twin(
@@ -439,7 +439,7 @@ async def test_many_subjects_are_searched_in_as_many_queries_as_one(
     async def asked(*sought: Sought) -> tuple[list[list[Candidate]], int]:
         Counting.asked = 0
         lists = await candidates_for(
-            connection, sought, document_id=document.id, versions=VERSIONS, variant="text_m2v_e5"
+            connection, sought, document_id=document.id, versions=VERSIONS, variant="text_m2v_moz"
         )
         return lists, Counting.asked
 
