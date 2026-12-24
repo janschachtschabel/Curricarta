@@ -134,6 +134,7 @@ class _Repairs:
     done: int = 0
     written: int = 0
     dropped: int = 0
+    targets_lost: int = 0
     spent: BudgetExhausted | None = None  # once set, no further package begins
     broken: Exception | None = None  # the provider's first error (PROVIDER_ERRORS); as spent
     unanswered: list[str] = field(default_factory=list)
@@ -187,6 +188,7 @@ class _Repairs:
             else:
                 self.written += made.statements
                 self.dropped += made.dropped
+                self.targets_lost += made.targets_lost
                 self.done += 1
                 await report(connection, job, "repair_units", done=self.done, total=self.total)
         if left:  # with what reading it found: the next repair is told what was wrong
@@ -225,6 +227,7 @@ class _Repairs:
             "units": self.total,
             "statements": self.written,
             "dropped": self.dropped,
+            "targets_lost": self.targets_lost,
             "unanswered": sorted(self.unanswered, key=lambda key: int(key[1:])),
         }
         async with context.pool.connection() as connection, connection.transaction():

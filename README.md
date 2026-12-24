@@ -862,7 +862,8 @@ ungültig.
   verworfen hat (Promptversion `x6-repair/1`). Die Antwort ersetzt die unangetasteten Aussagen des
   Pakets; bestätigte, verworfene und von Hand geschriebene bleiben und kommen nicht doppelt, ebenso solche, deren
   Zerlegung oder Verknüpfung mit einem Konzept jemand bestätigt, verworfen oder gesetzt hat; ein
-  Verweis auf Inhalt geht dann auf die gehaltene Aussage. Eine Antwort außerhalb des Schemas lässt
+  Verweis auf Inhalt geht dann auf die gehaltene Aussage. Der Verweis einer gehaltenen Aussage folgt dem Inhalt,
+  der neu geschrieben wird; kommt der nicht wieder, entfällt er (Hinweis `x6.target_lost` an der Aussage). Eine Antwort außerhalb des Schemas lässt
   das Paket, wie es war, zählt aber als Reparatur (Warnung `x6.unanswered`), ebenso eine Antwort
   ohne Aussage für ein Paket, das welche hat (Warnung `x6.empty_answer`). Danach prüft X5 das
   Dokument erneut, seine Befunde ersetzen die des letzten X5 – auch wenn das Budget X6 beendet hat,

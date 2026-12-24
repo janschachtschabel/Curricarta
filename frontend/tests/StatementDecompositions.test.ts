@@ -682,6 +682,10 @@ describe("a link to a concept the editors rejected", () => {
     const [kept, rejected] = wrapper.findAll(".concept-links__item");
     expect(rejected.text()).toContain(t("interpretation.concepts.rejected"));
     expect(kept.text()).not.toContain(t("interpretation.concepts.rejected"));
+    // confirmed it would say nothing: it is turned down, or another chosen
+    expect(rejected.findAll("[role=group] button").map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen"]);
+    expect(rejected.text()).toContain(t("interpretation.concepts.other"));
+    expect(kept.findAll("[role=group] button")).toHaveLength(3);
     await button(wrapper, t("interpretation.row.confirmAll"))[0].trigger("click");
     await flushPromises();
     expect(review.mock.calls[0][2].map(({ id }) => id)).toEqual(["z1", "l1"]);

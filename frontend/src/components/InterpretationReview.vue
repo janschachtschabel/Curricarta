@@ -2,7 +2,8 @@
 /**
  * The review status of one decomposition or one link of an interpretation, to set (plan M3b H1; rowInterpretation.ts):
  * the toggles of the tree's rows (StatusToggles), named by what they are of. One read from another wording is not
- * confirmed as it is: it is turned down, or taken back to proposed, so that a run may replace it.
+ * confirmed as it is: it is turned down, or taken back to proposed, so that a run may replace it. Nor is a link to a
+ * concept the editors rejected.
  */
 import { computed, ref } from "vue";
 
@@ -22,7 +23,7 @@ const props = defineProps<{
   /** The action a concept stands at, where the page shows several. */
   at?: string;
   acts: RowActs;
-  /** Read from another wording: no confirming it. */
+  /** Read from another wording, or of a concept rejected: no confirming it. */
   outdated?: boolean;
 }>();
 

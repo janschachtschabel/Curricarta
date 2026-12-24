@@ -119,7 +119,7 @@ async function choose(hit: ConceptHit): Promise<void> {
             :name="conceptName(link.concept)"
             :at="name"
             :acts="acts"
-            :outdated="link.stale || mode === 'reset'"
+            :outdated="link.stale || mode === 'reset' || isDismissed(link)"
           />
           <button
             v-if="mode === 'edit'"
