@@ -275,6 +275,40 @@ retention:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, S3_ACCESS_KEY, S3_SECRET_KEY]
 
+# The authority data (Wikidata, GND, ESCO, KldB; README, "Normdaten"): the files fetched into the claim and
+# checked, then loaded from it. A CronJob that stays suspended: started by hand at a quiet time (a load is one
+# long transaction), first after ESCO's files were copied into the claim -
+#   kubectl create job --from=cronjob/<name> <name>-<date>
+# Where a timer is wanted, suspend goes to false: files that are unchanged are only checked. A direct
+# connection to PostgreSQL, never a pooler's transaction mode (it holds a session's lock).
+# The secret is the load's alone. The net is not: a pod's containers share it, and Kubernetes cannot part it
+# within one - the fetch could reach the database (without a password), the load the public net. Whoever needs
+# them apart copies the files into the claim and leaves the init container out, and with it the 443 of the
+# pod's network policy.
+authorityLoad:
+  suspend: true
+  schedule: "43 1 1 * *"      # in force only with suspend: false
+  concurrencyPolicy: Forbid
+  backoffLimit: 0
+  activeDeadlineSeconds: 14400   # not measured: some 500 MB fetched, then loaded
+  volumes:                    # kept after a load: the next one compares the files, and fails without them
+    authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 2Gi }
+  initContainer:
+    name: fetch
+    command: [python, -m, app.authority.fetch, /authority]
+    volumes:
+      authority: { mountPath: /authority, readOnly: false, existingClaim: curricarta-authority }
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  command: [python, -m, app.authority.load, /authority]
+  resources:                  # 738 MB at the peak with 3 million made-up pages of Wikidata's dump
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: 500m, memory: 1Gi }
+  secrets:
+    existingSecret: curricarta-secrets
+    keys: [DATABASE_URL]
+
 web:
   replicas: 2
   port: 8080                  # nginx-unprivileged; serves the SPA only, /api goes through the ingress
@@ -328,6 +362,10 @@ networkPolicy:
     migrate: [dns, postgresql]          # the migration and the vocabularies write the database alone
     vocab: [dns, postgresql]
     retention: [dns, postgresql, object-store]   # without the store it never empties what it noted
+    authorityLoad:                      # one policy for the pod: its fetch and its load share the net
+      - dns
+      - postgresql
+      - "443 to Wikimedia, DNB and BA (dumps.wikimedia.org, data.dnb.de, statistik.arbeitsagentur.de)"
     worker:
       - dns
       - postgresql

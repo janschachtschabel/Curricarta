@@ -38,6 +38,11 @@ _ACTIVE = f"""
 SELECT {_COLUMNS} FROM authority_source s JOIN authority_release r ON r.id = s.active_release_id
 WHERE s.source = %s
 """  # noqa: S608 - fixed parts
+# A date's epoch is its midnight in UTC, whatever the session's time zone
+_STATES = """
+SELECT s.source, extract(epoch FROM r.released_on)::float8, s.last_outcome IS NOT DISTINCT FROM 'failed'
+FROM authority_source s LEFT JOIN authority_release r ON r.id = s.active_release_id
+"""
 # The entries are counted as they are read: their number is known last, the release's row is needed first
 _BEGIN = """
 INSERT INTO authority_release (id, source, version, released_on, files_hash, entries)
@@ -105,6 +110,13 @@ async def active_release(connection: psycopg.AsyncConnection, source: Source) ->
     async with connection.cursor(row_factory=class_row(Release)) as found:
         await found.execute(_ACTIVE, (source,))
         return await found.fetchone()
+
+
+async def source_states(connection: psycopg.AsyncConnection) -> list[tuple[str, float | None, bool]]:
+    """Each source a load was tried of: when its active release was made, in unix seconds - None before the
+    first -, and whether the last load failed. A row a source, found by keys: cheap enough for a scrape."""
+    cursor = await connection.execute(_STATES)
+    return [(source, released, failed) for source, released, failed in await cursor.fetchall()]
 
 
 async def replace_release(

@@ -179,6 +179,39 @@ services:
       postgres: {condition: service_healthy}
       minio: {condition: service_started}
 
+  # The authority data (Wikidata, GND, ESCO, KldB), only when asked: first the files fetched into the volume
+  # and checked, then loaded from it (README, "Normdaten"):
+  #   docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch
+  #   docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load
+  # Never `up` with this profile: it would start both at once. The fetch asks the net and holds no secret:
+  # the database's port is in its reach here, its password is not
+  authority-fetch:
+    <<: *app
+    profiles: [authority]
+    command: [python, -m, app.authority.fetch, /authority]
+    secrets: []
+    environment: {}
+    volumes: ["authority:/authority"]
+    healthcheck: {disable: true}
+
+  # The database alone, by a direct connection (never a pooler's transaction mode: the lock is a session's),
+  # at a quiet time: a load is one long transaction
+  authority-load:
+    <<: *app
+    profiles: [authority]
+    command: [python, -m, app.authority.load, /authority]
+    # reading Wikidata's dump is the peak: 738 MB with 3 million made-up pages; not measured on the real one
+    mem_limit: 1g
+    secrets: [database_url]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      LOG_FORMAT: json
+    volumes: ["authority:/authority:ro"]
+    healthcheck: {disable: true}
+    # beside the running service: the one-off steps are not run again for it
+    depends_on:
+      postgres: {condition: service_healthy}
+
   web:
     image: curricarta-web:local
     build:
@@ -210,6 +243,7 @@ services:
 volumes:
   pgdata:
   miniodata:
+  authority:
 
 secrets:
   db_password: {file: ./secrets/db_password}

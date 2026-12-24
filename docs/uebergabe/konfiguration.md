@@ -283,6 +283,15 @@ ein Test schlägt an, wenn sie veraltet.
   nicht gleich nahm. Die Fristen setzt der Betrieb dort, wo der Lauf sie liest: im Helm-Beispiel unter `env`
   aller Container oder unter `retention`, in Compose am Dienst `retention`, nie an API oder Worker allein
   (`docs/uebergabe/sicherung.md`, „Aufbewahrung und Löschen“).
+- Normdaten: `python -m app.authority.load` braucht von allen Einstellungen nur `DATABASE_URL` (und nimmt
+  `LOG_LEVEL` und `LOG_FORMAT`), `python -m app.authority.fetch` keine und kein Geheimnis. Das Laden hält eine
+  Sitzungssperre (Exit-Code 3, wenn schon eines läuft); sie wirkt nur auf einer direkten Verbindung, nicht
+  hinter einem Pooler im Transaktionsmodus. Je Quelle ist es eine lange Transaktion, und es hebt
+  dafür die Fristen seiner Rolle für die eigene Sitzung auf: Bis sie endet, gibt VACUUM
+  nichts frei, was inzwischen gelöscht oder überschrieben wurde; also zu ruhiger Zeit laden. Verschwindet der
+  Rechner eines Ladens, gibt der Server die Sperre erst frei, wenn seine Keepalives es bemerken (rund 60 s,
+  `SERVER_KEEPALIVES` in `backend/app/db/pool.py`); bis dahin endet jedes weitere Laden mit 3. Ablauf: README,
+  „Normdaten“.
 - `JOB_SHUTDOWN_GRACE_S` mindestens 8 s unter `terminationGracePeriodSeconds` des Workers: 2 s zum
   Aufräumen des Handlers, bis zu 5 s für zurückgegebene Reservierungen, 1 s Reserve.
 - `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide neu starten:

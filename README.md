@@ -32,6 +32,8 @@ Good to know:
   others (the Lehrplan ontology of FWU under CC BY-SA 4.0, the seed, the tokenizer encoding) carry their
   own licences; NOTICE lists them by path. The repository holds **no curriculum texts of third parties
   and no data of MEM-Schule** - the application fetches them at run time, the tests use synthetic plans.
+  Nor does it, or an image, hold authority data (Wikidata, GND, ESCO, KldB): operators load it
+  ("Normdaten" below, sources and terms in NOTICE).
 - The ontology lives in [`ontology/`](ontology/) (core, vocabularies, profiles, shapes); its IRIs are
   provisional until the namespace is registered.
 - Comments cite the project's design notes as "plan M1 ...", "Gesamtplan ..." or "audit ...". These
@@ -1300,7 +1302,7 @@ laufen; nur für Entwicklung). Ein vorhandenes Geheimnis bleibt stehen. Der erst
 
 Jeder Dienst hat Grenzen (`tests/deploy/test_compose_limits.py`): Arbeitsspeicher (`mem_limit`: API 768m,
 Worker 1g, Konverter 6g, Einbetter 3g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
-der Modelle je 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
+der Modelle je 1g, das Laden der Normdaten 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
 (API, Worker und Einbetter 256m, Webserver 192m, Konverter 1g, sonst 64m) und rotierte Logs (`json-file`, 10 MB × 3).
 Das tmpfs zählt zum Arbeitsspeicher des Containers: Die API hält dort die Uploads, die sie gleichzeitig
 annimmt (`MAX_CONCURRENT_UPLOADS` × (`MAX_UPLOAD_MB` + 1) MiB), der Webserver puffert dort jeden Body ganz,
@@ -1474,3 +1476,56 @@ Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentie
 Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job
 abbricht. Gemessen im Image mit zwei Kernen: 1.000 lange Texte
 brauchen mit `moz` 296 s, 1.000 übliche 68 s, mit `m2v` 4 s; der Kindprozess belegt höchstens 778 MiB.
+
+### Normdaten
+
+Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
+keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:
+
+- `python -m app.authority.fetch <Ordner> [wikidata] [gnd] [esco] [kldb]` holt die Dateien, die
+  `backend/app/authority/files.py` festlegt, und prüft Größe und SHA-256; mit Netz, ohne Datenbank und ohne
+  Geheimnis. Was schon stimmt, holt er nicht noch einmal. Exit-Code 0, 1 bei einer Datei, die fehlt oder
+  abweicht, 2 bei falschem Aufruf.
+- `python -m app.authority.load <Ordner> [wikidata] [gnd] [esco] [kldb]` liest sie in die Datenbank und tauscht den
+  Stand je Quelle in einer Transaktion; ohne Netz. Scheitert eine Quelle, bleibt ihr alter Stand, und die übrigen
+  laden. Ausgabe: eine JSON-Zeile mit Zählwerten; Exit-Code 0, 1 bei einem Fehler, 2 bei falschem Aufruf, 3, wenn
+  schon ein Laden läuft.
+
+Stand 24.12.2026 legt `files.py` noch keine Datei fest: Bis dahin enden beide mit 1 („no dump is pinned“).
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load
+```
+
+Das API-Image muss dafür aktuell sein (`build api`): Ein älteres kennt die Befehle nicht, und sein Volume gehörte
+root. ESCO gibt seine Dateien nur nach einer Anmeldung per E-Mail heraus; der Abruf nennt sie und endet mit 1,
+solange sie fehlen. Sie kommen von Hand in das Volume, unter den Namen aus `files.py`, danach läuft der Abruf
+noch einmal und prüft sie (unter Git Bash vorher `export MSYS_NO_PATHCONV=1`):
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Ordner, absolut>:/mnt:ro" authority-fetch cp -r /mnt/. /authority/
+```
+
+Ebenso kommen alle Dateien ohne Netz hinein. Einzelne Quellen nennt man hinter dem ganzen Befehl
+(`… authority-load python -m app.authority.load /authority gnd`).
+
+- **Zu ruhiger Zeit laden:** Je Quelle ist es eine lange Transaktion; bis sie endet, gibt VACUUM nichts frei,
+  was inzwischen gelöscht oder überschrieben wurde. Es braucht eine direkte Verbindung zu PostgreSQL, keinen Pooler
+  im Transaktionsmodus (`docs/uebergabe/konfiguration.md`).
+- **Die Dateien behalten:** Auch ein Laden, das nichts ändert, vergleicht sie. Sind sie gelöscht, endet es mit
+  `failed`, und `CurricartaAuthorityLoadFailed` schlägt an, obwohl der Stand gut ist. Wer den Platz braucht, löscht
+  sie und startet das Laden bis zur nächsten Fassung nicht mehr.
+- **Dieselben Dateien neu laden**, etwa nach einem Update mit verbessertem Leser: `--again` mit dem Namen der Quelle
+  (`… python -m app.authority.load /authority --again gnd`); ohne einen Namen ist der Aufruf falsch. Eine geänderte
+  Fassung oder ein geändertes Datum in `files.py` lädt von selbst neu.
+- **Verschwindet der Rechner** eines Ladens, bleibt die Sperre rund 60 s, bis der Server es bemerkt; so lange endet
+  jedes weitere mit 3. Bricht nur die Verbindung zur Datenbank ab, steht `failed` im Exit-Code und im Log, nicht
+  in der Datenbank, und kein Alarm meldet es.
+
+Alarme, Volumes und der CronJob für den Cluster: `docs/uebergabe/anforderungen.md`; was eine Sicherung auslassen darf:
+`docs/uebergabe/sicherung.md`.
+
+Quellen: „This service uses the ESCO classification of the European Commission.“ KldB: © Statistik der Bundesagentur
+für Arbeit, <https://statistik.arbeitsagentur.de/>. GND (Deutsche Nationalbibliothek) und Wikidata: CC0 1.0. Keine
+dieser Daten liegt im Repository oder in einem Image; Bedingungen und Adressen nennt [NOTICE](NOTICE).

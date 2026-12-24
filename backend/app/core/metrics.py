@@ -1,9 +1,9 @@
 """Prometheus metrics of the process, rendered for a scrape of /metrics on the internal port.
 
 One process per pod keeps the values in memory; the cluster sums over the pods - but for the
-queue's gauges, which every API replica reads alike from the database. Label values
-come from fixed sets - route templates, known methods, status codes - never from raw input,
-so the number of series stays bounded.
+gauges of the queue and of the authority data, which every API replica reads alike from the
+database. Label values come from fixed sets - route templates, known methods, status codes -
+never from raw input, so the number of series stays bounded.
 """
 
 from collections.abc import Collection, Iterable, Mapping
@@ -104,6 +104,18 @@ QUEUE_READ_AT = Gauge(
 QUEUE_READS_FAILED = Counter(
     "curricarta_queue_reads_failed_total", "Reads of the queue at a scrape that failed; the last values stand"
 )
+# The authority data as the API reads it beside the queue: every replica says the same, so max again. source
+# is one the table takes (migration authority). One never loaded has no release and no series of it
+AUTHORITY_RELEASED = Gauge(
+    "curricarta_authority_released_timestamp_seconds",
+    "The day the files of the source's active release were made",
+    ["source"],
+)
+AUTHORITY_LAST_LOAD_FAILED = Gauge(
+    "curricarta_authority_last_load_failed",
+    "Whether the last load of the source failed (1) or not (0)",
+    ["source"],
+)
 # The process's connection pool, as psycopg_pool counts it at the scrape
 DB_POOL_SIZE = Gauge("curricarta_db_pool_size", "Connections the pool holds, in use or free")
 DB_POOL_AVAILABLE = Gauge("curricarta_db_pool_available", "Connections of the pool free to be taken")
@@ -130,6 +142,17 @@ def observe_queue(depth: Iterable[tuple[str, str, int, float]], kinds: Collectio
         QUEUE_JOBS.labels(kind, status).set(count)
     for kind, age in oldest.items():
         QUEUE_OLDEST_WAITING.labels(kind).set(age)
+
+
+def observe_authority(states: Iterable[tuple[str, float | None, bool]]) -> None:
+    """``states`` as app.db.authority.source_states reads them. A source no longer among them, or without a
+    release, keeps no series: its last value would stay for good."""
+    AUTHORITY_RELEASED.clear()
+    AUTHORITY_LAST_LOAD_FAILED.clear()
+    for source, released, failed in states:
+        if released is not None:
+            AUTHORITY_RELEASED.labels(source).set(released)
+        AUTHORITY_LAST_LOAD_FAILED.labels(source).set(failed)
 
 
 def observe_pool(stats: Mapping[str, int]) -> None:

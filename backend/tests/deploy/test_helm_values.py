@@ -69,7 +69,7 @@ def test_no_container_runs_as_root_or_with_capabilities() -> None:
     assert container["allowPrivilegeEscalation"] is False
 
 
-@pytest.mark.parametrize("part", ["api", *WORKERS, "migrate", "vocab", "retention"])
+@pytest.mark.parametrize("part", ["api", *WORKERS, "migrate", "vocab", "retention", "authorityLoad"])
 def test_secrets_are_named_never_given(part: str) -> None:
     secrets = VALUES[part]["secrets"]
 
@@ -348,3 +348,39 @@ def test_the_sweep_reaches_the_store_as_the_worker_does() -> None:
 def test_the_times_of_the_retention_reach_the_sweep(part: str) -> None:
     # set under the API or a worker class alone, a time - a 0 to keep everything - would not reach the sweep
     assert not [name for name in VALUES[part].get("env", {}) if name.startswith("RETENTION_")]
+
+
+def test_the_authority_data_s_timer_is_suspended_and_never_runs_two_at_once() -> None:
+    job = VALUES["authorityLoad"]
+
+    assert job["suspend"] is True
+    assert re.fullmatch(r"\d+ \d+ \d+ \* \*", job["schedule"])  # Kubernetes takes no CronJob without one
+    assert job["concurrencyPolicy"] == "Forbid"
+    assert job["backoffLimit"] == 0
+    assert job["activeDeadlineSeconds"] > 0
+
+
+def test_the_authority_data_is_fetched_without_a_secret_before_it_is_loaded() -> None:
+    job = VALUES["authorityLoad"]
+    fetch = job["initContainer"]
+    volume = job["volumes"]["authority"]
+
+    assert fetch["command"] == ["python", "-m", "app.authority.fetch", volume["mountPath"]]
+    assert job["command"] == ["python", "-m", "app.authority.load", volume["mountPath"]]
+    assert "secrets" not in fetch
+    assert job["secrets"]["keys"] == ["DATABASE_URL"]
+    # one claim, which outlives the pod - ESCO's files are copied there by hand -, written by the fetch alone
+    assert volume["readOnly"] is True
+    assert fetch["volumes"]["authority"] == {
+        "mountPath": volume["mountPath"],
+        "readOnly": False,
+        "existingClaim": volume["existingClaim"],
+    }
+
+
+def test_the_authority_data_s_containers_have_the_limits_compose_gives_them() -> None:
+    job = VALUES["authorityLoad"]
+
+    assert {"requests", "limits"} <= set(job["resources"]) & set(job["initContainer"]["resources"])
+    assert job["resources"]["limits"]["memory"] == "1Gi"
+    assert job["initContainer"]["resources"] == VALUES["retention"]["resources"]

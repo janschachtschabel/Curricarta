@@ -34,6 +34,18 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
   sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
   Konzepten nur über die Wörter. Ihr Verlust kostet Rechenzeit, kein Geld.
 
+Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB). Sie entstehen aus den Dateien neu,
+und keine andere Tabelle zeigt auf sie. `pg_dump` lässt ihre Zeilen mit
+`--exclude-table-data='authority_*'` weg, die leeren Tabellen kommen mit; das Skript unten nimmt sie mit, wer
+sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen einmal `python -m app.authority.load`
+(README, „Normdaten“): Bis dahin findet die Verknüpfung keine Ziele, und ihre Alarme schweigen. Eine
+Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Volume mit ihren Dateien (`authority`)
+ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
+die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.
+
+Die Verknüpfungen selbst (`alignment`, mit `alignment_lookup` und `alignment_run`) gehören in **jede**
+Sicherung: In ihnen stehen die Entscheidungen der Redaktion, und kein Laden bringt sie zurück.
+
 Nicht zu sichern: das Volume mit den Modellen des Konverters und des Einbetters (ein Lauf von
 `app.conversion.fetch_models` und einer von `app.embedding.fetch_models` holen und prüfen sie neu) und `/tmp` der Container (ein `tmpfs`, das
 nichts über eine Anfrage oder einen Job hinaus hält). In Compose liegen die Geheimnisse als Dateien

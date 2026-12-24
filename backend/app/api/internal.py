@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.api.errors import error_response
 from app.api.paths import route_path
 from app.core import metrics
+from app.db.authority import source_states
 from app.db.migrate import applied_versions
 from app.jobs.queue import queue_depth
 
@@ -81,7 +82,8 @@ def _unavailable(reason: str) -> JSONResponse:
 
 @router.get(METRICS_PATH)
 async def scrape(request: Request) -> Response:
-    """The process's metrics; with them the pool as it is now and the queue as last read."""
+    """The process's metrics; with them the pool as it is now, the queue and the authority data as
+    last read."""
     metrics.observe_pool(request.app.state.pool.get_stats())
     await _read_queue(request.app.state)
     content, content_type = metrics.render(request.headers.get("accept", ""))
@@ -89,10 +91,10 @@ async def scrape(request: Request) -> Response:
 
 
 async def _read_queue(state: State) -> None:
-    """The queue's gauges, read anew at most every QUEUE_READ_EVERY_S. A failed read leaves the last
-    values and counts the failure; the scrape answers all the same, after the pool's wait and the
-    statement's at most while the database answers; a peer gone silent takes as long as TCP needs
-    to notice it (READY_TIMEOUT_S)."""
+    """The queue's gauges, and the authority data's with them, read anew at most every QUEUE_READ_EVERY_S.
+    A failed read leaves the last values and counts the failure; the scrape answers all the same, after the
+    pool's wait and each statement's at most while the database answers; a peer gone silent takes as long
+    as TCP needs to notice it (READY_TIMEOUT_S)."""
     now = time.monotonic()
     if state.queue_read_at is not None and now - state.queue_read_at < QUEUE_READ_EVERY_S:
         return
@@ -103,12 +105,24 @@ async def _read_queue(state: State) -> None:
         async with pool.connection(timeout=READY_TIMEOUT_S) as connection:
             await _with_deadline(connection)
             depth = await queue_depth(connection)
+            metrics.observe_queue(depth, state.job_kinds)
+            metrics.QUEUE_READ_AT.set_to_current_time()
+            await _read_authority(connection)
     except (PoolTimeout, psycopg.Error) as error:
         metrics.QUEUE_READS_FAILED.inc()
         log.warning("could not read the queue for the metrics: %s", type(error).__name__)
+
+
+async def _read_authority(connection: psycopg.AsyncConnection) -> None:
+    """The authority data's gauges. A read that fails leaves their last values, and the queue as read: its
+    alerts do not wait for tables a load or a restore holds."""
+    try:
+        async with connection.transaction():
+            states = await source_states(connection)
+    except psycopg.Error as error:
+        log.warning("could not read the authority data for the metrics: %s", type(error).__name__)
         return
-    metrics.observe_queue(depth, state.job_kinds)
-    metrics.QUEUE_READ_AT.set_to_current_time()
+    metrics.observe_authority(states)
 
 
 def is_internal(path: str) -> bool:

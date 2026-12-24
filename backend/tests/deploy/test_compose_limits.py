@@ -25,6 +25,8 @@ MEMORY = {
     "migrate": "512m",
     "vocab": "512m",
     "retention": "512m",
+    "authority-fetch": "512m",
+    "authority-load": "1g",  # reading Wikidata's dump of 3 million pages, made up, took 738 MB
     "api": "768m",
     "worker": "1g",
     "web": "256m",
