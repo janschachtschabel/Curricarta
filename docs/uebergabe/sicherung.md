@@ -95,7 +95,11 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 ## Rollback
 
 - **Migrationen laufen nur vorwärts**; es gibt keine Rücknahme einer Migration. Jede Migration
-  ergänzt erst und entfernt erst in einem späteren Release, was das Release davor noch las.
+  ergänzt erst und entfernt erst in einem späteren Release, was das Release davor noch las. Ausnahme
+  ist 0047: Sie löscht die Vektoren von `m2v`, mit denen das Release davor noch sucht. Sie lassen sich
+  neu rechnen, und ohne sie sucht es über die Wörter weiter; dafür entfällt ein zweites Release nur zum
+  Aufräumen. Im Rolling Update beruhen neue Verknüpfungen so lange allein auf der Wortsuche, bis kein
+  alter Worker mehr läuft; am besten läuft dabei keine Deutung.
 - **Ein Image zurücknehmen** heißt: das vorige Image starten, die Datenbank bleibt. Das vorige Image
   läuft gegen das neuere Schema, denn `/ready` nimmt eine Datenbank, die voraus ist, als bereit an;
   nur ein fehlender Stand macht es unbereit. Im Rolling Update ist das ohnehin der Zustand, solange
@@ -110,9 +114,14 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   bleiben. Nach der Rückkehr zum neueren Image legt der nächste Lauf der Deutung die Verknüpfungen neu an,
   als Vorschläge.
 - **Einbettungsmodell nach Migration 0047.** Sie löscht die Vektoren von `m2v`. Ein Image davor nimmt `moz` allein
-  nicht an: Beim Rollback `EMBEDDING_MODELS` dort wieder auf `m2v,moz` setzen oder leeren. Seine Suche findet
-  Kandidaten über die Wörter, bis sein Einbetter die Vektoren von `m2v` neu gerechnet hat, je Dokument beim
-  nächsten Lauf der Deutung. Was es schreibt, stört das neuere Image nicht.
+  nicht an: Beim Rollback `EMBEDDING_MODELS` dort wieder auf `m2v,moz` setzen, wenn der Ordner
+  `/models/embedding/m2v` noch da ist; ohne dessen Dateien startet sein Einbetter nicht, dann `EMBEDDING_MODELS`
+  leer lassen. Den Ordner deshalb erst löschen, wenn kein Weg zurück mehr gewünscht ist. Die Suche dieses Images
+  findet Kandidaten über die Wörter, bis sein Einbetter die Vektoren von `m2v` neu gerechnet hat, je Dokument
+  beim nächsten Lauf der Deutung; mit leerem `EMBEDDING_MODELS` bleibt es dabei.
+  Was ein solches Image nach 0047 an Vektoren von `m2v` schreibt, bleibt stehen und stört nicht: Das neuere
+  vergleicht sie nie, und kein Aufräumen nimmt sie. Läuft kein altes Image mehr, löscht sie
+  `DELETE FROM embedding WHERE model = 'm2v'` in der Datenbank.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine

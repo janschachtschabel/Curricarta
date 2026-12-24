@@ -109,11 +109,19 @@ def test_a_vector_is_led_past_other_documents_vectors(
     connection: psycopg.Connection, document: uuid.UUID
 ) -> None:
     connection.execute(_MANY, {"many": CONCEPTS, "home": document, "cv": CV})
+    # Most vectors are of other documents' texts, as where many are interpreted: where the confirmed concepts
+    # have a large share of them, the planner reads the whole table, which is then no longer way
     connection.execute(
-        "INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash, vector)"
-        " SELECT id, home_document_id, model, '1', 256, repeat('0', 64),"
-        " array_fill(1, ARRAY[256])::vector::halfvec FROM concept,"
-        " unnest(ARRAY['moz', 'former', 'old']) AS model"
+        "WITH text AS ("
+        " INSERT INTO entity (id, kind) SELECT gen_random_uuid(), 'decomposition' FROM generate_series(1, %s)"
+        " RETURNING id"
+        "), subject (id, home) AS ("
+        " SELECT id, home_document_id FROM concept UNION ALL SELECT id, %s FROM text"
+        ") INSERT INTO embedding"
+        " (subject_id, document_id, model, model_version, dimensions, text_hash, vector)"
+        " SELECT id, home, 'moz', '1', 256, repeat('0', 64), array_fill(1, ARRAY[256])::vector::halfvec"
+        " FROM subject",
+        (CONCEPTS, document),
     )
     connection.execute("VACUUM ANALYZE entity, concept, embedding")
     asked = offered_to(uuid.uuid4(), ["content"]) | {

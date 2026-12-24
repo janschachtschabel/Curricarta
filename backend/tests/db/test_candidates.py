@@ -224,6 +224,27 @@ async def test_the_nearest_come_first_and_the_pool_bounds_them(
     assert await labels(connection, document, sought, "moz", limit=1) == ["nah"]
 
 
+async def test_as_many_are_found_by_their_vectors_as_are_offered(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    for number in range(41):
+        known(sync, None, f"Begriff {number}", (1.0, number / 100))
+    sought = seek(sync, document.id, "Kapazität", (1.0, 0.0))
+
+    nearest = [f"Begriff {number}" for number in range(41)]
+    assert await labels(connection, document, sought, "text_moz") == nearest[:40]
+    assert await labels(connection, document, sought, "text_moz", limit=200) == nearest
+
+
+async def test_another_document_s_text_is_not_searched_by_its_vector(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, stranger: uuid.UUID
+) -> None:
+    known(sync, None, "Widerstand", (1.0, 0.0))
+    theirs = seek(sync, stranger, "Kapazität", (1.0, 0.0))
+
+    assert await labels(connection, document, theirs, "moz") == []
+
+
 @pytest.mark.parametrize("has", ["no row", "no vector", "an older text's vector"])
 async def test_a_subject_without_a_vector_is_searched_by_its_words(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, has: str

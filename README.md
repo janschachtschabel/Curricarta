@@ -1523,8 +1523,10 @@ dafür zu fragen; bis dahin findet die Wortsuche die Kandidaten. Die Vektoren de
 neuen Stand überall `moz` (API, Worker, Einbetter): Mit `m2v` startet dort keiner davon, und der alte Stand nimmt
 `moz` allein nicht an. Fehlen die Dateien von `moz`, holt sie der Ablauf oben. Migration 0047 löscht die Vektoren
 von `m2v`; Bezüge und Vorschläge bleiben. Wo noch keine von `moz` stehen, findet die Wortsuche die Kandidaten, bis
-die Deutung des Dokuments wieder läuft. Den Ordner `/models/embedding/m2v` im Volume liest niemand mehr; er kann
-von Hand gelöscht werden.
+die Deutung des Dokuments wieder läuft. Den Ordner `/models/embedding/m2v` im Volume liest der neue Stand nicht mehr.
+Von Hand löschen erst, wenn kein Weg zurück mehr gewünscht ist: Der Einbetter des alten Stands startet mit `m2v` nur,
+wenn dessen Dateien da sind. Ohne sie bleibt `EMBEDDING_MODELS` auf dem Weg zurück leer
+(`docs/uebergabe/sicherung.md`, „Rollback“).
 
 Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentieren, dann `up -d` ohne das Profil.
 Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job

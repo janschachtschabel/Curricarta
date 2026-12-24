@@ -156,7 +156,7 @@ converter:
     requests: { cpu: "2", memory: 3Gi }
     limits: { cpu: "4", memory: 6Gi }
   tmpEmptyDir: { mountPath: /tmp, sizeLimit: 1Gi }   # in place of the pods' 256Mi: the file, EasyOCR's folder
-  volumes:                    # the models (~600 MB, the embedder's ~220 MB beside them), written by the fetches alone
+  volumes:                    # the models (~600 MB, the embedder's ~125 MB beside them), written by the fetches alone
     models: { mountPath: /models, readOnly: true, existingClaim: curricarta-models, size: 2Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
