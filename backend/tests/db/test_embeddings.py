@@ -82,6 +82,8 @@ async def test_what_is_linked_and_what_is_offered_is_due(
         children=(
             node("fn_unit", original_title="Elektrik", children=(
                 node("fn_subunit", original_title="Stromkreis"), node("fn_subunit", code="2"),
+                # rejected, a node stays in the curriculum
+                node("fn_subunit", original_title="Magnetismus", review_status=REJECTED),
             )),
             node(statements=(
                 statement(WORDING), statement("Reihenschaltung", kind=CV + "kind_content"),
@@ -129,7 +131,7 @@ async def test_what_is_linked_and_what_is_offered_is_due(
 
     concepts = {"Widerstand", "Stromstärke anwenden"}
     assert await texts(connection, document.id) == concepts | {
-        "Elektrik", "Stromkreis", "Reihenschaltung", "Stromstärken", "Spannung",
+        "Elektrik", "Stromkreis", "Magnetismus", "Reihenschaltung", "Stromstärken", "Spannung",
     }  # fmt: skip
     assert await texts(connection, None) == concepts
     assert {each.document_id for each in await due(connection, None)} == {None}
@@ -242,6 +244,28 @@ async def test_a_vector_of_other_dimensions_is_refused(
     assert refused.value.diag.constraint_name == "embedding_has_its_dimensions"
 
 
+async def test_a_vector_of_no_direction_is_refused(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # its cosine distance is no number, and would sort anywhere
+    (found,) = await content_of(connection, document, "Strom")
+
+    with pytest.raises(errors.CheckViolation) as refused:
+        await store_vectors(connection, M2V, VERSION, 2, [(found, (0.0, 0.0))])
+
+    assert refused.value.diag.constraint_name == "embedding_has_a_direction"
+
+
+async def test_what_is_due_is_looked_for_without_compiling(connection: psycopg.AsyncConnection) -> None:
+    before = await one(connection, "SHOW jit")
+
+    async with connection.transaction():
+        await due(connection, None)
+        assert await one(connection, "SHOW jit") == ("off",)
+
+    assert before == await one(connection, "SHOW jit") == ("on",)
+
+
 async def test_a_vector_is_kept_as_reckoned(connection: psycopg.AsyncConnection, document: Any) -> None:
     (found,) = await content_of(connection, document, "Strom")
 
@@ -285,14 +309,15 @@ async def test_a_confirmed_proposal_s_vector_outlives_its_document(
     found = await due(connection, document.id)
     if confirmed == "while it is embedded":
         confirm(sync, concept)
+    await embed(connection, *found, version="old/1")
     await embed(connection, *found)
     if confirmed == "after it was embedded":
-        assert await kept(connection) == [(concept, document.id, VERSION)]
+        assert await kept(connection) == [(concept, document.id, each) for each in (VERSION, "old/1")]
         confirm(sync, concept)
 
     await connection.execute("DELETE FROM document WHERE id = %s", (document.id,))
 
-    assert await kept(connection) == [(concept, None, VERSION)]
+    assert await kept(connection) == [(concept, None, each) for each in (VERSION, "old/1")]
     assert await due(connection, None) == []
 
 

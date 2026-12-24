@@ -112,7 +112,9 @@ async def due_texts(
     model has not embedded as they read now, always in one order; the confirmed concepts' alone where
     ``document_id`` is None. None left: done."""
     values = {"model": model, "version": version, "document": document_id, "limit": limit}
-    async with connection.cursor(row_factory=class_row(DueText)) as rows:
+    async with connection.transaction(), connection.cursor(row_factory=class_row(DueText)) as rows:
+        # compiling the query took longer than running it: most of a round over 50,000 concepts
+        await rows.execute("SET LOCAL jit = off")
         await rows.execute(_DUE, _LISTS | values)
         return await rows.fetchall()
 
@@ -126,7 +128,8 @@ async def store_vectors(
 ) -> int:
     """Keep the vectors of ``rows``, None for a text the model knows nothing of; how many were written. Left
     out is one whose subject is gone, rejected, merged or reads otherwise by now - it is due again if it still
-    counts -, and one another worker stored meanwhile. CheckViolation where a vector has not ``dimensions``.
+    counts -, and one another worker stored meanwhile. CheckViolation where a vector has not ``dimensions``
+    or is all zeros.
     Under the concepts' lock, so that no vector is kept for the document of a proposal just confirmed, or for
     one being taken away, nor an older text's in place of a newer one's."""
     if not rows:

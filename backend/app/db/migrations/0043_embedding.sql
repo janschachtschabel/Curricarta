@@ -17,7 +17,9 @@ CREATE TABLE embedding (
     vector halfvec,  -- none where the model knows no part of the text: done, and compared with nothing
     made_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (subject_id, model, model_version),
-    CONSTRAINT embedding_has_its_dimensions CHECK (vector IS NULL OR vector_dims(vector) = dimensions)
+    CONSTRAINT embedding_has_its_dimensions CHECK (vector IS NULL OR vector_dims(vector) = dimensions),
+    -- a zero vector's cosine distance is NaN, which sorts anywhere: what has no direction has no vector
+    CONSTRAINT embedding_has_a_direction CHECK (l2_norm(vector) > 0)
 );
 CREATE INDEX embedding_of_document ON embedding (document_id) WHERE document_id IS NOT NULL;
 
