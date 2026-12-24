@@ -303,7 +303,7 @@ ungültig.
   - **Zerlegungen** (`cur:Decomposition`, leere Knoten) stehen darin, geprüft oder nicht, jede mit Herkunft,
     Prüfstatus und Konfidenz; verworfene fehlen, ebenso solche, zu denen der Wortlaut oder die Art der Aussage
     nicht mehr passt.
-  - **Bezüge** (`cur:mentions`, `cur:expresses`) stehen darin nur, wenn der Bezug und sein Konzept bestätigt
+  - **Bezüge** (`cur:mentions`, `cur:expresses`, an Knoten auch `cur:inArea`) stehen darin nur, wenn der Bezug und sein Konzept bestätigt
     sind, denn die Kante selbst kann keinen Prüfstatus tragen. Ein zusammengelegtes Konzept erscheint als das,
     in dem es aufging.
   - **Konzepte:** die verknüpften, dazu ihre Oberbegriffe und der Inhalt einer Kompetenz, mit Bezeichnung,

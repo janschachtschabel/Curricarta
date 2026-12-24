@@ -16,6 +16,7 @@ from uuid import UUID
 import psycopg
 
 from app.db.anchors import CV
+from app.db.area_work import AreasDue
 from app.db.candidates import Candidate
 from app.db.concept_links import NewLink, add_links
 from app.db.concepts import End, NewConcept, led_to, lock_concepts
@@ -31,6 +32,7 @@ from app.jobs.context import JobContext
 from app.jobs.queue import Job, hold_lease
 from app.pipeline.in_vain import Failure, InVain
 from app.pipeline.interpretation import report_step
+from app.pipeline.n1_areas import link_areas
 from app.pipeline.n1_link_batches import LinkEntry
 from app.pipeline.n1_link_read import Choice, ReadChoices
 from app.pipeline.prompts.n1_link import LinkItem
@@ -54,6 +56,7 @@ class LinkWriter:
     done: int = 0
     made: int = 0  # links to contents
     expressed: int = 0  # links to competencies
+    placed: int = 0  # links to areas
     spared: int = 0  # texts settled before they were asked about
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
@@ -62,6 +65,10 @@ class LinkWriter:
         """Texts nothing is written for: all but the nameless and the too long are done with."""
         self.counts.update(counts)
         self.done += counts.get("rejected", 0) + counts.get("held", 0)
+
+    async def areas(self, due: AreasDue) -> None:
+        """Link the nodes whose title names an area."""
+        self.placed = await link_areas(self._writing, self.document_id, self.run_id, due)
 
     async def known(self, entries: Sequence[LinkEntry]) -> list[LinkEntry]:
         """Link each entry to the concept its label names; those whose label names none, or no one alone, by
@@ -172,6 +179,7 @@ class LinkWriter:
             "asked": asked,
             "made": self.made,
             "competencies": self.expressed,
+            "areas": self.placed,
             "dropped": self.dropped.total(),
             "reasons": dict(self.dropped),
             "counts": {kind: self.counts[kind] for kind in _KINDS},

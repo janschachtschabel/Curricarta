@@ -95,6 +95,30 @@ async def test_kern_and_concepts_together_pass_the_shapes(
     assert "DecompositionShape" in {shape for shape, _, _ in violations(together)}
 
 
+async def test_an_area_confirmed_is_exported_at_its_nodes(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    """At the node, its statements inherit it by the tree; an area nobody confirmed is counted alone."""
+    await interpreted(connection, sync, document)
+    [(top,)] = sync.execute("SELECT id FROM node WHERE parent_id IS NULL").fetchall()
+    judging = add_concept(sync, None, "Urteilskompetenz", concept_class="area")
+    proposed = add_concept(sync, document.id, "Sachkompetenz", concept_class="area")
+    for area in (judging, proposed):
+        linked(sync, document, "node_id", top, area, "Optik", relation="inArea")
+
+    rows = await read_concepts(connection, document.id)
+    graph = concepts_graph(rows)
+
+    [stated] = graph.subjects(RDF.type, CUR.AreaConcept)
+    assert list(graph.subject_objects(CUR.inArea)) == [(URIRef(DOC + "/lf-1"), stated)]
+    assert (stated, SKOS.prefLabel, Literal("Urteilskompetenz", lang="de")) in graph
+    assert (None, CUR.mentions, stated) not in graph
+    counted = rows.counted()
+    assert (counted["links"], counted["unreviewed-links"]) == (4, 1)
+    kern = turtle(await read_document(connection, document.id))
+    assert violations(graph + Graph().parse(data=kern, format="turtle")) == []
+
+
 async def test_the_graph_says_what_was_read_and_only_names_the_statements(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
@@ -178,7 +202,7 @@ def some_rows(*statuses: str, unreviewed_links: int = 0) -> ConceptExportRows:
         for n, status in enumerate(statuses)
     )  # fmt: skip
     return ConceptExportRows(
-        DOC, 2, decompositions, ((DOC + "/1", concept.iri),), (concept,), unreviewed_links
+        DOC, 2, decompositions, ((DOC + "/1", "mentions", concept.iri),), (concept,), unreviewed_links
     )
 
 

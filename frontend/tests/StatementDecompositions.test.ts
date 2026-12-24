@@ -732,6 +732,43 @@ describe("a node's concepts", () => {
   });
 });
 
+describe("an area a node lies in", () => {
+  const areaOf = (changes: Partial<ConceptLink> = {}, state: ConceptLink["concept"]["state"] = "proposed") =>
+    linkOf("l1", conceptOf("k1", "Urteilskompetenz", { concept_class: "area", state }), { relation: "inArea", ...changes });
+  const reads = (...links: ConceptLink[]) =>
+    vi.spyOn(api, "getNodeInterpretation").mockImplementation(() => Promise.resolve({ node_id: "a", links: structuredClone(links) }));
+
+  it("is named as one, reviewed, and confirmed with the rest, but not chosen anew: the search has contents alone", async () => {
+    reads(areaOf(), linkOf("l2", conceptOf("k2", "Strom")));
+    const sent = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [] });
+    const wrapper = await open(NODE);
+
+    const [area, content] = wrapper.findAll(".concept-links__item");
+    expect(area?.text()).toContain("Bereich, Vorschlag aus diesem Dokument");
+    expect(area?.text()).not.toContain(t("interpretation.concepts.other"));
+    expect(content?.text()).toContain(t("interpretation.concepts.other"));
+    expect(toggles(wrapper, "Urteilskompetenz")).not.toEqual([]);
+    expect(await violations(wrapper.html())).toEqual([]);
+
+    await button(wrapper, t("interpretation.row.confirmAll"))[0]?.trigger("click");
+    await flushPromises();
+    expect(sent.mock.calls[0]?.[2]).toEqual([
+      { kind: "concept_link", id: "l1", revision: 1 },
+      { kind: "concept_link", id: "l2", revision: 1 },
+    ]);
+  });
+
+  it("rejected by the editors, or of another title, asks for no other choice", async () => {
+    reads(areaOf({}, "rejected"), areaOf({ id: "l3", stale: true }));
+    const wrapper = await open(NODE);
+
+    expect(wrapper.text()).toContain(t("interpretation.concepts.rejectedArea"));
+    expect(wrapper.text()).toContain(t("interpretation.row.stale"));
+    expect(wrapper.text()).not.toContain(t("interpretation.concepts.rejected"));
+    expect(wrapper.text()).not.toContain(t("interpretation.row.staleLink"));
+  });
+});
+
 describe("a node without a title", () => {
   it("is offered no concept", async () => {
     vi.spyOn(api, "getNodeInterpretation").mockImplementation(() => Promise.resolve({ node_id: "a", links: [] }));

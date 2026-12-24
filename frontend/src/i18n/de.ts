@@ -752,7 +752,7 @@ export const messages = {
   conceptReview: {
     heading: "Konzepte prüfen",
     intro:
-      "Ein Konzept steht für einen Inhalt oder eine Kompetenz, von der Lehrpläne sprechen. Die Deutung der Dokumente " +
+      "Ein Konzept steht für einen Inhalt, eine Kompetenz oder einen Bereich in Lehrplänen. Die Deutung der Dokumente " +
       "schlägt Konzepte vor; hier entscheidest du darüber.",
     means:
       "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
@@ -1305,6 +1305,7 @@ export const messages = {
       },
       // at a link to one of these
       rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Verknüpfung.",
+      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Verknüpfung.",
       facts: "{kind}, {state}",
       named: "{label} ({qualifier})",
       mention: "Im Text: „{words}“",

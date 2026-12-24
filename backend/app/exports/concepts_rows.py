@@ -97,7 +97,7 @@ class ConceptExportRows:
     document_iri: str
     revision: int
     decompositions: tuple[StatedDecomposition, ...]
-    links: tuple[tuple[str, str], ...]  # what a node or statement mentions: its IRI and the concept's
+    links: tuple[tuple[str, Relation, str], ...]  # of nodes and statements: their IRI and the concept's
     concepts: tuple[StatedConcept, ...]
     unreviewed_links: int  # left out, as nobody decided yet on the link or on its concept
 
@@ -148,10 +148,10 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
                 unreviewed += 1
 
     decompositions: list[StatedDecomposition] = []
-    beside: set[tuple[str, str]] = set()
+    beside: set[tuple[str, Relation, str]] = set()
     async for row in interpreted(connection, document_id):
         if isinstance(row, LinkRow):
-            beside.update((holders[link.holder.id][0], iri) for link, iri in stated([row]))
+            beside.update((holders[link.holder.id][0], link.relation, iri) for link, iri in stated([row]))
         elif _stands(row):
             # two links are one where their concepts were merged
             links = {(link.relation, iri) for link, iri in stated(row.links)}

@@ -92,7 +92,7 @@ async def test_an_unreviewed_link_is_not_exported_but_counted(
 
     rows = await read_concepts(connection, document.id)
 
-    assert rows.links == ((DOC + "/lf-1", iri(told)),)
+    assert rows.links == ((DOC + "/lf-1", "mentions", iri(told)),)
     assert [row.links for row in rows.decompositions] == [(), ()]
     assert (labels(rows), rows.unreviewed_links) == (["Licht"], 3)
 
@@ -114,7 +114,7 @@ async def test_a_merged_concept_is_named_by_its_target(
 
     rows = await read_concepts(connection, document.id)
 
-    assert rows.links == ((DOC + "/lf-1", iri(target)),)
+    assert rows.links == ((DOC + "/lf-1", "mentions", iri(target)),)
     # a confirmed competency keeps the content it was confirmed with; what that was merged into is named
     [competency] = [concept for concept in rows.concepts if concept.concept_class == "competency"]
     assert competency.content == iri(target)
@@ -177,7 +177,8 @@ async def test_a_statement_s_own_link_is_named_by_the_statement(
     concept = add_concept(sync, None, "Licht")
     linked(sync, document, "statement_id", await statement_id(connection, document.id, WORDING), concept)
 
-    assert (await read_concepts(connection, document.id)).links == ((DOC + "/lf-1/s-1", iri(concept)),)
+    rows = await read_concepts(connection, document.id)
+    assert rows.links == ((DOC + "/lf-1/s-1", "mentions", iri(concept)),)
 
 
 async def test_what_is_broader_is_followed_up_and_no_proposal_is_named(

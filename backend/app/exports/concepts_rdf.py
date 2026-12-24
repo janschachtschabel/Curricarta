@@ -1,7 +1,8 @@
 """A frozen document's interpretation as Curriculum-Kern 1.0 RDF (plan M3b G1; cur-kern.ttl,
 cur:Decomposition, cur:ContentConcept, cur:CompetencyConcept, cur:AreaConcept), beside its Kern export and
 never part of it (app/exports/kern_rdf.py): what app/exports/concepts_rows.py read, its statements and nodes
-only named, by the IRIs the Kern export states them under.
+only named, by the IRIs the Kern export states them under. An area stands at its nodes (cur:inArea): what lies
+under them inherits it by the tree.
 
 Each decomposition is a blank node that says where it came from, whether it was reviewed and how sure the
 pipeline is of it. A concept lies in the scheme its IRI was given under, ``<base>concept/`` - read off the IRI
@@ -45,8 +46,8 @@ def concepts_graph(rows: ConceptExportRows) -> Graph:
     for number, decomposition in enumerate(rows.decompositions):
         # labelled by the order read: the serializer sorts by it, so the same rows give the same bytes
         _decomposition(graph, BNode(f"d{number}"), decomposition)
-    for holder, concept in rows.links:
-        graph.add((URIRef(holder), CUR.mentions, URIRef(concept)))
+    for holder, relation, concept in rows.links:
+        graph.add((URIRef(holder), CUR[relation], URIRef(concept)))
     for stated in rows.concepts:
         _concept(graph, stated)
     return graph

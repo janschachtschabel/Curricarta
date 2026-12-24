@@ -10,12 +10,14 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db.area_work import areas_due
 from app.db.concept_links import Holder, NewLink, add_links
 from app.db.decompositions import due_statements, empty_answer
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
 from app.db.interpretation_copy import adopt_interpretation
 from app.db.interpretations import Interpretation, interpretation_of
+from app.db.nodes import write_subtree
 from app.db.runs import finish_run
 from app.domain.wording import text_hash
 from tests.db.concept_rows import add_competency, add_concept, confirm, merge
@@ -33,8 +35,8 @@ from tests.db.test_decompositions import (
     sync,
 )
 from tests.db.test_editing import document, one
-from tests.db.test_freeze import BASE, ready
-from tests.db.test_nodes import CV, connection, url, waiting_for_a_lock
+from tests.db.test_freeze import BASE, checked, ready
+from tests.db.test_nodes import CV, connection, node, url, waiting_for_a_lock
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "sync", "url"]  # the fixtures, shared with test_decompositions
@@ -265,6 +267,39 @@ async def test_a_proposal_linked_is_proposed_in_the_copy(
 
 def _links(read: Interpretation) -> dict[str, uuid.UUID]:
     return {link.relation: link.concept_id for each in read.decompositions for link in each.links}
+
+
+async def test_a_draft_copy_keeps_its_areas(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    top = await ready(connection, document)
+    second = await write_subtree(connection, document.id, node(code="LF 2", original_title="Optik"))
+    for code in ("LF 3", "LF 4"):
+        await write_subtree(connection, document.id, node(code=code, original_title="Akustik"))
+    await checked(connection, document)
+    await freeze(connection, document.id, BASE, accept_violations=False)
+    area = add_concept(sync, document.id, "Optik", concept_class="area")
+    add_concept(sync, document.id, "Akustik", concept_class="area", review_status_iri=REJECTED)
+    links = [
+        NewLink(
+            Holder("node", each), "inArea", area, text_hash("Optik"), origin=CV + "orig_rule",
+            rule_id="n1.area", method=CV + "meth_pattern", review_status=status,
+        )
+        for each, status in ((top, CONFIRMED), (second, REJECTED))
+    ]  # fmt: skip
+    assert await add_links(connection, document.id, links) == 2
+    copy = await copied(connection, document)
+    assert (await areas_due(connection, copy.id)).anything  # before they are taken over
+
+    assert await adopt_interpretation(connection, copy.id) == 2
+
+    taken = (await interpretation_of(connection, copy.id)).links
+    assert sorted(link.review_status for link in taken) == [CONFIRMED, REJECTED]
+    assert {(link.relation, link.rule_id, link.stale) for link in taken} == {("inArea", "n1.area", False)}
+    [own] = {link.concept_id for link in taken}
+    assert await concept(connection, own) == (copy.id, "area", "Optik", CV + "rev_proposed", None)
+    # nor is what was turned down there made again
+    assert not (await areas_due(connection, copy.id)).anything
 
 
 async def test_a_proposal_merged_is_named_by_what_it_was_merged_into(
