@@ -11,8 +11,10 @@ from app.domain.occupation import (
     OccupationName,
     Open,
     index_of,
+    mention_of,
     occupation_key,
     occupation_keys,
+    said_words,
     search_words,
 )
 
@@ -276,6 +278,39 @@ def test_the_words_a_name_is_searched_by() -> None:
     assert {"Knoch", "Knöch"} <= search_words("Knöche")
     assert {"Lampenist"} <= search_words("Lampenisten")
     assert {"Glimmermann"} <= search_words("Glimmerleute")
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("Glimmerfalterin und Glimmerknicker", "Glimmerfalterin"),
+        ("Glimmerfalter für Geräte", "Glimmerfalter"),
+        ("Glimmerfalter/in, Glimmerknicker/in", "Glimmerfalter/in"),
+        ("Lampenbau/Glimmerfalter(in)", "Glimmerfalter(in)"),
+        ("Glimmerfalter und Glimmerfalterin", "Glimmerfalter und Glimmerfalterin"),
+        ("Glimmerfalter im Ausbildungsberuf Glimmerfalterin", "Glimmerfalterin"),  # as named_in reads it
+        ("Glimmerfalters Lampen", None),
+        ("Glimmerfaltern Lampen geben", None),  # of more than one
+        ("", None),
+    ],
+)
+def test_the_words_a_text_has_for_one_name(text: str, words: str | None) -> None:
+    assert mention_of(text, FALTER) == words
+
+
+def test_the_words_for_a_name_are_no_longer_than_a_link_holds() -> None:
+    said = mention_of(
+        "Glimmerknicker " + "für " * 600 + "Lampen", OccupationName("9", "Glimmerknicker Lampen")
+    )
+
+    assert said is not None and len(said) == 2000
+
+
+def test_the_words_of_a_text_as_written_with_both_forms_of_a_name_as_one() -> None:
+    assert said_words("Glimmermann und Glimmerfrau für Lampen (m/w/d)") == [
+        "Glimmermann und Glimmerfrau", "Lampen", "m", "w", "d",
+    ]  # fmt: skip
+    assert said_words("Falter /-in, Knicker(in) %") == ["Falter /-in", "Knicker(in)"]
 
 
 def test_a_mention_is_no_longer_than_a_link_holds() -> None:

@@ -127,9 +127,7 @@ def named_in(text: str, names: NameIndex) -> Named | Open | None:
     where it names none. Of names within each other's words the longest counts. ``Open`` where another
     occupation is named beside it or by the same name, and where the text goes on with what the name has not,
     a field or an occupation the directory lacks: "Elektroniker für Geräte", "Tischler und Holzwerker"."""
-    line = _line(text)
-    follows = [line[found.end() :] for found in _TRAINING.finditer(line)][:1]
-    for passage in (*follows, line):
+    for passage in _passages(text):
         words = list(_words(passage))
         hits = _outermost(_hits(words, names))
         said = [hit for hit in hits if not hit.plural]
@@ -142,15 +140,32 @@ def named_in(text: str, names: NameIndex) -> Named | Open | None:
             tells_more(passage, spans, hit.start, hit.end, places) for hit in said
         ):
             return Open(tuple(sorted(occupations.values(), key=lambda name: (name.code, name.name))))
-        mention = passage[words[said[0].start].start : words[said[0].end - 1].end]
-        closed = mention + ")" * (mention.count("(") > mention.count(")"))
-        return Named(said[0].name, closed[:MOST_MENTIONED])
+        return Named(said[0].name, _mention(passage, words, said[0]))
     return None
 
 
 def first_named(texts: Iterable[str], names: NameIndex) -> Named | Open | None:
     """What the first of the texts that names anything names."""
     return next((said for text in texts if (said := named_in(text, names)) is not None), None)
+
+
+def mention_of(text: str, name: OccupationName) -> str | None:
+    """The text's words for the one name, where it first says it as ``named_in`` reads, whatever stands
+    beside it; None where it does not, or says a plural alone."""
+    names = index_of([name])
+    for passage in _passages(text):
+        words = list(_words(passage))
+        for hit in _outermost(_hits(words, names)):
+            if not hit.plural:
+                return _mention(passage, words, hit)
+    return None
+
+
+def said_words(text: str) -> list[str]:
+    """The text's words as it writes them, a name written in both forms as one; what stands between a name
+    and its field is left out."""
+    line = _line(text)
+    return [line[word.start : word.end] for word in _words(line)]
 
 
 def search_words(text: str) -> set[str]:
@@ -166,6 +181,17 @@ def search_words(text: str) -> set[str]:
             short = _WIFE.sub("mann", _WOMAN.sub("", _INNER.sub("", part)))
             found |= {part, short[:-1] if short.casefold().endswith("ter") else short}
     return {word for word in found if len(word) >= SEARCHED_SIGNS}
+
+
+def _passages(text: str) -> tuple[str, ...]:
+    """Where the text is read for a name: what follows the word "Ausbildungsberuf", then the whole."""
+    line = _line(text)
+    return (*[line[found.end() :] for found in _TRAINING.finditer(line)][:1], line)
+
+
+def _mention(passage: str, words: Sequence[_Word], hit: _Hit) -> str:
+    said = passage[words[hit.start].start : words[hit.end - 1].end]
+    return (said + ")" * (said.count("(") > said.count(")")))[:MOST_MENTIONED]
 
 
 def _line(text: str) -> str:

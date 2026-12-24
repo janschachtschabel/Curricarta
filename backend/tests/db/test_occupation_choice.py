@@ -11,12 +11,15 @@ import pytest
 
 from app.db.alignment_review import UnknownTarget
 from app.db.concept_review import NoIriBase
+from app.db.documents import create_document
 from app.db.interpretation_review import StaleInterpretation
 from app.db.nodes import lock_tree
 from app.db.occupation_choice import NoSpecification, choose_occupation
 from app.db.occupation_search import names_like
 from app.db.occupations import OccupationLink, occupations_of, review_occupation
+from app.db.source_queries import Reader
 from app.domain.occupation import OccupationName
+from tests.db.l1 import add_conversion
 from tests.db.occupation_rows import BASE, FALTER, KNICKER, a_link, directory, specification
 from tests.db.test_editing import document
 from tests.db.test_nodes import CV, connection, url, waiting_for_a_lock
@@ -58,6 +61,20 @@ async def test_a_choice_is_set_and_confirmed_at_once(
     # one more beside it: a curriculum may train for two
     await choose(connection, document, of, KNICKER, {link.id: link.revision})
     assert {each.review_status for each in (await standing(connection, document)).values()} == {CONFIRMED}
+
+
+async def test_the_document_s_words_are_kept_though_it_names_more_than_the_chosen(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    await directory(connection, FALTER, KNICKER)
+    texts = {"a": "Glimmerfalter für Geräte", "b": "Glimmerknicker/in, Glimmerfalterin", "c": None}
+
+    for key, text in texts.items():
+        of = await specification(connection, document.id, text, "Lampenbau/Glimmerfalter", key=key)
+        await choose(connection, document, of, FALTER)
+
+    said = [each.mention_text for each in await occupations_of(connection, document.id)]
+    assert said == ["Glimmerfalter", "Glimmerfalterin", "Glimmerfalter"]
 
 
 async def test_an_occupation_the_document_does_not_name_has_no_words_of_it(
@@ -170,6 +187,32 @@ async def test_of_two_choices_at_once_the_second_is_told(
     assert set(await standing(connection, document)) == {FALTER.name}
 
 
+async def test_two_documents_choosing_a_new_occupation_at_once_share_it(
+    connection: psycopg.AsyncConnection, document: Any, url: str
+) -> None:
+    await directory(connection, FALTER)
+    with psycopg.connect(url, autocommit=True) as sync:
+        made = add_conversion(sync, b"\x02" * 32)
+    other = await create_document(
+        connection, Reader(made["owner"], sees_all=False), third_party_content=False,
+        source_id=made["source"], conversion_id=made["conversion"], sector="school",
+    )  # fmt: skip
+    ofs = [await specification(connection, each.id, "Glimmerfalter/in") for each in (document, other)]
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as first,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as second,
+    ):
+        async with first.transaction():
+            await choose(first, document, ofs[0], FALTER)
+            late = asyncio.create_task(choose(second, other, ofs[1], FALTER))
+            await waiting_for_a_lock(connection, second.info.backend_pid)
+        await late
+
+    links = [link for each in (document, other) for link in await occupations_of(connection, each.id)]
+    assert len(links) == 2
+    assert len({link.occupation_id for link in links}) == 1
+
+
 async def test_names_are_found_by_every_word_typed(connection: psycopg.AsyncConnection) -> None:
     field = OccupationName("99997", "Kaufmann/-frau - Glimmerhandel")
     await directory(
@@ -185,6 +228,19 @@ async def test_names_are_found_by_every_word_typed(connection: psycopg.AsyncConn
     for written in ("Glimmerfalterin", "Glimmerfalter*in", "Glimmerfalter/-in"):
         assert (await found(written))[0] == "Glimmerfalter/in"
     assert await found("Kauffrau für Glimmerhandel") == [field.name]
+    # as a title is pasted, whichever way it tells both
+    for written in (
+        "Glimmerfalter und Glimmerfalterin", "Glimmerfalter (m/w/d)", "Glimmerfalter /-in",
+        "Glimmerfalterin oder Glimmerfalter (w/m/d)", "Glimmerfalter/in",
+    ):  # fmt: skip
+        assert (await found(written))[0] == "Glimmerfalter/in", written
+    for written in (
+        "Kaufmann und Kauffrau für Glimmerhandel",
+        "Kaufmann/-frau für den Glimmerhandel (d)",
+    ):
+        assert await found(written) == [field.name], written
+    # short words alone are looked for; beside a longer one they are none
+    assert await found("fal") == ["Glimmerfalter/in", "Glimmerfalter/in - Nachtlicht"]
     # signs are no pattern, and one name is enough where no more are asked for
     assert await found("%") == await found("_") == await found("\\") == []
     assert len(await found("Glimmer", limit=1)) == 1

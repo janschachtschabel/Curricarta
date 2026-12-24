@@ -16,7 +16,7 @@ import psycopg
 
 from app.db.authority import Source
 from app.db.authority_search import LIKENED, NAMES, NO_JIT, SHOWN, Found, found_by, worded
-from app.domain.occupation import OccupationName, occupation_keys, search_words
+from app.domain.occupation import OccupationName, occupation_keys, said_words, search_words
 
 ALIKE: Final = 1_000  # occupations whose place by words is asked for: more than any group of ISCO has
 _SIGNS = re.compile(r"[%_\\]")  # what a pattern of LIKE reads as no letter
@@ -72,8 +72,11 @@ async def directory_names(connection: psycopg.AsyncConnection, texts: Collection
 
 async def names_like(connection: psycopg.AsyncConnection, words: str, *, limit: int) -> Directory:
     """The names of the KldB that have every one of the words, as a part and in any of its forms - of many
-    words the first LIKENED -, those most like them first."""
-    wanted = [parts for word in words.split() if (parts := _parts(word))][:LIKENED]
+    words the first LIKENED -, those most like them first. A name typed for men and women is one word; one
+    too short to search by ("und", "(m/w/d)") counts only where there is no longer one."""
+    said = said_words(words)
+    wanted = [_parts(word) for word in said if search_words(word)] or [_parts(word) for word in said]
+    del wanted[LIKENED:]
     if not wanted:
         return Directory((), "")
     match = " AND ".join(f"l.label ILIKE ANY(%(word{n})s)" for n in range(len(wanted)))
@@ -116,9 +119,7 @@ async def esco_occupations(
 
 
 def _parts(word: str) -> list[str]:
-    """What a name may have that says the word; none of one that tells nothing, as "für" or a hyphen."""
-    if not occupation_keys(word):
-        return []
+    """What a name may have that says the word."""
     return [f"%{_SIGNS.sub(r'\\\g<0>', part)}%" for part in sorted({word} | search_words(word))]
 
 

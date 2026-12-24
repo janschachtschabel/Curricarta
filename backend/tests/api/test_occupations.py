@@ -109,12 +109,13 @@ def test_who_reads_the_document_sees_its_occupation(
 
 
 def test_a_hidden_document_hides_its_occupation(
-    interpreting: TestClient, url: str, made: Interpreted, trained: Trained, stranger: Header
+    interpreting: TestClient, url: str, made: Interpreted, trained: Trained, stranger: Header, editor: Header
 ) -> None:
     unknown = f"/api/v1/documents/{uuid4()}/occupations"
 
     for at, header in ((trained.at, stranger), (unknown, made.header)):
         assert refusal(interpreting.get(at, headers=header)) == (404, "no_document", {})
+    assert refusal(interpreting.get(f"{unknown}/open", headers=editor)) == (404, "no_document", {})
     assert interpreting.get(trained.at).status_code == 401
     hidden_from_its_owner(url, str(made.document))
     assert refusal(interpreting.get(trained.at, headers=made.header))[:2] == (403, "file_hidden")
@@ -277,13 +278,11 @@ def test_few_comparisons_go_on_at_a_time(
     interpreting: TestClient, trained: Trained, editor: Header, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     going: list[int] = []
-    pool = interpreting.app.state.pool  # type: ignore[attr-defined]
-    most: list[tuple[int, bool]] = []
+    most: list[int] = []
 
     async def compared(*_: Any) -> Any:
         going.append(1)
-        stats = pool.get_stats()
-        most.append((len(going), stats["pool_available"] == stats["pool_size"]))
+        most.append(len(going))
         await asyncio.sleep(0.2)
         going.pop()
         return []
@@ -298,4 +297,21 @@ def test_few_comparisons_go_on_at_a_time(
         )
 
     assert answers == [200] * 6
-    assert max(count for count, _ in most) == occupations.COMPARISONS_AT_ONCE
+    assert max(most) == occupations.COMPARISONS_AT_ONCE
+
+
+def test_no_connection_is_held_while_names_are_compared(
+    interpreting: TestClient, trained: Trained, editor: Header, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = interpreting.app.state.pool  # type: ignore[attr-defined]
+    held: list[int] = []
+
+    async def compared(*_: Any) -> Any:
+        stats = pool.get_stats()
+        held.append(stats["pool_size"] - stats["pool_available"])
+        return []
+
+    monkeypatch.setattr(occupations, "open_occupations", compared)
+
+    assert interpreting.get(f"{trained.at}/open", headers=editor).json() == []
+    assert held == [0]

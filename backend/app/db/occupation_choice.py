@@ -25,7 +25,7 @@ from app.db.occupations import (
     review_occupation,
 )
 from app.domain.concepts import label_key
-from app.domain.occupation import Named, OccupationName, first_named, index_of
+from app.domain.occupation import OccupationName, mention_of
 
 _TEXTS = "SELECT field_text, title FROM specification WHERE document_id = %s AND id = %s"
 # By the key, which has an index: whether the directory has the name for the code, to the letter
@@ -61,7 +61,7 @@ async def choose_occupation(
     """Link the specification to the occupation of that code and name, confirmed, in place of its link
     ``replaces``, which is rejected; its others stay. ``seen`` are the specification's links as they were
     shown, rejected ones too. A new link is the person's; one there was keeps its origin. Its words are the
-    specification's for the occupation, none where it does not say it.
+    specification's for the name, whatever else it names, none where it does not say it.
 
     NoSpecification, UnknownTarget - the KldB's active release has no such name, or there is none -,
     StaleInterpretation or NoIriBase, and then nothing is changed. A job's row is locked before, never
@@ -90,9 +90,9 @@ async def choose_occupation(
                 connection, document_id, replaces, REJECTED, revision=now[replaces], base=base
             )
         if link is None:
-            said = first_named(filter(None, texts), index_of([name]))
+            said = (mention_of(text, name) for text in texts if text)
             new = NewOccupationLink(
-                specification_id, occupation, said.mention if isinstance(said, Named) else None,
+                specification_id, occupation, next(filter(None, said), None),
                 origin=HUMAN, rule_id=None, method=MANUAL, confidence=None, run_id=None,
             )  # fmt: skip
             made, before = await add_occupation_link(connection, document_id, new), 1
