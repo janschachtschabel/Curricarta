@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * The confirmed concept to merge into (plan M3b H2): searched and chosen (ConceptPicker), shown, and merged into on
- * the next press. What is merged is the caller's; while it is (`busy`) nothing more is taken.
+ * the next press. What is merged is the caller's; while it is (`busy`) nothing more is taken, and letting go stops it.
  */
 import { nextTick, ref } from "vue";
 
 import type { ConceptClass } from "@/api";
 import ConceptPicker from "@/components/ConceptPicker.vue";
-import type { ConceptTarget } from "@/conceptDecisions";
+import type { ConceptTarget } from "@/conceptRefusals";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
 
@@ -23,6 +23,8 @@ async function choose(chosen: ConceptTarget): Promise<void> {
   await nextTick();
   submit.value?.focus();
 }
+
+defineExpose({ /** Back to the search: what was chosen takes nothing more. */ anew: () => (target.value = null) });
 </script>
 
 <template>

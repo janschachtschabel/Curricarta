@@ -1,22 +1,23 @@
 <script setup lang="ts">
 /**
  * One concept read and changed without deciding on it (plan M3b H2; backend PATCH /api/v1/concepts/{id}): one
- * document's proposal, or a confirmed concept, whose address stays. Beside the fields what else it is called, the
- * names it had before among them - the server tells those to the editors alone. Only what was changed is sent. One
+ * document's proposal, or a confirmed concept, whose address stays. Beside the fields the names it had before -
+ * the server tells those to the editors alone. Only what was changed is sent. One
  * turned down or merged is not changed: it offers the way back instead. Read again after a refusal, it keeps what
  * was typed.
  */
-import { computed, onMounted, ref, useId } from "vue";
+import { computed, nextTick, onMounted, ref, useId } from "vue";
 
 import { getConcept, type Concept } from "@/api";
-import AppIcon from "@/components/AppIcon.vue";
 import ConceptExisting from "@/components/ConceptExisting.vue";
 import ConceptEditorForm from "@/components/ConceptEditorForm.vue";
+import ConceptRefusal from "@/components/ConceptRefusal.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
-import NoticeText from "@/components/NoticeText.vue";
-import type { ConceptActs, ConceptTarget, Refused } from "@/conceptDecisions";
+import type { ConceptActs } from "@/conceptDecisions";
 import type { ProposalFacts } from "@/conceptProposals";
+import type { ConceptTarget, Refused } from "@/conceptRefusals";
+import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
 import { failureNotice, type Notice } from "@/notice";
@@ -31,19 +32,18 @@ const refused = ref<Refused | null>(null);
 const busy = ref(false);
 const form = ref<InstanceType<typeof ConceptEditorForm> | null>(null);
 
-const names = computed(() => {
-  const of = (...roles: string[]) => concept.value?.names.filter(({ role }) => roles.includes(role)) ?? [];
-  return ([["names", of("alt")], ["former", of("hidden", "ambiguous")]] as const).filter(([, found]) => found.length);
-});
-/** The names the server refused it for: another concept to tell apart from, or to merge into. */
-const twin = computed(() => (["concept_exists", "proposal_exists"].includes(refused.value?.code ?? "") ? refused.value?.concepts[0] : undefined));
+const former = computed(() => concept.value?.names.filter(({ role }) => role === "hidden" || role === "ambiguous") ?? []);
+const attempt = ref(0);
+/** The concept of the same name a refusal named: to tell apart from, or to merge into. */
+const twin = ref<string | null>(null);
+const box = ref<HTMLElement | null>(null);
 
 async function load(): Promise<void> {
   failure.value = null;
   try {
     concept.value = await getConcept(props.conceptId);
   } catch (error) {
-    concept.value = null;
+    if (concept.value) return; // what is shown stays, with what was typed
     failure.value = failureNotice(error, t("conceptReview.editor.loadFailed"));
   }
 }
@@ -52,23 +52,31 @@ async function load(): Promise<void> {
 async function run(act: (now: Concept) => Promise<Refused | null>): Promise<void> {
   if (busy.value || !concept.value) return;
   busy.value = true;
-  refused.value = null;
   const answer = await act(concept.value);
-  if (answer && !form.value?.atField(answer)) {
-    if (!twin.value) await load();
-    refused.value = answer;
+  if (!answer) {
+    busy.value = false;
+    return emit("close");
   }
+  attempt.value += 1;
+  const placed = form.value?.atField(answer) ?? false;
+  const named = answer.code === "concept_exists" || answer.code === "proposal_exists" ? answer.concepts[0] : null;
+  twin.value = named ?? (placed || answer.target ? null : twin.value);
+  if (!named && !placed) await load();
+  refused.value = placed ? null : answer;
   busy.value = false;
-  if (!answer) emit("close");
+  await nextTick();
+  if (!placed && focusIsFree()) box.value?.focus();
 }
 
 const merge = (target: ConceptTarget) => run((now) => props.acts.merge([now], now, target));
+
+const again = () => run(() => refused.value?.again?.() ?? Promise.resolve(null));
 
 onMounted(load);
 </script>
 
 <template>
-  <div class="concept-editor" data-test="concept-editor">
+  <div ref="box" class="concept-editor" data-test="concept-editor" tabindex="-1">
     <ErrorState v-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="load" />
     <LoadingState v-else-if="!concept" :label="t('conceptReview.editor.loading')" />
     <template v-else>
@@ -77,20 +85,16 @@ onMounted(load);
         {{ t("conceptReview.editor.merged") }}
         <bdi v-if="concept.merged_into" :lang="foreign(concept.merged_into)">{{ conceptName(concept.merged_into) }}</bdi>
       </p>
-      <dl v-if="concept.iri || concept.definition || names.length" class="facts">
+      <dl v-if="concept.iri || former.length" class="facts">
         <div v-if="concept.iri">
           <dt>{{ t("conceptReview.editor.address") }}</dt>
           <dd>{{ concept.iri }}</dd>
         </div>
-        <div v-if="concept.definition">
-          <dt>{{ t("conceptReview.editor.definition") }}</dt>
-          <dd :lang="foreign(concept)">{{ concept.definition }}</dd>
-        </div>
-        <div v-for="[kind, found] in names" :key="kind">
-          <dt>{{ t(`conceptReview.editor.${kind}`) }}</dt>
+        <div v-if="former.length">
+          <dt>{{ t("conceptReview.editor.former") }}</dt>
           <dd>
             <ul class="concept-editor__names">
-              <li v-for="name in found" :key="`${name.role} ${name.language} ${name.label}`">
+              <li v-for="name in former" :key="`${name.role} ${name.language} ${name.label}`">
                 <bdi :lang="foreign(name)">{{ name.label }}</bdi>
               </li>
             </ul>
@@ -113,7 +117,7 @@ onMounted(load);
       <button v-else type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="run(acts.reopen)">
         {{ t("conceptReview.editor.reopen") }}
       </button>
-      <p v-if="refused" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="refused.notice" /></p>
+      <ConceptRefusal v-if="refused" :refused="refused" :attempt="attempt" :busy="busy" @again="again" />
       <ConceptExisting v-if="twin" :key="twin" :concept-id="twin" :ways="['merge', 'qualify']" :busy="busy" @merge="merge" @qualify="form?.toQualifier()" />
     </template>
     <button type="button" class="btn btn-sm secondary" @click="emit('close')">{{ t("conceptReview.editor.close") }}</button>

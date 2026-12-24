@@ -7,12 +7,13 @@
 import { nextTick, ref } from "vue";
 
 import { isolate } from "@/bidi";
-import AppIcon from "@/components/AppIcon.vue";
 import ConceptEditor from "@/components/ConceptEditor.vue";
 import ConceptExisting from "@/components/ConceptExisting.vue";
-import NoticeText from "@/components/NoticeText.vue";
-import type { ConceptActs, Decision } from "@/conceptDecisions";
+import ConceptProgress from "@/components/ConceptProgress.vue";
+import ConceptRefusal from "@/components/ConceptRefusal.vue";
+import type { ConceptActs } from "@/conceptDecisions";
 import type { ProposalFacts } from "@/conceptProposals";
+import type { Decision } from "@/conceptUndo";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
@@ -22,6 +23,8 @@ const emit = defineEmits<{ dirty: [dirty: boolean] }>();
 
 /** The concept open below a decision. */
 const open = ref<{ decision: number; concept: string } | null>(null);
+/** How often something was taken back, or tried to be: each refusal is said anew. */
+const tries = ref(0);
 const entryId = (decision: Decision) => `concept-decision-${decision.id}`;
 
 function toggle(decision: Decision, concept: string): void {
@@ -30,8 +33,10 @@ function toggle(decision: Decision, concept: string): void {
 }
 
 /** Undone, the button is gone: the keyboard to the entry, which says so. */
-async function undo(decision: Decision, acts: ConceptActs): Promise<void> {
-  await acts.undo(decision);
+async function undo(decision: Decision, act: () => Promise<unknown> | undefined): Promise<void> {
+  if (decision.run) return;
+  await act();
+  tries.value += 1;
   await nextTick();
   if (focusIsFree()) document.getElementById(entryId(decision))?.focus();
 }
@@ -56,6 +61,9 @@ async function close(decision: Decision): Promise<void> {
           <bdi v-if="decision.target" class="decisions__name" :lang="foreign(decision.target)">{{ conceptName(decision.target) }}</bdi>
           <template v-if="decision.undone"> – {{ t(`conceptReview.decisions.${decision.undone}`) }}</template>
         </p>
+        <p v-if="decision.elsewhere && decision.elsewhere < decision.total">
+          {{ t("conceptReview.decisions.elsewherePart", { count: decision.elsewhere, total: decision.total }) }}
+        </p>
         <p v-if="decision.target" class="field__hint">{{ t("conceptReview.decisions.mergeHint") }}</p>
         <template v-if="decision.target && decision.keeping.length">
           <p>{{ t("conceptReview.decisions.keeping", { name: isolate(conceptName(decision.target)) }) }}</p>
@@ -64,7 +72,12 @@ async function close(decision: Decision): Promise<void> {
           </ul>
         </template>
         <template v-if="decision.problem">
-          <p class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="decision.problem.notice" /></p>
+          <ConceptRefusal
+            :refused="decision.problem"
+            :attempt="tries"
+            :busy="decision.run !== null"
+            @again="undo(decision, () => decision.problem?.again?.())"
+          />
           <ConceptExisting
             v-for="concept in decision.problem.code === 'stale_revision' || decision.problem.code === 'concept_decided' ? [] : decision.problem.concepts"
             :key="concept"
@@ -73,14 +86,15 @@ async function close(decision: Decision): Promise<void> {
             @open="toggle(decision, concept)"
           />
         </template>
+        <ConceptProgress :run="decision.run" />
         <button
           v-if="decision.open.length"
           type="button"
           class="btn btn-sm secondary"
           data-test="decision-undo"
-          :aria-disabled="decision.busy || undefined"
+          :aria-disabled="decision.run !== null || undefined"
           :aria-describedby="entryId(decision)"
-          @click="undo(decision, acts)"
+          @click="undo(decision, () => acts.undo(decision))"
         >
           {{ t("conceptReview.decisions.undo") }}
         </button>

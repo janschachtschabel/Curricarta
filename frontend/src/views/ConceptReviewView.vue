@@ -4,13 +4,14 @@
  * documents, each concept once (ConceptGroupItem), and below what was decided on this visit with the way back
  * (ConceptDecisions). The list goes on by pages and is read again after each decision (conceptProposals.ts); the
  * address holds where it begins (?ab=<key>), so a reload finds the place. Something typed and not saved is asked
- * about before the page is left. For the editors alone: the router keeps others off, and the server refuses them.
+ * about before the page is left, and so is a merge still under way. For the editors alone: the router keeps others off, and the server refuses them.
  */
-import { computed, onMounted, reactive, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import ConceptDecisions from "@/components/ConceptDecisions.vue";
 import ConceptGroupItem from "@/components/ConceptGroupItem.vue";
+import ConceptSaid from "@/components/ConceptSaid.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -19,7 +20,7 @@ import NoticeText from "@/components/NoticeText.vue";
 import PartialState from "@/components/PartialState.vue";
 import { useConceptDecisions } from "@/conceptDecisions";
 import { LIST_ID, useConceptProposals } from "@/conceptProposals";
-import { t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
 
 const PLACE_PARAM = "ab";
@@ -35,12 +36,24 @@ const addressed = () => {
 
 const list = useConceptProposals(addressed());
 const { items, facts, failure, partial, closed, loadingMore, place, begun, further } = list;
-const { decisions, said, acts } = useConceptDecisions(list);
+const { decisions, said, running, acts } = useConceptDecisions(list);
+const saidHeight = ref(0);
 
 // the forms that hold what is not saved
 const unsaved = reactive(new Set<string>());
 const dirty = computed(() => unsaved.size > 0);
-const { leaving, answer } = useLeaveGuard(dirty);
+// left, a merge or its undoing stops partway, and the way back goes with the page
+const { leaving, answer } = useLeaveGuard(() => dirty.value || running.value.length > 0);
+/** Whether something ran as the question was asked; it may end while that is open. */
+const ran = ref(false);
+watch(leaving, () => (ran.value = running.value.length > 0));
+const question = computed(() => {
+  const { title, message, confirm } = messages.conceptReview.leave;
+  if (!ran.value) return { title, message, confirm };
+  const [run] = running.value;
+  const words = run ? t(`conceptReview.leave.${run.kind}`, { done: run.done, total: run.total }) : t("conceptReview.leave.ended");
+  return { title, message: dirty.value ? `${words} ${message}` : words, confirm: t("conceptReview.leave.anyway") };
+});
 
 function holds(form: string, now: boolean): void {
   if (now) unsaved.add(form);
@@ -61,7 +74,7 @@ onMounted(() => list.reload());
 </script>
 
 <template>
-  <div class="page concept-review">
+  <div class="page concept-review" :style="{ '--said-height': `${saidHeight}px` }">
     <h1>{{ t("conceptReview.heading") }}</h1>
     <p class="concept-review__intro">{{ t("conceptReview.intro") }}</p>
     <p class="concept-review__intro">{{ t("conceptReview.means") }}</p>
@@ -90,7 +103,7 @@ onMounted(() => list.reload());
         />
         <div v-if="items.length" class="concept-review__more">
           <p>{{ t("conceptReview.list.shown", { count: items.length }) }}</p>
-          <button v-if="further" type="button" class="btn secondary" :aria-disabled="loadingMore || undefined" @click="list.more()">
+          <button v-if="further && !closed" type="button" class="btn secondary" :aria-disabled="loadingMore || undefined" @click="list.more()">
             {{ t("conceptReview.list.more") }}
           </button>
         </div>
@@ -99,16 +112,12 @@ onMounted(() => list.reload());
       <PartialState :notice="partial?.notice" :retry="!closed" @retry="partial?.retry()" />
     </section>
     <ConceptDecisions v-if="decisions.length" :decisions="decisions" :facts="facts" :acts="acts" @dirty="holds('decisions', $event)" />
-    <!-- in the page from the start, so the first decision is heard; in sight wherever the list stands -->
-    <div class="concept-review__said" :class="{ 'concept-review__said--shown': said }">
-      <p role="status" data-test="said">{{ said }}</p>
-      <a v-if="decisions.length" class="section-link" href="#concept-decisions">{{ t("conceptReview.said.toDecisions") }}</a>
-    </div>
+    <ConceptSaid :said="said" :link="decisions.length > 0" @height="saidHeight = $event" />
     <ConfirmDialog
       v-if="leaving"
-      :title="t('conceptReview.leave.title')"
-      :message="t('conceptReview.leave.message')"
-      :confirm-label="t('conceptReview.leave.confirm')"
+      :title="question.title"
+      :message="question.message"
+      :confirm-label="question.confirm"
       :cancel-label="t('conceptReview.leave.cancel')"
       @confirm="answer(true)"
       @cancel="answer(false)"
@@ -127,8 +136,7 @@ onMounted(() => list.reload());
 .concept-review h1,
 .concept-review h2,
 .concept-review__intro,
-.concept-review__more p,
-.concept-review__said p {
+.concept-review__more p {
   margin: 0;
 }
 
@@ -143,22 +151,15 @@ onMounted(() => list.reload());
   gap: var(--space-2);
 }
 
-/* What a decision did, at the viewport's end: its entry went from the list, and the way back stands below it. */
-.concept-review__said--shown {
-  position: sticky;
-  inset-block-end: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-block-start: 1px solid var(--border);
-  background: var(--surface);
-  overflow-wrap: anywhere;
+/* What the keyboard goes to is scrolled clear of the line at the viewport's end (WCAG 2.4.11), as high as that is. */
+.concept-review :deep(*) {
+  scroll-margin-block-end: calc(var(--said-height, 0px) + var(--space-1));
 }
 
-/* The room of that line: what the keyboard goes to is scrolled clear of it (WCAG 2.4.11). */
-.concept-review :deep(*) {
-  scroll-margin-block-end: 7rem;
+/* there it stands in the page and covers nothing */
+@media (max-width: 40rem), (max-height: 30rem) {
+  .concept-review :deep(*) {
+    scroll-margin-block-end: var(--space-1);
+  }
 }
 </style>
