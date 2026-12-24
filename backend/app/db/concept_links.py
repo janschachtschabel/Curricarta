@@ -13,34 +13,40 @@ import psycopg
 
 from app.core.ids import new_id
 from app.db.anchors import CV
-from app.db.concepts import lock_concepts
-from app.db.decompositions import PROPOSED, quoted
+from app.db.concepts import canonical, lock_concepts
+from app.db.decompositions import PROPOSED, REJECTED, quoted
 from app.db.nodes import lock_tree
+from app.domain.interpretation import DECOMPOSED_KINDS
 from app.domain.wording import text_hash
 
 Relation = Literal["mentions", "expresses"]
 HolderKind = Literal["node", "statement", "decomposition"]
 LEARNERS: Final = CV + "addr_learner"  # alone express competencies (cur-shapes.ttl, DecompositionShape)
 
-# What the holders say now, and whether learners are addressed. A decomposition of a wording its statement no
-# longer has says nothing any more; a node says its title, whose hash is not kept
+# What the holders say now, and whether learners are addressed. A rejected statement or node says nothing any
+# more, nor does a decomposition of a statement rejected, of another wording by now or of a kind that is not
+# decomposed; a node says its title, whose hash is not kept
 _SAID = """
 SELECT 'statement', s.id, s.text_hash, false FROM statement s
-WHERE s.document_id = %(document)s AND s.id = ANY(%(statement)s)
+WHERE s.document_id = %(document)s AND s.id = ANY(%(statement)s) AND s.review_status_iri <> %(rejected)s
 UNION ALL
 SELECT 'decomposition', d.id, d.text_hash, EXISTS (
     SELECT FROM statement_addressee a WHERE a.statement_id = s.id AND a.addressee_iri = %(learners)s
 )
 FROM decomposition d JOIN statement s ON s.id = d.statement_id AND s.text_hash = d.text_hash
-WHERE d.document_id = %(document)s AND d.id = ANY(%(decomposition)s)
+    JOIN vocab_concept k ON k.iri = s.statement_kind_iri
+WHERE d.document_id = %(document)s AND d.id = ANY(%(decomposition)s) AND s.review_status_iri <> %(rejected)s
+    AND k.notation = ANY(%(kinds)s)
 """
 _TITLES = """
 SELECT id, original_title FROM node
 WHERE document_id = %(document)s AND id = ANY(%(node)s) AND original_title IS NOT NULL
+    AND review_status_iri <> %(rejected)s
 """
 _THERE = """
 SELECT coalesce(node_id, statement_id, decomposition_id), relation, concept_id FROM concept_link
-WHERE document_id = %s AND concept_id = ANY(%s)
+WHERE document_id = %(document)s AND (node_id = ANY(%(holders)s) OR statement_id = ANY(%(holders)s)
+    OR decomposition_id = ANY(%(holders)s))
 """
 _INSERT = """
 INSERT INTO concept_link (id, document_id, node_id, statement_id, decomposition_id, relation, concept_id,
@@ -85,22 +91,30 @@ class NewLink:
 
 
 async def add_links(connection: psycopg.AsyncConnection, document_id: UUID, links: Sequence[NewLink]) -> int:
-    """Write ``links`` of the document; how many were. Left out is a link whose holder is gone or reads
-    otherwise than ``text_hash`` by now, one that expresses a competency where no learners are addressed (any
-    more), and one there already, rejected or not. CheckViolation for a concept of another class than the
-    relation's or another document's proposal: a caller's mistake, and none is written. Under the tree's lock,
-    then the concepts': a review of two of them waits for neither the other way round."""
+    """Write ``links`` of the document; how many were. Left out is a link whose holder is gone,
+    rejected or reads otherwise than ``text_hash`` by now, one of a decomposition whose statement is of a kind
+    not decomposed any more, one that expresses a competency where no learners are addressed (any more), and
+    one there already, rejected or not: to the concept or to one that is the same since they were merged.
+    CheckViolation for a concept of another class than the relation's or another document's proposal: a
+    caller's mistake, and none is written. Under the tree's lock, then the concepts': a review of two of them
+    waits for neither the other way round."""
     if not links:
         return 0
     async with connection.transaction():
         await lock_tree(connection, document_id)
         await lock_concepts(connection)
         said = await _said(connection, document_id, {link.holder for link in links})
-        cursor = await connection.execute(_THERE, (document_id, [link.concept_id for link in links]))
-        there = set(await cursor.fetchall())
+        cursor = await connection.execute(
+            _THERE, {"document": document_id, "holders": [link.holder.id for link in links]}
+        )
+        standing = await cursor.fetchall()
+        ends = await canonical(
+            connection, {link.concept_id for link in links} | {concept for _, _, concept in standing}
+        )
+        there = {(holder, relation, ends[concept]) for holder, relation, concept in standing}
         rows = []
         for link in links:
-            key = (link.holder.id, link.relation, link.concept_id)
+            key = (link.holder.id, link.relation, ends.get(link.concept_id, link.concept_id))
             hashed, learners = said.get(link.holder, (None, False))
             if key in there or link.text_hash != hashed or (link.relation == "expresses" and not learners):
                 continue
@@ -126,7 +140,9 @@ async def _said(
     connection: psycopg.AsyncConnection, document_id: UUID, holders: Collection[Holder]
 ) -> dict[Holder, tuple[str, bool]]:
     """The hash of what each holder says now, and whether it is a decomposition that addresses learners."""
-    asked: dict[str, object] = {"document": document_id, "learners": LEARNERS}
+    asked: dict[str, object] = {
+        "document": document_id, "learners": LEARNERS, "rejected": REJECTED, "kinds": list(DECOMPOSED_KINDS),
+    }  # fmt: skip
     for kind in ("node", "statement", "decomposition"):
         asked[kind] = [holder.id for holder in holders if holder.kind == kind]
     cursor = await connection.execute(_SAID, asked)

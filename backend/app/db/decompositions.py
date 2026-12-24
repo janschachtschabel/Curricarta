@@ -57,7 +57,8 @@ VALUES (%(id)s, %(document)s, %(statement)s, %(position)s, %(hash)s, %(action)s,
     %(checks)s, %(origins)s, %(origin)s, %(statuses)s, %(proposed)s, %(confidence)s, %(run)s)
 """
 # In the tree's order, each with the titles above it. An answer that was empty counts for the wording it was
-# given for, and in every revision of the document: a statement's IRI names the same in each
+# given for, and in every revision of the document: a statement's IRI names the same in each. MATERIALIZED:
+# the planner looks into the runs' results again for each statement otherwise
 _DUE = f"""
 WITH RECURSIVE place (id, path, positions) AS (
     SELECT id, array_remove(ARRAY[original_title], NULL), ARRAY[position]
@@ -65,7 +66,7 @@ WITH RECURSIVE place (id, path, positions) AS (
     UNION ALL
     SELECT n.id, p.path || array_remove(ARRAY[n.original_title], NULL), p.positions || n.position
     FROM node n JOIN place p ON n.parent_id = p.id WHERE n.document_id = %(document)s
-), empty (id, iri, text_hash) AS (
+), empty (id, iri, text_hash) AS MATERIALIZED (
     SELECT t.id, t.iri, told ->> 'text_hash'
     FROM extraction_run r CROSS JOIN LATERAL jsonb_path_query(r.result, '$.empty[*]') AS told
         JOIN statement t ON t.document_id = r.document_id AND t.id::text = told ->> 'statement'
