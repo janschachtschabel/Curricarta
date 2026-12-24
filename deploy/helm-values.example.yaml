@@ -284,8 +284,10 @@ retention:
 # Both commands name the sources that are wanted, the same in both: where the files of one are not complete, the
 # fetch ends with 1 and none is loaded. The service has no metric of that: alert on failed jobs.
 # ESCO's files are copied by hand; only then esco is added to both. A helper pod with this image, the
-# podSecurityContext above and the command [sleep, "3600"] mounts the claim at /authority, writable; then for
-# each file, under its path in backend/app/authority/files.py, and the pod is deleted afterwards:
+# podSecurityContext and the containerSecurityContext above and the command [sleep, "3600"] mounts the claim at
+# /authority, writable; then for each file, under its path in backend/app/authority/files.py, and the pod is
+# deleted afterwards (kubectl cp makes no folder):
+#   kubectl exec <pod> -- mkdir -p /authority/<folder>
 #   kubectl cp <file> <pod>:/authority/<path>
 # Where a timer is wanted, suspend goes to false: files that are unchanged are only checked. A direct
 # connection to PostgreSQL, never a pooler's transaction mode (it holds a session's lock).
