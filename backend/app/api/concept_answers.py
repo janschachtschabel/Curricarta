@@ -54,6 +54,7 @@ class ConceptBrief(BaseModel):
     id: UUID
     concept_class: ConceptClass
     label: str
+    language: str  # the label's
     qualifier: str  # tells homonyms apart; empty where there is none
     state: State
 
@@ -82,6 +83,7 @@ def brief(row: Standing) -> ConceptBrief:
         id=row.id,
         concept_class=row.concept_class,
         label=row.label,
+        language=row.language,
         qualifier=row.qualifier,
         state=row.state,
     )

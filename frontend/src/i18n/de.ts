@@ -922,6 +922,10 @@ export const messages = {
     notOwn: "Die Deutung startet nur, wer das Dokument angelegt hat. Prüfen kannst du sie im Baum.",
     // every statement decomposed: another run looks only for concepts still missing
     nothingDue: "Zu zerlegen ist gerade nichts. Ein weiterer Lauf ordnet nur noch fehlende Konzepte zu.",
+    // nor does a text wait for a concept: no start is offered
+    nothingLeft:
+      "Zu deuten ist gerade nichts. Nach Änderungen an Aussagen oder Titeln kannst du die Deutung hier fortsetzen, " +
+      "sobald das Dokument neu geprüft ist.",
     // the chain's steps by their job's kind (interpretationWords.ts)
     steps: {
       run: "Deutung: Aussagen zerlegen",
@@ -945,13 +949,15 @@ export const messages = {
       unanswered:
         "Bei {count} {count|Aussage|Aussagen} gab das Sprachmodell im letzten Lauf keine Antwort. Der nächste Lauf fragt noch einmal.",
       too_long:
-        "{count} {count|Aussage ist|Aussagen sind} zu lang für eine Anfrage. Erst wenn du sie im Baum aufteilst, lassen sie sich zerlegen.",
+        "{count} {count|Aussage ist|Aussagen sind} zu lang für das Sprachmodell. Kürze sie im Baum und lege den Rest als " +
+        "eigene Aussage an. In einem festgeschriebenen Dokument geht das nur in einer Entwurfskopie.",
       stale:
         "{count} {count|Aussage wurde|Aussagen wurden} nach der Zerlegung geändert; die Zerlegung ist überholt. " +
-        "Der nächste Lauf erneuert sie, solange dort nichts entschieden ist.",
+        "Ein neuer Lauf würde sie ersetzen, solange dort nichts entschieden ist.",
       cut:
         "Bei {count} {count|Aussage|Aussagen} brach die Antwort des Sprachmodells ab. Neue Läufe lassen sie aus; " +
-        "teile sie im Baum auf, oder bitte die Administration um eine längere Antwort.",
+        "bitte die Administration um eine längere Antwort, oder kürze sie im Baum und lege den Rest als eigene Aussage an. " +
+        "In einem festgeschriebenen Dokument geht das nur in einer Entwurfskopie.",
       unformed:
         "Bei {count} {count|Aussage|Aussagen} war die Antwort des Sprachmodells unbrauchbar. Neue Läufe lassen sie aus; " +
         "ein anderes Sprachmodell stellt die Administration ein.",
@@ -974,15 +980,22 @@ export const messages = {
       },
       notApplies: "Das gilt hier nicht mehr: Die Zeile ist verworfen, oder ihre Art oder ihre Adressaten haben sich geändert.",
       stale: "Der Wortlaut hat sich seitdem geändert.",
-      staleReplaced: "Der nächste Lauf ersetzt diese Zerlegung.",
+      staleReplaced: "Ein neuer Lauf würde sie ersetzen.",
       staleDecided:
-        "Der nächste Lauf ersetzt diese Zerlegung erst, wenn du die Entscheidungen hier auf „Vorgeschlagen“ zurücksetzt.",
-      staleKept: "Kein Lauf ersetzt diese Zerlegung, weil jemand hier selbst ein Konzept gewählt hat.",
+        "Ein neuer Lauf würde sie erst ersetzen, wenn du die Entscheidungen hier auf „Vorgeschlagen“ zurücksetzt.",
+      staleKept:
+        "Kein Lauf ersetzt sie, weil jemand hier selbst ein Konzept gewählt hat. Passt die Zerlegung nicht mehr, verwirf sie.",
       staleLink: "Passt das Konzept noch, wähle es neu.",
-      review: "Prüfstand von „{name}“",
-      reviewed: "„{name}“: {status}.",
+      // a decomposition by its action, a concept by its name and the action it stands at
+      quoted: "„{name}“",
+      quotedAt: "„{name}“ bei „{at}“",
+      review: "Prüfstand von {what}",
+      reviewed: "{what}: {status}.",
       reviewFailed: "Der Prüfstand wurde nicht gesetzt.",
       changed: "Die Deutung wurde inzwischen geändert und ist neu geladen. Sieh sie dir an und entscheide dann noch einmal.",
+      // an act that failed after another row was chosen, told in the panel's line (RowPanel.vue)
+      late: "Zeile „{row}“, {what}: {problem}",
+      changedLate: "Die Deutung wurde inzwischen geändert; deine Entscheidung gilt nicht. Öffne die Zeile noch einmal.",
     },
     // what stands beside each row of it (InterpretationMarks.vue)
     marks: {
@@ -1040,10 +1053,13 @@ export const messages = {
       mention: "Im Text: „{words}“",
       none: "Noch kein Konzept zugeordnet.",
       other: "Anderes Konzept wählen",
-      otherNamed: "Anderes Konzept wählen statt „{name}“",
+      otherNamed: "Anderes Konzept wählen statt {what}",
       add: "Konzept hinzufügen",
       addNamed: "Konzept hinzufügen zu „{name}“",
       chosen: "Du hast das Konzept „{name}“ gewählt; es ist damit bestätigt.",
+      chosenInstead: "„{name}“ steht jetzt statt „{was}“ und ist bestätigt.",
+      // the new one linked, the old one not turned down
+      halfDone: "„{name}“ ist zugeordnet, aber „{was}“ wurde nicht verworfen. Verwirf es selbst.",
       linkFailed: "Das Konzept wurde nicht zugeordnet.",
     },
     picker: {

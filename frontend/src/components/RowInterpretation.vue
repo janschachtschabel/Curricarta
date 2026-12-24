@@ -8,8 +8,9 @@
  * It lies beside the document: where the tree is closed to change, it is reviewed still, and says so. How an act went
  * is said in a region of its own; where the keyboard lost what it rested on, it goes to the section's heading.
  */
-import { computed, nextTick, onMounted, ref, toRef, useId, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from "vue";
 
+import { isolate } from "@/bidi";
 import ConceptLinks from "@/components/ConceptLinks.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
@@ -20,6 +21,7 @@ import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { statusOf } from "@/reviewStatus";
+import { rowName } from "@/rowHeading";
 import { readRow, rowActs, type RowReading } from "@/rowInterpretation";
 import { useSectionReading } from "@/sectionReading";
 
@@ -28,6 +30,8 @@ const props = defineProps<{
   documentId: string;
   /** Whether the tree itself is open to change. */
   editable: boolean;
+  /** Told what did not succeed once another row was chosen, this section gone. */
+  onLate?: (words: string) => void;
 }>();
 
 const headingId = useId();
@@ -38,6 +42,8 @@ const { shown, failure, hidden, load, retry } = useSectionReading<RowReading>(
   t("interpretation.row.loadFailed"),
   heading,
 );
+let gone = false;
+onUnmounted(() => (gone = true));
 const acts = rowActs(toRef(props, "documentId"), {
   load,
   say: (words) => (status.value = sayAnew(status.value, words)),
@@ -45,6 +51,11 @@ const acts = rowActs(toRef(props, "documentId"), {
     await nextTick();
     if (!focusIsFree()) return false;
     heading.value?.focus();
+    return true;
+  },
+  late: (what, problem) => {
+    if (!gone) return false;
+    props.onLate?.(t("interpretation.row.late", { row: isolate(rowName(props.row)), what, problem }));
     return true;
   },
 });

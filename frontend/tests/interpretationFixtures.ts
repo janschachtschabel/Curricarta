@@ -21,7 +21,7 @@ export function interpretationOf(changes: Partial<Omit<Interpretation, "statemen
 }
 
 export function conceptOf(id: string, label: string, changes: Partial<ConceptBrief> = {}): ConceptBrief {
-  return { id, concept_class: "content", label, qualifier: "", state: "proposed", ...changes };
+  return { id, concept_class: "content", label, language: "de", qualifier: "", state: "proposed", ...changes };
 }
 
 export function linkOf(id: string, concept: ConceptBrief, changes: Partial<ConceptLink> = {}): ConceptLink {
@@ -70,7 +70,7 @@ export function readOf(changes: Partial<StatementInterpretation> = {}): Statemen
 }
 
 export function hitOf(id: string, label: string, changes: Partial<ConceptHit> = {}): ConceptHit {
-  return { id, concept_class: "content", label, qualifier: "", broader: null, confirmed: true, ...changes };
+  return { id, concept_class: "content", label, language: "de", qualifier: "", broader: null, confirmed: true, ...changes };
 }
 
 /** Nothing read of any row, no interpretation begun: for the tests of the pages it is only a part of. */

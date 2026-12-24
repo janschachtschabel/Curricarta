@@ -122,7 +122,7 @@ def test_the_open_proposals_are_listed_by_group(
     assert (group["concept_class"], group["label"], group["content"]) == ("content", "Stromstärke", None)
     assert group["confirmed"] == {
         "id": str(known), "concept_class": "content", "label": "Stromstärke", "qualifier": "",
-        "state": "confirmed",
+        "language": "de", "state": "confirmed",
     }  # fmt: skip
     assert [(row["id"], row["document_id"], row["revision"], row["confidence"], row["links"])
             for row in group["proposals"]] == [

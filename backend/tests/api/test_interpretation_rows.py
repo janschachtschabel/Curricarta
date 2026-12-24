@@ -50,7 +50,8 @@ def test_a_statement_is_read_with_its_decompositions_and_links(
     client: TestClient, url: str, made: Interpreted
 ) -> None:
     with psycopg.connect(url, autocommit=True) as connection:
-        former, concept = add_concept(connection, made.document, "Plan"), add_concept(connection, None)
+        former = add_concept(connection, made.document, "Plan")
+        concept = add_concept(connection, None, "current", language="en")
         merge(connection, former, concept)
         connection.execute(
             "UPDATE decomposition SET operator_iri = %s, checks = '{part_not_verbatim}'", (OP + "planen",)
@@ -77,8 +78,8 @@ def test_a_statement_is_read_with_its_decompositions_and_links(
     (of_decomposition,) = decomposition["links"]
     # what the concept chosen was merged into since is what the link names
     assert of_decomposition["concept"] == {
-        "id": str(concept), "concept_class": "content", "label": "Stromstärke", "qualifier": "",
-        "state": "confirmed",
+        "id": str(concept), "concept_class": "content", "label": "current", "qualifier": "",
+        "language": "en", "state": "confirmed",
     }  # fmt: skip
     assert (of_decomposition["id"], of_decomposition["confidence"], of_decomposition["mention_text"]) == (
         str(link), "middle", "Arbeit",

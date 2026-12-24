@@ -41,6 +41,7 @@ class ConceptHitOut(BaseModel):
     id: UUID
     concept_class: ConceptClass
     label: str
+    language: str  # the label's
     qualifier: str  # tells homonyms apart; empty where there is none
     broader: str | None  # the label of one broader concept
     confirmed: bool  # else a proposal of the document asked with
@@ -54,7 +55,6 @@ class ConceptNameOut(BaseModel):
 
 class ConceptOut(ConceptBrief):
     revision: int
-    language: str
     definition: str | None
     granularity: str | None  # an IRI of cv:ContentGranularities, a content's alone
     origin: str
@@ -104,6 +104,7 @@ async def find_concepts(
             id=hit.concept_id,
             concept_class=hit.concept_class,
             label=hit.label,
+            language=hit.language,
             qualifier=hit.qualifier,
             broader=hit.broader,
             confirmed=hit.confirmed,
@@ -146,7 +147,6 @@ async def concept_out(connection: psycopg.AsyncConnection, who: Principal, found
     return ConceptOut(
         **brief(row).model_dump(),
         revision=row.revision,
-        language=row.language,
         definition=row.definition,
         granularity=row.granularity,
         origin=found.origin,
