@@ -59,12 +59,12 @@ dev = [
 convert = [
     "docling==2.150.1",
     "docling-core==2.107.0",
-    "docling-ibm-models==4.0.4",
+    "docling-ibm-models==4.0.5",
     "docling-parse==7.26.0",
     "easyocr==1.7.2",
-    # the layout and table models' runtime, as the old app ran them (a stale index gave 5.8);
-    # docling-ibm-models caps it at 5.8 on macOS alone
-    "transformers==5.17.0; sys_platform != 'darwin'",
+    # the layout and table models' runtime, one version on every platform: 5.25.0 carries the fix of
+    # GHSA-p9cj-vqc4-6qf6 and needs huggingface-hub 2, which docling-ibm-models takes from 4.0.5 on
+    "transformers==5.25.0",
     "torch==2.14.0",
     "torchvision==0.29.0",
 ]
