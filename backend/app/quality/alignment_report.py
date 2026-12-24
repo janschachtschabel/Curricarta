@@ -3,13 +3,17 @@ GND and ESCO held before the editors (plan M3c G1), as counts alone.
 
 - ``precision``: of the proposals of each rule, or of the model by its method, the share the editors confirmed
   among those they confirmed or rejected. One confirmed with another relation is a hit and told beside
-  (``changed``).
+  (``changed``). The GND is judged by one line over both its rules.
 - ``recall@k``: the share of the entries set by hand that the search has among its first k: for ESCO
-  ``skills_like`` by the concept's label, else ``titled`` by all its names, in their order. Those the active
-  release does not know any more, or where none is loaded, cannot be found and are told apart (``gone``), as
-  are those of concepts whose label is not German, which no run searches for (``not searched``).
+  ``skills_like`` by the concept's label alone, else ``titled`` by all its names, in their order. A lower
+  bound: what the search had offered and the model chose is confirmed as a proposal, so editors set by hand
+  what is left over. ``at most`` counts the model's confirmed proposals (``by model``) as found, too. Entries
+  the active release does not know any more, or where none is loaded, cannot be found and are told apart
+  (``gone``), as are those of concepts whose label is not German, which no run searches for (``not
+  searched``). A concept merged into another is searched by that one's names.
 - ``coverage``: the confirmed concepts a system is for, each once: ``linked`` by a confirmed alignment, else
-  ``open`` - a proposal waits, or a look-up left a case open -, else ``without``.
+  ``open`` - a proposal waits, or a look-up left a case open -, else ``without`` where it was looked up, and
+  ``not looked up`` where it was not, or is to be again.
 
 An alignment is read as the editors see it (app/db/alignments.py, ``alignments_of``): a merged concept is the
 one it was merged into, and an entry both have counts once. A rate of no case is a dash.
@@ -17,8 +21,9 @@ one it was merged into, and an entry both have counts once. A rate of no case is
 What the table does not say: a proposal confirmed with another relation is a person's from then on, its rule,
 method and former relation gone. Its run is kept, and that alone tells it from one set by hand, which has
 none; so nothing proposed counts for the search. Whether the run asked a model says who proposed it, and the
-system says which rule - but for the GND, which has two: these stand in a line of their own, and the lines of
-the two rules lack them. An entry set by hand that was proposed already, with the same relation, stands as
+system says which rule - but for the GND, which has two: these are in the
+line over both alone. As the best links are changed so, to exact matches, a rule's own line then lacks its
+best, and has no rate. An entry set by hand that was proposed already, with the same relation, stands as
 that proposal confirmed. A proposal taken away unseen, as its concept was renamed, is not there to be counted.
 
 Read in one snapshot that refuses every write (app/db/snapshot.py), and printed only where every name is a
@@ -27,11 +32,9 @@ code (app/quality/closed.py). Exit code 1 where one is not, 2 for a call amiss."
 import argparse
 import asyncio
 import logging
-import math
 import sys
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
 from itertools import batched
 from typing import Final, get_args
 from uuid import UUID
@@ -51,13 +54,11 @@ from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.snapshot import snapshot
 from app.domain.alignment import System, target_iri
 from app.pipeline.n2_rules import keys_of
-from app.quality.closed import NOT_CLOSED, closed
-from app.quality.retrieval_report import NO_RATE, recall_at
+from app.quality.alignment_sections import FIRST, Coverage, Found, Precision, Report, printed
+from app.quality.closed import NOT_CLOSED
 
 log = logging.getLogger("app.quality.alignment_report")  # also when run as __main__
 
-FIRST: Final = 40  # what the model is offered
-PLACES: Final = (1, 10, FIRST)
 BATCH: Final = 100  # concepts a query
 SYSTEMS: Final[tuple[System, ...]] = get_args(System)
 MODEL: Final = "meth_llmChoice"
@@ -67,6 +68,8 @@ RULES: Final[Mapping[System, tuple[str, ...]]] = {
 }  # fmt: skip
 # As the migration's alignment_fits has it
 CLASSES: Final[Mapping[System, str]] = {"wikidata": "content", "gnd": "content", "esco": "competency"}
+
+STATES: Final = ("linked", "open", "without", "not_looked_up")
 
 _CONCEPTS = """
 SELECT id FROM concept
@@ -86,42 +89,6 @@ SELECT c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
 FROM concept c WHERE c.id = ANY(%s) AND c.language = 'de'
 """  # noqa: S608 - fixed parts
 _KNOWN = "SELECT id FROM authority_entry WHERE release_id = %s AND id = ANY(%s)"
-
-
-@dataclass(frozen=True)
-class Precision:
-    confirmed: int = 0  # with another relation, too
-    changed: int = 0  # of these, those with another relation
-    rejected: int = 0
-
-    @property
-    def judged(self) -> int:
-        return self.confirmed + self.rejected
-
-    @property
-    def rate(self) -> float:
-        return self.confirmed / self.judged if self.judged else math.nan
-
-
-@dataclass(frozen=True)
-class Found:
-    ranks: tuple[int | None, ...]  # of each entry set by hand, from 1; None where the search has it not
-    gone: int
-    not_searched: int
-
-
-@dataclass(frozen=True)
-class Coverage:
-    linked: int
-    open: int
-    without: int
-
-
-@dataclass(frozen=True)
-class Report:
-    precision: Mapping[tuple[System, str], Precision]  # by system and rule or method
-    found: Mapping[System, Found]
-    coverage: Mapping[System, Coverage]
 
 
 async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
@@ -154,9 +121,17 @@ async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
                     counts["changed"] += changed and row.review_status == CONFIRMED
             outcomes = await outcomes_of(connection, system, some)
             covered.update(_state(read[concept], outcomes.get(concept)) for concept in some)
-        precision |= {(system, line): Precision(**counts) for line, counts in verdicts.items()}
-        found[system] = await _found(connection, system, by_hand)
-        coverage[system] = Coverage(covered["linked"], covered["open"], covered["without"])
+        own, joint = RULES[system], "/".join(RULES[system])
+        untold = len(own) > 1 and joint in verdicts
+        if len(own) > 1:
+            verdicts[joint] = sum((verdicts[rule] for rule in own), verdicts.pop(joint, Counter()))
+        precision |= {
+            (system, line): Precision(**counts, complete=not (untold and line in own))
+            for line, counts in verdicts.items()
+        }
+        by_model = verdicts[MODEL]["confirmed"] if MODEL in verdicts else 0
+        found[system] = await _found(connection, system, by_hand, by_model)
+        coverage[system] = Coverage(**{state: covered[state] for state in STATES})
     return Report(precision, found, coverage)
 
 
@@ -174,16 +149,18 @@ def _state(rows: Collection[AlignmentRow], outcome: str | None) -> str:
     statuses = {row.review_status for row in rows}
     if CONFIRMED in statuses:
         return "linked"
-    return "open" if PROPOSED in statuses or outcome in ("linked", "open") else "without"
+    if PROPOSED in statuses or outcome in ("linked", "open"):
+        return "open"
+    return "not_looked_up" if outcome is None else "without"
 
 
 async def _found(
-    connection: psycopg.AsyncConnection, system: System, by_hand: Sequence[tuple[UUID, str]]
+    connection: psycopg.AsyncConnection, system: System, by_hand: Sequence[tuple[UUID, str]], by_model: int
 ) -> Found:
     """Where the search has each entry set by hand, given with its concept."""
     release = await active_release(connection, system)
     if release is None:
-        return Found((), gone=len(by_hand), not_searched=0)
+        return Found((), by_model, gone=len(by_hand), not_searched=0)
     ranks: list[int | None] = []
     gone = not_searched = 0
     for some in batched(by_hand, BATCH, strict=False):
@@ -200,7 +177,7 @@ async def _found(
                 continue
             places = offered[concept]
             ranks.append(places.index(target) + 1 if target in places else None)
-    return Found(tuple(ranks), gone, not_searched)
+    return Found(tuple(ranks), by_model, gone, not_searched)
 
 
 async def _offered(
@@ -221,47 +198,6 @@ async def _offered(
         concept: list(dict.fromkeys(target_iri(system, each.id) for each in entries))
         for concept, entries in named.items()
     }
-
-
-def printed(made: Report) -> str:
-    """The report's tables and what follows from them. ValueError where a line's name is no code."""
-    closed(list(made.precision))
-    proposals = "{:<10}{:<18}{:>8}{:>11}{:>9}{:>10}{:>11}\n".format
-    search = "{:<10}{:>12}{:>11}{:>11}{:>11}{:>7}{:>14}\n".format
-    states = "{:<10}{:>10}{:>8}{:>7}{:>9}\n".format
-    told = [
-        proposals("system", "proposed by", "judged", "confirmed", "changed", "rejected", "precision"),
-        *(
-            proposals(
-                system, line, each.judged, each.confirmed, each.changed, each.rejected, _share(each.rate)
-            )
-            for (system, line), each in made.precision.items()
-        ),
-        "\n",
-        search("system", "set by hand", *(f"recall@{k}" for k in PLACES), "gone", "not searched"),
-        *(
-            search(
-                system, len(each.ranks), *(_share(recall_at(each.ranks, k)) for k in PLACES), each.gone,
-                each.not_searched,
-            )
-            for system, each in made.found.items()
-        ),
-        "\n",
-        states("system", "concepts", "linked", "open", "without"),
-        *(
-            states(system, each.linked + each.open + each.without, each.linked, each.open, each.without)
-            for system, each in made.coverage.items()
-        ),
-        "\n",
-        f"recall@{FIRST} of esco below 0.80 with 50 set by hand or more: search ESCO by vectors, too\n",
-        "precision of a rule below 0.80 with 30 judged or more: the rule leaves its cases open\n",
-        "n2.item/n2.name: confirmed with another relation, of either rule; the lines of the two lack them\n",
-    ]  # fmt: skip
-    return "".join(told)
-
-
-def _share(rate: float) -> str:
-    return NO_RATE if math.isnan(rate) else f"{rate:.3f}"
 
 
 async def _report(settings: Settings) -> Report:

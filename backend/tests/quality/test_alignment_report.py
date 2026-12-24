@@ -1,6 +1,7 @@
 """The report on the alignments (app/quality/alignment_report.py; plan M3c G1): how the proposals held before
 the editors, and where the search has what they set by hand. Every entry is invented."""
 
+import math
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -15,21 +16,13 @@ from app.db.snapshot import snapshot
 from app.domain import alignment
 from app.domain.alignment import System, target_iri
 from app.quality import alignment_report as module
-from app.quality.alignment_report import (
-    RULES,
-    Coverage,
-    Found,
-    Precision,
-    Report,
-    alignment_report,
-    main,
-    printed,
-)
+from app.quality.alignment_report import RULES, alignment_report, main
+from app.quality.alignment_sections import Coverage, Found, Precision, Report, printed
 from tests.db.alignment_rows import add_alignment, seed_alignment_vocabulary
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.l1 import CV, add_entity
+from tests.db.test_alignment_lookup import name
 from tests.db.test_authority_search import entry, iri, load, skill
-from tests.db.test_candidates import name
 from tests.quality.test_retrieval_report import written
 from tests.support import kept_logging, without_settings_variables
 
@@ -113,11 +106,30 @@ async def test_precision_of_a_hand_reckoned_set(
     assert found == {
         ("wikidata", "n2.title"): Precision(confirmed=2, changed=1, rejected=1),
         ("wikidata", "meth_llmChoice"): Precision(confirmed=2, changed=1, rejected=1),
-        ("gnd", "n2.item"): Precision(confirmed=1, changed=0, rejected=0),
-        # the table does not say which of the GND's rules it was
-        ("gnd", "n2.item/n2.name"): Precision(confirmed=1, changed=1, rejected=0),
+        # the table does not say which of the GND's rules the changed one was of: both are judged together,
+        # and neither has a rate of its own
+        ("gnd", "n2.item"): Precision(confirmed=1, changed=0, rejected=0, complete=False),
+        ("gnd", "n2.item/n2.name"): Precision(confirmed=2, changed=1, rejected=0),
     }
+    assert math.isnan(found["gnd", "n2.item"].rate)
     assert found["wikidata", "n2.title"].rate == pytest.approx(2 / 3)
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_each_rule_of_the_gnd_has_its_rate_while_none_was_changed(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    run, concept = add_run(sync), add_concept(sync, None)
+    for number, rule, verdict in ((1, "n2.item", CONFIRMED), (2, "n2.name", REJECTED)):
+        judgement = by_rule(rule) | {"run_id": run, "review_status_iri": verdict}
+        aligned(sync, concept, "gnd", f"90000000{number}", **judgement)
+
+    assert judged(await alignment_report(connection)) == {
+        ("gnd", "n2.item"): Precision(confirmed=1),
+        ("gnd", "n2.name"): Precision(rejected=1),
+        ("gnd", "n2.item/n2.name"): Precision(confirmed=1, rejected=1),
+    }
 
 
 def test_every_rule_has_its_line() -> None:
@@ -127,37 +139,53 @@ def test_every_rule_has_its_line() -> None:
 def test_no_judgement_is_no_rate() -> None:
     made = Report(
         precision={("esco", "n2.skill"): Precision()},
-        found={"esco": Found((), gone=0, not_searched=0)},
-        coverage={"esco": Coverage(linked=0, open=0, without=0)},
+        found={"esco": Found((), by_model=0, gone=0, not_searched=0)},
+        coverage={"esco": Coverage(linked=0, open=0, without=0, not_looked_up=0)},
     )
 
     rows = [line.split() for line in printed(made).splitlines() if line.startswith("esco ")]
 
     assert rows == [
         ["esco", "n2.skill", "0", "0", "0", "0", DASH],
-        ["esco", "0", DASH, DASH, DASH, "0", "0"],
-        ["esco", "0", "0", "0", "0"],
+        ["esco", "0", DASH, DASH, DASH, "0", DASH, "0", "0"],
+        ["esco", "0", "0", "0", "0", "0"],
     ]
 
 
 def test_the_rates_stand_beside_their_cases() -> None:
     made = Report(
-        precision={("esco", "n2.skill"): Precision(confirmed=3, changed=1, rejected=1)},
-        found={"esco": Found((1, 10, 40, None), gone=2, not_searched=3)},
-        coverage={"esco": Coverage(linked=1, open=2, without=3)},
+        precision={
+            ("esco", "n2.skill"): Precision(confirmed=3, changed=1, rejected=1),
+            ("gnd", "n2.item"): Precision(confirmed=8, rejected=4, complete=False),
+        },
+        found={"esco": Found((1, 10, 40, None), by_model=6, gone=2, not_searched=3)},
+        coverage={"esco": Coverage(linked=1, open=2, without=3, not_looked_up=4)},
     )
 
     told = printed(made)
 
-    rows = [line.split() for line in told.splitlines() if line.startswith("esco ")]
+    rows = [line.split() for line in told.splitlines() if line.startswith(("esco ", "gnd "))]
     assert rows == [
         ["esco", "n2.skill", "4", "3", "1", "1", "0.750"],
-        ["esco", "4", "0.250", "0.500", "0.750", "2", "3"],
-        ["esco", "6", "1", "2", "3"],
+        ["gnd", "n2.item", "12", "8", "0", "4", DASH],
+        # at most 0.9: what the model found and the editors confirmed, the search had offered
+        ["esco", "4", "0.250", "0.500", "0.750", "6", "0.900", "2", "3"],
+        ["esco", "10", "1", "2", "3", "4"],
     ]
-    # what follows from them (plan M3c, V6 and G1)
-    assert "recall@40 of esco below 0.80 with 50 set by hand or more" in told
-    assert "precision of a rule below 0.80 with 30 judged or more" in told
+
+
+def test_the_hints_say_what_the_numbers_are_good_for() -> None:
+    told = " ".join(printed(Report({}, {}, {})).split())
+
+    # a change to make, not what the rule does; the GND by both its rules together
+    assert "precision below 0.80 with 30 judged or more: change the rule to leave its cases open" in told
+    assert "the GND goes by the line n2.item/n2.name" in told
+    # neither bound decides on vectors
+    assert "recall@40 is a lower bound" in told
+    assert "50 concepts" in told
+    assert "after align.run and before align.choose" in told
+    assert "ESCO is searched by the concept's label alone" in told
+    assert "a concept merged into another is searched by that one's" in told
 
 
 @pytest.mark.pg
@@ -178,7 +206,9 @@ async def test_a_confirmed_proposal_does_not_count_for_the_search(
     assert (await alignment_report(connection)).found["esco"].ranks == ()
 
     aligned(sync, planning, "esco", iri(3), **BY_HAND)
-    assert (await alignment_report(connection)).found["esco"].ranks == (None,)
+    assert (await alignment_report(connection)).found["esco"] == Found(
+        (None,), by_model=1, gone=0, not_searched=0
+    )
 
 
 @pytest.mark.pg
@@ -193,7 +223,7 @@ async def test_what_was_set_by_hand_is_searched_as_the_runs_search(
         entry(ITEMS[4], "Kette"),
     )  # fmt: skip
     content = add_concept(sync, None, "Folge")
-    name(sync, content, "Reihe")
+    name(sync, content, "Reihe", "alt")
     skilled = add_competency(sync, None, content, pref_label="Netze planen")
     # the label's titles before those of another name of the concept
     for item in ITEMS[1:5]:
@@ -210,8 +240,37 @@ async def test_what_was_set_by_hand_is_searched_as_the_runs_search(
 
     assert sorted(found["wikidata"].ranks, key=lambda rank: rank or 99) == [1, 2, 3, None]
     assert (found["wikidata"].gone, found["wikidata"].not_searched) == (1, 1)
-    assert found["gnd"] == Found((), gone=1, not_searched=0)
-    assert found["esco"] == Found((2,), gone=0, not_searched=0)
+    assert found["gnd"] == Found((), by_model=0, gone=1, not_searched=0)
+    assert found["esco"] == Found((2,), by_model=0, gone=0, not_searched=0)
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_the_search_ends_where_the_model_s_list_does(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    # alike all of them, so in the order of their ids
+    await load(connection, "esco", *(skill(number, "Netze planen") for number in range(1, 42)))
+    planning = add_competency(sync, None, add_concept(sync, None, "Netz"), pref_label="Netze planen")
+    for number in (40, 41):
+        aligned(sync, planning, "esco", iri(number), **BY_HAND)
+
+    ranks = (await alignment_report(connection)).found["esco"].ranks
+
+    assert sorted(ranks, key=lambda rank: rank or 99) == [40, None]
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_a_name_in_another_language_is_not_searched(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    await load(connection, "wikidata", entry(ITEMS[1], "Chain"))
+    concept = add_concept(sync, None, "Folge")
+    name(sync, concept, "Chain", "alt", "en")
+    aligned(sync, concept, "wikidata", ITEMS[1], **BY_HAND)
+
+    assert (await alignment_report(connection)).found["wikidata"].ranks == (None,)
 
 
 @pytest.mark.pg
@@ -233,12 +292,12 @@ async def test_a_merged_concept_counts_once(
     assert judged(made) == {("wikidata", "n2.title"): Precision(confirmed=1, changed=0, rejected=0)}
     # searched by what the concept is called now
     assert made.found["wikidata"].ranks == (None,)
-    assert made.coverage["wikidata"] == Coverage(linked=1, open=0, without=0)
+    assert made.coverage["wikidata"] == Coverage(linked=1, open=0, without=0, not_looked_up=0)
 
 
 @pytest.mark.pg
 @pytest.mark.anyio
-async def test_the_coverage_tells_linked_open_and_without(
+async def test_the_coverage_tells_what_became_of_each_concept(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection
 ) -> None:
     linked, waiting, left_open, turned_down, closed, _never = (
@@ -259,9 +318,9 @@ async def test_the_coverage_tells_linked_open_and_without(
         )
 
     assert (await alignment_report(connection)).coverage == {
-        "wikidata": Coverage(linked=1, open=3, without=2),
-        "gnd": Coverage(linked=0, open=0, without=6),
-        "esco": Coverage(linked=0, open=0, without=1),
+        "wikidata": Coverage(linked=1, open=3, without=1, not_looked_up=1),
+        "gnd": Coverage(linked=0, open=0, without=0, not_looked_up=6),
+        "esco": Coverage(linked=0, open=0, without=0, not_looked_up=1),
     }
 
 
@@ -298,7 +357,7 @@ def test_the_report_writes_nothing_and_names_nothing(
     assert (done, len(opened)) == (0, 2)
     assert after == before
     text = told.out.decode()
-    assert text.count("wikidata") == 4
+    assert text.count("wikidata ") == 4
     everything = (told.out + told.err + told_then.out + told_then.err).decode()
     for secret in ("Geheim", "http", ITEMS[1], "900000001", "redaktion", str(concept), str(run)):
         assert secret not in everything
