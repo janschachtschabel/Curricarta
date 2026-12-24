@@ -103,7 +103,9 @@ async def labels(*args: Any, **how: Any) -> list[str]:
     [
         ("Widerstand", "Reihenwiderstand"), ("Kraft", "Gewichtskraft"), ("Satz", "Nebensatz"),
         ("Messung", "Geschwindigkeitsmessung"), ("Strom", "Wechselstrom"), ("Zahl", "Primzahl"),
-        ("Arbeit", "Reibungsarbeit"),
+        ("Arbeit", "Reibungsarbeit"), ("Mechanische Arbeit", "Reibungsarbeit"), ("Zahl", "Primzahlen"),
+        ("Satz", "Nebensätze"), ("Strom", "Wechselstroms"), ("Messung", "Geschwindigkeitsmessungen"),
+        ("Zelle", "Pflanzenzellen"), ("Recht", "Menschenrechte"),
     ],
 )  # fmt: skip
 async def test_a_compound_is_found_by_its_part(
@@ -120,6 +122,45 @@ async def test_a_compound_is_found_by_its_part(
     assert alone == Candidate(concept, part, None, {"text": 1}, 1 / 61)
     assert in_a_phrase == [part]
     assert [hit.label for hit in await search_concepts(connection, compound, document_id=None)] == [part]
+
+
+async def test_a_compound_s_end_goes_before_what_begins_as_it_does(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    for label in ("Pflanzenquelle", "Pflanzenteile", "Pflanzenzelt", "Elle", "Tierische Zelle", "Zelle"):
+        known(sync, None, label)
+
+    said = await labels(connection, document, seek(sync, document.id, "den Aufbau von Pflanzenzellen"))
+
+    # the longer end before the shorter, which is a false friend
+    assert said[:2] == ["Zelle", "Elle"]
+    known(sync, None, "Pflanzenzelle")
+    said = await labels(connection, document, seek(sync, document.id, "den Aufbau von Pflanzenzellen"))
+    assert said[:3] == ["Pflanzenzelle", "Zelle", "Elle"]
+
+
+async def test_a_compound_s_other_names_are_found_by_their_part(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    concept = known(sync, None, "Ganzes Objekt")
+    name(sync, concept, "Zahl")
+
+    (only,) = await found(connection, document, seek(sync, document.id, "Primzahlen"))
+
+    assert only.concept_id == concept
+
+
+@pytest.mark.parametrize(
+    "word", ["Uhr", "Kräfte", "ab" * 9_000 + "zahl", "x'zahl\\zahl:*zahl&zahl", "٣٣٣٣٣٣٣٣zahl"]
+)
+async def test_a_word_of_any_length_and_sign_is_parted(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, word: str
+) -> None:
+    known(sync, None, "Zahl")
+    known(sync, None, "Kraft")
+    expected = {"Uhr": [], "Kräfte": ["Kraft"]}.get(word, ["Zahl"])
+
+    assert await labels(connection, document, seek(sync, document.id, word)) == expected
 
 
 async def test_the_label_the_text_says_most_of_comes_first(
@@ -434,10 +475,23 @@ async def test_the_search_s_settings_go_with_its_transaction(
     for searched in (candidates, hits):
         async with connection.transaction():
             await searched()
-            assert await settings(connection) == ("off", "0.2")
+            assert await settings(connection) == ("off", "0.3")
         # the connection's next user finds it as it was
         await searched()
         assert await settings(connection) == before
+
+
+async def test_each_search_is_planned_for_its_own_texts(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    sought = seek(sync, document.id, "Widerstand")
+
+    for _ in range((connection.prepare_threshold or 0) + 2):
+        await found(connection, document, sought)
+        await search_concepts(connection, "Widerstand", document_id=None)
+
+    kept = "SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%%by_text%%'"
+    assert await one(connection, kept) == (0,)
 
 
 async def test_a_label_of_a_stop_word_is_found_where_nothing_else_is_said(
@@ -463,7 +517,7 @@ async def test_a_text_in_parted_signs_is_read_as_one_in_whole_ones(
     parted = unicodedata.normalize("NFD", "Größe")
     sought = seek(sync, document.id, parted, (1.0, 0.0))
 
-    first, _ = await found(connection, document, sought, "text_m2v")
+    first, *_ = await found(connection, document, sought, "text_m2v")
 
     # the vector is of the text to the letter
     assert (first.label, dict(first.ranks)) == ("Größe", {"text": 1, "m2v": 1})
@@ -532,10 +586,15 @@ async def test_a_merged_concept_s_names_lead_to_nothing_the_document_may_not_fin
     merge(sync, known(sync, stranger, "Ohmzahl"), known(sync, stranger, "Widerstand"))
     rejected = known(sync, document.id, "Resistanz", review_status_iri=REJECTED)
     merge(sync, known(sync, document.id, "Hemmung"), rejected)
+    # what the editors rejected leads nowhere, first or in between
+    general = known(sync, None, "Größe")
+    refused = known(sync, document.id, "Dimension", review_status_iri=REJECTED)
+    merge(sync, refused, general)
+    merge(sync, known(sync, document.id, "Maßzahl"), refused)
     own = known(sync, document.id, "Leitwert")
     merge(sync, known(sync, document.id, "Konduktanz"), own)
 
-    for text in ("Ohmzahl", "Hemmung"):
+    for text in ("Ohmzahl", "Hemmung", "Dimension", "Maßzahl"):
         assert await labels(connection, document, seek(sync, document.id, text)) == []
     assert await labels(connection, document, seek(sync, document.id, "Konduktanz")) == ["Leitwert"]
     assert await search_concepts(connection, "Konduktanz", document_id=None) == []

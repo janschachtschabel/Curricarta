@@ -104,9 +104,11 @@ SELECT s.id, s.concept_class, s.pref_label AS label, s.qualifier, s.home_documen
 FROM concept s WHERE s.id = ANY(%(ids)s)
 """  # noqa: S608 - fixed parts
 _BY_WORDS = f"WITH RECURSIVE {BY_TEXT} SELECT id FROM by_text ORDER BY rank"  # noqa: S608 - fixed parts
-# Compiling a query of so many parts takes longer than running it. And pg_trgm's own threshold, 0.3, loses a
-# compound of a long word and a short one: "Messung" is like "Geschwindigkeitsmessung" by 0.23
-_SETTINGS = "SELECT set_config('jit', 'off', true), set_config('pg_trgm.similarity_threshold', '0.2', true)"
+# Compiling a query of so many parts takes longer than running it
+_NO_JIT = "SET LOCAL jit = off"
+# Never prepared: after some uses the server keeps one plan for any number of texts and words, and one text
+# took five times as long by it. Planning takes some 4 ms
+_PREPARED = False
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,7 @@ async def candidates_for(
     """The content concepts each text of ``sought`` may speak of, the likeliest first, in the texts' order:
     the first ``limit`` of the ``pool`` the variant's channels find. ``versions`` names the version of each
     model to compare (app/embedding/base.py); a model it leaves out is left out here. The number of queries is
-    the same for any number of texts. In a transaction of the caller's its settings stay to the end."""
+    the same for any number of texts. In a transaction of the caller's jit stays off to its end."""
     if not sought:
         return []
     asked_for = variant.split("_")
@@ -180,8 +182,8 @@ async def candidates_for(
         "k": RRF_K, "limit": limit, "pool": pool,
     }  # fmt: skip
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_SETTINGS)
-        await rows.execute("WITH RECURSIVE " + ",".join(parts) + chosen, values)
+        await rows.execute(_NO_JIT)
+        await rows.execute("WITH RECURSIVE " + ",".join(parts) + chosen, values, prepare=_PREPARED)
         found = await rows.fetchall()
         shown = await _shown(rows, document_id, {row["id"] for row in found})
     candidates: list[list[Candidate]] = [[] for _ in sought]
@@ -204,8 +206,8 @@ async def search_concepts(
         offered_to(document_id, get_args(ConceptClass)) | words_of([words[:SEARCHED_SIGNS]]) | {"pool": limit}
     )
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_SETTINGS)
-        await rows.execute(_BY_WORDS, values)
+        await rows.execute(_NO_JIT)
+        await rows.execute(_BY_WORDS, values, prepare=_PREPARED)
         found = [row["id"] for row in await rows.fetchall()]
         shown = await _shown(rows, document_id, found)
     return [
