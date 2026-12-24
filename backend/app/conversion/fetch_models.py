@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from app.conversion.models import MODEL_FILES, ModelFile, differing
+from app.core.logging import configure_logging
 
 log = logging.getLogger("app.conversion.fetch_models")  # also when run as __main__
 
@@ -65,5 +66,6 @@ def main(
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s")
+    # the HTTP client quiet: the addresses it is sent on to are signed
+    configure_logging("INFO", "text", stream=sys.stderr)
     sys.exit(main())

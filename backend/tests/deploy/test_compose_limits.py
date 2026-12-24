@@ -30,7 +30,7 @@ MEMORY = {
     "web": "256m",
     "converter": "6g",
     "models": "1g",
-    "embedder": "3g",
+    "embedder": "2g",
     "embedding-models": "1g",
 }
 TMP_SIZE = {"api": "256m", "worker": "256m", "web": "192m", "converter": "1g", "embedder": "256m"}

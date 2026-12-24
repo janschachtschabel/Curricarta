@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Final
 
 from app.conversion.models import ModelFile, differing
+from app.core.logging import configure_logging
 from app.embedding.base import EMBEDDERS, EmbedderName
 from app.embedding.models import EMBEDDING_FILES, model_folder
 
@@ -74,5 +75,6 @@ def main(
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s")
+    # the HTTP client quiet: the addresses it is sent on to are signed
+    configure_logging("INFO", "text", stream=sys.stderr)
     sys.exit(main())

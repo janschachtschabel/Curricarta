@@ -99,7 +99,7 @@ services:
     <<: *convert
     profiles: [interpretation]
     command: [python, -m, app.jobs.worker]
-    mem_limit: 3g             # not measured: torch, moz's 125 MB and 32 texts at a time in a child process
+    mem_limit: 2g             # measured: 1,000 long texts, 778 MiB in the child process, its parent beside it
     tmpfs: ["/tmp:size=256m"]   # each round's texts and vectors, some 10 MB
     pids_limit: 512           # torch's threads count as processes
     secrets: [database_url, s3_access_key, s3_secret_key]
@@ -131,7 +131,7 @@ services:
     <<: *convert
     profiles: [embedding-models]
     command: [python, -m, app.embedding.fetch_models, /models, m2v, moz]
-    mem_limit: 1g             # not measured
+    mem_limit: 1g             # a fetch ran within it
     environment: *fetch-env
     volumes: ["models:/models"]
 

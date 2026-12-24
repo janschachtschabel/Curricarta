@@ -5,6 +5,7 @@ before a worker embeds with them."""
 import hashlib
 import logging
 import re
+import runpy
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -21,7 +22,7 @@ from app.jobs.context import JobContext
 from app.jobs.handlers import ModelsMissing, UnknownJobKind, check_models, handlers_for
 from app.jobs.queue import Job
 from app.pipeline.interpretation import EMBED_KIND
-from tests.support import make_settings
+from tests.support import kept_logging, make_settings
 
 CONTENT = b"weights"
 PINNED = {
@@ -175,6 +176,31 @@ def test_the_download_asks_for_the_pinned_revision_and_the_listed_files_alone(
     }
     # a model's folder may have folders of its own: a file is asked for by its path in the repository
     assert ("2_Dense/model.safetensors" in told["allow_patterns"]) == (name == "moz")
+
+
+@pytest.mark.parametrize("command", ["app.embedding.fetch_models", "app.conversion.fetch_models"])
+def test_the_command_logs_no_address_it_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    # Hugging Face answers a file with an address that is signed: whoever has it may fetch by it for a while
+    def ask(*_: Any, **__: Any) -> None:
+        logging.getLogger("httpx").info("HTTP Request: GET https://cdn.invalid/file?Signature=abc")
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=ask))
+    downloader = SimpleNamespace(download_models=ask)
+    monkeypatch.setitem(sys.modules, "docling.utils.model_downloader", downloader)
+    monkeypatch.setattr(sys, "argv", [command, str(tmp_path)])
+    monkeypatch.delitem(sys.modules, command, raising=False)  # else runpy warns of the module it finds
+
+    with kept_logging(), pytest.raises(SystemExit) as ended:
+        logging.getLogger("httpx").setLevel(logging.NOTSET)
+        logging.getLogger().handlers.clear()  # as a process of its own begins: pytest has its own there
+        runpy.run_module(command, run_name="__main__")
+
+    said = capsys.readouterr().err
+    assert ended.value.code == 1
+    assert "is not as its list has it" in said
+    assert "Signature" not in said
 
 
 async def anything(job: Job) -> Any:
