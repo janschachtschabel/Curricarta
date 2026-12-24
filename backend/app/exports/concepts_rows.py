@@ -1,0 +1,228 @@
+"""What a frozen document's concepts export states, read in one snapshot (plan M3b G1; the graph:
+app/exports/concepts_rdf.py). The interpretation goes on being reviewed after the document is frozen, so an
+export is of the moment it is read at, and so are its counts.
+
+Stated are the decompositions that are not rejected, still of their statement's wording and still fit it
+(app/db/interpretations.py), reviewed or not, as each says which; and of the links, which cannot say it, the
+confirmed ones that lead to a confirmed concept: one merged since is followed first (app/db/concepts.py,
+``canonical``), then asked. The concepts are those linked and what these need to be whole: a competency's
+content and what is broader, on every step up. Every one is confirmed; a proposal, this document's or
+another's, is named nowhere. Of a concept's other names the alternative ones alone are read: a hidden one may
+be a wording the editors gave up, first read in a document not everyone may see (app/db/concept_standing.py,
+``keep_former``), and the others steer the search.
+
+No row's id is handed on, only IRIs. No visibility check: the route asks what its reader sees.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.db.concept_links import Relation
+from app.db.concept_standing import CONFIRMED
+from app.db.concepts import ConceptClass, canonical
+from app.db.decompositions import HUMAN, PROPOSED, REJECTED
+from app.db.documents import DocumentError
+from app.db.interpretations import DecompositionRow, LinkRow
+from app.db.interpretations import interpretation_of as interpretation_of  # the read a test steps into here
+from app.exports.kern_rows import Row, in_one_snapshot
+
+_DOCUMENT = "SELECT iri, revision FROM document WHERE id = %s AND frozen_at IS NOT NULL"
+_HOLDERS = """
+SELECT id, iri, NULL FROM node WHERE document_id = %(document)s
+UNION ALL SELECT id, iri, language FROM statement WHERE document_id = %(document)s
+"""
+# A concept merged is followed before it is asked for here; one confirmed has its IRI, a proposal none
+# (migration concept, concept_confirmed_is_general)
+_CONFIRMED = """
+SELECT c.id, c.iri, c.concept_class, c.pref_label AS label, c.language, c.qualifier,
+    c.granularity_iri AS granularity, c.operator_iri AS operator, c.content_concept_id AS content,
+    ARRAY(SELECT b.broader_id FROM concept_broader b WHERE b.concept_id = c.id) AS broader
+FROM concept c WHERE c.id = ANY(%s) AND c.iri IS NOT NULL
+"""
+_ALTERNATIVES = """
+SELECT concept_id, label, language FROM concept_label WHERE role = 'alt' AND concept_id = ANY(%s)
+ORDER BY concept_id, language, label
+"""
+_REJECTED = "SELECT id FROM concept WHERE id = ANY(%s) AND review_status_iri = %s"
+
+
+@dataclass(frozen=True)
+class StatedConcept:
+    """A confirmed concept, those it names by their IRIs."""
+
+    iri: str
+    concept_class: ConceptClass
+    label: str
+    language: str
+    qualifier: str
+    granularity: str | None
+    operator: str | None
+    content: str | None
+    broader: tuple[str, ...]
+    alternatives: tuple[tuple[str, str], ...]  # each with its language
+
+
+@dataclass(frozen=True)
+class StatedDecomposition:
+    """A decomposition of the statement of this IRI, and the concepts its confirmed links lead to."""
+
+    statement: str
+    language: str  # the statement's
+    action_text: str
+    operator: str | None
+    object_text: str | None
+    condition_text: str | None
+    quality_criterion: str | None
+    development_qualifier: str | None
+    autonomy: str | None
+    knowledge_type: str | None
+    competence_dimension: str | None
+    origin: str
+    review_status: str
+    confidence: Decimal | None
+    links: tuple[tuple[Relation, str], ...]
+
+
+@dataclass(frozen=True)
+class ConceptExportRows:
+    document_iri: str
+    revision: int
+    decompositions: tuple[StatedDecomposition, ...]
+    links: tuple[tuple[str, str], ...]  # what a node or statement mentions: its IRI and the concept's
+    concepts: tuple[StatedConcept, ...]
+    unreviewed_links: int  # left out, as nobody decided yet on the link or on its concept
+
+    def counted(self) -> dict[str, int]:
+        """What the file is made of, for its head and the answer's header: the decompositions stated that no
+        person wrote, those of them nobody reviewed, the links stated, and those left out unreviewed."""
+        generated = [row for row in self.decompositions if row.origin != HUMAN]
+        return {
+            "generated": len(generated),
+            "unreviewed": sum(row.review_status == PROPOSED for row in generated),
+            "links": len(self.links) + sum(len(row.links) for row in self.decompositions),
+            "unreviewed-links": self.unreviewed_links,
+        }
+
+
+async def read_concepts(connection: psycopg.AsyncConnection, document_id: UUID) -> ConceptExportRows:
+    """What the export of the frozen document states, in one snapshot (app/exports/kern_rows.py,
+    ``in_one_snapshot``). DocumentError where there is no such document, or it is a draft."""
+    return await in_one_snapshot(connection, lambda reading: _read(reading, document_id))
+
+
+async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> ConceptExportRows:
+    cursor = await connection.execute(_DOCUMENT, (document_id,))
+    if (document := await cursor.fetchone()) is None:
+        raise DocumentError(f"no frozen document {document_id}")
+    cursor = await connection.execute(_HOLDERS, {"document": document_id})
+    holders: dict[UUID, tuple[str, str]] = {row: (iri, said) for row, iri, said in await cursor.fetchall()}
+    read = await interpretation_of(connection, document_id)
+    decompositions = [row for row in read.decompositions if _stands(row)]
+    beside = [link for link in read.links if _stands(link)]
+    links = [*beside, *(link for row in decompositions for link in row.links if _stands(link))]
+    ends = await canonical(connection, {link.concept_id for link in links})
+    cursor = await connection.execute(_REJECTED, (list(ends.values()), REJECTED))
+    turned_down = {concept for (concept,) in await cursor.fetchall()}
+    concepts = await _concepts(
+        connection, {ends[link.concept_id] for link in links if link.review_status == CONFIRMED}
+    )
+
+    def stated(link: LinkRow) -> bool:
+        return link.review_status == CONFIRMED and ends[link.concept_id] in concepts
+
+    def named(link: LinkRow) -> str:
+        return concepts[ends[link.concept_id]].iri
+
+    return ConceptExportRows(
+        document_iri=document[0],
+        revision=document[1],
+        decompositions=tuple(
+            _decomposition(
+                row,
+                *holders[row.statement_id],
+                # two links are one where their concepts were merged
+                {(link.relation, named(link)) for link in row.links if _stands(link) and stated(link)},
+            )
+            for row in decompositions
+        ),
+        links=tuple(sorted({(holders[link.holder.id][0], named(link)) for link in beside if stated(link)})),
+        concepts=tuple(sorted(concepts.values(), key=lambda concept: concept.iri)),
+        unreviewed_links=sum(not stated(link) and ends[link.concept_id] not in turned_down for link in links),
+    )
+
+
+def _stands(row: DecompositionRow | LinkRow) -> bool:
+    return row.applies and not row.stale and row.review_status != REJECTED
+
+
+def _decomposition(
+    row: DecompositionRow, statement: str, language: str, links: Collection[tuple[Relation, str]]
+) -> StatedDecomposition:
+    return StatedDecomposition(
+        statement=statement, language=language, action_text=row.action_text, operator=row.operator_iri,
+        object_text=row.object_text, condition_text=row.condition_text,
+        quality_criterion=row.quality_criterion, development_qualifier=row.development_qualifier,
+        autonomy=row.autonomy, knowledge_type=row.knowledge_type,
+        competence_dimension=row.competence_dimension, origin=row.origin, review_status=row.review_status,
+        confidence=row.confidence, links=tuple(sorted(links)),
+    )  # fmt: skip
+
+
+async def _concepts(
+    connection: psycopg.AsyncConnection, linked: Collection[UUID]
+) -> dict[UUID, StatedConcept]:
+    """The confirmed ones of ``linked``, none of them merged, with those they need, by their ids."""
+    found: dict[UUID, Row] = {}
+    ends: dict[UUID, UUID] = {}  # what each content and broader concept named was merged into
+    asked = set(linked)
+    async with connection.cursor(row_factory=dict_row) as rows:
+        while asked:  # a step up each time, none asked twice
+            await rows.execute(_CONFIRMED, (list(asked),))
+            made = {row["id"]: row for row in await rows.fetchall()}
+            found |= made
+            ends |= await canonical(connection, {each for row in made.values() for each in _names(row)})
+            asked = {ends[each] for row in made.values() for each in _names(row)} - found.keys()
+    others: dict[UUID, list[tuple[str, str]]] = {concept: [] for concept in found}
+    cursor = await connection.execute(_ALTERNATIVES, (list(found),))
+    for concept, label, language in await cursor.fetchall():
+        if (label, language) != (found[concept]["label"], found[concept]["language"]):  # SKOS S13: not both
+            others[concept].append((label, language))
+    broader = _without_rings(
+        {concept: {ends[each] for each in row["broader"]} & found.keys() for concept, row in found.items()}
+    )
+    return {
+        concept: StatedConcept(
+            iri=row["iri"], concept_class=row["concept_class"], label=row["label"], language=row["language"],
+            qualifier=row["qualifier"], granularity=row["granularity"], operator=row["operator"],
+            content=None if row["content"] is None else found[ends[row["content"]]]["iri"],
+            broader=tuple(sorted(found[each]["iri"] for each in broader[concept])),
+            alternatives=tuple(others[concept]),
+        )
+        for concept, row in found.items()
+    }  # fmt: skip
+
+
+def _names(row: Row) -> list[UUID]:
+    return [*row["broader"], *([] if row["content"] is None else [row["content"]])]
+
+
+def _without_rings(broader: dict[UUID, set[UUID]]) -> dict[UUID, set[UUID]]:
+    """What is broader than each, without what lies under it itself: merged, two concepts may have come to
+    be broader than each other, which says of neither what it is."""
+
+    def above(concept: UUID) -> set[UUID]:
+        reached: set[UUID] = set()
+        open_ = [concept]
+        while open_:
+            new = broader[open_.pop()] - reached
+            reached |= new
+            open_ += new
+        return reached
+
+    up = {concept: above(concept) for concept in broader}
+    return {concept: {each for each in ends if concept not in up[each]} for concept, ends in broader.items()}

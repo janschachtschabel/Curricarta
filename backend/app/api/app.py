@@ -11,6 +11,7 @@ from app import __version__
 from app.api import (
     accounts,
     assessments,
+    concepts_export,
     conversions,
     deleting,
     document_blocks,
@@ -150,6 +151,7 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
     app.include_router(mem.router)
     app.include_router(exports.router)
     app.include_router(kern_export.router)
+    app.include_router(concepts_export.router)
     app.include_router(conversions.router)
     app.include_router(documents.router)
     app.include_router(document_findings.router)
