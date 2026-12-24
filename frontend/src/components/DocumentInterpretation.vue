@@ -21,7 +21,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
-import { stepWord } from "@/interpretationWords";
+import { finishedWords, stepWord } from "@/interpretationWords";
 import { jobFailureText } from "@/jobMessages";
 import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
@@ -55,6 +55,11 @@ const unfollowed = computed(() => open.value && followed.value === null);
 const asked = computed(() => unfollowed.value && failure.value === null);
 const begun = computed(() => step.value !== null || (shown.value?.statements.decomposed ?? 0) > 0);
 const stepLine = computed(() => step.value && stateLine(step.value));
+/** How it ended: the last step's name says something only where that failed or was cancelled. */
+const endLine = computed(() => {
+  if (!shown.value || !step.value || open.value) return null;
+  return step.value.status === "done" ? finishedWords(shown.value) : t("interpretation.last", { line: stateLine(step.value) });
+});
 
 function stateLine({ kind, status: now, error_code }: Pick<Job, "kind" | "status" | "error_code">): string {
   const line = t("interpretation.stepState", { step: stepWord(kind), status: t(`jobs.status.${now}`) });
@@ -75,8 +80,9 @@ async function loadAnew(): Promise<void> {
 
 /** How a step ended, with the one that follows it where the state was read again. */
 function sayEnded(ended: string): void {
-  const next = failure.value || !open.value ? null : step.value;
-  say(next ? t("interpretation.stepNext", { ended, step: stepWord(next.kind) }) : ended);
+  if (failure.value || !step.value) return say(ended);
+  const next = t("interpretation.stepNext", { ended, step: stepWord(step.value.kind) });
+  say(open.value ? next : step.value.status === "done" ? finishedWords(shown.value!) : ended);
 }
 
 async function onEnded(job: Job): Promise<void> {
@@ -105,7 +111,7 @@ function follow(): JobWatch {
       if (!wanted()) return false;
       shown.value = found;
       const now = found.step;
-      if (now && (now.status !== was?.status || now.kind !== was.kind)) say(stateLine(now));
+      if (now && (now.status !== was?.status || now.kind !== was.kind)) say(now.status === "done" ? finishedWords(found) : stateLine(now));
     } catch (error) {
       if (!wanted()) return false;
       if (!mayAskAgain(error)) await load(); // gone or refused meanwhile: the section shows why
@@ -150,7 +156,7 @@ onUnmounted(() => asking?.stop());
         <p data-test="interpretation-step">{{ stepLine }}</p>
         <p v-if="asked" class="interpretation__note">{{ t("interpretation.following") }}</p>
       </template>
-      <p v-else-if="stepLine" class="interpretation__note">{{ t("interpretation.last", { line: stepLine }) }}</p>
+      <p v-else-if="endLine" class="interpretation__note">{{ endLine }}</p>
       <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
       <InterpretationCounts :found="shown" :document-id="document.id" />
       <InterpretationStart

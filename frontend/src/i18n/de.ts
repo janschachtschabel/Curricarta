@@ -1134,6 +1134,8 @@ export const messages = {
     following: "Der Stand wird weiter abgefragt, bis die Deutung endet.",
     stepState: "{step} – {status}",
     last: "Zuletzt: {line}",
+    finished: "Die Deutung ist fertig.",
+    finishedAt: "Die Deutung ist fertig. Letzter Lauf: {moment}.",
     stepNext: "{ended}, es folgt: {step}.",
     // how the statements stand, each with what to do about it; one of none is not shown (InterpretationCounts.vue)
     counts: {
@@ -1144,6 +1146,8 @@ export const messages = {
       titlesUnreviewed:
         "Bei {count} {count|Titel|Titeln} sind Konzepte noch ungeprüft. Bestätige oder verwirf sie ebenso im Baum.",
       due: "{count} {count|Aussage ist|Aussagen sind} noch nicht zerlegt. Der nächste Lauf holt das nach.",
+      // before the first run
+      dueFirst: "{count} {count|Aussage ist|Aussagen sind} noch nicht zerlegt.",
       unanswered:
         "Bei {count} {count|Aussage|Aussagen} gab das Sprachmodell im letzten Lauf keine Antwort. Der nächste Lauf fragt noch einmal.",
       too_long:
@@ -1153,7 +1157,7 @@ export const messages = {
         "{count} {count|Aussage wurde|Aussagen wurden} geändert, nachdem sie zerlegt oder Konzepten zugeordnet {count|war|waren}; " +
         "das ist überholt. Ein neuer Lauf würde es ersetzen, solange dort nichts entschieden ist.",
       titlesStale:
-        "{count} {count|Titel wurde|Titel wurden} nach der Zuordnung der Konzepte geändert; sie ist überholt. " +
+        "{count} {count|Titel wurde|Titel wurden} nach der Zuordnung der Konzepte geändert; {count|die Zuordnung ist|die Zuordnungen sind} überholt. " +
         "Wähle die Konzepte im Baum neu, oder verwirf sie.",
       cut:
         "Bei {count} {count|Aussage|Aussagen} brach die Antwort des Sprachmodells ab. Neue Läufe lassen sie aus; " +
@@ -1214,6 +1218,10 @@ export const messages = {
       review: "Prüfstand von {what}",
       reviewed: "{what}: {status}.",
       reviewFailed: "Der Prüfstand wurde nicht gesetzt.",
+      // more than one proposal open, at the section's end
+      confirmAll: "Alles bestätigen",
+      confirmedAll: "{count} {count|Vorschlag ist|Vorschläge sind} bestätigt.",
+      all: "alle Vorschläge",
       changed: "Die Deutung wurde inzwischen geändert und ist neu geladen. Sieh sie dir an und entscheide dann noch einmal.",
       // an act that failed after another row was chosen, told in the panel's line (RowPanel.vue)
       late: "Zeile „{row}“, {what}: {problem}",

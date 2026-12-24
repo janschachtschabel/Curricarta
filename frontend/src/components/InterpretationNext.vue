@@ -2,7 +2,7 @@
 /**
  * On to the next row of a document's interpretation that is unreviewed, outdated or left out (plan M3b H3;
  * interpretationWay.ts), after the row `after`, or to the first: it is chosen in the tree, whose page takes the keyboard
- * to its panel and says its place (treeJumps.ts). At the end it does not start over by itself, but offers it. That none
+ * to what was read of it and says its place (treeJumps.ts). At the end it does not start over by itself, but offers it. That none
  * is left is said once an act on the row (`acted`) saw to the last one, too. Where the row `after` is no more, the page
  * is told (`gone`): it reads its tree again and offers the way from the beginning.
  */
@@ -14,7 +14,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { ROW_PARAM } from "@/documentTree";
 import { t } from "@/i18n/de";
-import { stepTo, wayStep, type WayStep } from "@/interpretationWay";
+import { hereBy, stepTo, wayStep, type WayStep } from "@/interpretationWay";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 
@@ -29,6 +29,7 @@ const props = defineProps<{
 const emit = defineEmits<{ gone: [words: string] }>();
 
 const router = useRouter();
+const button = ref<HTMLButtonElement | null>(null);
 const busy = ref(false);
 const atEnd = ref(false);
 const said = ref("");
@@ -53,6 +54,7 @@ function sayDone(): void {
   atEnd.value = false;
   said.value = sayAnew(said.value, t(`interpretation.way.done.${props.kind}`));
   wayStep.value = null;
+  hereBy.value = null;
 }
 
 function stay(found: NextRow): void {
@@ -83,6 +85,8 @@ async function go(): Promise<void> {
   }
 }
 
+defineExpose({ focus: () => button.value?.focus() });
+
 watch(
   () => props.acted,
   async () => {
@@ -101,7 +105,7 @@ watch(
   <div class="interpretation-next">
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
-    <button type="button" class="btn secondary btn-sm" :aria-disabled="busy || undefined" @click="go">
+    <button ref="button" type="button" class="btn secondary btn-sm" :aria-disabled="busy || undefined" @click="go">
       {{ atEnd ? t("interpretation.way.again") : t(`interpretation.way.next.${kind}`) }}
     </button>
     <!-- always in the page, so its first words are read out -->
