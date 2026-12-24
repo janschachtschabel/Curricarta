@@ -760,7 +760,7 @@ export const messages = {
       undo:
         "Das Zurücknehmen läuft noch: {done} von {total} {total|Vorschlag ist|Vorschlägen sind} fertig. Gehst du jetzt, hört es nach dem " +
         "nächsten auf. Was dann noch aussteht, kannst du hier nicht mehr zurücknehmen.",
-      ended: "Es ist inzwischen fertig. Gehst du jetzt, siehst du hier nicht mehr, was du entschieden hast, und kannst es nicht mehr zurücknehmen.",
+      ended: "Es läuft nicht mehr. Gehst du jetzt, siehst du hier nicht mehr, was du entschieden hast, und kannst es nicht mehr zurücknehmen.",
       anyway: "Trotzdem gehen",
     },
     // how far a merge or its undoing is (ConceptProgress.vue)

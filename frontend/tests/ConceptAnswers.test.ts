@@ -67,6 +67,95 @@ describe("an answer that stayed away", () => {
     expect(api.reopenProposals).toHaveBeenCalledExactlyOnceWith([1, 2].map((at) => ({ id: uuid(at), revision: 2 })));
   });
 
+  it("of a rejection or its undo of many is looked up by one concept: the server takes all or none", async () => {
+    const at = range(300);
+    const server = serve([groupOf("Spannung", at)]);
+    const { wrapper } = await page();
+    vi.mocked(api.rejectProposals).mockImplementation((seen) => {
+      server.take(seen);
+      return Promise.reject(lost());
+    });
+    const read = vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { state: "rejected", revision: 2 })));
+    await press(items(wrapper)[0], "Verwerfen");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.reopenProposals).mockRejectedValue(lost());
+    read.mockClear().mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { state: "proposed", revision: 3 })));
+    await press(decisions(wrapper), "Zurücknehmen");
+
+    expect(api.reopenProposals).toHaveBeenCalledExactlyOnceWith(at.map((one) => ({ id: uuid(one), revision: 2 })));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(said(wrapper)).toBe("„Spannung“ ist wieder offen.");
+  });
+
+  it.each([
+    ["confirming under another label", "Bestätigen"],
+    ["turning down", "Verwerfen"],
+  ])("is looked up before anything else is sent: %s", async (_what, next) => {
+    const server = serve([groupOf("Spannung", [1]), groupOf("Strom", [2])]);
+    vi.mocked(api.confirmProposals).mockImplementationOnce((seen) => {
+      server.take(seen);
+      return Promise.reject(lost());
+    });
+    vi.mocked(api.getConcept).mockRejectedValueOnce(lost());
+    const { wrapper } = await page();
+    await press(items(wrapper)[0], "Bestätigen");
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { granularity: TERM, revision: 2 })));
+    await field(items(wrapper)[0], "Bezeichnung").setValue("elektrische Spannung");
+
+    await press(items(wrapper)[0], next);
+
+    expect(api.confirmProposals).toHaveBeenCalledTimes(1);
+    expect(api.rejectProposals).not.toHaveBeenCalled();
+    expect(names(wrapper)).toEqual(["Strom"]);
+    expect(said(wrapper)).toContain("„Spannung“ ist bestätigt");
+  });
+
+  it("still unknown holds the next decision back, and lets it go once known not to have taken effect", async () => {
+    serve([groupOf("Spannung", [1], { confirmed: TWIN() })]);
+    vi.mocked(api.rejectProposals).mockRejectedValue(lost());
+    vi.mocked(api.getConcept).mockRejectedValue(lost());
+    const { wrapper } = await page();
+    await press(items(wrapper)[0], "Verwerfen");
+
+    await press(items(wrapper)[0], intoTwin(wrapper));
+    expect(api.mergeConcept).not.toHaveBeenCalled();
+    expect(items(wrapper)[0].get("[role=alert]").text()).toBe(t("conceptReview.failed.unknown"));
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { state: "proposed" })));
+    await press(items(wrapper)[0], intoTwin(wrapper));
+
+    expect(api.mergeConcept).toHaveBeenCalledTimes(1);
+    expect(said(wrapper)).toContain("zusammengeführt");
+  });
+
+  it("of a change is looked up before the next one, which goes on from it", async () => {
+    serve([groupOf("Spannung", [1])]);
+    let now = conceptRead(uuid(1), "Spannung", { state: "proposed" });
+    let reachable = true;
+    vi.mocked(api.getConcept).mockImplementation(() => (reachable ? Promise.resolve({ ...now }) : Promise.reject(lost())));
+    const change = vi.spyOn(api, "changeConcept").mockImplementation((_id, revision, fields) => {
+      if (revision !== now.revision) return Promise.reject(refused("stale_revision"));
+      now = { ...now, ...fields, revision: revision + 1 };
+      return reachable ? Promise.resolve({ ...now }) : Promise.reject(lost());
+    });
+    const { wrapper } = await page();
+    await press(items(wrapper)[0], "Einzeln ändern");
+    const editor = items(wrapper)[0].get("[data-test=concept-editor]");
+    await field(editor, "Zusatz").setValue("Elektrik");
+    reachable = false;
+    await press(editor, "Speichern");
+    reachable = true;
+    await field(editor, "Zusatz").setValue("Physik");
+
+    await press(editor, "Speichern");
+
+    expect(change.mock.calls.map(([, revision, fields]) => [revision, fields])).toEqual([
+      [1, { qualifier: "Elektrik" }],
+      [2, { qualifier: "Physik" }],
+    ]);
+    expect(said(wrapper)).toBe("„Spannung (Physik)“ ist gespeichert.");
+  });
+
   it("does not make its own second try a colleague's decision", async () => {
     const server = serve([groupOf("Spannung", [1]), groupOf("Strom", [2])]);
     vi.mocked(api.rejectProposals).mockRejectedValueOnce(lost()).mockRejectedValueOnce(refused("concept_decided", { concept_id: uuid(1), state: "rejected" }));

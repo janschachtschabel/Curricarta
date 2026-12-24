@@ -72,6 +72,21 @@ describe("leaving while something runs", () => {
     expect(api.mergeConcept).toHaveBeenCalledTimes(2);
   });
 
+  it("says that nothing runs any more, not that it is done, where it was refused meanwhile", async () => {
+    const { wrapper, router } = await twinPage(2);
+    const first = deferred<api.Concept>();
+    vi.mocked(api.mergeConcept).mockReturnValueOnce(first.promise);
+    await press(items(wrapper)[0], intoTwin(wrapper));
+    void router.push("/elsewhere");
+    await flushPromises();
+    first.reject(refused("merge_unfit", { reason: "home" }));
+    await flushPromises();
+
+    const { textContent } = wrapper.get("[role=dialog]").element;
+    expect(textContent).toContain("läuft nicht mehr");
+    expect(textContent).not.toContain("fertig");
+  });
+
   it("asks during an undo, stops that too, and names what was typed beside it", async () => {
     const { wrapper, router } = await twinPage(3);
     await press(items(wrapper)[0], intoTwin(wrapper));

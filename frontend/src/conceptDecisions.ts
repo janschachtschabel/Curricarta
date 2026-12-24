@@ -6,7 +6,7 @@ import { reactive, ref } from "vue";
 
 import { changeConcept, confirmProposals, getConcept, mergeConcept, rejectProposals, reopenProposals, type Concept, type ConceptFields, type SeenConcept } from "@/api";
 import type { ConceptProposals, Listed } from "@/conceptProposals";
-import { MEANWHILE, UnknownOutcome, allIn, isOfTarget, refusedBy, seen, useSending, type ConceptTarget, type Refused } from "@/conceptRefusals";
+import { MEANWHILE, UnknownOutcome, isOfTarget, refusedBy, seen, tookEffect, useSending, type ConceptTarget, type Refused } from "@/conceptRefusals";
 import { useRuns, type Run } from "@/conceptRuns";
 import { undoOne, useConceptUndo, type Decision } from "@/conceptUndo";
 import { t } from "@/i18n/de";
@@ -104,7 +104,7 @@ export function useConceptDecisions(list: ConceptProposals) {
   function reject(item: Listed): Promise<Refused | null> {
     const proposals = item.group.proposals.map(seen);
     const act = async (lookOnly: boolean) => {
-      const { revisions } = await send(`reject ${proposals[0].id}`, () => rejectProposals(proposals), () => allIn("rejected", proposals), lookOnly);
+      const { revisions } = await send(`reject ${proposals[0].id}`, () => rejectProposals(proposals), () => tookEffect("rejected", proposals), lookOnly);
       const name = namedOf(item);
       keep("rejected", name, { open: revisions });
       await done(item, t("conceptReview.said.rejected", { name: spoken(name) }));
@@ -179,7 +179,7 @@ export function useConceptDecisions(list: ConceptProposals) {
     const refused = await attempt(t("conceptReview.failed.undo"), async (lookOnly) => {
       const now = await getConcept(concept.id);
       if (now.state === "rejected") {
-        await send(`reopen ${now.id}`, () => reopenProposals([seen(now)]), () => allIn("proposed", [now]), lookOnly);
+        await send(`reopen ${now.id}`, () => reopenProposals([seen(now)]), () => tookEffect("proposed", [now]), lookOnly);
       }
       say(t("conceptReview.said.reopened", { name: spoken(concept) }));
     });

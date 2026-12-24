@@ -22,7 +22,7 @@ import { namedOf, type ConceptActs } from "@/conceptDecisions";
 import { fieldsOf, useConceptDraft } from "@/conceptDraft";
 import { useNews } from "@/conceptNews";
 import { headingId, type Listed, type ProposalFacts } from "@/conceptProposals";
-import type { ConceptTarget, Refused } from "@/conceptRefusals";
+import { afterLooking, type ConceptTarget, type Refused } from "@/conceptRefusals";
 import type { Run } from "@/conceptRuns";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -89,17 +89,22 @@ async function act(todo: () => Promise<Refused | null>): Promise<void> {
   if (!placed && focusIsFree()) document.getElementById(heading.value)?.focus();
 }
 
+/** A decision on the entry, once it is known what became of the one before, and what that look brought in was shown. */
+function decide(todo: () => Promise<Refused | null>): void {
+  void act(() => afterLooking(refused.value, async (looked) => (lookFirst() ? looked : todo())));
+}
+
 function confirm(): void {
-  if (!busy.value && !lookFirst() && ready()) void act(() => props.acts.confirm(props.item, draft.value));
+  if (!busy.value && !lookFirst() && ready()) decide(() => props.acts.confirm(props.item, draft.value));
 }
 
 function reject(): void {
-  if (!busy.value && !lookFirst()) void act(() => props.acts.reject(props.item));
+  if (!busy.value && !lookFirst()) decide(() => props.acts.reject(props.item));
 }
 
 function merge(target: ConceptTarget): void {
   if (busy.value || lookFirst()) return;
-  void act(() => props.acts.merge(group.value.proposals, namedOf(props.item), target, { item: props.item, begun: (now) => (run.value = now) }));
+  decide(() => props.acts.merge(group.value.proposals, namedOf(props.item), target, { item: props.item, begun: (now) => (run.value = now) }));
 }
 
 /** Stops a merge that goes on, else lets go of the choice. */

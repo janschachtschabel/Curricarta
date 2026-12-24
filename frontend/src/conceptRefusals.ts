@@ -1,7 +1,7 @@
 // Why a decision on a concept did not go through (plan M3b H2; conceptDecisions.ts, conceptUndo.ts): the server's
 // refusal and where it leads, or no answer at all. An answer lost says nothing about the decision - it may stand -, so
 // the concept is looked at before anything is told; and where that fails too, the page says that it does not know.
-import { ApiError, getConcept, type Concept, type SeenConcept } from "@/api";
+import { ApiError, getConcept, type SeenConcept } from "@/api";
 import { t } from "@/i18n/de";
 import type { ConceptNamed } from "@/interpretationWords";
 import { failureNotice, type Notice } from "@/notice";
@@ -90,15 +90,27 @@ export function useSending() {
 
 export type Send = ReturnType<typeof useSending>;
 
-const AT_ONCE = 8;
+/**
+ * Whether a rejection or its undoing of `concepts` took effect: at which revisions they stand in `state`, else null.
+ * One is read for all: the server changes all of them or none, each to its next revision (backend concept_review.py),
+ * and an entry may hold more than it answers at once.
+ */
+export async function tookEffect(state: "rejected" | "proposed", concepts: SeenConcept[]): Promise<{ revisions: SeenConcept[] } | null> {
+  const [first] = concepts;
+  const now = await getConcept(first.id);
+  if (now.state !== state || now.revision !== first.revision + 1) return null;
+  return { revisions: concepts.map(({ id, revision }) => ({ id, revision: revision + 1 })) };
+}
 
-/** Whether all of `concepts` stand in `state` now: at which revisions, else null. */
-export async function allIn(state: Concept["state"], concepts: SeenConcept[]): Promise<{ revisions: SeenConcept[] } | null> {
-  const revisions: SeenConcept[] = [];
-  for (let at = 0; at < concepts.length; at += AT_ONCE) {
-    const read = await Promise.all(concepts.slice(at, at + AT_ONCE).map(({ id }) => getConcept(id)));
-    if (read.some((now) => now.state !== state)) return null;
-    revisions.push(...read.map(seen));
-  }
-  return { revisions };
+/**
+ * Does `next`, but looks first what became of the decision `before`, where that is not known: `next` is left where it
+ * took effect after all, or is still not known; else it hears what that was refused by.
+ */
+export async function afterLooking(
+  before: Refused | null,
+  next: (looked: Refused | null) => Promise<Refused | null>,
+): Promise<Refused | null> {
+  if (!before?.again) return next(null);
+  const looked = await before.again();
+  return !looked || looked.again ? looked : next(looked);
 }

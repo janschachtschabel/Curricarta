@@ -8,15 +8,16 @@
  */
 import { computed, nextTick, onMounted, ref, useId } from "vue";
 
-import { getConcept, type Concept } from "@/api";
+import { getConcept, type Concept, type ConceptFields } from "@/api";
 import ConceptExisting from "@/components/ConceptExisting.vue";
 import ConceptEditorForm from "@/components/ConceptEditorForm.vue";
 import ConceptRefusal from "@/components/ConceptRefusal.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import type { ConceptActs } from "@/conceptDecisions";
+import { FIELDS } from "@/conceptDraft";
 import type { ProposalFacts } from "@/conceptProposals";
-import type { ConceptTarget, Refused } from "@/conceptRefusals";
+import { afterLooking, type ConceptTarget, type Refused } from "@/conceptRefusals";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
@@ -68,7 +69,22 @@ async function run(act: (now: Concept) => Promise<Refused | null>): Promise<void
   if (!placed && focusIsFree()) box.value?.focus();
 }
 
-const merge = (target: ConceptTarget) => run((now) => props.acts.merge([now], now, target));
+/** Another step than a change, once it is known what became of the one before. */
+const step = (act: (now: Concept) => Promise<Refused | null>) => run((now) => afterLooking(refused.value, () => act(now)));
+const merge = (target: ConceptTarget) => step((now) => props.acts.merge([now], now, target));
+
+/** Where a step before took effect after all, the change goes on from there, if anything of it is left. */
+const save = (fields: Partial<ConceptFields>) =>
+  run(async (now) => {
+    const again = refused.value?.again;
+    const looked = again ? await again() : null;
+    if (looked?.again) return looked;
+    if (!again || looked) return props.acts.change(now, fields);
+    await load();
+    const { value } = concept;
+    const left = value?.state === now.state && FIELDS.some((field) => field in fields && fields[field] !== value[field]);
+    return left ? props.acts.change(value, fields) : null;
+  });
 
 const again = () => run(() => refused.value?.again?.() ?? Promise.resolve(null));
 
@@ -108,13 +124,13 @@ onMounted(load);
         :concept="concept"
         :facts="facts"
         :busy="busy"
-        @save="(fields) => run((now) => acts.change(now, fields))"
+        @save="save"
         @dirty="emit('dirty', $event)"
       />
-      <button v-else-if="concept.state === 'merged'" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="run(acts.split)">
+      <button v-else-if="concept.state === 'merged'" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="step(acts.split)">
         {{ t("conceptReview.editor.split") }}
       </button>
-      <button v-else type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="run(acts.reopen)">
+      <button v-else type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="step(acts.reopen)">
         {{ t("conceptReview.editor.reopen") }}
       </button>
       <ConceptRefusal v-if="refused" :refused="refused" :attempt="attempt" :busy="busy" @again="again" />

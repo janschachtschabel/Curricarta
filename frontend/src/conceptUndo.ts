@@ -2,7 +2,7 @@
 // once, a merge step by step, the last first. What others changed since is left as it is, and counted.
 import { ApiError, getConcept, reopenProposals, undoMerge, type Concept, type ConceptBrief, type SeenConcept } from "@/api";
 import type { ConceptProposals } from "@/conceptProposals";
-import { MEANWHILE, UnknownOutcome, allIn, codeOf, refusedBy, seen, type ConceptTarget, type Refused, type Send } from "@/conceptRefusals";
+import { MEANWHILE, UnknownOutcome, codeOf, refusedBy, seen, tookEffect, type ConceptTarget, type Refused, type Send } from "@/conceptRefusals";
 import type { Run, Runs } from "@/conceptRuns";
 import { t } from "@/i18n/de";
 import { spoken, type ConceptNamed } from "@/interpretationWords";
@@ -42,7 +42,7 @@ export function useConceptUndo(list: ConceptProposals, runs: Runs, send: Send, s
   async function takeBack(decision: Decision, run: Run, lookOnly: boolean): Promise<void> {
     if (decision.kind === "rejected") {
       const { open } = decision;
-      const { revisions } = await send(`reopen ${open[0].id}`, () => reopenProposals(open.map(seen)), () => allIn("proposed", open), lookOnly);
+      const { revisions } = await send(`reopen ${open[0].id}`, () => reopenProposals(open.map(seen)), () => tookEffect("proposed", open), lookOnly);
       list.mine(revisions);
       decision.open = [];
       return;
