@@ -5,13 +5,15 @@ cancel, the deadline or a lost lease ends it at once. It loads the model anew ea
 as an argument of the spawn they would fill the pipe the child drains only once it has started.
 
 A child that breaks, dies or takes too long is ``EmbeddingFailed``, by the kind of its error alone: no word of
-the texts reaches a log or a message.
+the texts reaches a log or a message. So is an answer that has not a vector of length 1 for each text or None:
+the database would refuse it with all that is stored beside it, and say less.
 """
 
 import asyncio
 import importlib
 import json
 import logging
+import math
 import shutil
 import tempfile
 import traceback
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
 # A hanging child would hold its job for good, the lease renewed beside it. No measure of a round: far above
 # what 1,000 short texts should take on a CPU
 DEADLINE_S = 1800.0
+LENGTH_TOLERANCE = 0.01  # a sum of rounded numbers is off by far less
 _LIBRARIES = ("numpy", "safetensors", "tokenizers", "torch", "transformers", "huggingface_hub")
 
 
@@ -43,6 +46,7 @@ async def embed_in_child(
     """The vectors of ``texts`` by the model ``name``, in their order; None for a text it knows nothing of.
     ``models`` stands in for the pinned models in tests."""
     told = ChildLog.of(settings)
+    model = models[name]
     # one mkdir, made here: in a thread, a cancel meanwhile would leave the folder behind
     folder = Path(tempfile.mkdtemp(prefix="embed-texts-"))
     try:
@@ -51,9 +55,9 @@ async def embed_in_child(
         async with asyncio.timeout(DEADLINE_S):
             return await run_in_child(
                 _run,
-                (models[name].source, str(MODELS_DIR / "embedding" / name), str(handed), told),
+                (model.source, str(MODELS_DIR / "embedding" / name), str(handed), told),
                 prefix="embed-",
-                read=partial(_outcome, told),
+                read=partial(_outcome, told, len(texts), model.dimensions),
             )
     except TimeoutError:
         raise EmbeddingFailed(f"the embedding took longer than {DEADLINE_S:g} s") from None
@@ -65,9 +69,12 @@ def _hand_over(path: Path, texts: Sequence[str]) -> None:
     path.write_text(json.dumps(list(texts)), encoding="utf-8")
 
 
-def _outcome(told: ChildLog, exit_code: int | None, out: Path) -> list[list[float] | None]:
+def _outcome(
+    told: ChildLog, texts: int, dimensions: int, exit_code: int | None, out: Path
+) -> list[list[float] | None]:
     if (out / "vectors.json").exists():
         vectors: list[list[float] | None] = json.loads((out / "vectors.json").read_text(encoding="utf-8"))
+        _check(vectors, texts, dimensions)
         return vectors
     if (out / "crashed.txt").exists():
         error = (out / "crashed.txt").read_text(encoding="utf-8")
@@ -75,6 +82,20 @@ def _outcome(told: ChildLog, exit_code: int | None, out: Path) -> list[list[floa
             said_out_of_memory(told)
         raise EmbeddingFailed(f"the embedding raised {error} in its process")
     raise EmbeddingFailed(f"the embedding's process ended without an answer (exit code {exit_code})")
+
+
+def _check(vectors: Sequence[Sequence[float] | None], texts: int, dimensions: int) -> None:
+    """EmbeddingFailed, by its place alone, where a vector is not what an ``Embedder`` promises: one of no
+    length or of no number is no direction to compare, nor is one so short that halfvec keeps zeros of it."""
+    if len(vectors) != texts:
+        raise EmbeddingFailed(f"the model gave {len(vectors)} vectors for {texts} texts")
+    for place, vector in enumerate(vectors, 1):
+        if vector is None:
+            continue
+        if len(vector) != dimensions:
+            raise EmbeddingFailed(f"vector {place} of {texts} has {len(vector)} dimensions, not {dimensions}")
+        if not abs(math.hypot(*vector) - 1) <= LENGTH_TOLERANCE:  # false for a NaN and an infinity too
+            raise EmbeddingFailed(f"vector {place} of {texts} is not of length 1")
 
 
 def _run(source: str, directory: str, texts: str, told: ChildLog, out: str) -> None:

@@ -332,6 +332,48 @@ async def test_a_job_whose_document_is_gone_fails_for_good(
     assert refused.value.code == "document_gone"
 
 
+@pytest.mark.parametrize("embedder", [support.OneShort, support.Spoiling])
+async def test_a_round_with_a_vector_missing_or_spoilt_keeps_none_of_it(
+    context: JobContext,
+    connection: psycopg.AsyncConnection,
+    document: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    embedder: type[support.Trigrams],
+) -> None:
+    monkeypatch.setattr(embed_job, "KEPT_AT_ONCE", 1)
+    await contents(connection, document.id, "Strom", "Spannung", "zero")
+    job = await a_job(connection, document.id)
+
+    with pytest.raises(EmbeddingFailed):
+        await embed_document(context, job, models={"m2v": standing_in(embedder)})
+
+    assert await kept(connection) == 0 and await following(connection) == []
+
+
+async def test_the_progress_counts_the_texts_of_every_model_from_the_start(
+    context: JobContext, connection: psycopg.AsyncConnection, document: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(embed_job, "ROUND", 2)
+    await contents(connection, document.id, "Strom", "Spannung", "Leistung")
+    both = a_context(context.pool, embedding_models="m2v,e5")
+    job = await a_job(connection, document.id)
+    said: list[tuple[int, int]] = []
+
+    async def look(name: str, texts: Sequence[str]) -> None:
+        ((progress,),) = await rows(connection, "SELECT progress->'params' FROM job WHERE id = %s", job.id)
+        said.append((progress["done"], progress["total"]))
+        if len(said) == 3:  # one more, past the count: the total grows rather than fall behind
+            await contents(connection, document.id, "Ladung")
+
+    beside(monkeypatch, look)
+    await embed_document(both, job, models=MODELS)
+
+    assert said == [(0, 6), (2, 6), (3, 6), (5, 7)]
+    assert await rows(connection, "SELECT progress->'params' FROM job WHERE id = %s", job.id) == [
+        ({"done": 7, "total": 7},)
+    ]
+
+
 async def test_a_child_that_dies_fails_the_attempt_not_the_worker(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
@@ -375,7 +417,9 @@ async def test_the_child_goes_with_its_job(
                 await request_cancel(connection, job_id, "account-a")
             elif ending == "lost":
                 await connection.execute(
-                    "UPDATE job SET lease_owner = 'w2', lease_token = gen_random_uuid() WHERE id = %s",
+                    # for an hour: no sweep of this worker hands it back meanwhile
+                    "UPDATE job SET lease_owner = 'w2', lease_token = gen_random_uuid(),"
+                    " lease_expires_at = now() + interval '1 hour' WHERE id = %s",
                     (job_id,),
                 )
             else:

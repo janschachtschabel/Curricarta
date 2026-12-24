@@ -58,14 +58,20 @@ SELECT subject_id, document_id, text, encode(sha256(convert_to(text, 'UTF8')), '
 """
 # The hash kept is looked up by the row's key, text by text: as a join it took 10 s for 50,000 concepts while
 # the planner knew nothing yet of a table being filled
-_DUE = f"""
-SELECT said.subject_id, said.document_id, said.text, said.text_hash FROM ({_SAID}) AS said
+_IS_DUE = f"""
+FROM ({_SAID}) AS said
 WHERE (said.document_id IS NULL OR said.document_id = %(document)s) AND said.text_hash IS DISTINCT FROM (
     SELECT e.text_hash FROM embedding e
     WHERE e.subject_id = said.subject_id AND e.model = %(model)s AND e.model_version = %(version)s
 )
-ORDER BY said.subject_id LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
+_DUE = f"""
+SELECT said.subject_id, said.document_id, said.text, said.text_hash {_IS_DUE}
+ORDER BY said.subject_id LIMIT %(limit)s
+"""
+_COUNT = f"SELECT count(*) {_IS_DUE}"
+# Compiling the query took longer than running it: most of a round over 50,000 concepts
+_NO_JIT = "SET LOCAL jit = off"
 _STORE = f"""
 INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash, vector)
 SELECT said.subject_id, said.document_id, %(model)s, %(version)s, %(dimensions)s, said.text_hash,
@@ -113,10 +119,21 @@ async def due_texts(
     ``document_id`` is None. None left: done."""
     values = {"model": model, "version": version, "document": document_id, "limit": limit}
     async with connection.transaction(), connection.cursor(row_factory=class_row(DueText)) as rows:
-        # compiling the query took longer than running it: most of a round over 50,000 concepts
-        await rows.execute("SET LOCAL jit = off")
+        await rows.execute(_NO_JIT)
         await rows.execute(_DUE, _LISTS | values)
         return await rows.fetchall()
+
+
+async def due_count(
+    connection: psycopg.AsyncConnection, model: str, version: str, *, document_id: UUID | None
+) -> int:
+    """How many texts ``due_texts`` has to give, whatever its limit."""
+    values = {"model": model, "version": version, "document": document_id}
+    async with connection.transaction(), connection.cursor() as rows:
+        await rows.execute(_NO_JIT)
+        await rows.execute(_COUNT, _LISTS | values)
+        found = await rows.fetchone()
+    return 0 if found is None else int(found[0])
 
 
 async def store_vectors(

@@ -31,8 +31,32 @@ class Trigrams:
 
 
 class TellingItsFolder(Trigrams):
+    """A vector for a text that is its folder's path, none for any other."""
+
+    dimensions = 1
+
     def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
-        return [[float(self.directory.as_posix().endswith(text))] for text in texts]
+        return [[1.0] if text == self.directory.as_posix() else None for text in texts]
+
+
+class OneShort(Trigrams):
+    def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
+        return super().embed(texts[1:])
+
+
+class Spoiling(Trigrams):
+    """A vector no table takes for a text that names one."""
+
+    def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
+        rest = [0.0] * (DIMENSIONS - 1)
+        spoilt: dict[str, list[float]] = {
+            "zero": [0.0, *rest],
+            "nan": [math.nan, *rest],
+            "infinite": [math.inf, *rest],
+            "vanishing": [1e-9, *rest],  # zero once it is stored: halfvec holds no number so small
+            "short": [1.0],
+        }
+        return [spoilt.get(text, _vector(text)) for text in texts]
 
 
 class Raising(Trigrams):

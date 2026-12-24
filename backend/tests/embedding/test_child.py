@@ -52,7 +52,9 @@ async def test_each_text_gets_its_vector_in_the_texts_order(folders: Path) -> No
 
 
 async def test_an_embedder_is_made_of_its_model_s_folder() -> None:
-    assert await embed(support.TellingItsFolder, (MODELS_DIR / "embedding" / "m2v").as_posix()) == [[1.0]]
+    folder = (MODELS_DIR / "embedding" / "m2v").as_posix()
+
+    assert await embed(support.TellingItsFolder, folder, "/elsewhere") == [[1.0], None]
 
 
 async def test_a_round_of_long_texts_does_not_hold_the_loop() -> None:
@@ -73,6 +75,21 @@ async def test_a_child_that_breaks_says_its_error_s_kind_alone(
     assert "RuntimeError" in said and "support.py" in said
     assert WORDING not in said + str(failed.value) + caplog.text
     assert left(folders) == []
+
+
+async def test_a_model_that_leaves_a_text_out_gives_no_vectors() -> None:
+    # which text it left out nobody could tell: the others' vectors might be each other's
+    with pytest.raises(EmbeddingFailed, match="1 vectors for 2 texts"):
+        await embed(support.OneShort, "Strom", "Spannung")
+
+
+@pytest.mark.parametrize("spoilt", ["zero", "nan", "infinite", "vanishing", "short"])
+async def test_a_vector_no_search_could_compare_is_named_by_its_place_alone(spoilt: str) -> None:
+    # the database would refuse it with its whole batch, and say no more of it than that
+    with pytest.raises(EmbeddingFailed, match="vector 2 of 3") as failed:
+        await embed(support.Spoiling, WORDING, spoilt, WORDING)
+
+    assert WORDING not in str(failed.value) and spoilt not in str(failed.value)
 
 
 async def test_a_child_that_dies_without_an_answer_is_an_error() -> None:
