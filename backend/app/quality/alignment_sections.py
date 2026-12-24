@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from typing import Final
 
 from app.domain.alignment import System
+from app.pipeline.prompts.n2 import MOST_CANDIDATES
 from app.quality.closed import closed
 from app.quality.retrieval_report import NO_RATE, recall_at
 
-FIRST: Final = 40  # as many as the model is offered
+FIRST: Final = MOST_CANDIDATES
 PLACES: Final = (1, 10, FIRST)
 HINTS: Final = f"""\
 precision below 0.80 with 30 judged or more: change the rule to leave its cases open instead of proposing;
@@ -21,8 +22,8 @@ recall@{FIRST} is a lower bound: what the model found is not set by hand. "at mo
 neither bound says whether ESCO needs a search by vectors. That takes a sample: after align.run and before
   align.choose, draw 50 concepts or more by chance among the open ones, have editors link them by hand, and
   run this report before the model is asked. recall@{FIRST} of esco below 0.80 there calls for vectors
-ESCO is searched by the concept's label alone, without its other names
-a concept merged into another is searched by that one's names, which lowers the recall
+a concept is searched as the model is offered candidates now: by today's release, label and alternatives; a
+  concept merged into another by that one's label and alternatives alone, which lowers the recall
 """
 
 

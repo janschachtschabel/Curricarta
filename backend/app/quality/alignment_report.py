@@ -4,13 +4,14 @@ GND and ESCO held before the editors (plan M3c G1), as counts alone.
 - ``precision``: of the proposals of each rule, or of the model by its method, the share the editors confirmed
   among those they confirmed or rejected. One confirmed with another relation is a hit and told beside
   (``changed``). The GND is judged by one line over both its rules.
-- ``recall@k``: the share of the entries set by hand that the search has among its first k: for ESCO
-  ``skills_like`` by the concept's label alone, else ``titled`` by all its names, in their order. A lower
-  bound: what the search had offered and the model chose is confirmed as a proposal, so editors set by hand
-  what is left over. ``at most`` counts the model's confirmed proposals (``by model``) as found, too. Entries
-  the active release does not know any more, or where none is loaded, cannot be found and are told apart
-  (``gone``), as are those of concepts whose label is not German, which no run searches for (``not
-  searched``). A concept merged into another is searched by that one's names.
+- ``recall@k``: the share of the entries set by hand that are among the first k candidates the model would be
+  offered for the concept now (app/pipeline/n2_batches.py, ``candidates_of``), those rejected left in; for
+  the GND, which the model is not asked about, those the same way finds. A lower bound: what the model chose
+  is confirmed as a proposal, so editors set by hand what is left over. ``at most`` counts the model's
+  confirmed proposals (``by model``) as found, too. Entries the active release does not know any more, or
+  where none is loaded, cannot be found and are told apart (``gone``), as are those of concepts whose label
+  is not German, which no run looks up (``not searched``). For an entry set at a concept merged since, the
+  one it was merged into is asked for, by its own label and alternatives: a merge brings it no names.
 - ``coverage``: the confirmed concepts a system is for, each once: ``linked`` by a confirmed alignment, else
   ``open`` - a proposal waits, or a look-up left a case open -, else ``without`` where it was looked up, and
   ``not looked up`` where it was not, or is to be again.
@@ -44,17 +45,16 @@ from psycopg.rows import class_row
 
 from app.core.logging import configure_logging
 from app.core.settings import Settings
-from app.db.alignment_lookup import SOURCE_HASH, DueSource, outcomes_of
+from app.db.alignment_lookup import NAMES, DueSource, outcomes_of
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
 from app.db.authority import active_release
-from app.db.authority_search import skills_like, titled
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.snapshot import snapshot
 from app.domain.alignment import System, target_iri
-from app.pipeline.n2_rules import keys_of
-from app.quality.alignment_sections import FIRST, Coverage, Found, Precision, Report, printed
+from app.pipeline.n2_batches import candidates_of
+from app.quality.alignment_sections import Coverage, Found, Precision, Report, printed
 from app.quality.closed import NOT_CLOSED
 
 log = logging.getLogger("app.quality.alignment_report")  # also when run as __main__
@@ -80,14 +80,8 @@ _PROPOSED_BY = """
 SELECT a.id, r.model IS NOT NULL FROM alignment a JOIN alignment_run r ON r.id = a.run_id
 WHERE a.id = ANY(%s)
 """
-# What the runs look a concept up by (app/db/alignment_lookup.py, due_sources), due or not
-_SOURCES = f"""
-SELECT c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
-    SELECT l.label FROM concept_label l WHERE l.concept_id = c.id AND l.role = 'alt' AND l.language = 'de'
-    ORDER BY l.label COLLATE "C"
-) AS alternatives, {SOURCE_HASH} AS source_hash
-FROM concept c WHERE c.id = ANY(%s) AND c.language = 'de'
-"""  # noqa: S608 - fixed parts
+# What the runs look a concept up by, due or not
+_SOURCES = f"SELECT {NAMES} FROM concept c WHERE c.id = ANY(%s) AND c.language = 'de'"  # noqa: S608 - fixed
 _KNOWN = "SELECT id FROM authority_entry WHERE release_id = %s AND id = ANY(%s)"
 
 
@@ -183,20 +177,14 @@ async def _found(
 async def _offered(
     connection: psycopg.AsyncConnection, system: System, concepts: Collection[UUID]
 ) -> dict[UUID, list[str]]:
-    """The entries the search has for each concept, the first ones first; none for one no run looks up."""
+    """The candidates of each concept, in their order; nothing for one no run looks up."""
     async with connection.cursor(row_factory=class_row(DueSource)) as rows:
         await rows.execute(_SOURCES, (list(concepts),))
         sources = await rows.fetchall()
-    if system == "esco":
-        alike = await skills_like(connection, [source.label for source in sources], limit=FIRST)
-        named = {source.id: entries for source, entries in zip(sources, alike, strict=True)}
-    else:
-        keys = {source.id: keys_of(source) for source in sources}
-        by_key = await titled(connection, system, {key for some in keys.values() for key in some})
-        named = {concept: [each for key in some for each in by_key[key]] for concept, some in keys.items()}
+    offered = await candidates_of(connection, system, sources)
     return {
-        concept: list(dict.fromkeys(target_iri(system, each.id) for each in entries))
-        for concept, entries in named.items()
+        source.id: [target_iri(system, each.id) for each in candidates]
+        for source, candidates in zip(sources, offered, strict=True)
     }
 
 

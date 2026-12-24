@@ -81,11 +81,12 @@ async def test_precision_of_a_hand_reckoned_set(
     rules, model = add_run(sync), add_run(sync, "a-model")
     concepts = [add_concept(sync, None, f"Begriff {number}") for number in range(4)]
     title = by_rule("n2.title") | {"run_id": rules}
+    chosen = {"run_id": model, "candidate_rank": 1, "confidence": 0.7}  # as app/pipeline/n2_write.py has it
     aligned(sync, concepts[0], "wikidata", ITEMS[0], **title, review_status_iri=CONFIRMED)
     aligned(sync, concepts[1], "wikidata", ITEMS[1], **title, review_status_iri=REJECTED)
     aligned(sync, concepts[2], "wikidata", ITEMS[2], **title)  # nobody judged it
     aligned(sync, concepts[3], "wikidata", ITEMS[3], **CHANGED, run_id=rules)
-    aligned(sync, concepts[1], "wikidata", ITEMS[4], run_id=model, review_status_iri=CONFIRMED)
+    aligned(sync, concepts[1], "wikidata", ITEMS[4], **chosen, review_status_iri=CONFIRMED)
     aligned(sync, concepts[2], "wikidata", ITEMS[5], **CHANGED, run_id=model, candidate_rank=2)
     # confirmed with another relation, and rejected after that
     aligned(
@@ -184,8 +185,9 @@ def test_the_hints_say_what_the_numbers_are_good_for() -> None:
     assert "recall@40 is a lower bound" in told
     assert "50 concepts" in told
     assert "after align.run and before align.choose" in told
-    assert "ESCO is searched by the concept's label alone" in told
-    assert "a concept merged into another is searched by that one's" in told
+    assert "searched as the model is offered candidates now" in told
+    assert "a concept merged into another by that one's label and alternatives alone" in told
+    assert "ESCO is searched by" not in told
 
 
 @pytest.mark.pg
@@ -258,6 +260,27 @@ async def test_the_search_ends_where_the_model_s_list_does(
     ranks = (await alignment_report(connection)).found["esco"].ranks
 
     assert sorted(ranks, key=lambda rank: rank or 99) == [40, None]
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_the_places_are_those_of_the_model_s_candidates(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    # found by nothing but the alternative, which is no preferred name there
+    await load(connection, "esco", skill(1, "Backwaren fertigen", "Teigwaren herstellen"))
+    pages = entry(ITEMS[1], "Folge", ambiguous=True), entry(ITEMS[2], "Folge (Mathematik)")
+    await load(connection, "wikidata", *pages)
+    content = add_concept(sync, None, "Folge")
+    baking = add_competency(sync, None, content, pref_label="Gebäck formen")
+    name(sync, baking, "Teigwaren herstellen", "alt")
+    aligned(sync, baking, "esco", iri(1), **BY_HAND)
+    aligned(sync, content, "wikidata", ITEMS[2], **BY_HAND)
+
+    found = (await alignment_report(connection)).found
+
+    assert found["esco"].ranks == (1,)
+    assert found["wikidata"].ranks == (1,)  # a page of homonyms is no candidate
 
 
 @pytest.mark.pg
