@@ -11,8 +11,11 @@ import pytest
 import yaml  # type: ignore[import-untyped]
 from prometheus_client import REGISTRY, CollectorRegistry, Info
 
+from app.api.app import job_kinds
 from app.api.internal import QUEUE_READ_EVERY_S
+from app.conversion.job import DOCLING_KIND
 from app.core import metrics
+from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM, ROOT
 
 RULES_FILE = "deploy/alerts/curricarta.rules.yaml"
@@ -125,6 +128,20 @@ def test_a_replica_whose_queue_values_are_stale_is_left_out() -> None:
             + r"\s*\)"
         )
         assert re.search(inside, expr), rule["alert"]
+
+
+def test_a_job_waiting_for_an_embedder_is_alerted() -> None:
+    # with EMBEDDING_MODELS set and no embedder there, embed.run waits for good and the document's
+    # interpretation stays open: the rule on the waiting time takes every kind, the API names this one in its
+    # gauges, and the alert says which deployment takes the kinds the ordinary worker does not
+    [rule] = [rule for rule in RULES if rule["alert"] == "CurricartaQueueStalled"]
+    [age] = re.findall(r"curricarta_queue_oldest_waiting_seconds(\{[^}]*\})?", rule["expr"])
+
+    assert age == ""  # no matcher: every kind
+    assert re.search(r"\bmax by \(kind\)", rule["expr"])
+    assert {EMBED_KIND, DOCLING_KIND} <= job_kinds()
+    assert EMBED_KIND in rule["annotations"]["description"]
+    assert DOCLING_KIND in rule["annotations"]["description"]
 
 
 def test_a_queue_no_replica_reports_is_an_alert_of_its_own() -> None:

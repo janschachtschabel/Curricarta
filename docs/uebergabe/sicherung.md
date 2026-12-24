@@ -32,10 +32,10 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
   anders ausfallen.
 - **Vektoren** (`embedding`) sind aus den Texten berechnet. Fehlen sie, rechnet der Job `embed.run`
   sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
-  Konzepten nur über die Wörter.
+  Konzepten nur über die Wörter. Ihr Verlust kostet Rechenzeit, kein Geld.
 
-Nicht zu sichern: das Volume mit den Modellen des Konverters (ein Lauf von
-`app.conversion.fetch_models` holt und prüft sie neu) und `/tmp` der Container (ein `tmpfs`, das
+Nicht zu sichern: das Volume mit den Modellen des Konverters und des Einbetters (ein Lauf von
+`app.conversion.fetch_models` und einer von `app.embedding.fetch_models` holen und prüfen sie neu) und `/tmp` der Container (ein `tmpfs`, das
 nichts über eine Anfrage oder einen Job hinaus hält). In Compose liegen die Geheimnisse als Dateien
 in `deploy/secrets/`; der ganze Ordner gehört in die Sicherung, getrennt von den Daten aufbewahrt.
 
@@ -157,7 +157,9 @@ bleibt. `create minio` legt das Volume von MinIO an, ohne
 MinIO zu starten: Auf dem leeren Volume schriebe es sonst einen frischen Zustand, den das Archiv nur
 teilweise überschreibt. `pg_restore` legt auch die Erweiterungen
 (`vector`, `pg_trgm`, `unaccent`) an und braucht dafür die Rechte eines Superusers; in Compose hat
-die Rolle `curricarta` sie. Die Rolle selbst legt der Container beim ersten Start mit `db_password`
+die Rolle `curricarta` sie. Die Datenbank, in die zurückgespielt wird, braucht pgvector mindestens in der
+Version der gesicherten: Der Abzug nennt keine Version, angelegt wird die, die der Server mitbringt, und
+eine ältere als 0.7.0 kennt den Typ der Vektoren (`halfvec`) nicht. Die Rolle selbst legt der Container beim ersten Start mit `db_password`
 an, daher müssen die Geheimnisse aus `deploy/secrets/` dieselben sein wie bei der Sicherung.
 
 ## Cluster
@@ -165,7 +167,8 @@ an, daher müssen die Geheimnisse aus `deploy/secrets/` dieselben sein wie bei d
 Im Cluster sichert der Betrieb mit seinen eigenen Mitteln, in derselben Reihenfolge:
 
 - PostgreSQL mit Point-in-Time-Recovery (Basissicherung und WAL-Archiv) oder dem Verfahren des
-  Datenbankdienstes; `pg_restore` mit Erweiterungen braucht dort die Rechte des DBA.
+  Datenbankdienstes; `pg_restore` mit Erweiterungen braucht dort die Rechte des DBA, und pgvector muss
+  mindestens so neu sein wie in der gesicherten Datenbank.
 - Den Bucket mit Versionierung (und einer Lebenszeit für alte Versionen), sodass ein Stand zu einem
   Zeitpunkt zurückgeholt werden kann, der zu dem der Datenbank passt: Objekte zum selben oder einem
   späteren Zeitpunkt als die Datenbank, nie zu einem früheren.

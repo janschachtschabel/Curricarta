@@ -2,7 +2,8 @@
 service's Compose file, it adds Docling's conversions - the converter, a worker of the converter's image
 taking them alone, its models from a volume, read-only, fetched once by a service run by hand - and has
 the API offer Docling first. Without it the API offers pdfplumber alone, and no Docling job waits for a
-worker that is not there."""
+worker that is not there. Under a profile of its own it holds the embedder as well (plan M3b D3), a worker of
+the same image for embed.run alone: whoever does not ask for the profile gets nothing new."""
 
 import re
 from typing import Any
@@ -12,13 +13,18 @@ import pytest
 from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
+from app.embedding.models import EMBEDDING_FILES
 from app.jobs.worker import RELEASE_WAIT_S
-from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, TMP
+from app.pipeline.interpretation import EMBED_KIND
+from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, INTERPRETATION, TMP, embedding_bytes
 from tests.deploy.test_compose import SHUTDOWN_RESERVE_S, _seconds
 
 TEXT = (DEPLOY / "docker-compose.converter.yml").read_text(encoding="utf-8")
 SERVICES: dict[str, Any] = CONVERTER["services"]
-OURS = ["converter", "models"]
+OURS = ["converter", "models", "embedder", "embedding-models"]
+# The workers of the converter's image, and the services that fetch their models
+WORKERS = ["converter", "embedder"]
+FETCHES = ["models", "embedding-models"]
 
 
 def test_no_variable_of_the_developers_environment_is_read() -> None:
@@ -36,20 +42,22 @@ def test_no_variable_passes_through_from_the_shell_or_a_file(name: str) -> None:
 
 
 def test_it_brings_no_secret_or_port_of_its_own() -> None:
-    # the converter reads the service's secrets, as files, by their names in the base file
+    # its workers read the service's secrets, as files, by their names in the base file
     assert "secrets" not in CONVERTER
     assert not any(service.get("ports") for service in SERVICES.values())
-    assert SERVICES["converter"]["environment"]["DATABASE_URL_FILE"].startswith("/run/secrets/")
+    for name in WORKERS:
+        assert SERVICES[name]["environment"]["DATABASE_URL_FILE"].startswith("/run/secrets/"), name
 
 
-def test_a_stopping_converter_may_finish_its_conversion_before_docker_kills_it() -> None:
-    converter = SERVICES["converter"]
+@pytest.mark.parametrize("name", WORKERS)
+def test_a_stopping_worker_may_finish_its_job_before_docker_kills_it(name: str) -> None:
+    worker = SERVICES[name]
     default = Settings.model_fields["job_shutdown_grace_s"].default
-    grace = float(converter["environment"].get("JOB_SHUTDOWN_GRACE_S", default))
+    grace = float(worker["environment"].get("JOB_SHUTDOWN_GRACE_S", default))
 
-    # the worker's stop, but a conversion asks no model: no reservation is handed back, the wait for
-    # hand-backs ends at once
-    assert _seconds(converter["stop_grace_period"]) >= grace + RELEASE_WAIT_S + SHUTDOWN_RESERVE_S
+    # the worker's stop, but neither a conversion nor an embedding asks the language model: no reservation is
+    # handed back, the wait for hand-backs ends at once
+    assert _seconds(worker["stop_grace_period"]) >= grace + RELEASE_WAIT_S + SHUTDOWN_RESERVE_S
 
 
 def test_the_converter_is_set_up_as_the_service_s_other_workers_are() -> None:
@@ -61,10 +69,26 @@ def test_the_converter_is_set_up_as_the_service_s_other_workers_are() -> None:
     assert app["environment"].items() <= SERVICES["converter"]["environment"].items()
 
 
-def test_the_fetch_of_the_models_holds_no_secret() -> None:
-    # the one service that asks Hugging Face and GitHub: the database's address and the store's keys stay away
-    assert "secrets" not in SERVICES["models"]
-    assert not [name for name in SERVICES["models"].get("environment", {}) if name.endswith("_FILE")]
+def test_the_embedder_holds_no_model_key() -> None:
+    # the database and the store are all it reaches: what the converter has, less the pepper, which only the
+    # API asks for (docs/uebergabe/konfiguration.md)
+    embedder, converter = SERVICES["embedder"], SERVICES["converter"]
+    shared = {
+        name: value
+        for name, value in COMPOSE["x-app"]["environment"].items()
+        if name != "API_KEY_PEPPER_FILE"
+    }
+
+    assert set(embedder["secrets"]) == set(converter["secrets"]) - {"api_key_pepper"}
+    assert shared.items() <= embedder["environment"].items()
+    assert not [name for name in embedder["environment"] if "OPENAI" in name or "PEPPER" in name]
+
+
+@pytest.mark.parametrize("name", FETCHES)
+def test_a_fetch_of_models_holds_no_secret(name: str) -> None:
+    # they alone ask Hugging Face and GitHub: the database's address and the store's keys stay away
+    assert "secrets" not in SERVICES[name]
+    assert not [variable for variable in SERVICES[name]["environment"] if variable.endswith("_FILE")]
 
 
 @pytest.mark.parametrize("name", OURS)
@@ -123,6 +147,65 @@ def test_the_models_are_fetched_once_by_hand_never_on_a_start() -> None:
     assert models["environment"]["HF_HUB_DISABLE_XET"] == "1"
     assert "HF_HUB_OFFLINE" not in SERVICES["converter"]["environment"]
     assert models.get("restart", "no") == "no"
+
+
+def test_the_interpretation_adds_nothing_where_nobody_asks_for_it() -> None:
+    # an installation with these files starts what it started before: no further service, no other setting,
+    # nothing that waits for the embedder. What it needs lies in volumes and secrets that were there
+    asked_for = {"embedder": ["interpretation"], "embedding-models": ["embedding-models"]}
+    profiles = {name: service["profiles"] for name, service in SERVICES.items() if "profiles" in service}
+
+    assert profiles == {"models": ["models"], **asked_for}
+    assert set(CONVERTER["volumes"]) == {"models"}
+    for name, service in [*COMPOSE["services"].items(), *SERVICES.items()]:
+        if name not in asked_for:
+            assert not set(INTERPRETATION) & set(service.get("environment", {})), name
+            assert not set(asked_for) & set(service.get("depends_on", {})), name
+
+
+def test_the_embedder_takes_the_embedding_alone() -> None:
+    embedder = SERVICES["embedder"]
+
+    assert embedder["command"] == ["python", "-m", "app.jobs.worker"]
+    assert embedder["environment"]["WORKER_KINDS"] == EMBED_KIND
+    assert embedder["restart"] == "unless-stopped"
+    assert embedder["depends_on"] == SERVICES["converter"]["depends_on"]
+
+
+def test_the_embedder_and_the_other_services_are_switched_on_by_the_same_values() -> None:
+    # the API and the workers take them from the base file's anchor, where they stand as comments; the
+    # embedder, which runs only when it is asked for, has them set. Other models there than here, and a
+    # search would wait for vectors nobody makes
+    base = (DEPLOY / "docker-compose.yml").read_text(encoding="utf-8")
+    anchor = base.split("environment: &app-env", 1)[1].split("\nservices:", 1)[0]
+    embedder = SERVICES["embedder"]["environment"]
+
+    assert embedder["INTERPRETATION_ENABLED"] == "true"
+    assert set(embedder["EMBEDDING_MODELS"].split(",")) == set(EMBEDDING_FILES)
+    for name in INTERPRETATION:
+        [offered] = re.findall(rf"(?m)^    # {name}: (.+)$", anchor)
+        assert offered.strip('"') == embedder[name], name
+
+
+def test_the_embedder_is_not_called_unhealthy_while_it_reads_its_models() -> None:
+    # it hashes their files before /health answers; a slow volume gives a megabyte a second
+    healthcheck = SERVICES["embedder"]["healthcheck"]
+
+    assert set(healthcheck) == {"start_period"}  # the check itself is the image's
+    assert _seconds(healthcheck["start_period"]) >= embedding_bytes() / 1_000_000
+
+
+def test_the_embedding_s_models_are_fetched_by_hand_as_docling_s_are() -> None:
+    fetch, folder = SERVICES["embedding-models"], MODELS_DIR.as_posix()
+
+    # beside Docling's in one volume: the embedder reads it, the fetch writes it
+    assert SERVICES["embedder"]["volumes"] == [f"models:{folder}:ro"]
+    assert fetch["volumes"] == [f"models:{folder}"]
+    assert fetch["command"] == ["python", "-m", "app.embedding.fetch_models", folder, *EMBEDDING_FILES]
+    assert fetch["environment"] == SERVICES["models"]["environment"]
+    assert TMP in [entry.split(":", 1)[0] for entry in fetch["tmpfs"]]
+    assert "HF_HUB_OFFLINE" not in SERVICES["embedder"]["environment"]
+    assert fetch.get("restart", "no") == "no"
 
 
 def test_the_api_offers_docling_first_once_the_converter_runs() -> None:

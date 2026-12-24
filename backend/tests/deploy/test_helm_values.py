@@ -10,14 +10,17 @@ from app.api.internal import READY_TIMEOUT_S
 from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
+from app.embedding import base as embedding
+from app.embedding.models import EMBEDDING_FILES
 from app.jobs import handlers
 from app.jobs.context import JobContext
+from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM as VALUES
-from tests.deploy.files import uploads_at_once_mib
+from tests.deploy.files import INTERPRETATION, ROOT, embedding_bytes, uploads_at_once_mib
 from tests.deploy.test_compose import BESIDE_THE_GRACE_S
 
 # The pods that run python -m app.jobs.worker, each taking the kinds its WORKER_KINDS names
-WORKERS = ["worker", "converter", "workerConvert", "workerCheck"]
+WORKERS = ["worker", "converter", "workerConvert", "workerCheck", "embedder"]
 
 
 def mebibytes(quantity: str) -> int:
@@ -88,7 +91,8 @@ def test_a_stuck_worker_is_restarted_by_its_liveness_probe(part: str) -> None:
     # it has no readiness probe
     probes = VALUES[part]["probes"]
 
-    assert set(probes) == {"liveness"}
+    # the embedder has a startup probe beside it (below)
+    assert set(probes) - ({"startup"} if part == "embedder" else set()) == {"liveness"}
     assert probes["liveness"]["port"] == 9000
     assert probes["liveness"]["path"] == "/health"
 
@@ -103,9 +107,10 @@ def test_every_worker_class_may_finish_its_job_before_it_is_killed(part: str) ->
 
 
 def test_every_job_kind_has_a_worker_that_takes_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the kinds the code has handlers for, Docling's among them (the converter's image has it): a kind no
-    # WORKER_KINDS names would wait for good, and an empty one would take every kind
+    # the kinds the code has handlers for, Docling's and the embedding's among them (the converter's image has
+    # both): a kind no WORKER_KINDS names would wait for good, and an empty one would take every kind
     monkeypatch.setattr(handlers, "find_spec", lambda name: object() if name == "docling" else None)
+    monkeypatch.setattr(embedding, "installed", lambda: True)
     kinds = set(handlers.make_handlers(cast(JobContext, object())))
     taken = [VALUES[part]["env"]["WORKER_KINDS"].split(",") for part in WORKERS]
 
@@ -135,13 +140,60 @@ def test_the_converter_takes_docling_s_conversions_alone_with_its_models_read_on
     assert VALUES["api"]["env"]["CONVERSION_ENGINES"] == "docling,pdfplumber"
 
 
-def test_the_models_are_fetched_by_a_job_that_alone_may_ask_the_net_and_write_them() -> None:
-    fetch = VALUES["modelsFetch"]
-    others = [values for part, values in VALUES.items() if part != "modelsFetch" and isinstance(values, dict)]
+def test_the_interpretation_is_off_until_it_is_switched_on_for_every_part() -> None:
+    # env is every container's: the API, the workers and the embedder read the same two values there, in the
+    # example as comments. Under one part alone the others would not know of the step, or of its models
+    text = (ROOT / "deploy" / "helm-values.example.yaml").read_text(encoding="utf-8")
+    everywhere = text.split("\nenv:", 1)[1].split("\npodSpec:", 1)[0]
+
+    assert VALUES["embedder"]["enabled"] is False
+    for name in INTERPRETATION:
+        assert name not in VALUES["env"]
+        assert re.search(rf"(?m)^  # {name}: ", everywhere), name
+        assert not [
+            part
+            for part, values in VALUES.items()
+            if isinstance(values, dict) and name in values.get("env", {})
+        ]
+
+
+def test_the_embedder_takes_the_embedding_alone_with_its_models_read_only() -> None:
+    embedder = VALUES["embedder"]
+
+    assert embedder["image"] == "convertImage"
+    assert embedder["command"] == ["python", "-m", "app.jobs.worker"]
+    assert embedder["env"]["WORKER_KINDS"] == EMBED_KIND
+    # the claim the converter reads, which holds both models' folders
+    assert embedder["volumes"] == VALUES["converter"]["volumes"]
+    assert {"requests", "limits"} <= set(embedder["resources"])
+
+
+def test_the_embedder_is_not_restarted_while_it_reads_its_models() -> None:
+    # it hashes their files before /health answers: until the startup probe has passed once, liveness does not
+    # count. A slow volume gives a megabyte a second
+    startup = VALUES["embedder"]["probes"]["startup"]
+
+    assert (startup["port"], startup["path"]) == (9000, "/health")
+    assert startup["periodSeconds"] * startup["failureThreshold"] >= embedding_bytes() / 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("part", "command"),
+    [
+        ("modelsFetch", ["app.conversion.fetch_models", MODELS_DIR.as_posix()]),
+        ("embeddingModelsFetch", ["app.embedding.fetch_models", MODELS_DIR.as_posix(), *EMBEDDING_FILES]),
+    ],
+)
+def test_models_are_fetched_by_jobs_that_alone_may_ask_the_net_and_write_them(
+    part: str, command: list[str]
+) -> None:
+    fetch = VALUES[part]
+    fetches = {"modelsFetch", "embeddingModelsFetch"}
+    others = [values for name, values in VALUES.items() if name not in fetches and isinstance(values, dict)]
     claim = VALUES["converter"]["volumes"]["models"]["existingClaim"]
 
     assert fetch["image"] == "convertImage"
-    assert fetch["command"] == ["python", "-m", "app.conversion.fetch_models", MODELS_DIR.as_posix()]
+    assert fetch["command"] == ["python", "-m", *command]
     # the root is read-only and the service's user has no home: Hugging Face's refs go to the pod's /tmp
     assert fetch["env"] == {"HF_HUB_OFFLINE": "0", "HF_HOME": "/tmp/huggingface", "HF_HUB_DISABLE_XET": "1"}  # noqa: S108
     assert fetch["volumes"]["models"] == {
@@ -157,13 +209,18 @@ def test_the_models_are_fetched_by_a_job_that_alone_may_ask_the_net_and_write_th
         values for values in others if values.get("volumes", {}).get("models", {}).get("readOnly") is False
     ]
     egress = VALUES["networkPolicy"]["egress"]
-    assert "modelsFetch" in egress and egress["converter"] == ["dns", "postgresql", "object-store"]
+    assert part in egress and egress["converter"] == ["dns", "postgresql", "object-store"]
 
 
 @pytest.mark.parametrize("part", ["converter", "workerConvert"])
 def test_the_converter_holds_neither_the_pepper_nor_the_model_s_key(part: str) -> None:
     # it reads a file from the store and writes rows: the database and the store are all it reaches
     assert VALUES[part]["secrets"]["keys"] == ["DATABASE_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY"]
+
+
+def test_the_embedder_holds_no_model_key() -> None:
+    # it reads texts and writes vectors, and like every worker opens the store as it starts
+    assert VALUES["embedder"]["secrets"]["keys"] == ["DATABASE_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY"]
 
 
 def test_tmp_holds_the_uploads_a_replica_takes_at_once() -> None:

@@ -1,6 +1,6 @@
 # Konfiguration
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 26.11.2026 (Werte und Kern-Export)
+[Antworten für das IT-Team](anforderungen.md) · Stand 24.12.2026 (Einbetter)
 
 Der Dienst liest seine Einstellungen beim Start aus Umgebungsvariablen; API und Worker lesen
 dieselben. Ein Geheimnis kann stattdessen aus der Datei kommen, die `<NAME>_FILE` nennt
@@ -106,7 +106,12 @@ ein Test schlägt an, wenn sie veraltet.
   nicht.
 - `WORKER_KINDS` beschränkt einen Worker auf Job-Arten (kommagetrennt), etwa eigene Pods für die
   Konvertierung mit einem Job je Pod; leer nimmt er alle, die er kennt. Eine Art ohne Handler
-  beendet den Start mit Code 1.
+  beendet den Start mit Code 1. Im Konverter-Image heißt „alle“ auch `source.convert_docling` und
+  `embed.run`: Ohne deren Modelldateien startet ein solcher Worker nicht (die von `embed.run` prüft er,
+  sobald `EMBEDDING_MODELS` Modelle nennt). Dort also immer die Art nennen.
+- `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` gelten für API, Worker und Einbetter gemeinsam und stehen
+  für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
+  Dienst `embedder`). `EMBEDDING_MODELS` erst setzen, wenn der Einbetter läuft: Sonst wartet `embed.run`.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in
