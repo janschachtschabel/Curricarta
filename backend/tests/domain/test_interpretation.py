@@ -15,6 +15,7 @@ from app.domain.interpretation import (
     DECOMPOSED_KINDS,
     Check,
     backcheck,
+    confidence_level,
     decomposition_confidence,
     link_confidence,
 )
@@ -150,3 +151,11 @@ def test_a_rank_counts_from_one() -> None:
 def test_a_rank_no_channel_gave_is_refused(channels: int) -> None:
     with pytest.raises(ValueError, match="channel"):
         link_confidence(1, channels)
+
+
+@pytest.mark.parametrize(
+    ("confidence", "level"),
+    [("0.9", "high"), ("0.89", "middle"), ("0.7", "middle"), ("0.5", "low"), ("0.4", "low"), (None, None)],
+)
+def test_a_confidence_is_told_as_a_step(confidence: str | None, level: str | None) -> None:
+    assert confidence_level(None if confidence is None else Decimal(confidence)) == level

@@ -13,6 +13,7 @@ from app.db.anchors import CV
 MOST_WORDS: Final = 100  # of a text compared by their likeness; its other words are searched as they are
 LONGEST_ENDING: Final = 30  # signs of a word's end looked up as a word of its own
 _WORD: Final = re.compile(r"[^\W_]+")
+_OPERATOR: Final = re.compile(r"[!-/:-@\[-`{-~]")  # the ASCII signs, among them all a pattern may be built of
 # An ambiguous name too: whether its context holds is for whoever chooses among the candidates
 _ROLES: Final = ["alt", "hidden", "ambiguous"]
 
@@ -119,6 +120,37 @@ asked AS MATERIALIZED (
     ) AS ranked
     WHERE rank <= %(pool)s
 )"""  # noqa: S608 - fixed parts
+
+# The concepts with a word that begins as the words typed do, before the one still being typed is finished: a
+# name that begins so itself goes first, then one that says the word whole, then the shorter. Followed through
+# merges as above
+BY_BEGINNING = rf"""
+WITH RECURSIVE begun (id, label) AS (
+    SELECT c.id, c.pref_label FROM concept c WHERE c.pref_label ~* %(typed)s AND {_NAMING}
+    UNION ALL
+    SELECT c.id, l.label FROM concept_label l JOIN concept c ON c.id = l.concept_id
+    WHERE l.label ~* %(typed)s AND l.role = ANY(%(roles)s) AND {_NAMING}
+), standing (id, reached) AS (
+    SELECT DISTINCT id, id FROM begun
+    UNION ALL
+    SELECT s.id, c.merged_into_id FROM standing s JOIN concept c ON c.id = s.reached
+    WHERE c.merged_into_id IS NOT NULL AND c.review_status_iri <> %(rejected)s
+)
+SELECT c.id FROM begun b JOIN standing s ON s.id = b.id JOIN concept c ON c.id = s.reached
+WHERE {OFFERED} GROUP BY c.id
+ORDER BY bool_or(b.label ~* ('^' || %(typed)s)) DESC, bool_or(b.label ~* (%(typed)s || '\M')) DESC,
+    min(length(b.label)), c.id
+LIMIT %(pool)s
+"""  # noqa: S608 - fixed parts
+
+
+def beginning(typed: str) -> str | None:
+    """The pattern of ``BY_BEGINNING`` for the words typed, none of whose signs is an operator; None where
+    they begin no word."""
+    words = " ".join(unicodedata.normalize("NFC", typed).split())
+    if not words or not words[0].isalnum():
+        return None
+    return r"\m" + _OPERATOR.sub(r"\\\g<0>", words)
 
 
 def words_of(texts: Sequence[str]) -> dict[str, Any]:
