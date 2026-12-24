@@ -242,6 +242,41 @@ async def test_a_former_label_goes_to_who_is_called_so(
         assert await propose(connection, homes[2], again) == second
 
 
+@pytest.mark.parametrize("how", ["confirmed", "renamed", "named so twice", "taken apart"])
+async def test_a_former_label_is_left_to_the_search_where_a_qualified_name_takes_it(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID], how: str
+) -> None:
+    first, second = add_concept(sync, None, "Strom"), add_concept(sync, None, "Stromfluss")
+    if how == "taken apart":
+        second = add_concept(sync, homes[0], "Strom", qualifier="Physik")
+        await confirmed(connection, second, label="Strom", qualifier="Physik")
+        await merge(connection, second, add_concept(sync, None, "Fluss"), 2)
+    change: ConceptChange = {"label": "Ladungsbewegung"}
+    if how == "named so twice":
+        change["labels"] = [ConceptLabel("Strom", "ambiguous"), ConceptLabel("Strom", "hidden")]
+    elif how == "taken apart":  # by the editor: beside another of the name it is not kept by itself
+        change["labels"] = [ConceptLabel("Strom", "hidden")]
+    await edit_concept(connection, first, 1, change)
+
+    if how == "confirmed":
+        await confirmed(connection, add_concept(sync, homes[0], "Strom"), label="Strom", qualifier="Physik")
+    elif how != "taken apart":
+        await edit_concept(connection, second, 1, {"label": "Strom", "qualifier": "Physik"})
+    else:
+        await undo_merge(connection, second, 3)
+
+    held = "SELECT concept_id, role FROM concept_label WHERE label = 'Strom'"
+    assert sync.execute(held).fetchall() == [(first, "ambiguous")]
+    assert first in [hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None)]
+    ((*found,),) = (await by_label(connection, homes[2], ["strom"])).values()
+    assert first not in [each.id for each in found]
+    again = NewConcept("content", "Strom", CV + "orig_model", CV + "meth_llmChoice")
+    made = await propose(connection, homes[2], again)
+    assert await row(connection, made, "home_document_id") == (homes[2],)  # which of the two is open
+    with pytest.raises(StaleConcept):
+        await edit_concept(connection, first, 2, {"definition": "Bewegung."})
+
+
 async def test_a_former_label_stays_where_a_homonym_or_a_proposal_is_merged(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
 ) -> None:

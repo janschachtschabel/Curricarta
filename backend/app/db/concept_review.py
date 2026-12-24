@@ -125,7 +125,7 @@ async def confirm(
         )  # fmt: skip
         for other in others:
             await connection.execute(_MERGE, (first.id, new_id(), other.id))
-        await take_name(connection, first, key, first.id)
+        await take_name(connection, first, key, first.id, qualifier=qualifier)
         if others and not first.qualifier:  # merged, they lead here by the label proposed
             await take_name(connection, first, first.label_key, first.id)
         await keep_former(connection, first, key)
