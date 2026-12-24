@@ -13,6 +13,7 @@ import pytest
 
 from app.llm.metering import Weights
 from app.pipeline.reckoned import Request, expected_charge, room_for
+from tests.pipeline.n1_support import a_plan
 from tests.pipeline.test_estimate import after_x2
 from tests.pipeline.test_run import a_document, setup
 from tests.support import without_settings_variables
@@ -84,6 +85,24 @@ async def test_the_command_prints_what_the_run_is_expected_to_charge(
     assert printed["room"] == room_for(requests, weights, at_once=4, units=2) == 2 * (16_000 - 1_100) * 5
 
 
+async def test_the_command_prints_an_interpretation_in_numbers_alone(setup: Any, database_url: str) -> None:
+    _, connection = setup
+    document = await a_plan(connection, "Sie messen Ströme.", "Sie vergleichen Klänge.")
+
+    done = estimate(database_url, str(document.id), "--interpretation")
+
+    assert done.returncode == 0, "the command failed"
+    printed = json.loads(done.stdout)
+    assert (printed["document_id"], printed["job_ends_as"]) == (str(document.id), None)
+    assert printed["decompose"]["statements"] == 2
+    assert printed["link"]["basis"] == "projected_from_statements"
+    assert printed["weights"] == {"cached_input": "0.1", "output": "5"}
+    assert printed["decompose"]["output_tokens"] == 16_000
+    said = done.stdout + done.stderr
+    told = [word for word in ("Ströme", "Klänge", "Elektrik", database_url) if word.encode() in said]
+    assert len(told) == 0, "it says a wording or the connection string"
+
+
 async def test_a_document_that_is_not_there_is_said_in_one_line(setup: Any, database_url: str) -> None:
     done = estimate(database_url, "01a1951f-692d-7a7c-9470-8b70074d6685")
 
@@ -93,7 +112,9 @@ async def test_a_document_that_is_not_there_is_said_in_one_line(setup: Any, data
     assert b"no document 01a1951f-692d-7a7c-9470-8b70074d6685" in line
 
 
-@pytest.mark.parametrize("arguments", [(), ("no-id",), ("01a1951f-692d-7a7c-9470-8b70074d6685", "more")])
+@pytest.mark.parametrize(
+    "arguments", [(), ("no-id",), ("01a1951f-692d-7a7c-9470-8b70074d6685", "more"), ("--interpretation",)]
+)
 def test_the_command_takes_one_document_id(database_url: str, arguments: tuple[str, ...]) -> None:
     # a call amiss, not a document missing: told apart by the exit code
     done = estimate(database_url, *arguments)

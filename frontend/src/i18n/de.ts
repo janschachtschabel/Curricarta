@@ -656,11 +656,12 @@ export const messages = {
         "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; der Auftrag ist beendet. " +
         "Was schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget.",
-      // the watch after X2 (backend app/pipeline/watch.py): neither the frame nor a part was asked or charged
+      // the watch after X2 and before the interpretation asks (backend app/pipeline/watch.py, n1_reckoned.py):
+      // nothing of the rest was asked or charged
       run_over_budget:
         "Das restliche Token-Budget des Kontos, dem das Dokument gehört, reicht voraussichtlich nicht für den " +
-        "Rest der Extraktion. Sie wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
-        "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo sie endete. " +
+        "Rest des Auftrags. Er wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
+        "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget.",
       model_unanswered:
         "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +

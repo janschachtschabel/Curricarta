@@ -52,7 +52,8 @@ class PipelineSettings(BaseModel):
     extract_concurrency: Annotated[int, Field(ge=1, le=16)] = 4
     # Whether a run, once X2 has cut the units, reckons what its rest is expected to charge and ends
     # (run_over_budget) before X3 asks where the account's quota has not that much left
-    # (app/pipeline/watch.py); off, a run spends until a reservation finds too little
+    # (app/pipeline/watch.py); so do interpret.run and interpret.link before their first request
+    # (n1_reckoned.py). Off, a run spends until a reservation finds too little
     extract_budget_watch: bool = True
     # How long X5 may validate one document against the Kern's shapes, in a child process killed at
     # its end (app/pipeline/shacl.py): 43 s measured for 2,400 rows, room for a slower machine

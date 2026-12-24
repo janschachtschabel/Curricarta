@@ -46,7 +46,7 @@ from app.pipeline.ground import ground_of
 from app.pipeline.reckoned import expected_charge, owed_questions, room_for, statement_units
 from app.pipeline.side_by_side import at_once
 from app.pipeline.x4_question import unit_questions
-from app.usage.ledger import usage_of
+from app.usage.ledger import Usage, usage_of
 
 log = logging.getLogger("app.pipeline.watch")
 
@@ -85,23 +85,36 @@ async def watch_budget(
     weights, first, units = cost_weights(context.llm), at_once(context.settings), len(owing.units)
     expected = expected_charge(requests, weights, uncached_first=first)
     room = room_for(requests, weights, at_once=first, units=units)
+    usage = await hold_against(
+        context, job, document, expected, room, reckoned=f"{units} units, prefix {prefix}"
+    )
+    if usage.token_limit is None:  # lifted while the rest was reckoned
+        return None
+    return Watched(units, prefix, expected, room, usage.token_limit, usage.tokens_left)
+
+
+async def hold_against(
+    context: JobContext, job: Job, document: Document, expected: int, room: int, *, reckoned: str
+) -> Usage:
+    """What the account has, read under the job's lease; PermanentError ``run_over_budget`` where that leaves
+    less than ``expected + room``. ``reckoned`` says in numbers what these were reckoned of. The watch of the
+    interpretation ends here too (app/pipeline/n1_reckoned.py)."""
     async with context.pool.connection() as connection, connection.transaction():
         await hold_lease(connection, job)
         usage = await usage_of(connection, document.owner_id)
-    if usage.token_limit is None:  # lifted while the rest was reckoned
-        return None
-    watched = Watched(units, prefix, expected, room, usage.token_limit, usage.tokens_left)
+    if (left := usage.tokens_left) is None:
+        return usage
     log.info(
-        "budget watch: %d units, prefix %d, expected %d, room %d, limit %d, %s left",
-        units, prefix, expected, room, watched.ceiling, watched.left,
+        "budget watch: %s, expected %d, room %d, limit %d, %d left",
+        reckoned, expected, room, usage.token_limit, left,
     )  # fmt: skip
-    if watched.left is not None and expected + room > watched.left:
+    if expected + room > left:
         raise PermanentError(
             "run_over_budget",
             f"the rest of the run is expected to charge {expected} tokens and to hold {room} more at once,"
-            f" {watched.left} are left ({units} units, prefix {prefix})",
+            f" {left} are left ({reckoned})",
         )
-    return watched
+    return usage
 
 
 async def check_windows(
