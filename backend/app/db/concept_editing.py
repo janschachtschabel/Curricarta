@@ -108,7 +108,7 @@ async def edit_concept(
         fixed = {"granularities": CV + "ContentGranularities", "human": HUMAN, "manual": MANUAL}
         await connection.execute(_EDIT, values | fixed | {"id": concept_id})
         if row.home_document_id is None and values["key"] != row.label_key:
-            await take_name(connection, row, values["key"], concept_id)
+            await take_name(connection, row, values["key"], concept_id, qualifier=values["qualifier"])
         await keep_former(connection, row, values["key"])
         return revision + 1
 

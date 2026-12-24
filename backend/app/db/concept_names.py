@@ -3,7 +3,8 @@
 A concept keeps the label it had, so that a document that says it does not propose the concept anew: as a
 hidden one (skos:hiddenLabel), which ``propose`` and ``by_label`` (app/db/concepts.py) follow. A label that
 needed a qualifier names several, so it is kept as an ambiguous one, which only the search for candidates
-shows. And a former label is one concept's: it goes where another is called so by now (``take_name``).
+shows. And a former label is one concept's: it goes where another is called so by now, and is ambiguous where
+that needs a qualifier (``take_name``).
 """
 
 from uuid import UUID
@@ -43,6 +44,13 @@ SELECT c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
 WHERE l.label_key = %(key)s AND l.language = %(language)s AND l.role = 'hidden'
     AND c.concept_class = %(class)s
 """
+# A name with a qualifier is not the label alone: that names two now, for the search to show both
+_AMBIGUOUS = """
+INSERT INTO concept_label (concept_id, label, language, label_key, role)
+SELECT concept_id, label, language, label_key, 'ambiguous' FROM concept_label
+WHERE concept_id = ANY(%(losing)s) AND role = 'hidden' AND language = %(language)s AND label_key = %(key)s
+ON CONFLICT DO NOTHING
+"""
 _LOSE = """
 DELETE FROM concept_label
 WHERE concept_id = ANY(%(losing)s) AND role = 'hidden' AND language = %(language)s AND label_key = %(key)s
@@ -72,14 +80,19 @@ async def keep_former(connection: psycopg.AsyncConnection, row: Standing, key: s
     await connection.execute(_KEEP, former | {"role": "ambiguous" if row.qualifier else "hidden"})
 
 
-async def take_name(connection: psycopg.AsyncConnection, row: Standing, key: str, concept: UUID) -> None:
+async def take_name(
+    connection: psycopg.AsyncConnection, row: Standing, key: str, concept: UUID, *, qualifier: str = ""
+) -> None:
     """The label ``key``, of the class and language of ``row``, names the confirmed ``concept`` from now on:
-    it is no other's former label any more. For good: a merge taken back later does not return it."""
+    it is no other's former label any more, or an ambiguous one where ``concept`` has it with a ``qualifier``.
+    For good: a merge taken back later does not return it."""
     named = {"class": row.concept_class, "language": row.language, "key": key}
     cursor = await connection.execute(_FORMERLY, named)
     if not (called := [each for (each,) in await cursor.fetchall()]):
         return
     ends = await canonical(connection, [concept, *called])
     if losing := [each for each in called if ends[each] != ends[concept]]:
+        if qualifier:
+            await connection.execute(_AMBIGUOUS, named | {"losing": losing})
         await connection.execute(_LOSE, named | {"losing": losing})
         await connection.execute(_LOST, (losing,))

@@ -224,7 +224,7 @@ async def undo_merge(connection: psycopg.AsyncConnection, source: UUID, revision
             raise MergeBuiltUpon(resting)
         await _alone(connection, [row for row in released if row.concept_class == "competency"])
         for row in released:
-            await take_name(connection, row, row.label_key, row.id)
+            await take_name(connection, row, row.label_key, row.id, qualifier=row.qualifier)
         return parted(replaced)
 
 
