@@ -118,8 +118,8 @@ in `curricarta_build_info`.
 `python -m app.retention` räumt auf, gestartet vom Zeitgeber des Betreibers: beendete Jobs nach
 `RETENTION_JOBS_DAYS` (Standard 90; der letzte Job eines Dokuments bleibt), Einträge des Audit-Logs nach
 `RETENTION_AUDIT_DAYS` (365), die Rohantworten eines Laufs `RETENTION_RAW_ANSWERS_DAYS` (30) nach seinem
-Ende; 0 behält alles. Die Buchungen des Kostenbuchs bleiben immer. `--dry-run` zählt nur; die Ausgabe ist
-eine JSON-Zeile mit Zählwerten, Exit-Code 3 heißt, dass schon ein Lauf die Sperre hält
+Ende; 0 behält alles. Dazu nimmt es Vektoren, die keine Suche mehr vergleicht. Die Buchungen des Kostenbuchs
+bleiben immer. `--dry-run` zählt nur; die Ausgabe ist eine JSON-Zeile mit Zählwerten, Exit-Code 3 heißt, dass schon ein Lauf die Sperre hält
 (`docs/uebergabe/konfiguration.md`).
 `python -m app.db.name_frozen` gibt einmal je Instanz nach Migration 0034 den Spezifikationen und Varianten
 der Dokumente, die schon vorher festgeschrieben waren, ihre IRIs (`<dokument>/spec/<schlüssel>`,
@@ -1067,33 +1067,42 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
-- Deutung (im Aufbau: Gestartet wird sie über die API; ihre Schritte führt ein Worker aus:
-  `interpret.run`, die Zerlegung der Aussagen, `embed.run`, die Vektoren – der Dienst dafür steht unter
-  „Compose“ –, und `interpret.link`, die Verknüpfung mit Konzepten):
-  `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender
-  Job enden, mit `interpretation_locked`. Vorgesehen ist die Folge `interpret.run`, `embed.run`,
-  `interpret.link` und ein letztes `embed.run` für neue Konzepte. `EMBEDDING_MODELS` nennt die
-  Einbettungsmodelle, kommagetrennt (`m2v` und `moz`; `moz` nur zusammen mit `m2v`); leer (Standard) entfällt
-  `embed.run`. Wer Modelle nennt, braucht einen Worker, der `embed.run` ausführt: Ohne ihn wartet der Schritt,
-  und die Deutung bleibt offen (das Dokument lässt sich nicht löschen), bis jemand den Job abbricht oder ein
-  solcher Worker läuft. `interpret.run` fragt höchstens 25 Aussagen je Anfrage und schreibt jedes Paket
-  sofort; ein neuer Start fragt nur den Rest. Eine Aussage, deren Antwort auch allein an
-  `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze wieder gefragt.
-  Der Job endet mit `document_not_checked`, wo X5 aussteht oder seit einer Bearbeitung geschuldet ist, und
-  mit `not_interpretable` bei einem Import aus MEM-Schule. `interpret.link` verknüpft die Gegenstände der
-  Zerlegungen, die Titel der Themenknoten und die Inhaltsaussagen mit Konzepten. Benennt ein Text genau ein
-  bekanntes Konzept, geschieht das ohne Sprachmodell. Sonst wählt das Modell aus höchstens 40 Kandidaten
-  (bestätigte Konzepte und die Vorschläge desselben Dokuments; ohne Einbettungsmodelle findet sie allein die
-  Wortsuche) oder schlägt ein neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede
-  Antwort sofort geschrieben. Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet,
-  entsteht per Regel eine Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen
-  Inhalt, ersetzt der nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur
-  Prüfung stehen. Was Menschen entschieden haben, bleibt; was sie abgelehnt haben, kommt nicht wieder. Ein
-  neuer Start fragt nur, was noch offen ist; ein Text ohne Konzept wird erst nach einer Änderung des Textes,
-  des Modells oder der Frage wieder gefragt, einer mit abgelehntem Konzept auch, sobald dieses wieder offen
-  ist. Der Job endet wie `interpret.run` mit
-  `budget_exhausted`, `model_refused`, `model_unanswered`, `answer_cut`, `prefix_too_long`,
-  `model_not_configured`, `document_gone` oder `not_interpretable`, nie aber mit `document_not_checked`.
+- Deutung: Aussagen in Handlungen und Gegenstände zerlegen und mit Konzepten verknüpfen, auch an einem
+  festgeschriebenen Dokument. Sie steht neben dem Dokument und ändert weder dessen Inhalt noch den Kern-Export.
+  - **Schalter:** `INTERPRETATION_ENABLED` (Standard `false`), für API und alle Worker gleich. Ist er aus,
+    startet nichts, und ein schon wartender Job endet mit `interpretation_locked`, sobald ein Worker ihn nimmt;
+    Lesen, Prüfen und Export gehen weiter. `EMBEDDING_MODELS` nennt die Einbettungsmodelle, kommagetrennt (`m2v`
+    und `moz`; `moz` nur zusammen mit `m2v`). Leer (Standard) braucht die Deutung nur den Schalter: Kandidaten
+    findet dann allein die Wortsuche. Mit Modellen braucht sie den Einbetter, einen Worker des Konverter-Images
+    für `embed.run`, und seine Modelldateien („Compose“); ohne ihn wartet der Schritt, und das Dokument lässt
+    sich nicht löschen, bis jemand den Job abbricht oder ein Einbetter läuft. Konzepte bestätigen lassen sich
+    nur mit `IRI_BASE`.
+  - **Kette:** `interpret.run` zerlegt, `embed.run` rechnet Vektoren, `interpret.link` verknüpft, ein letztes
+    `embed.run` nimmt neue Konzepte auf. Jeder Schritt reiht den nächsten selbst ein; ohne
+    Einbettungsmodelle entfallen beide `embed.run`.
+  - **Zerlegen:** höchstens 25 Aussagen je Anfrage, jedes Paket sofort geschrieben. Eine Aussage, deren
+    Antwort auch allein an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze
+    wieder gefragt.
+  - **Verknüpfen:** die Gegenstände der Zerlegungen, die Titel der Themenknoten und die Inhaltsaussagen.
+    Benennt ein Text genau ein bekanntes Konzept, geschieht das ohne Sprachmodell. Sonst wählt das Modell aus
+    höchstens 40 Kandidaten (bestätigte Konzepte und die Vorschläge desselben Dokuments) oder schlägt ein
+    neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede Antwort sofort geschrieben.
+    Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet, entsteht per Regel eine
+    Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen Inhalt, ersetzt der
+    nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur Prüfung stehen.
+  - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie
+    abgelehnt haben, kommt nicht wieder. Ein Text ohne Konzept wird erst nach einer Änderung des Textes, des
+    Modells oder der Frage wieder gefragt, einer mit abgelehntem Konzept auch, sobald dieses wieder offen ist.
+  - **Ende ohne Ergebnis:** beide Modellschritte mit `budget_exhausted`, `model_refused`, `model_unanswered`,
+    `answer_cut`, `prefix_too_long`, `model_not_configured`, `document_gone` oder `not_interpretable` (Import
+    aus MEM-Schule); `interpret.run` auch mit `document_not_checked`, wo X5 aussteht oder seit einer
+    Bearbeitung geschuldet ist.
+  - **Kosten:** `interpret.run` und `interpret.link` buchen auf das Kontingent des Eigentümers wie die
+    Extraktion, unter den Zwecken `n1.decompose` und `n1.link`; ihre Rohantworten liegen unter
+    `runs/<Lauf>/n1/`. `embed.run` rechnet auf der CPU und kostet keine Token.
+  - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
+    sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
+    nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher
@@ -1423,6 +1432,11 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.y
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d --build
 ```
+
+Neue Modelle heißen neue Vektoren: Verglichen wird nur innerhalb einer Version, die alten zählen nicht mehr.
+Der nächste Start der Deutung eines Dokuments rechnet seine Texte und alle Konzepte neu, ohne das Sprachmodell
+dafür zu fragen; bis dahin findet die Wortsuche die Kandidaten. Die Vektoren der alten Version nimmt
+`python -m app.retention`, sobald der neue Einbetter gerechnet hat und der alte sieben Tage nichts mehr.
 
 Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentieren, dann `up -d` ohne das Profil.
 Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job

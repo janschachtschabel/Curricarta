@@ -232,7 +232,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
 | Deutung eines Dokuments: `decomposition`, `concept_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
-| Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte und früherer Modellversionen bleiben. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}` | – |
+| Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
 | Exporte unter `exports/<Dokument>/` (Kern und MEM) | mit ihrem Dokument, nie von selbst: Ein festgeschriebenes bleibt, und das Präfix wächst je exportierter Revision und Version des Erbauers (und je Änderung dessen, was der Schlüssel sonst hält, etwa des Rechtestatus) um eine Datei; ältere liest nichts mehr. Ein wiedererzeugbarer Zwischenspeicher: Das Präfix darf jederzeit von Hand geleert werden, ein Export entsteht beim nächsten Abruf neu | Löschen des Dokuments; Lauf; von Hand | – |
 | Register: `source`, `acquisition` | mit dem Eintrag (Eigentümer; Redaktion und Admin bei Einträgen mit Konto); nie ein Eintrag ohne Konto (Saat), nie einer mit Dokumenten, nie neben seinem Abruf oder einer wartenden Konvertierung seiner Datei | `DELETE /api/v1/sources/{id}` | – |
@@ -255,9 +255,9 @@ docker compose -f deploy/docker-compose.yml --profile retention run --rm -T rete
 Nur zählen, ohne etwas zu ändern, geht mit `--dry-run` hinter demselben Befehl (`run --rm -T retention
 python -m app.retention --dry-run`): mit den Fristen des Dienstes `retention`, die nur er liest. Die
 Ausgabe ist eine JSON-Zeile mit Zählwerten: `jobs`, `audit_entries`, `runs` (Läufe, deren Rohantworten
-gingen), `objects` (aus dem Speicher genommen), `refused` und `files` (Dateien ohne Eintrag, deren Zeile
-ging). Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen Ordner fehlt, lässt
-ihn mit Exit-Code 1 enden, solange Notizen warten, statt sie zu vergessen.
+gingen), `objects` (aus dem Speicher genommen), `refused`, `files` (Dateien ohne Eintrag, deren Zeile
+ging) und `vectors`. Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen
+Ordner fehlt, lässt ihn mit Exit-Code 1 enden, solange Notizen warten, statt sie zu vergessen.
 
 Erst notiert, dann geleert: Wer eine Zeile nimmt, die ein Objekt nennt, schreibt den Ort in derselben
 Transaktion nach `storage_garbage`; geleert wird nach dem Commit, und erst dann geht die Notiz. War der
