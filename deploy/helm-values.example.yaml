@@ -175,9 +175,9 @@ embedder:
   podLabels: { curricarta/role: worker }
   command: [python, -m, app.jobs.worker]
   probes:
-    # up to 10 min for its start: it reads the models' files whole (~580 MB) and compares their hashes before
+    # up to 15 min for its start: it reads the models' files whole (~580 MB) and compares their hashes before
     # /health answers. Liveness counts from the first answer on
-    startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 60 }
+    startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 90 }
     liveness: { port: 9000, path: /health, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
   terminationGracePeriodSeconds: 30
   resources:                  # not measured: torch, e5's 470 MB and 32 texts at a time in a child process
