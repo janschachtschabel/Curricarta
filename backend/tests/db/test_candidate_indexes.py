@@ -127,6 +127,18 @@ def test_a_vector_is_led_past_other_documents_vectors(
     assert not {("Seq Scan", "embedding"), ("Seq Scan", "concept")} & read
 
 
+def test_no_index_of_words_keeps_what_is_new_in_a_list_every_search_reads(
+    connection: psycopg.Connection,
+) -> None:
+    rows = connection.execute(
+        "SELECT c.relname, coalesce('fastupdate=off' = ANY(c.reloptions), false) FROM pg_index i"
+        " JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am m ON m.oid = c.relam"
+        " WHERE m.amname = 'gin' AND i.indrelid IN ('concept'::regclass, 'concept_label'::regclass)"
+    ).fetchall()
+
+    assert len(rows) == 4 and all(off for _, off in rows), rows
+
+
 def test_a_name_is_everyone_s_as_its_concept_is(connection: psycopg.Connection, document: uuid.UUID) -> None:
     proposed, target = add_concept(connection, document, "U"), add_concept(connection, None, "Spannung")
     for concept in (proposed, target):
