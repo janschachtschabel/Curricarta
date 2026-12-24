@@ -1896,6 +1896,10 @@ export const messages = {
           "Die Antwort des Sprachmodells wurde an der Längengrenze für Antworten abgeschnitten und nicht " +
           "übernommen; dieser Teil bleibt, wie er ist. Bis die Administration die Längengrenze für Antworten " +
           "anhebt, wird er weder neu gelesen noch zur Reparatur angeboten.",
+        // a repair's: a statement somebody decided on stays, a content it pointed to went with the package
+        target_lost:
+          "Ein Inhalt, auf den diese Aussage verwies, kam bei der Reparatur nicht wieder; der Verweis ist entfernt. " +
+          "Bitte prüfen, ob ein anderer Inhalt gemeint ist.",
         empty_answer: "Die Antwort enthielt keine neue lesbare Aussage, obwohl das Paket welche hat; es bleibt, wie es war.",
         pattern_timeout: "Ein Suchmuster des Lexikons brauchte zu lange und wurde übergangen.",
       },
