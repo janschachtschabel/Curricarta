@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import type * as api from "@/api";
 import { messages } from "@/i18n/de";
 
+import { sourceFiles } from "./sources";
+
 /** true where `A` and `B` name the same values; vue-tsc fails the list below where they do not. */
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -52,6 +54,16 @@ function severities(): string[] {
   return [...literal.matchAll(/"([^"]+)"/g)].map(([, value]) => value).sort();
 }
 
+/** The stages the backend starts runs of, wherever a job begins or ends one (app/pipeline, app/sources). */
+function stagesRun(): string[] {
+  const app = join(process.cwd(), "..", "backend", "app");
+  const files = ["pipeline", "sources"].flatMap((part) => sourceFiles(join(app, part), /\.py$/));
+  const named = files.flatMap((file) => [
+    ...readFileSync(file, "utf8").matchAll(/(?:\bended\(\s*context,\s*run_id,|\bRunStart\([^"()]*)\s*"([A-Z0-9]+)"/g),
+  ]);
+  return [...new Set(named.map(([, stage]) => stage))].sort();
+}
+
 /** The stages the backend's extraction job runs (STAGES in app/pipeline/run.py). */
 function extractionStages(): string[] {
   const source = readFileSync(join(process.cwd(), "..", "backend", "app", "pipeline", "run.py"), "utf8");
@@ -95,6 +107,12 @@ describe("the words of a document", () => {
     const source = readFileSync(join(process.cwd(), "..", "backend", "app", "pipeline", "x6_repair.py"), "utf8");
     expect(source).toContain('"X6",');
     expect(Object.keys(messages.documents.stages)).toContain("X6");
+  });
+
+  it("name every stage a run is made of, and no other", () => {
+    // a page's list of runs shows the bare code of one without a word
+    expect(stagesRun()).toContain("X2");
+    expect(Object.keys(messages.documents.stages).sort()).toEqual(stagesRun());
   });
 
   it("name every severity of a finding, and no other", () => {

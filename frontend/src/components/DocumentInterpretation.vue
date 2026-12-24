@@ -5,7 +5,8 @@
  * (InterpretationStart). What was read of each row is reviewed in the tree (RowInterpretation).
  *
  * A step is followed and cancelled by who may (JobProgress); another reads how it stands, asked after as a job is
- * (jobWatch.ts). Ended, the state is read again: the next step was made before, and is followed in turn, until none
+ * (jobWatch.ts). One that waits long may wait for a worker nobody started: that is said. Ended, the state is read
+ * again: the next step was made before, and is followed in turn, until none
  * is open. What changes is said once in a region of the section's own. What the keyboard rested on in the
  * section goes with the state it belonged to: it then goes to the section's heading.
  */
@@ -27,6 +28,8 @@ import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch
 import { sayAnew } from "@/liveRegion";
 import { useSectionReading } from "@/sectionReading";
 
+const LONG_WAIT_MS = 5 * 60_000;
+
 const props = defineProps<{ document: CurriculumDocument; refresh: number }>();
 
 const section = ref<HTMLElement | null>(null);
@@ -40,6 +43,9 @@ const { shown, failure, hidden, load, retry } = useSectionReading<Interpretation
 const started = ref<Job | null>(null);
 /** The job that is no longer the reader's to follow: its state is asked after instead. */
 const lost = ref<string | null>(null);
+/** The job followed, as it last answered, and when the page last heard of the step. */
+const heard = ref<Job | null>(null);
+const now = ref(Date.now());
 const status = ref("");
 let asking: JobWatch | null = null;
 
@@ -53,6 +59,13 @@ const followed = computed(() => {
 const unfollowed = computed(() => open.value && followed.value === null);
 /** Asked after while the last reading came: one that did not is said, with its retry. */
 const asked = computed(() => unfollowed.value && failure.value === null);
+const waitsLong = computed(() => {
+  const job = heard.value?.id === followed.value?.id ? heard.value : null;
+  const waiting = job ?? started.value ?? step.value;
+  // one handed back waits for its next try: since when it was made says nothing of how long
+  if (waiting?.status !== "queued" || (job?.attempts ?? 0) > 0) return false;
+  return now.value - Date.parse(waiting.created_at) >= LONG_WAIT_MS;
+});
 const begun = computed(() => step.value !== null || (shown.value?.statements.decomposed ?? 0) > 0);
 const stepLine = computed(() => step.value && stateLine(step.value));
 /** How it ended: the last step's name says something only where that failed or was cancelled. */
@@ -90,6 +103,11 @@ async function onEnded(job: Job): Promise<void> {
   sayEnded(stateLine(job));
 }
 
+function onState(job: Job): void {
+  heard.value = job;
+  now.value = Date.now();
+}
+
 async function onGone(): Promise<void> {
   lost.value = followed.value?.id ?? null;
   started.value = null;
@@ -124,7 +142,14 @@ watch(asked, (now) => {
   asking?.stop();
   asking = now ? follow() : null;
 });
-watch(shown, () => (started.value = null), { flush: "sync" });
+watch(
+  shown,
+  () => {
+    started.value = null;
+    now.value = Date.now();
+  },
+  { flush: "sync" },
+);
 watch(() => props.refresh, load);
 onMounted(load);
 onUnmounted(() => asking?.stop());
@@ -149,7 +174,7 @@ onUnmounted(() => asking?.stop());
     </template>
     <template v-else>
       <template v-if="followed">
-        <JobProgress :key="followed.id" :job-id="followed.id" :label="stepWord(followed.kind)" quiet @ended="onEnded" @gone="onGone" />
+        <JobProgress :key="followed.id" :job-id="followed.id" :label="stepWord(followed.kind)" quiet @ended="onEnded" @gone="onGone" @state="onState" />
         <p class="interpretation__note">{{ t("interpretation.chain") }}</p>
       </template>
       <template v-else-if="unfollowed">
@@ -158,6 +183,7 @@ onUnmounted(() => asking?.stop());
       </template>
       <p v-else-if="endLine" class="interpretation__note">{{ endLine }}</p>
       <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
+      <p v-if="waitsLong" class="interpretation__note">{{ t("interpretation.waitsLong") }}</p>
       <InterpretationCounts :found="shown" :document-id="document.id" />
       <InterpretationStart
         v-if="!hidden && !open && !followed"

@@ -4,7 +4,7 @@ import { ApiError, getConcept, reopenProposals, undoMerge, type Concept, type Co
 import type { ConceptProposals } from "@/conceptProposals";
 import { MEANWHILE, UnknownOutcome, codeOf, refusedBy, seen, tookEffect, type ConceptTarget, type Refused, type Send } from "@/conceptRefusals";
 import type { Run, Runs } from "@/conceptRuns";
-import { t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { spoken, type ConceptNamed } from "@/interpretationWords";
 
 export interface Decision {
@@ -102,7 +102,7 @@ export function useConceptUndo(list: ConceptProposals, runs: Runs, send: Send, s
     if (!count) conclude(decision);
     else if (failure) {
       const text = count < before ? t("conceptReview.failed.undoPart", { count }) : t("conceptReview.failed.undo");
-      const problem = refusedBy(failure, text);
+      const problem = refusedBy(failure, text, messages.conceptReview.failed.undoRefused);
       if (failure instanceof UnknownOutcome) problem.again = () => undo(decision, true).then(() => null);
       decision.problem = problem;
     } else say(t("conceptReview.failed.undoPart", { count }));

@@ -41,9 +41,9 @@ describe("the editors' review of concepts", () => {
     expect(item.text()).toContain("2 Vorschläge");
     expect(item.text()).toContain("Lehrplan d1");
     expect(item.findAll("a").map((link) => [words(link), link.attributes("href")])).toEqual([
-      ["Fundstelle 1: messen – die Spannung", "/dokumente/d1/baum?zeile=statement:s1"],
-      ["Fundstelle 1: Titel eines Abschnitts", "/dokumente/d2/baum?zeile=node:n2"],
-      ["Fundstelle 2: Aussage", "/dokumente/d2/baum?zeile=statement:s9"],
+      ["Fundstelle 1: messen – die Spannung (neuer Tab)", "/dokumente/d1/baum?zeile=statement:s1"],
+      ["Fundstelle 1: Titel eines Abschnitts (neuer Tab)", "/dokumente/d2/baum?zeile=node:n2"],
+      ["Fundstelle 2: Aussage (neuer Tab)", "/dokumente/d2/baum?zeile=statement:s9"],
     ]);
     expect(words(item)).toContain("dort „spannung“");
     expect(item.text()).toContain("und 1 weitere Fundstelle");
@@ -258,7 +258,68 @@ describe("the list as it goes on", () => {
   });
 });
 
+describe("a place a concept is named", () => {
+  it("opens beside the list, which keeps what was decided, and signed in as here", async () => {
+    serve(many(2));
+    const { wrapper, router } = await page();
+    await press(items(wrapper)[0], "Verwerfen");
+
+    const link = items(wrapper)[0].get("a");
+    expect(link.attributes("target")).toBe("_blank");
+    // the token is the tab's own (sessionStorage): only a tab with an opener gets a copy of it
+    expect(link.attributes("rel")).toBe("opener");
+    await link.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("concepts");
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+  });
+});
+
 describe("the page left", () => {
+  it("says before that nothing can be taken back afterwards, and asks while something can", async () => {
+    serve(many(3));
+    const { wrapper, router } = await page();
+    expect(wrapper.text()).toContain("bis du die Seite verlässt");
+    await press(items(wrapper)[0], "Verwerfen");
+
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    void router.push("/elsewhere");
+    await flushPromises();
+    const dialog = wrapper.get("[role=dialog]");
+    expect(dialog.text()).toContain(t("conceptReview.leave.decided"));
+    expect(dialog.text()).not.toContain("eingegeben");
+    await press(dialog, t("conceptReview.leave.anyway"));
+    expect(router.currentRoute.value.name).toBe("elsewhere");
+  });
+
+  it("asks one question of what was typed and what was decided", async () => {
+    serve(many(3));
+    const { wrapper, router } = await page();
+    await press(items(wrapper)[0], "Verwerfen");
+    await type(items(wrapper)[0], "Zusatz", "Elektrik");
+
+    void router.push("/elsewhere");
+    await flushPromises();
+    expect(wrapper.findAll("[role=dialog]")).toHaveLength(1);
+    const dialog = wrapper.get("[role=dialog]");
+    expect(dialog.text()).toContain("eingegeben");
+    expect(dialog.text()).toContain(t("conceptReview.leave.decided"));
+    await press(dialog, t("conceptReview.leave.confirm"));
+    expect(router.currentRoute.value.name).toBe("elsewhere");
+  });
+
+  it("asks nothing once what was decided is taken back", async () => {
+    serve(many(3));
+    const { wrapper, router } = await page();
+    await press(items(wrapper)[0], "Verwerfen");
+    await press(wrapper, "Zurücknehmen");
+
+    await router.push("/elsewhere");
+    expect(router.currentRoute.value.name).toBe("elsewhere");
+  });
+
   it("asks where something typed is not saved, and stays on the reader's word", async () => {
     serve(many(2));
     const { wrapper, router } = await page();

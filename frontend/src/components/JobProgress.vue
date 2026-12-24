@@ -34,8 +34,8 @@ const props = defineProps<{
    */
   quiet?: boolean;
 }>();
-// progress: each new one the job reports, for a page that follows more than the job (DocumentView)
-const emit = defineEmits<{ ended: [job: Job]; gone: [why: JobGone]; progress: [progress: JobProgressNote] }>();
+// state: each answer. progress: each new one the job reports, for a page that follows more than the job (DocumentView)
+const emit = defineEmits<{ ended: [job: Job]; gone: [why: JobGone]; progress: [progress: JobProgressNote]; state: [job: Job] }>();
 
 // The pill by what the state means (style.css, .status-badge); the word in it carries the meaning
 const TONE: Record<JobStatus, string> = {
@@ -185,6 +185,7 @@ onMounted(() => {
       job.value = state;
       now.value = Date.now();
       trouble.value = false;
+      emit("state", state);
       const progress = state.progress ? JSON.stringify(state.progress) : "";
       if (state.progress && progress !== progressSaid) emit("progress", state.progress);
       progressSaid = progress;

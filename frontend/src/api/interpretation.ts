@@ -151,7 +151,8 @@ export interface InterpretationItem {
 
 /**
  * Start the document's interpretation, or be given the step that waits or runs. 403 `no_budget`, `not_owner`,
- * `file_hidden`; 409 `interpretation_locked`, `not_checked`, `not_interpretable`; 429 `too_many_jobs`, `too_many_starts`.
+ * `file_hidden`; 409 `interpretation_locked`, `not_checked`, `not_interpretable`, `job_open` (a repair waits or runs); 429
+ * `too_many_jobs`, `too_many_starts`.
  */
 export function startInterpretation(documentId: string): Promise<Job> {
   return apiFetch<Job>(path(documentId), { method: "POST" });

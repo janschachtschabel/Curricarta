@@ -31,11 +31,13 @@ export const MEANWHILE: ReadonlySet<string> = new Set(["stale_revision", "concep
 export const seen = ({ id, revision }: SeenConcept): SeenConcept => ({ id, revision });
 export const codeOf = (error: unknown): string => (error instanceof ApiError ? (error.code ?? "") : "");
 
-export function refusedBy(error: unknown, failed: string): Refused {
+/** `words`: by a refusal's code, what it means here, where that is not what the code says elsewhere. */
+export function refusedBy(error: unknown, failed: string, words: Partial<Record<string, string>> = {}): Refused {
   if (error instanceof UnknownOutcome) return { notice: { text: t("conceptReview.failed.unknown"), failed: true }, concepts: [] };
   const { code, details = {} } = error instanceof ApiError ? error : {};
   const { concept_id: one, concepts: several, field, problem } = details;
-  const refused: Refused = { notice: failureNotice(error, failed), code, concepts: [] };
+  const notice = failureNotice(error, failed);
+  const refused: Refused = { notice: { ...notice, explanation: words[code ?? ""] ?? notice.explanation }, code, concepts: [] };
   if (typeof one === "string") refused.concepts = [one];
   else if (Array.isArray(several)) refused.concepts = several.filter((id) => typeof id === "string");
   if (code === "invalid_field" && typeof field === "string") return { ...refused, field, notice: { text: problemText(problem), failed: true } };

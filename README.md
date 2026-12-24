@@ -318,6 +318,7 @@ ungültig.
   - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
     `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei
     Exporte zusammen). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
+  - **Oberfläche:** Sie hat dafür noch keinen Knopf; die Datei gibt nur die Route.
 - Register: `GET /api/v1/sources` nennt die Einträge, die das Konto sieht, die neuesten zuerst;
   `POST /api/v1/sources` lädt eine Datei hoch (`multipart/form-data`, bis `MAX_UPLOAD_MB`),
   `POST /api/v1/sources/import` holt sie von ihrer Adresse; `PATCH /api/v1/sources/{id}` ändert einen
@@ -443,7 +444,8 @@ ungültig.
   einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
   bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
-  wählen.
+  wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
+  Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
   seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
@@ -459,6 +461,8 @@ ungültig.
   Definition. Jede Änderung nennt gelesene Revisionen und gilt ganz oder gar nicht. Abgelehnt wird mit 409, etwa
   `concept_exists`, `competency_exists`, `proposal_exists` oder `name_taken` (je mit `details.concept_id`),
   `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das Audit-Protokoll hält IDs fest, keine Wortlaute.
+  In der Oberfläche prüft die Redaktion die Vorschläge auf der Seite „Konzepte prüfen“ (`/konzepte`); zurücknehmen
+  lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;

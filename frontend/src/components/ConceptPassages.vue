@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
  * Where a concept is proposed (plan M3b H2): by document, each place named - the action and object of a statement, or
- * a title - leading to its row in the document's tree, in a line as far as they fit. A few documents show at first. One document's proposal can be
- * changed alone (ConceptEditor), as where its word means something else there.
+ * a title - leading to its row in the document's tree, in a line as far as they fit. The row opens in a new tab: what
+ * was decided on this visit goes with the page (ConceptDecisions). A few documents show at first. One document's
+ * proposal can be changed alone (ConceptEditor), as where its word means something else there.
  */
 import { computed, nextTick, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { ConceptPassage, ConceptProposal } from "@/api";
 import { isolate } from "@/bidi";
+import AppIcon from "@/components/AppIcon.vue";
 import ConceptEditor from "@/components/ConceptEditor.vue";
 import type { ConceptActs } from "@/conceptDecisions";
 import type { News, ProposalFacts } from "@/conceptProposals";
@@ -73,8 +75,10 @@ async function close(): Promise<void> {
           </span>
           <ul v-if="one.passages.length" class="passages__places">
             <li v-for="(passage, at) in one.passages" :key="at">
-              <RouterLink :to="rowOf(one, passage)">
+              <!-- opener: the new tab gets a copy of this one's sessionStorage, which holds the token; without it, the sign-in -->
+              <RouterLink :to="rowOf(one, passage)" target="_blank" rel="opener">
                 {{ t("conceptReview.passages.place", { place: at + 1, words: isolate(wordsOf(passage)) }) }}
+                <AppIcon name="newTab" /><span class="visually-hidden">{{ t("conceptReview.passages.newTab") }}</span>
               </RouterLink>
             </li>
             <li v-if="one.links > one.passages.length">

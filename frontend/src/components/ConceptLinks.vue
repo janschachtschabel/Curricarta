@@ -55,6 +55,9 @@ function facts({ concept }: ConceptLink): string {
   });
 }
 
+/** The editors rejected its concept: the link says nothing until it names another; one turned down is done with. */
+const isDismissed = ({ concept, review_status }: ConceptLink) => concept.state === "rejected" && statusOf(review_status) !== "rejected";
+
 function forget(): void {
   problem.value = null;
   left.value = null;
@@ -107,8 +110,9 @@ async function choose(hit: ConceptHit): Promise<void> {
         <p v-if="!link.applies && holder.kind !== 'decomposition'" class="concept-links__fact">{{ t("interpretation.row.notApplies") }}</p>
         <template v-if="link.applies && mode !== 'read'">
           <p v-if="link.stale && mode === 'edit'" class="concept-links__fact">
-            {{ t("interpretation.row.stale") }} {{ t("interpretation.row.staleLink") }}
+            {{ t("interpretation.row.stale") }} <template v-if="!isDismissed(link)">{{ t("interpretation.row.staleLink") }}</template>
           </p>
+          <p v-if="isDismissed(link) && mode === 'edit'" class="concept-links__fact">{{ t("interpretation.concepts.rejected") }}</p>
           <InterpretationReview
             kind="concept_link"
             :row="link"

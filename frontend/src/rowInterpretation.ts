@@ -58,7 +58,8 @@ export async function readRow(documentId: string, row: Row): Promise<RowReading>
 
 /**
  * What was read of the row and is proposed still, of the wording there is now, at the revisions shown; what an outdated
- * or a rejected decomposition is linked to is not to review (backend app/db/interpretation_status.py).
+ * or a rejected decomposition is linked to is not to review, nor is a link to a concept the editors rejected: it takes
+ * another one (backend app/db/interpretation_status.py).
  */
 export function openItems(read: RowReading | null): InterpretationItem[] {
   if (!read) return [];
@@ -68,10 +69,8 @@ export function openItems(read: RowReading | null): InterpretationItem[] {
       .filter((row) => current(row) && statusOf(row.review_status) === "proposed")
       .map(({ id, revision }) => ({ kind, id, revision }));
   const standing = read.decompositions.filter((one) => current(one) && statusOf(one.review_status) !== "rejected");
-  return [
-    ...standing.flatMap((one) => [...open("decomposition", [one]), ...open("concept_link", one.links)]),
-    ...open("concept_link", read.links),
-  ];
+  const openLinks = (links: ConceptLink[]) => open("concept_link", links.filter(({ concept }) => concept.state !== "rejected"));
+  return [...standing.flatMap((one) => [...open("decomposition", [one]), ...openLinks(one.links)]), ...openLinks(read.links)];
 }
 
 interface Section {
