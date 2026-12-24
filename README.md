@@ -1282,18 +1282,36 @@ prüft er nur (Größe und SHA-256) und lädt, was fehlt oder abweicht.
 
 Der Einbetter (`embedder`, Profil `interpretation`) rechnet die Vektoren der Deutung: ein zweiter Worker des
 Konverter-Images, nur für `embed.run`, ohne Pepper und ohne Schlüssel des Sprachmodells. Ohne das Profil startet
-er nicht, und nichts ändert sich. Zum Einschalten das Konverter-Image bauen und einmal die Modelle `m2v` und `e5`
-holen (rund 580 MB, nach `/models/embedding` im selben Volume), dann in `deploy/docker-compose.yml` unter
-`x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` einkommentieren (sie gelten für API
-und Worker; der Einbetter hat dieselben Werte in seiner Datei) und mit dem Profil starten:
+er nicht, und nichts ändert sich. Zum Einschalten:
+
+1. Erst den Konverter einrichten wie oben, samt `run --rm models`: `up` startet auch ihn, und die API wartet auf ihn.
+2. In `deploy/docker-compose.yml` unter `x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS`
+   einkommentieren. Sie gelten für API und Worker; der Einbetter hat dieselben Werte in seiner Datei.
+3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal die Modelle `m2v` und `e5` holen
+   (rund 580 MB, nach `/models/embedding` im selben Volume) und mit dem Profil starten:
 
 ```bash
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
 ```
 
-Auch `stop` und `down` mit `--profile interpretation` aufrufen, damit sie den Einbetter mitnehmen; zum Ausschalten
-ihn anhalten und die beiden Zeilen wieder auskommentieren. Er liest beim Start alle Modelldateien und vergleicht ihre SHA-256, bevor `/health` antwortet; fehlt eine oder weicht sie ab,
-endet er und nennt sie im Log. Bringt ein neuer Stand andere Modelle: den Einbetter anhalten, `embedding-models`
-laufen lassen, ihn starten – der Ordner trägt keine Version, und verglichen wird nur beim Start. Speicher und
-Dauer mit den echten Modellen sind nicht gemessen.
+Von da an braucht jedes `up`, `stop` und `down` das Profil: Ein `up` ohne es lässt einen alten Einbetter
+weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interpretation` in der Shell oder in
+`deploy/.env` (Compose liest die Datei neben der ersten `-f`-Datei, nicht die im Wurzelverzeichnis).
+
+Beim Start liest der Einbetter alle Modelldateien und vergleicht ihre SHA-256, bevor `/health` antwortet; fehlt
+eine oder weicht sie ab, endet er und nennt sie im Log. Der Ordner trägt keine Version, und verglichen wird nur
+dann. Bringt ein neuer Stand andere Modelle, in dieser Reihenfolge – das alte Image bestätigte sonst die alten
+Dateien, und `start` statt `up` nähme den alten Container mit dem alten Image:
+
+```bash
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation stop embedder
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d --build
+```
+
+Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentieren, dann `up -d` ohne das Profil.
+Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job
+abbricht. Speicher und Dauer mit den echten Modellen sind nicht gemessen.

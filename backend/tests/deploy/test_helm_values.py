@@ -16,7 +16,7 @@ from app.jobs import handlers
 from app.jobs.context import JobContext
 from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM as VALUES
-from tests.deploy.files import INTERPRETATION, ROOT, embedding_bytes, uploads_at_once_mib
+from tests.deploy.files import INTERPRETATION, ROOT, embedder_start_s, uploads_at_once_mib
 from tests.deploy.test_compose import BESIDE_THE_GRACE_S
 
 # The pods that run python -m app.jobs.worker, each taking the kinds its WORKER_KINDS names
@@ -170,11 +170,11 @@ def test_the_embedder_takes_the_embedding_alone_with_its_models_read_only() -> N
 
 def test_the_embedder_is_not_restarted_while_it_reads_its_models() -> None:
     # it hashes their files before /health answers: until the startup probe has passed once, liveness does not
-    # count. A slow volume gives a megabyte a second
+    # count
     startup = VALUES["embedder"]["probes"]["startup"]
 
     assert (startup["port"], startup["path"]) == (9000, "/health")
-    assert startup["periodSeconds"] * startup["failureThreshold"] >= embedding_bytes() / 1_000_000
+    assert startup["periodSeconds"] * startup["failureThreshold"] >= embedder_start_s()
 
 
 @pytest.mark.parametrize(

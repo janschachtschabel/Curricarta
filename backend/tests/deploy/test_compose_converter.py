@@ -16,7 +16,7 @@ from app.core.settings import Settings
 from app.embedding.models import EMBEDDING_FILES
 from app.jobs.worker import RELEASE_WAIT_S
 from app.pipeline.interpretation import EMBED_KIND
-from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, INTERPRETATION, TMP, embedding_bytes
+from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, INTERPRETATION, ROOT, TMP, embedder_start_s
 from tests.deploy.test_compose import SHUTDOWN_RESERVE_S, _seconds
 
 TEXT = (DEPLOY / "docker-compose.converter.yml").read_text(encoding="utf-8")
@@ -188,11 +188,46 @@ def test_the_embedder_and_the_other_services_are_switched_on_by_the_same_values(
 
 
 def test_the_embedder_is_not_called_unhealthy_while_it_reads_its_models() -> None:
-    # it hashes their files before /health answers; a slow volume gives a megabyte a second
+    # it hashes their files before /health answers
     healthcheck = SERVICES["embedder"]["healthcheck"]
 
     assert set(healthcheck) == {"start_period"}  # the check itself is the image's
-    assert _seconds(healthcheck["start_period"]) >= embedding_bytes() / 1_000_000
+    assert _seconds(healthcheck["start_period"]) >= embedder_start_s()
+
+
+BOTH = "docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml"
+# An image built before the embedding came has no app.embedding, and one of an older state checks the files
+# against its older list: the build comes first each time
+SWITCH_ON = [
+    f"{BOTH} build converter",
+    f"{BOTH} run --rm embedding-models",
+    f"{BOTH} --profile interpretation up -d",
+]
+# up, not start: a container kept from before runs on with the old image
+UPDATE = [
+    f"{BOTH} build converter",
+    f"{BOTH} --profile interpretation stop embedder",
+    f"{BOTH} run --rm embedding-models",
+    f"{BOTH} --profile interpretation up -d --build",
+]
+
+
+def test_the_readme_names_the_steps_that_switch_the_embedder_on_and_update_it() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("Der Einbetter (`embedder`, Profil `interpretation`)") :].split("\n#", 1)[0]
+    blocks = [block.splitlines() for block in re.findall(r"```bash\n(.*?)```", section, re.DOTALL)]
+
+    assert blocks == [SWITCH_ON, UPDATE]
+    # up starts the converter too, and the API waits for it: Docling's models are fetched before
+    assert "run --rm models" in section.split("```bash", 1)[0]
+
+
+def test_the_file_s_head_names_the_same_steps() -> None:
+    head = TEXT.split("services:", 1)[0]
+    commands = re.findall(r"(?m)^#   (docker compose .+)$", head)
+
+    assert commands[-len(SWITCH_ON) :] == SWITCH_ON
+    assert f"{BOTH} run --rm models" in commands[: -len(SWITCH_ON)]
 
 
 def test_the_embedding_s_models_are_fetched_by_hand_as_docling_s_are() -> None:
