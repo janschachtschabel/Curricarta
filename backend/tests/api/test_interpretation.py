@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app.pipeline.extraction import CHECK_KIND, REPAIR_KIND, unique_key
 from app.pipeline.interpretation import EMBED_KIND, RUN_KIND, interpretation_keys
 from tests.api.interpreted import Interpreted, a_step, admin, at, editor, interpreting, made, stranger
 from tests.api.test_documents import client, hidden_from_its_owner, rows, spend_all, url
@@ -81,6 +82,30 @@ def test_what_is_not_to_be_interpreted_is_refused(
     assert (refused.status_code, refused.json()["code"]) == (409, code)
     assert interpreting.get(at(made), headers=made.header).json()["closed"] == code
     assert rows(url, "SELECT count(*) FROM job") == [(0,)]
+
+
+def test_a_start_is_refused_while_a_repair_waits_or_runs(
+    interpreting: TestClient, url: str, made: Interpreted
+) -> None:
+    # X5 has checked the document still: only the job tells that its statements are about to be written anew
+    job = a_step(url, made, unique_key(made.document), REPAIR_KIND)
+    spend_all(url, made.owner)
+
+    refused = interpreting.post(at(made), headers=made.header)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "job_open")
+    assert refused.json()["details"] == {"job_id": str(job)}
+    assert rows(url, "SELECT count(*) FROM job") == [(1,)]
+
+
+def test_a_check_waiting_keeps_no_interpretation_from_starting(
+    interpreting: TestClient, url: str, made: Interpreted
+) -> None:
+    a_step(url, made, unique_key(made.document), CHECK_KIND)  # it writes no statement
+
+    started = interpreting.post(at(made), headers=made.header)
+
+    assert started.status_code == 202, started.text
 
 
 def test_a_start_is_admitted_as_any_model_job(interpreting: TestClient, url: str, made: Interpreted) -> None:

@@ -3,18 +3,20 @@ fehlerhafte Einheiten erneut"): a package X4 did whose statements the model left
 not repaired twice already (extraction_unit.repairs).
 
 Wrong is a violation on a statement X4 or X6 wrote that nobody has touched since - origin model, proposed, its
-first revision, named by no rule and no assessment (``UNTOUCHED``) - such as a wording its blocks do not hold,
-or a warning of reading the model's answer for the package (``details.unit``): the answer lost a statement or
-a value. A lexicon pattern that ran out of time is no fault of the answer, nor is an answer cut at the output
-cap (``x6.answer_cut``), which changed nothing: a repair under a cap no higher leaves the package out
-(``repairable_units``), one under a higher cap asks it for the defects it had. Hints, SHACL's warnings
+first revision, named by no rule and no assessment, nothing of its interpretation decided on (``UNTOUCHED``) -
+such as a wording its blocks do not hold, or a warning of reading the model's answer for the package
+(``details.unit``): the answer lost a statement or a value. A lexicon pattern that ran out of time is no
+fault of the answer, nor is an answer cut at the output cap (``x6.answer_cut``), which changed nothing: a
+repair under a cap no higher leaves the package out (``repairable_units``), one under a higher cap asks it for
+the defects it had. Hints, SHACL's warnings
 (plausibility, the profiles' rules - the editors' to weigh, and those of L2 certain in M1), findings on nodes,
 frame parts or the document (X1 to X3), and packages X4 has not done (extract.run asks them) are no cause.
 
 A statement is the package's whose part of the node holds its position (app/pipeline/x4_unit.py, PART); under
 X4's own node of a package without a heading, that package's. The statements of the
-package the editors hold - changed, confirmed, rejected, written by hand, linked by a rule or assessed
-by an assessment - are named, as the repair keeps them and is not to bring them again.
+package the editors hold - changed, confirmed, rejected, written by hand, linked by a rule, assessed
+by an assessment, or with a decomposition or a link to a concept a person decided on - are named, as the
+repair keeps them and is not to bring them again.
 """
 
 from collections.abc import Sequence
@@ -24,6 +26,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.decompositions import HUMAN, STATEMENT_DECIDED
 from app.db.findings import rule_details
 from app.db.runs import stage_iri, stage_result
 from app.db.units import UnitDone, done_units
@@ -36,14 +39,17 @@ _ASKED = {
     "written": [stage_iri("X4"), stage_iri("X6")],  # the stages whose statements a repair writes anew
     "model": _CV + "orig_model",
     "proposed": _CV + "rev_proposed",
+    "human": HUMAN,
 }
-# a statement (s) as the pipeline wrote it, nobody's since: origin model, proposed, its first revision - and
-# named by no rule and no assessment of the editors', which counts no revision of the statement
-UNTOUCHED: LiteralString = """(
+# a statement (s) as the pipeline wrote it, nobody's since: origin model, proposed, its first revision -,
+# named by no rule and no assessment of the editors', and nothing of its interpretation decided on by a
+# person: none counts a revision of the statement, and what hangs on it would go with it
+UNTOUCHED: LiteralString = f"""(
     s.origin_iri = %(model)s AND s.review_status_iri = %(proposed)s AND s.revision = 1
     AND NOT EXISTS (SELECT FROM rule_link l WHERE l.statement_id = s.id)
     AND NOT EXISTS (SELECT FROM assessment_target t WHERE t.statement_id = s.id)
-)"""
+    AND NOT {STATEMENT_DECIDED}
+)"""  # noqa: S608 - fixed parts
 _ON_STATEMENTS = f"""
 SELECT f.rule, f.message, f.path, s.node_id, s.position, s.verbatim
 FROM validation_finding f

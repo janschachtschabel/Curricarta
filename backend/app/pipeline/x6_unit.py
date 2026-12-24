@@ -5,13 +5,14 @@ package's statements stand is read, and nothing changes them meanwhile.
 The statements the model wrote and nobody has touched since (origin model, proposed, first revision) go
 with their anchors; those the editors hold - changed, confirmed, rejected, written by hand, given values
 (a set or a review of a statement's levels counts its revision, app/db/values.py, app/db/review.py),
-linked by a rule or assessed by an assessment, which counts none (``UNTOUCHED``, app/pipeline/x6_units.py) -
-stay, and a statement of the new answer with the wording of one of them is left out (konzept: a rejected
-statement is kept so that it is not proposed again). The new statements come after every position the package
-used, so none takes the place a held statement points to; a statement points to content by that
-content's new position - by the held one's where its wording is held and not rejected -, and to none
-the answer lost. The findings of reading the package's earlier answers make way for this reading's,
-and the mark names the repair and counts it (app/db/units.py).
+linked by a rule, assessed by an assessment, or with a decomposition or a link to a concept a person decided
+on, which count none (``UNTOUCHED``, app/pipeline/x6_units.py) - stay, and a statement of the new answer
+with the wording of one of them is left out (konzept: a rejected statement is kept so that it is not
+proposed again). The new statements come after every position the package used, so none takes the place a held
+statement points to; a statement points to content by that content's new position - by
+the held one's where its wording is held and not rejected -, and to none the answer lost. The findings of
+reading the package's earlier answers make way for this reading's, and the mark names the repair and counts
+it (app/db/units.py).
 
 An answer that brings no statement to write for a package the model wrote statements to - none, none
 read, or only the wordings that stay, which it was told not to bring - lost them rather than found none
@@ -23,6 +24,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.decompositions import HUMAN
 from app.db.documents import Document
 from app.db.findings import add_findings, drop_unit_findings
 from app.db.nodes import append_statements, drop_statements, lock_tree, node_stands
@@ -79,7 +81,7 @@ async def rewrite_unit(
             {
                 "document": document.id, "node": unit.node_id, "low": unit.first, "high": high,
                 "model": _CV + "orig_model", "proposed": _CV + "rev_proposed",
-                "rejected": _CV + "rev_rejected",
+                "rejected": _CV + "rev_rejected", "human": HUMAN,
             },
         )  # fmt: skip
         found = await cursor.fetchall()  # mine: the model's, nobody's since

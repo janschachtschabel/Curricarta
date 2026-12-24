@@ -167,8 +167,14 @@ async def _link(context: JobContext, job: Job, document: Document, plan: LinkPla
 async def _run(document: Document, plan: LinkPlan, writer: LinkWriter) -> dict[str, object]:
     writer.skipped(rejected=plan.rejected, held=plan.held, nameless=plan.nameless)
     to_ask = [*plan.to_ask, *await writer.known(plan.known)]
-    requests = await _ask_all(document, to_ask, writer) if to_ask else None
+    requests, refused = None, None
+    try:
+        requests = await _ask_all(document, to_ask, writer) if to_ask else None
+    except PermanentError as error:  # no model: raised once the competencies are made, which cost nothing
+        refused = error
     await writer.competencies()
+    if refused is not None:
+        raise refused
     if requests is not None:
         requests.end()
     return await writer.finish(asked=len(to_ask) - writer.spared)

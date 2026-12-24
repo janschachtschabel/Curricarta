@@ -2,6 +2,7 @@
 content, none the editors rejected."""
 
 import uuid
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from tests.pipeline.n1_link_support import (
     a_plan_of,
     concepts_of,
     holder_of,
+    labels_linked,
     linked,
     links_of,
     sync,
@@ -115,6 +117,22 @@ async def test_a_competency_whose_label_would_be_too_long_is_told_and_tried_no_m
     [(outcome, result)] = await n1_runs(connection, document)
     assert (outcome, result["made"], result["reasons"]) == ("done", 1, {"competency_unnamed": 1})
     assert await links_of(connection, document, "expresses") == []
+
+
+async def test_a_worker_without_a_model_still_makes_the_competencies_of_what_the_rules_link(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    add_concept(sync, None, "Strom")
+    document = await a_plan_of(connection, "Strom", "Licht", operator=MEASURE)
+    context = replace(n1_context(pool, tmp_path, None, database_url), model=None, llm=None)
+
+    assert await linked(connection, document, context) == "model_not_configured"
+
+    assert await labels_linked(connection, document) == {"Strom": ["Strom"]}
+    assert len(await links_of(connection, document, "expresses")) == 1
+    [(outcome, result)] = await n1_runs(connection, document)
+    assert (outcome, result["failure"]) == ("failed", "model_not_configured")
 
 
 async def test_a_competency_a_run_before_did_not_come_to_is_made(

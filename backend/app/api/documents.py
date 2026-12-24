@@ -20,8 +20,10 @@ its job is followed and cancelled at /api/v1/jobs (app/api/jobs.py).
 A repair (plan M1 8b, app/pipeline/x6_repair.py) is started alike, by the owner, admitted alike, and
 shares the extraction's key: a start of either while one of them waits or runs gives that one back.
 It goes once X5 has checked the document (409 ``not_checked``) and a work package's findings ask for
-one (409 ``nothing_to_repair``, app/pipeline/x6_units.py). The document names its latest job of
-either kind.
+one (409 ``nothing_to_repair``, app/pipeline/x6_units.py), and not beside a step of the document's
+interpretation (409 ``job_open``), whose answers for the statements it replaces would be paid for and dropped;
+nor does an interpretation start beside a repair (app/api/interpretation.py). The document names its
+latest job of either kind.
 
 A document imported from MEM-Schule (app/api/mem.py) holds its plan's tree: it is neither extracted nor
 repaired (409 ``not_extractable``), as a draft copy is not.
@@ -58,6 +60,7 @@ from app.db.runs import RunState, done_stages, runs_of
 from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue, last_jobs, open_job, open_jobs
 from app.jobs.state import job_state
 from app.pipeline.extraction import KIND, REPAIR_KIND, unique_key
+from app.pipeline.interpretation import open_interpretation
 from app.pipeline.units import UnitState, document_units
 from app.pipeline.x6_units import repairable_units
 from app.vocab.lookup import notations_by_iri
@@ -297,7 +300,8 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
         409: {
             "model": ErrorBody,
             "description": "not_checked: X5 has not checked the document yet; "
-            "nothing_to_repair: no work package's findings ask for a repair; " + NOT_EXTRACTED_AGAIN,
+            "nothing_to_repair: no work package's findings ask for a repair; "
+            "job_open: the document is being interpreted (details.job_id); " + NOT_EXTRACTED_AGAIN,
         },
     },
 )
@@ -319,6 +323,13 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
                     raise Refusal(409, "not_checked", "The document's extraction has not come to its check.")
                 if not await repairable_units(connection, document.id, request.app.state.output_cap):
                     raise Refusal(409, "nothing_to_repair", "No work package's findings ask for a repair.")
+                if (step := await open_interpretation(connection, document.id)) is not None:
+                    raise Refusal(
+                        409,
+                        "job_open",
+                        "The document is being interpreted: repair it once that has ended.",
+                        details={"job_id": str(step.job_id)},  # its owner's
+                    )
                 await _admit(connection, who.account_id, settings, lambda: _open(connection, key))
                 job_id = await _enqueue(connection, who.account_id, document.id, REPAIR_KIND)
                 await record_audit(

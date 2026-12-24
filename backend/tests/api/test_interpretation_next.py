@@ -14,7 +14,7 @@ from app.db.interpretation_status import LinkedTitles, linked_titles
 from app.domain.wording import text_hash
 from tests.api.interpreted import Interpreted, a_document, at, editor, interpreting, made, stranger
 from tests.api.test_documents import client, hidden_from_its_owner, url
-from tests.db.concept_rows import add_concept
+from tests.db.concept_rows import add_concept, merge
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.db.l1 import CV, add_node, add_run, add_statement
 
@@ -156,6 +156,35 @@ def test_the_outdated_are_those_not_rejected(
     change(url, "UPDATE concept_link SET review_status_iri = %s", REJECTED)
     assert following(client, made, "stale") == none_left(0)
     assert numbers(client, made)["stale"] == (0, 0)
+
+
+def test_a_link_to_a_concept_the_editors_rejected_is_not_to_review(
+    client: TestClient, url: str, made: Interpreted, rows: Rows
+) -> None:
+    # confirming it would come to nothing: it takes another concept, whoever rejected this one
+    decide = "UPDATE decomposition SET review_status_iri = %s"
+    change(url, decide, CONFIRMED)
+    with psycopg.connect(url, autocommit=True) as connection:
+        content = add_statement(
+            connection, made.document, rows.under, position=2, statement_kind_iri=CV + "kind_content"
+        )
+        proposed = add_concept(connection, made.document, "Spannung")
+        former = add_concept(connection, made.document, "Elektrische Spannung")
+        merge(connection, former, proposed, uuid4())  # what the editors decide on is what it leads to
+        add_link(connection, made.document, "decomposition_id", made.decomposition, former)
+        add_link(connection, made.document, "statement_id", content, proposed)
+        add_link(connection, made.document, "node_id", rows.under, proposed, text_hash=text_hash("Werkzeuge"))
+    standing = [str(each) for each in (made.statement, rows.under, content, rows.beside)]
+    assert walked(client, made, "unreviewed") == standing
+    assert numbers(client, made)["unreviewed"] == (2, 2)
+
+    change(url, "UPDATE concept SET review_status_iri = %s WHERE id = %s", REJECTED, proposed)
+
+    assert walked(client, made, "unreviewed") == [str(rows.beside)]
+    assert numbers(client, made)["unreviewed"] == (0, 1)
+    # the decomposition itself is still to review, whatever becomes of its concept
+    change(url, f"{decide} WHERE id = %s", CV + "rev_proposed", made.decomposition)
+    assert walked(client, made, "unreviewed") == [str(made.statement), str(rows.beside)]
 
 
 def test_a_title_reads_the_same_however_it_is_set(
