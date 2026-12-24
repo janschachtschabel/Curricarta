@@ -15,6 +15,7 @@ from app.api.app import job_kinds
 from app.api.internal import QUEUE_READ_EVERY_S
 from app.conversion.job import DOCLING_KIND
 from app.core import metrics
+from app.db.authority import Source
 from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM, ROOT
 
@@ -33,6 +34,7 @@ SET_BY_THE_CODE = {
     ("curricarta_llm_requests_total", "outcome"): set(get_args(metrics.LLMOutcome)),
     ("curricarta_http_requests_total", "status"): {str(code) for code in range(100, 600)},
     ("curricarta_queue_jobs", "status"): set(metrics.QUEUE_STATUSES),
+    ("curricarta_authority_released_timestamp_seconds", "source"): set(get_args(Source)),
 }
 
 
@@ -150,7 +152,7 @@ def test_a_job_waiting_for_an_embedder_is_alerted() -> None:
     assert DOCLING_KIND in rule["annotations"]["description"]
 
 
-def test_authority_data_is_stale_after_400_days_and_a_failed_load_is_told_by_source() -> None:
+def test_authority_data_is_stale_by_its_source_s_pace_and_a_failed_load_is_told_by_source() -> None:
     # by source, and by comparison alone: a source never loaded has no series, so neither finds one of it
     rules = {rule["alert"]: rule for rule in RULES}
     stale, failed = (
@@ -158,10 +160,13 @@ def test_authority_data_is_stale_after_400_days_and_a_failed_load_is_told_by_sou
         for name in ("CurricartaAuthorityStale", "CurricartaAuthorityLoadFailed")
     )
 
-    assert re.fullmatch(
-        r"time\(\) - max by \(source\) \(curricarta_authority_released_timestamp_seconds .*\) > 400 \* 86400",
-        stale,
-    )
+    def older_than(days: int, matcher: str) -> str:
+        gauge = f"curricarta_authority_released_timestamp_seconds{{{matcher}}}"
+        return f"time() - max by (source) ({gauge} {FRESH} ) > {days} * 86400"
+
+    # Wikidata and GND come every few months, ESCO's versions years apart, the KldB's a decade: no age of it
+    # says that a newer one is there
+    assert stale == f"{older_than(400, 'source=~"wikidata|gnd"')} or {older_than(900, 'source="esco"')}"
     assert re.fullmatch(r"max by \(source\) \(curricarta_authority_last_load_failed .*\) > 0", failed)
 
 

@@ -23,6 +23,9 @@ order:
 4. the releases no longer active go, in short transactions;
 5. ``unchanged`` or ``failed`` is noted in ``authority_source``, in a transaction of its own.
 
+A source that has no dump pinned is said on stderr and never noted: no run of this version could end the
+alert on it. It is a failure where it was named, and left out where none was.
+
 A run killed before the commit leaves the release before, and nothing of the new one. Killed after it, it
 leaves the new one active and whole, with old statistics (before 3), or with releases nobody reads (before
 or within 4); before 5 it leaves the outcome of the attempt before. The next run finds the files
@@ -88,6 +91,7 @@ _SESSION: Final = {
 _ANALYZE: Final = (
     "ANALYZE authority_release, authority_source, authority_entry, authority_label, authority_relation"
 )
+_NOT_PINNED: Final = "no dump is pinned in this version"
 # The source's row is made by its first attempt, whatever came of it
 _NOTE: Final = """
 INSERT INTO authority_source (source, last_attempt_at, last_outcome) VALUES (%s, now(), %s)
@@ -136,6 +140,9 @@ async def _attempted(
     accept_fewer: bool, again: bool,
 ) -> Loaded:  # fmt: skip
     done = Loaded()
+    if dump is None:  # not noted: the alert on it would last until another version pins one
+        log.error("%s: %s", source, _NOT_PINNED)
+        return done
     try:
         await _load(connection, folder, source, dump, accept_fewer, again, done)
     except Exception as error:  # any: the next source is tried too
@@ -149,12 +156,10 @@ async def _attempted(
 
 
 async def _load(
-    connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump | None,
+    connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump,
     accept_fewer: bool, again: bool, done: Loaded,
 ) -> None:  # fmt: skip
     """``done`` is filled step by step: what a later one meets does not undo the commit."""
-    if dump is None:
-        raise Refused("no dump is pinned in this version")
     before = await active_release(connection, source)
     written = _written(folder, dump)
     if amiss := differing(folder, [ModelFile(file.path, file.size, file.sha256) for file in dump.files]):
@@ -253,7 +258,7 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
     wanted = [source for source in SOURCES if source in (args.sources or dumps)]
     if not wanted:
-        log.error("no dump is pinned in this version")
+        log.error(_NOT_PINNED)
         return 1
     try:
         done = asyncio.run(
@@ -268,6 +273,10 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
     except Exception as error:  # any failure ends the command in one line, never a traceback
         log.error("the load stopped: %s", _cause(error))
         return 1
+    if not args.sources:
+        for source in SOURCES:
+            if source not in dumps:
+                log.warning("%s: %s, it was left out", source, _NOT_PINNED)
     sys.stdout.write(json.dumps({source: asdict(each) for source, each in done.items()}) + "\n")
     sys.stdout.flush()
     return 1 if any(each.outcome == "failed" for each in done.values()) else 0

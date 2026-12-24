@@ -12,7 +12,9 @@
 # (2 x QUEUE_READ_EVERY_S, backend/app/api/internal.py). timestamp() is the scrape's own time, so the
 # bound holds whatever the scrape interval; it assumes the clocks of pods and Prometheus agree
 # within seconds. CurricartaQueueUnread names the replica that fails; CurricartaQueueUnseen fires when
-# no replica has fresh values at all. The authority data's gauges are read with the queue, and alike.
+# no replica has fresh values at all. The authority data's gauges are read right after the queue, and alike.
+# But where their read alone keeps failing, the queue's timestamp moves on and their last values pass for
+# fresh: no alert tells, the API's log does ("could not read the authority data for the metrics").
 #
 # These rules see only what the service exports. A replica that is down, or every one, exports
 # nothing: the operator's own alert on up (up == 0 for the API's and the workers' targets) stays
@@ -150,19 +152,22 @@ groups:
 
       - alert: CurricartaAuthorityStale
         expr: >-
-          time() - max by (source) (curricarta_authority_released_timestamp_seconds
+          time() - max by (source) (curricarta_authority_released_timestamp_seconds{source=~"wikidata|gnd"}
             and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
           ) > 400 * 86400
+          or time() - max by (source) (curricarta_authority_released_timestamp_seconds{source="esco"}
+            and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
+          ) > 900 * 86400
         for: 1h
         labels:
           severity: warning
         annotations:
-          summary: "The authority data of one source (label source) was made over 400 days ago"
+          summary: "The authority data of one source (label source) is old: over 400 days, ESCO's over 900"
           description: >-
-            Counted from the day the source made its files, not from the load. Look whether the source has
-            a newer version: a release of Curricarta brings it (backend/app/authority/files.py), then
-            app.authority.fetch and app.authority.load are run. Where the source itself has none, silence
-            the alert for this source until it does. What is loaded stays in use.
+            Counted from the day the source made its files, not from the load; the KldB has no such
+            bound, its editions are many years apart. Look whether the source has a newer version: a
+            release of Curricarta brings it (backend/app/authority/files.py), then app.authority.fetch and
+            app.authority.load are run. What is loaded stays in use.
 
       - alert: CurricartaAuthorityLoadFailed
         expr: >-

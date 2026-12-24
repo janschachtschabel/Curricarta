@@ -37,8 +37,9 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
 Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB). Sie entstehen aus den Dateien neu,
 und keine andere Tabelle zeigt auf sie. `pg_dump` lässt ihre Zeilen mit
 `--exclude-table-data='authority_*'` weg, die leeren Tabellen kommen mit; das Skript unten nimmt sie mit, wer
-sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen einmal `python -m app.authority.load`
-(README, „Normdaten“): Bis dahin findet die Verknüpfung keine Ziele, und ihre Alarme schweigen. Eine
+sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen erst `python -m app.authority.fetch`,
+dann `python -m app.authority.load` (README, „Normdaten“): Auf einem neuen Rechner ist das Volume mit den Dateien
+leer, und die von ESCO kommen vorher wieder von Hand hinein. Bis dahin findet die Verknüpfung keine Ziele, und ihre Alarme schweigen. Eine
 Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Volume mit ihren Dateien (`authority`)
 ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
 die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.

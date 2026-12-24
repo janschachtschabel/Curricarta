@@ -92,3 +92,12 @@ def test_both_documents_carry_the_same_stand() -> None:
     stands = [STAND.findall(text)[:1] for text in (DOCUMENT, CONFIGURATION)]
 
     assert stands[0] and stands[0] == stands[1]
+
+
+def test_the_document_asks_for_an_alert_on_the_jobs_no_metric_tells_of() -> None:
+    # a fetch that fails, a load killed or ended by its deadline: none of it reaches the service's gauges
+    alarms = row("Alarme?")
+
+    for job in ("retention", "authorityLoad"):
+        assert job in HELM
+        assert re.search(rf"gescheiterte Jobs des CronJobs `{job}`", alarms), job

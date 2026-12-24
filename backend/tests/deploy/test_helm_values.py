@@ -64,6 +64,8 @@ def test_no_container_runs_as_root_or_with_capabilities() -> None:
 
     assert pod["runAsNonRoot"] is True
     assert pod["runAsUser"] == 10001
+    # a claim is mounted as it is, often as root's: the group is what lets the fetches write theirs
+    assert pod["fsGroup"] == pod["runAsGroup"] == 10001
     assert container["readOnlyRootFilesystem"] is True
     assert container["capabilities"]["drop"] == ["ALL"]
     assert container["allowPrivilegeEscalation"] is False
@@ -356,6 +358,8 @@ def test_the_authority_data_s_timer_is_suspended_and_never_runs_two_at_once() ->
     assert job["suspend"] is True
     assert re.fullmatch(r"\d+ \d+ \d+ \* \*", job["schedule"])  # Kubernetes takes no CronJob without one
     assert job["concurrencyPolicy"] == "Forbid"
+    # without it a CronJob that is resumed makes up a missed run at once, at whatever hour
+    assert 0 < job["startingDeadlineSeconds"] <= 3600
     assert job["backoffLimit"] == 0
     assert job["activeDeadlineSeconds"] > 0
 
@@ -365,8 +369,11 @@ def test_the_authority_data_is_fetched_without_a_secret_before_it_is_loaded() ->
     fetch = job["initContainer"]
     volume = job["volumes"]["authority"]
 
-    assert fetch["command"] == ["python", "-m", "app.authority.fetch", volume["mountPath"]]
-    assert job["command"] == ["python", "-m", "app.authority.load", volume["mountPath"]]
+    # the same sources, named: one that is not complete ends the fetch with 1, and no source is loaded. So not
+    # ESCO, whose files are copied by hand first
+    sources = ["wikidata", "gnd", "kldb"]
+    assert fetch["command"] == ["python", "-m", "app.authority.fetch", volume["mountPath"], *sources]
+    assert job["command"] == ["python", "-m", "app.authority.load", volume["mountPath"], *sources]
     assert "secrets" not in fetch
     assert job["secrets"]["keys"] == ["DATABASE_URL"]
     # one claim, which outlives the pod - ESCO's files are copied there by hand -, written by the fetch alone

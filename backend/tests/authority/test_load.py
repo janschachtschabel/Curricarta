@@ -345,6 +345,12 @@ def test_a_source_without_a_pinned_dump_is_not_told_as_done(
         "gnd": "loaded", "kldb": "failed"
     }  # fmt: skip
     assert "kldb: no dump is pinned" in ended.err
+    # not noted: the alert on it could end with another version of the service alone
+    assert outcomes(db) == {"gnd": "loaded"}
+
+    ended = command(subjects(tmp_path, "Wort"))  # none named: it is said, and no failure
+    assert (ended.code, list(ended.counts)) == (0, ["gnd"])
+    assert "kldb: no dump is pinned" in ended.err
 
     ended = command({})
     assert (ended.code, ended.out) == (1, "")

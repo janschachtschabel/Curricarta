@@ -37,6 +37,8 @@ podSpec:
 podSecurityContext:           # Pod Security Standard "restricted"; the API image's user (web: below)
   runAsUser: 10001
   runAsGroup: 10001
+  fsGroup: 10001              # a claim is mounted as it is, often as root's: so the fetches may write theirs
+  fsGroupChangePolicy: OnRootMismatch
   runAsNonRoot: true
   seccompProfile: { type: RuntimeDefault }
 containerSecurityContext:
@@ -277,8 +279,14 @@ retention:
 
 # The authority data (Wikidata, GND, ESCO, KldB; README, "Normdaten"): the files fetched into the claim and
 # checked, then loaded from it. A CronJob that stays suspended: started by hand at a quiet time (a load is one
-# long transaction), first after ESCO's files were copied into the claim -
+# long transaction), one at a time - Forbid does not hold jobs made by hand apart, a second load ends with 3:
 #   kubectl create job --from=cronjob/<name> <name>-<date>
+# Both commands name the sources that are wanted, the same in both: where the files of one are not complete, the
+# fetch ends with 1 and none is loaded. The service has no metric of that: alert on failed jobs.
+# ESCO's files are copied by hand; only then esco is added to both. A helper pod with this image, the
+# podSecurityContext above and the command [sleep, "3600"] mounts the claim at /authority, writable; then for
+# each file, under its path in backend/app/authority/files.py, and the pod is deleted afterwards:
+#   kubectl cp <file> <pod>:/authority/<path>
 # Where a timer is wanted, suspend goes to false: files that are unchanged are only checked. A direct
 # connection to PostgreSQL, never a pooler's transaction mode (it holds a session's lock).
 # The secret is the load's alone. The net is not: a pod's containers share it, and Kubernetes cannot part it
@@ -289,19 +297,20 @@ authorityLoad:
   suspend: true
   schedule: "43 1 1 * *"      # in force only with suspend: false
   concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600   # else a CronJob that is resumed makes up a missed run at once
   backoffLimit: 0
   activeDeadlineSeconds: 14400   # not measured: some 500 MB fetched, then loaded
   volumes:                    # kept after a load: the next one compares the files, and fails without them
     authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 2Gi }
   initContainer:
     name: fetch
-    command: [python, -m, app.authority.fetch, /authority]
+    command: [python, -m, app.authority.fetch, /authority, wikidata, gnd, kldb]
     volumes:
       authority: { mountPath: /authority, readOnly: false, existingClaim: curricarta-authority }
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: 500m, memory: 512Mi }
-  command: [python, -m, app.authority.load, /authority]
+  command: [python, -m, app.authority.load, /authority, wikidata, gnd, kldb]
   resources:                  # 738 MB at the peak with 3 million made-up pages of Wikidata's dump
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: 500m, memory: 1Gi }

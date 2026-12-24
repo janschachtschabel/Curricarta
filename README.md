@@ -1296,6 +1296,7 @@ Repository, für alle Nutzer des Rechners lesbar, weil die Container unter ander
 laufen; nur für Entwicklung). Ein vorhandenes Geheimnis bleibt stehen. Der erste Admin:
 `docker compose -f deploy/docker-compose.yml run --rm migrate python -m app.bootstrap NAME`.
 `down` hält die Daten, `down -v` löscht Datenbank und Objekte dieses Projekts (`curricarta`).
+Liegen im Volume `curricarta_authority` von Hand kopierte Dateien (ESCO, „Normdaten“ unten), diese vorher sichern.
 `.github/workflows/release.yml` veröffentlicht die Images nach `ghcr.io/<owner>/curricarta`, `…-web` und
 `…-convert`: je Versions-Tag `vX.Y.Z` eines Commits von main unter `X.Y.Z`, je Lauf unter
 `sha-<12 Zeichen des Commits>`, nie unter `latest`.
@@ -1493,22 +1494,28 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
 
 Stand 24.12.2026 legt `files.py` noch keine Datei fest: Bis dahin enden beide mit 1 („no dump is pinned“).
 
+Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
+genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
+gilt als gescheitert und schlägt Alarm. Wer etwa ohne ESCO auskommt, nennt es also nicht:
+
 ```bash
-docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch
-docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch python -m app.authority.fetch /authority wikidata gnd kldb
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load python -m app.authority.load /authority wikidata gnd kldb
 ```
 
-Das API-Image muss dafür aktuell sein (`build api`): Ein älteres kennt die Befehle nicht, und sein Volume gehörte
-root. ESCO gibt seine Dateien nur nach einer Anmeldung per E-Mail heraus; der Abruf nennt sie und endet mit 1,
-solange sie fehlen. Sie kommen von Hand in das Volume, unter den Namen aus `files.py`, danach läuft der Abruf
+Das API-Image muss dafür aktuell sein (`build api`): Ein älteres kennt die Befehle nicht, und ein
+Volume, das es zuerst einhängte, gehört root: Der Abruf darf dann nicht schreiben (`PermissionError`). Dann das
+Image neu bauen, das leere Volume entfernen (`docker volume rm curricarta_authority`) und noch einmal abrufen.
+
+ESCO gibt seine Dateien nur nach einer Anmeldung per E-Mail heraus; mit `esco` aufgerufen, nennt der Abruf sie und
+endet mit 1, solange sie fehlen. Sie kommen von Hand in das Volume, unter den Namen aus `files.py`, danach läuft der Abruf
 noch einmal und prüft sie (unter Git Bash vorher `export MSYS_NO_PATHCONV=1`):
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Ordner, absolut>:/mnt:ro" authority-fetch cp -r /mnt/. /authority/
 ```
 
-Ebenso kommen alle Dateien ohne Netz hinein. Einzelne Quellen nennt man hinter dem ganzen Befehl
-(`… authority-load python -m app.authority.load /authority gnd`).
+Danach steht `esco` in beiden Befehlen mit. Ebenso kommen alle Dateien ohne Netz hinein.
 
 - **Zu ruhiger Zeit laden:** Je Quelle ist es eine lange Transaktion; bis sie endet, gibt VACUUM nichts frei,
   was inzwischen gelöscht oder überschrieben wurde. Es braucht eine direkte Verbindung zu PostgreSQL, keinen Pooler
