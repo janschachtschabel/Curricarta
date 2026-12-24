@@ -14,22 +14,25 @@ const props = defineProps<{
 }>();
 
 const first = computed(() => props.group.proposals[0]);
-/** Each granularity proposed and how often, where the proposals differ. */
-const granularities = computed(() => {
+/** A content's granularity; each one proposed and how often, where the proposals differ. */
+const granularity = computed(() => {
   const counts = new Map<string | null, number>();
-  for (const { granularity } of props.group.proposals) counts.set(granularity, (counts.get(granularity) ?? 0) + 1);
-  if (counts.size < 2) return "";
+  for (const one of props.group.proposals) counts.set(one.granularity, (counts.get(one.granularity) ?? 0) + 1);
   const nameOf = (one: string | null) => (one === null ? t("conceptReview.fields.granularityNone") : (props.labels[one] ?? one));
-  return [...counts].map(([one, count]) => `${nameOf(one)} (${count})`).join(", ");
+  return [...counts].map(([one, count]) => (counts.size > 1 ? `${nameOf(one)} (${count})` : nameOf(one))).join(", ");
 });
 </script>
 
 <template>
-  <h3 :id="heading" class="proposal-facts__heading" tabindex="-1">
-    <bdi :lang="foreign(first)">{{ conceptName({ label: group.label, qualifier: first.qualifier }) }}</bdi>
-    {{ " " }}<span class="status-badge neutral">{{ t(`interpretation.concepts.classes.${group.concept_class}`) }}</span>
-  </h3>
-  <dl v-if="group.operator_iri || group.content || granularities" class="facts">
+  <div class="proposal-facts__head">
+    <h3 :id="heading" class="proposal-facts__heading" tabindex="-1">
+      <bdi :lang="foreign(first)">{{ conceptName({ label: group.label, qualifier: first.qualifier }) }}</bdi>
+      {{ " " }}<span class="status-badge neutral">{{ t(`interpretation.concepts.classes.${group.concept_class}`) }}</span>
+    </h3>
+    <span v-if="group.concept_class === 'content'">{{ t("conceptReview.item.granularity", { name: granularity }) }}</span>
+    <span v-if="group.count <= group.proposals.length">{{ t("conceptReview.item.count", { count: group.count }) }}</span>
+  </div>
+  <dl v-if="group.operator_iri || group.content" class="proposal-facts__made">
     <div v-if="group.operator_iri">
       <dt>{{ t("conceptReview.item.operator") }}</dt>
       <dd>{{ labels[group.operator_iri] ?? group.operator_iri }}</dd>
@@ -41,25 +44,47 @@ const granularities = computed(() => {
         – {{ t(`conceptReview.item.contentState.${group.content.state}`) }}
       </dd>
     </div>
-    <div v-if="granularities">
-      <dt>{{ t("conceptReview.fields.granularity") }}</dt>
-      <dd>{{ granularities }}</dd>
-    </div>
   </dl>
   <p v-if="group.count > group.proposals.length">
     {{ t("conceptReview.item.most", { count: group.count, shown: group.proposals.length }) }}
   </p>
-  <p v-else class="proposal-facts__count">{{ t("conceptReview.item.count", { count: group.count }) }}</p>
 </template>
 
 <style scoped>
-.proposal-facts__heading {
+.proposal-facts__head,
+.proposal-facts__made {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-inline-size: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.proposal-facts__count {
-  margin: 0;
+.proposal-facts__head > span {
   color: var(--text-muted);
+}
+
+.proposal-facts__heading {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* a competency's parts, one after the other in a line */
+.proposal-facts__made > div {
+  display: flex;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.proposal-facts__made dt {
+  font-weight: 600;
+}
+
+.proposal-facts__made dd {
+  min-inline-size: 0;
+  margin: 0;
 }
 </style>

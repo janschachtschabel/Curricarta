@@ -2,7 +2,7 @@
 /**
  * What the last decision did (plan M3b H2; ConceptReviewView.vue), at the viewport's end: its entry went from the list,
  * and the way back stands below it. Two lines at most, a longer text opened by its button - it holds the names of
- * concepts, up to 500 signs each -; read out it is whole. On a narrow or low viewport it stands at the page's end. It
+ * concepts, up to 500 signs each -; read out it is whole. On a low viewport it stands at the page's end. It
  * tells its height, by which what the keyboard goes to keeps clear of it.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -79,7 +79,7 @@ onBeforeUnmount(() => observer?.disconnect());
   background: var(--surface);
 }
 
-@media (max-width: 40rem), (max-height: 30rem) {
+@media (max-height: 479.98px) {
   .concept-said--shown {
     position: static;
     max-block-size: none;

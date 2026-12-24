@@ -19,8 +19,17 @@ export function fieldsOf({ label, proposals }: ProposalGroup): ConceptFields {
   return { label, qualifier, granularity: proposals.every((one) => one.granularity === granularity) ? granularity : UNDECIDED };
 }
 
-/** `start` reads the concept as it stands; `prefix` begins the controls' ids; `told` hears whether something is unsaved. */
-export function useConceptDraft(prefix: string, start: () => ConceptFields, submit: Ref<HTMLElement | null>, told: (dirty: boolean) => void) {
+/**
+ * `start` reads the concept as it stands; `prefix` begins the controls' ids; `told` hears whether something is unsaved;
+ * `show` brings the fields into the page, before a problem is said at one.
+ */
+export function useConceptDraft(
+  prefix: string,
+  start: () => ConceptFields,
+  submit: Ref<HTMLElement | null>,
+  told: (dirty: boolean) => void,
+  show: () => void = () => undefined,
+) {
   const draft = ref<ConceptFields>({ ...start() });
   let before = start();
   const status = ref("");
@@ -52,20 +61,25 @@ export function useConceptDraft(prefix: string, start: () => ConceptFields, subm
   watch(dirty, told);
   onBeforeUnmount(() => told(false));
 
+  function problemsAt(found: [Field, string][]): void {
+    show();
+    void faultsAt(found);
+  }
+
   /** Whether the fields may be sent; an empty label and an open choice are said at their fields. */
   function ready(): boolean {
     clear();
     const found: [Field, string][] = [];
     if (!draft.value.label.trim()) found.push(["label", t("documents.tree.problems.required")]);
     if (draft.value.granularity === UNDECIDED) found.push(["granularity", t("conceptReview.fields.granularityOpen")]);
-    if (found.length) void faultsAt(found);
+    if (found.length) problemsAt(found);
     return !found.length;
   }
 
   /** Says a refusal at its field; whether it was one's. */
   function atField({ field, notice }: Refused): boolean {
     const known = FIELDS.find((one) => one === field);
-    if (known) void faultsAt([[known, notice.text]]);
+    if (known) problemsAt([[known, notice.text]]);
     return known !== undefined;
   }
 

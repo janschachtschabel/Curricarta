@@ -157,7 +157,7 @@ onMounted(() => list.reload());
 }
 
 /* there it stands in the page and covers nothing */
-@media (max-width: 40rem), (max-height: 30rem) {
+@media (max-height: 479.98px) {
   .concept-review :deep(*) {
     scroll-margin-block-end: var(--space-1);
   }

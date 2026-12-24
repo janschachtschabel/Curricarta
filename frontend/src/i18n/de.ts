@@ -789,6 +789,7 @@ export const messages = {
     item: {
       operator: "Operator",
       content: "Inhalt",
+      granularity: "Granularität: {name}",
       contentState: { proposed: "noch nicht bestätigt", confirmed: "bestätigt", rejected: "verworfen", merged: "zusammengeführt" },
       count: "{count} {count|Vorschlag|Vorschläge}",
       most:
@@ -820,6 +821,9 @@ export const messages = {
         "Wie weit der Inhalt gefasst ist. Thema: ein ganzes Gebiet. Begriff: ein Fachbegriff, Gesetz oder Verfahren. " +
         "Entität: ein einzelnes Ding, eine Person, ein Ort, ein Werk.",
       granularityNone: "nicht festgelegt",
+      // the button that shows these fields, and what stands beside it while they are closed
+      open: "Vor dem Bestätigen ändern",
+      typed: "Geändert, noch nicht gespeichert",
       // where the proposals differ
       granularityChoose: "Bitte wählen",
       granularityOpen: "Die Vorschläge nennen Verschiedenes. Wähle, was gelten soll.",

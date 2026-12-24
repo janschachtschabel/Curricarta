@@ -7,8 +7,8 @@ import { ApiError } from "@/api";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
-import { TERM, TOPIC, competencyOf, conceptRead, groupOf, serve, uuid } from "./conceptReviewFixtures";
-import { buttonNames, decisions, field, focused, items, leavePage, names, page, press, said, words } from "./conceptReviewPage";
+import { TERM, TOPIC, competencyOf, conceptRead, groupOf, proposalOf, serve, uuid } from "./conceptReviewFixtures";
+import { OPENER, button, buttonNames, decisions, field, focused, items, leavePage, names, page, press, said, type, words } from "./conceptReviewPage";
 import { conceptOf, hitOf } from "./interpretationFixtures";
 
 const refused = (code: string, details: Record<string, unknown> = {}) => new ApiError("server", 409, code, "English.", details);
@@ -29,9 +29,9 @@ describe("a decision", () => {
     serve([groupOf("Spannung", [1, 2]), groupOf("Strom", [3])]);
     const { wrapper } = await page();
     const [item] = items(wrapper);
-    await field(item, "Bezeichnung").setValue("elektrische Spannung");
-    await field(item, "Zusatz").setValue("Elektrik");
-    await field(item, "Granularität").setValue(TOPIC);
+    await type(item, "Bezeichnung", "elektrische Spannung");
+    await type(item, "Zusatz", "Elektrik");
+    await type(item, "Granularität", TOPIC);
 
     await press(item, "Bestätigen");
 
@@ -64,6 +64,7 @@ describe("a decision", () => {
     serve([groupOf("Spannung", [1]), groupOf("Strom", [2]), groupOf("Kraft", [3])]);
     const { wrapper } = await page();
     const [first, , last] = items(wrapper);
+    await press(last, OPENER);
     const reject = first.findAll("button").find((one) => one.text() === "Verwerfen");
 
     void reject?.trigger("click");
@@ -96,7 +97,7 @@ describe("a proposal whose label is a concept already", () => {
     const [item] = items(wrapper);
     expect(words(item)).toContain("Als bestätigtes Konzept gibt es das schon:");
     const actions = buttonNames(item).map((one) => one.replace(/[\u2068\u2069]/g, "")).filter((one) => /zusammenführen|estätigen|erwerfen/.test(one));
-    expect(actions).toEqual(["Mit „Spannung“ zusammenführen", "Als eigenes Konzept bestätigen", "Verwerfen", "Mit einem anderen zusammenführen"]);
+    expect(actions).toEqual(["Mit „Spannung“ zusammenführen", "Als eigenes Konzept bestätigen", "Verwerfen", "Mit einem anderen zusammenführen", OPENER]);
 
     await press(item, item.findAll("button").find((one) => words(item) && one.text().startsWith("Mit „"))?.text() ?? "");
 
@@ -114,7 +115,8 @@ describe("a proposal whose label is a concept already", () => {
     serve([competencyOf("Spannung messen", 1, SPANNUNG(), { confirmed: twin })]);
     const { wrapper } = await page();
 
-    expect(items(wrapper)[0].find("form").exists()).toBe(false);
+    expect(items(wrapper)[0].find("[type=submit]").exists()).toBe(false);
+    expect(buttonNames(items(wrapper)[0])).not.toContain(OPENER);
     expect(buttonNames(items(wrapper)[0])).toContain("Verwerfen");
   });
 
@@ -199,7 +201,7 @@ describe("a refusal", () => {
     vi.mocked(api.confirmProposals).mockRejectedValue(refused("concept_exists", { concept_id: "k9" }));
     const { wrapper } = await page();
     const [item] = items(wrapper);
-    await field(item, "Bezeichnung").setValue("elektrische Spannung");
+    await type(item, "Bezeichnung", "elektrische Spannung");
 
     await press(item, "Bestätigen");
 
@@ -228,7 +230,7 @@ describe("a refusal", () => {
   it("of a proposal changed meanwhile reads the list again and keeps what was typed", async () => {
     const server = serve([groupOf("Spannung", [1, 2])]);
     const { wrapper } = await page();
-    await field(items(wrapper)[0], "Zusatz").setValue("Elektrik");
+    await type(items(wrapper)[0], "Zusatz", "Elektrik");
     // the oldest was decided on by another, the other changed
     server.groups = [groupOf("Spannung", [2])];
     server.groups[0].proposals[0].revision = 5;
@@ -274,7 +276,7 @@ describe("a refusal", () => {
   it("of an empty label is said before anything is sent", async () => {
     serve([groupOf("Spannung", [1])]);
     const { wrapper } = await page();
-    await field(items(wrapper)[0], "Bezeichnung").setValue("  ");
+    await type(items(wrapper)[0], "Bezeichnung", "  ");
 
     await press(items(wrapper)[0], "Bestätigen");
 
@@ -344,5 +346,75 @@ describe("a competency whose content is not confirmed", () => {
 
     expect(items(wrapper)[1].get("[role=alert]").text()).toContain(refusalText("content_not_confirmed"));
     expect(buttonNames(items(wrapper)[1])).toContain("Zum Inhalt");
+  });
+});
+
+describe("the fields of a proposal", () => {
+  const opened = (item: ReturnType<typeof items>[number]) => button(item, OPENER).attributes("aria-expanded");
+
+  it("are closed until asked for, the decisions in one row; confirming takes them as proposed", async () => {
+    serve([groupOf("Spannung", [1])]);
+    const { wrapper } = await page();
+    const [item] = items(wrapper);
+    expect(item.find("input, select").exists()).toBe(false);
+    expect(opened(item)).toBe("false");
+    expect(buttonNames(item).slice(-4)).toEqual(["Bestätigen", "Verwerfen", "Mit vorhandenem zusammenführen", OPENER]);
+    const row = button(item, "Bestätigen").element.parentElement;
+    for (const name of ["Verwerfen", "Mit vorhandenem zusammenführen"]) expect(button(item, name).element.parentElement).toBe(row);
+
+    await press(item, "Bestätigen");
+
+    expect(vi.mocked(api.confirmProposals).mock.calls[0][1]).toEqual({ label: "Spannung", qualifier: "", granularity: TERM });
+  });
+
+  it("keep what was typed when closed, which says so and is what is confirmed", async () => {
+    serve([groupOf("Spannung", [1])]);
+    const { wrapper } = await page();
+    const [item] = items(wrapper);
+    await type(item, "Zusatz", "Elektrik");
+    expect(item.text()).not.toContain("noch nicht gespeichert");
+
+    await press(item, OPENER);
+    expect(item.find("input").exists()).toBe(false);
+    const note = document.getElementById(button(item, OPENER).attributes("aria-describedby") ?? "");
+    expect(note?.textContent).toContain("Geändert, noch nicht gespeichert");
+    await press(item, OPENER);
+    expect(field(item, "Zusatz").element.value).toBe("Elektrik");
+    await press(item, OPENER);
+    await press(item, "Bestätigen");
+
+    expect(vi.mocked(api.confirmProposals).mock.calls[0][1].qualifier).toBe("Elektrik");
+  });
+
+  it("open by themselves at a refusal's field and at the way to the qualifier", async () => {
+    serve([groupOf("Spannung", [1])]);
+    vi.mocked(api.confirmProposals)
+      .mockRejectedValueOnce(refused("concept_exists", { concept_id: "k9" }))
+      .mockRejectedValueOnce(new ApiError("server", 422, "invalid_field", "English.", { field: "label", problem: "required" }));
+    const { wrapper } = await page();
+    const [item] = items(wrapper);
+    await press(item, "Bestätigen");
+    expect(opened(item)).toBe("false");
+    await press(item, "Zusatz eingeben");
+    expect(document.activeElement).toBe(field(item, "Zusatz").element);
+    await press(item, OPENER);
+
+    await press(item, "Bestätigen");
+
+    expect(opened(item)).toBe("true");
+    expect(document.activeElement).toBe(field(item, "Bezeichnung").element);
+  });
+
+  it("stay closed where the proposals differ in granularity until confirming asks", async () => {
+    const proposals = [proposalOf(1, "Spannung"), proposalOf(2, "Spannung", { granularity: TOPIC })];
+    serve([groupOf("Spannung", [1, 2], { proposals })]);
+    const { wrapper } = await page();
+    const [item] = items(wrapper);
+    expect(opened(item)).toBe("false");
+
+    await press(item, "Bestätigen");
+
+    expect(api.confirmProposals).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field(item, "Granularität").element);
   });
 });
