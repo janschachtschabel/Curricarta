@@ -56,6 +56,7 @@ from app.exports.mem_export import MemExporter
 from app.jobs.context import JobContext
 from app.jobs.handlers import make_handlers
 from app.llm.settings import LLMSettings
+from app.pipeline.interpretation import EMBED_KIND
 
 SUMMARY = "Curricula captured after Curriculum-Kern 1.0, docked to competence and level schemes, linked."
 DESCRIPTION = """\
@@ -82,10 +83,11 @@ TAGS = [
 
 
 def job_kinds() -> frozenset[str]:
-    """Every kind a worker may run, the label values of the queue's gauges: Docling's conversions
-    too, which the converter's workers run and this image, without Docling, knows no handler for.
+    """Every kind a worker may run, the label values of the queue's gauges: Docling's conversions and
+    the embedding too, which workers of the converter's image run and this image, without their
+    libraries, knows no handler for.
     The handlers are only bound to the context, never run, so none is needed here."""
-    return frozenset({*make_handlers(cast(JobContext, None)), DOCLING_KIND})
+    return frozenset({*make_handlers(cast(JobContext, None)), DOCLING_KIND, EMBED_KIND})
 
 
 # the cap an unset LLM_MAX_OUTPUT_TOKENS gives
