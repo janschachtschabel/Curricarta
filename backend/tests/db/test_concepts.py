@@ -327,6 +327,73 @@ async def test_another_document_s_proposal_is_not_found_by_its_label(
     }
 
 
+async def test_another_document_s_merged_proposal_leads_by_its_label_to_what_is_confirmed(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID, other: uuid.UUID
+) -> None:
+    survivor, between = add_concept(sync, None, "Resistanz"), add_concept(sync, None, "Hemmung")
+    foreign, hidden = add_concept(sync, other, "Widerstand"), add_concept(sync, other, "Leitwert")
+    label(sync, foreign, "Ohmzahl", "alt")
+    label(sync, survivor, "Ohmzahl", "alt")
+    merge(sync, foreign, between, uuid.uuid4())
+    merge(sync, between, survivor, uuid.uuid4())
+    # into a proposal of its own document: nobody else's
+    merge(sync, hidden, add_concept(sync, other, "Leitfähigkeit"), uuid.uuid4())
+
+    async def named() -> dict[str, list[tuple[uuid.UUID, str]]]:
+        found = await by_label(connection, document, ["widerstand", "ohmzahl", "leitwert"])
+        return {key: [(row.id, row.label) for row in rows] for key, rows in found.items()}
+
+    # the other document's row itself is not shown, and the survivor once
+    end = [(survivor, "Resistanz")]
+    assert await named() == {"widerstand": end, "ohmzahl": end, "leitwert": []}
+    merge(sync, foreign, None)
+    assert await named() == {"widerstand": [], "ohmzahl": end, "leitwert": []}
+
+
+@pytest.mark.parametrize("whose", ["own", "another's", "everyone's"])
+async def test_a_label_merged_away_is_not_proposed_again(
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    document: uuid.UUID,
+    other: uuid.UUID,
+    whose: str,
+) -> None:
+    survivor = add_concept(sync, None, "Resistanz")
+    merged = add_concept(sync, {"own": document, "another's": other}.get(whose), "Widerstand")
+    merge(sync, merged, survivor, uuid.uuid4())
+    before = sync.execute("SELECT count(*) FROM concept").fetchone()
+    resistance = replace(CURRENT, label="Der Widerstand")
+
+    assert await propose(connection, document, resistance) == survivor
+
+    assert sync.execute("SELECT count(*) FROM concept").fetchone() == before
+    # of the same class and language alone
+    assert await propose(connection, document, replace(resistance, language="en")) != survivor
+    area = replace(resistance, concept_class="area", granularity=None)
+    assert await propose(connection, document, area) != survivor
+
+
+@pytest.mark.parametrize("why", ["its end is unconfirmed", "two ends", "a confirmed concept has the label"])
+async def test_a_label_merged_away_that_leads_to_no_one_concept_is_proposed(
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    document: uuid.UUID,
+    other: uuid.UUID,
+    why: str,
+) -> None:
+    end = add_concept(sync, other if why == "its end is unconfirmed" else None, "Resistanz")
+    merge(sync, add_concept(sync, other, "Widerstand"), end, uuid.uuid4())
+    if why == "two ends":
+        merge(sync, add_concept(sync, None, "Widerstand"), add_concept(sync, None, "Abwehr"), uuid.uuid4())
+    if why == "a confirmed concept has the label":
+        add_concept(sync, None, "Widerstand")
+
+    made = await propose(connection, document, replace(CURRENT, label="Widerstand"))
+
+    home = sync.execute("SELECT home_document_id FROM concept WHERE id = %s", (made,)).fetchone()
+    assert home == (document,)
+
+
 async def test_a_concept_is_found_by_what_names_it_alone(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
 ) -> None:

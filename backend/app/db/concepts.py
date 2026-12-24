@@ -3,7 +3,8 @@ there however many propose it (``propose``), followed to what the editors merged
 and found by what names them (``by_label``). Reviewed - confirmed, rejected, merged - in
 app/db/concept_review.py.
 
-A document's proposals are its own: no read here names another document's to it.
+A document's proposals are its own: no read here names another document's to it. One the editors merged into a
+confirmed concept leads there by its label, and only that concept is shown.
 """
 
 from collections.abc import Collection
@@ -51,18 +52,39 @@ WITH RECURSIVE up (id, reached) AS (
 )
 SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
 """
+# The confirmed concepts a label stands for, by itself or by a merge, and whether a merge led there
+_LED_TO = """
+WITH RECURSIVE up (reached, merged) AS (
+    SELECT id, false FROM concept WHERE concept_class = %(class)s AND language = %(language)s
+        AND label_key = %(key)s AND (home_document_id IS NULL OR merged_into_id IS NOT NULL)
+    UNION
+    SELECT c.merged_into_id, true FROM up JOIN concept c ON c.id = up.reached
+    WHERE c.merged_into_id IS NOT NULL
+)
+SELECT c.id, bool_or(up.merged) FROM up JOIN concept c ON c.id = up.reached
+WHERE c.merged_into_id IS NULL AND c.home_document_id IS NULL GROUP BY c.id
+"""
 _BY_LABEL = """
-WITH named (key, id) AS (
+WITH RECURSIVE named (key, id) AS (
     SELECT label_key, id FROM concept WHERE label_key = ANY(%(keys)s) AND language = %(language)s
     UNION
     SELECT label_key, concept_id FROM concept_label
     WHERE label_key = ANY(%(keys)s) AND language = %(language)s AND role IN ('alt', 'hidden')
+), led (key, id) AS (  -- from what other documents proposed, never shown itself
+    SELECT n.key, c.merged_into_id FROM named n JOIN concept c ON c.id = n.id
+    WHERE c.home_document_id <> %(document)s AND c.merged_into_id IS NOT NULL
+    UNION
+    SELECT l.key, c.merged_into_id FROM led l JOIN concept c ON c.id = l.id WHERE c.merged_into_id IS NOT NULL
+), found (key, id) AS (
+    SELECT key, id FROM named
+    UNION
+    SELECT l.key, l.id FROM led l JOIN concept c ON c.id = l.id WHERE c.merged_into_id IS NULL
 )
-SELECT named.key AS found_by, c.id, c.concept_class, c.pref_label AS label, c.language, c.qualifier,
+SELECT found.key AS found_by, c.id, c.concept_class, c.pref_label AS label, c.language, c.qualifier,
     c.granularity_iri AS granularity, c.operator_iri, c.content_concept_id, c.origin_iri AS origin,
     c.method_iri AS method, c.review_status_iri AS review_status, c.confidence, c.home_document_id,
     c.merged_into_id, c.iri, c.revision
-FROM named JOIN concept c ON c.id = named.id
+FROM found JOIN concept c ON c.id = found.id
 WHERE c.home_document_id IS NULL OR c.home_document_id = %(document)s
 ORDER BY c.id
 """
@@ -120,9 +142,12 @@ async def lock_concepts(connection: psycopg.AsyncConnection) -> None:
 async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept) -> UUID:
     """The document's proposal of this concept, made where it has none: of a competency's operator and
     what its content was merged into at last, else of the class, the language and the label's key, without a
-    qualifier. One the editors rejected or merged is returned too: the caller asks its status and follows
-    ``canonical``. Where merging made several competencies one, a rejected one goes first, then a merged one,
-    then the oldest. Holds ``lock_concepts``: of two sessions proposing the same the second finds the first's.
+    qualifier. One the editors rejected is returned too: the caller asks its status. A label merged away is
+    not proposed again: what it was merged into is returned - for another document's or a confirmed concept's
+    label only where that leads to one confirmed concept alone. A merged competency is returned itself, for
+    the caller to follow by ``canonical``: where merging made several one, a rejected one goes first, then a
+    merged one, then the oldest. Holds ``lock_concepts``: of two sessions proposing the same the second finds
+    the first's.
     ValueError where the label is none the table keeps - of signs alone, over ``LABEL_LIMIT``, with a NUL."""
     label = concept.label
     storable(label)
@@ -143,7 +168,12 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
             standing = await _competency(connection, values, concept.content_concept_id)
         else:
             cursor = await connection.execute(_LABELLED, values)
-            standing = found[0] if (found := await cursor.fetchone()) is not None else None
+            if (found := await cursor.fetchone()) is not None:
+                standing = (await canonical(connection, found))[found[0]]
+            else:
+                cursor = await connection.execute(_LED_TO, values)
+                ends: list[tuple[UUID, bool]] = await cursor.fetchall()
+                standing = ends[0][0] if len(ends) == 1 and ends[0][1] else None
         if standing is not None:
             return standing
         made = await new_entity(connection, "concept")
@@ -175,7 +205,8 @@ async def by_label(
     where it names none: the confirmed ones and the document's own proposals, by their label or another that
     names them alone - never by an ambiguous one, a context's or a counter term. As they stand, the rejected
     and the merged ones among them: a proposal merged into the confirmed concept of its label is found beside
-    it, and ``canonical`` tells the two are one."""
+    it, and ``canonical`` tells the two are one. For another document's merged proposal stands the confirmed
+    concept it leads to, if it leads to one."""
     named: dict[str, list[ConceptRow]] = {key: [] for key in keys}
     async with connection.cursor(row_factory=class_row(ConceptRow)) as rows:
         await rows.execute(_BY_LABEL, {"keys": list(named), "language": language, "document": document_id})
