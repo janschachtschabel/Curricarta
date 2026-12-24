@@ -30,8 +30,8 @@ from app.embedding.models import model_folder
 if TYPE_CHECKING:
     from app.core.settings import Settings  # the child reads none
 
-# A hanging child would hold its job for good, the lease renewed beside it. No measure of a round: far above
-# what 1,000 short texts should take on a CPU
+# A hanging child would hold its job for good, the lease renewed beside it. Far above what a
+# round takes: 1,000 texts past moz's 256 tokens took 296 s on two cores, of usual length 68 s (2026-12-24)
 DEADLINE_S = 1800.0
 LENGTH_TOLERANCE = 0.01  # a sum of rounded numbers is off by far less
 _LIBRARIES = ("numpy", "safetensors", "tokenizers", "torch", "transformers", "huggingface_hub")

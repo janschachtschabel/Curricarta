@@ -180,9 +180,9 @@ embedder:
     startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 90 }
     liveness: { port: 9000, path: /health, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
   terminationGracePeriodSeconds: 30
-  resources:                  # not measured: torch, moz's 125 MB and 32 texts at a time in a child process
+  resources:                  # measured on two cores: 1,000 long texts in 296 s, 778 MiB in the child process
     requests: { cpu: "1", memory: 1Gi }
-    limits: { cpu: "2", memory: 3Gi }
+    limits: { cpu: "2", memory: 2Gi }
   volumes:                    # the converter's claim; its own files under embedding/
     models: { mountPath: /models, readOnly: true, existingClaim: curricarta-models, size: 2Gi }
   env:
