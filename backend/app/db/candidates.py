@@ -199,7 +199,7 @@ async def search_concepts(
 ) -> list[ConceptHit]:
     """The concepts of every class whose names share words, or parts of them, with ``words``, the best fitting
     first: the confirmed ones, and the document's own proposals where one is named - whether the caller may
-    read it is for the caller to ask. Read are the first ``SEARCHED_SIGNS`` of ``words``."""
+    read it is for the caller to ask. What is past ``SEARCHED_SIGNS`` signs of ``words`` is dropped."""
     values = (
         offered_to(document_id, get_args(ConceptClass)) | words_of([words[:SEARCHED_SIGNS]]) | {"pool": limit}
     )
