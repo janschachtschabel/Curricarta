@@ -34,7 +34,17 @@ def _named(rules: list[Any]) -> set[str]:
 
 def test_the_parts_that_run_are_found() -> None:
     # the jobs and the CronJob among them, the web server not (it reaches nothing)
-    assert {"api", "worker", "converter", "modelsFetch", "migrate", "vocab", "retention"} <= set(RUNNING)
+    assert {
+        "api",
+        "worker",
+        "converter",
+        "embedder",
+        "modelsFetch",
+        "embeddingModelsFetch",
+        "migrate",
+        "vocab",
+        "retention",
+    } <= set(RUNNING)
     assert "web" not in RUNNING
 
 
@@ -56,6 +66,11 @@ def test_a_part_reaches_what_its_secrets_are_for(part: str) -> None:
 def test_the_sweep_reaches_the_database_and_the_store() -> None:
     # without the store it takes the jobs and audit rows, notes the raw answers and never empties the notes
     assert EGRESS["retention"] == ["dns", "postgresql", "object-store"]
+
+
+def test_the_embedder_reaches_no_public_net() -> None:
+    # its models lie in the claim: Hugging Face is the fetch's to ask, the language model the worker's
+    assert EGRESS["embedder"] == ["dns", "postgresql", "object-store"]
 
 
 @pytest.mark.parametrize("part", ["migrate", "vocab"])

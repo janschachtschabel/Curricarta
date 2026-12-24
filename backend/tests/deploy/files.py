@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
+from app.embedding.models import EMBEDDING_FILES
 from tests.support import make_settings
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,7 +26,14 @@ COMPOSE: dict[str, Any] = parsed(DEPLOY / "docker-compose.yml")
 CONVERTER: dict[str, Any] = parsed(DEPLOY / "docker-compose.converter.yml")
 HELM: dict[str, Any] = parsed(DEPLOY / "helm-values.example.yaml")
 PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+# What switches the interpretation on (app/core/settings_work.py): set for the API and every worker alike
+INTERPRETATION = ("INTERPRETATION_ENABLED", "EMBEDDING_MODELS")
 TMP = "/tmp"  # noqa: S108 - a path in the container, read off the file: no temporary file is made
+
+
+def embedding_bytes() -> int:
+    """What an embedder reads and hashes before it answers /health: the files of every embedding model."""
+    return sum(file.size for files in EMBEDDING_FILES.values() for file in files)
 
 
 def triggers_of(workflow: dict[Any, Any]) -> dict[str, Any]:

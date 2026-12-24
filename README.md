@@ -1012,7 +1012,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
-- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet, und kein Worker führt ihre Schritte aus):
+- Deutung (im Aufbau: Es gibt noch keine Route, die sie startet; von ihren Schritten führt ein Worker erst
+  `embed.run` aus, die Vektoren; der Dienst dafür steht unter „Compose“):
   `INTERPRETATION_ENABLED` (Standard `false`) soll sie freischalten; ist sie aus, soll auch ein schon wartender
   Job enden, mit `interpretation_locked`. Vorgesehen ist die Folge `interpret.run`, `embed.run`,
   `interpret.link` und ein letztes `embed.run` für neue Konzepte. `EMBEDDING_MODELS` nennt die
@@ -1154,9 +1155,9 @@ laufen; nur für Entwicklung). Ein vorhandenes Geheimnis bleibt stehen. Der erst
 `sha-<12 Zeichen des Commits>`, nie unter `latest`.
 
 Jeder Dienst hat Grenzen (`tests/deploy/test_compose_limits.py`): Arbeitsspeicher (`mem_limit`: API 768m,
-Worker 1g, Konverter 6g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
-der Modelle 1g), Prozesse und Threads (`pids_limit` 256, Konverter 512), `/tmp` als tmpfs mit fester Größe
-(API und Worker 256m, Webserver 192m, Konverter 1g, sonst 64m) und rotierte Logs (`json-file`, 10 MB × 3).
+Worker 1g, Konverter 6g, Einbetter 3g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
+der Modelle je 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
+(API, Worker und Einbetter 256m, Webserver 192m, Konverter 1g, sonst 64m) und rotierte Logs (`json-file`, 10 MB × 3).
 Das tmpfs zählt zum Arbeitsspeicher des Containers: Die API hält dort die Uploads, die sie gleichzeitig
 annimmt (`MAX_CONCURRENT_UPLOADS` × (`MAX_UPLOAD_MB` + 1) MiB), der Webserver puffert dort jeden Body ganz,
 bevor er ihn weitergibt, und legt dort auch ab, was eine Antwort schneller bringt, als der Client sie nimmt
@@ -1253,7 +1254,8 @@ Die Docling-Tests (`tests/conversion/test_docling_e2e.py`) laufen nur, wo Doclin
 und werden sonst übersprungen – mit `CURRICARTA_REQUIRE_DOCLING=1` scheitern sie stattdessen.
 Der Workflow `.github/workflows/converter.yml` baut das Image, holt die Modelle und startet den Dienst mit
 dem Konverter wie unten beschrieben (der Block wörtlich) und führt diese Tests im Image aus, ohne Netz und
-mit schreibgeschützter Wurzel. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
+mit schreibgeschützter Wurzel, dazu die der Einbettungsmodelle (`tests/embedding/test_m2v.py`, `test_e5.py`) an
+Zwergmodellen, die sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
 gebaut wird oder was er ausführt (Pfadfilter in der Datei), sonst von Hand; jeder Lauf lädt rund 2 GB
 Pakete und 600 MB Modelle.
 
@@ -1277,3 +1279,21 @@ Der Dienst `models` (Profil `models`, startet nie mit `up`) ist der einzige, der
 darf (`HF_HUB_OFFLINE=0`); er schreibt dessen Verwaltungsdateien auf das tmpfs (`HF_HOME=/tmp/huggingface`,
 ohne hf-xet), da die Wurzel schreibgeschützt ist und der Dienstnutzer kein Zuhause hat. Läuft er erneut,
 prüft er nur (Größe und SHA-256) und lädt, was fehlt oder abweicht.
+
+Der Einbetter (`embedder`, Profil `interpretation`) rechnet die Vektoren der Deutung: ein zweiter Worker des
+Konverter-Images, nur für `embed.run`, ohne Pepper und ohne Schlüssel des Sprachmodells. Ohne das Profil startet
+er nicht, und nichts ändert sich. Zum Einschalten das Konverter-Image bauen und einmal die Modelle `m2v` und `e5`
+holen (rund 580 MB, nach `/models/embedding` im selben Volume), dann in `deploy/docker-compose.yml` unter
+`x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` einkommentieren (sie gelten für API
+und Worker; der Einbetter hat dieselben Werte in seiner Datei) und mit dem Profil starten:
+
+```bash
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
+```
+
+Auch `stop` und `down` mit `--profile interpretation` aufrufen, damit sie den Einbetter mitnehmen; zum Ausschalten
+ihn anhalten und die beiden Zeilen wieder auskommentieren. Er liest beim Start alle Modelldateien und vergleicht ihre SHA-256, bevor `/health` antwortet; fehlt eine oder weicht sie ab,
+endet er und nennt sie im Log. Bringt ein neuer Stand andere Modelle: den Einbetter anhalten, `embedding-models`
+laufen lassen, ihn starten – der Ordner trägt keine Version, und verglichen wird nur beim Start. Speicher und
+Dauer mit den echten Modellen sind nicht gemessen.

@@ -30,8 +30,11 @@ MEMORY = {
     "web": "256m",
     "converter": "6g",
     "models": "1g",
+    "embedder": "3g",
+    "embedding-models": "1g",
 }
-TMP_SIZE = {"api": "256m", "worker": "256m", "web": "192m", "converter": "1g"}
+TMP_SIZE = {"api": "256m", "worker": "256m", "web": "192m", "converter": "1g", "embedder": "256m"}
+TORCH = {"converter", "embedder"}  # its threads count as processes
 
 
 def mebibytes(size: str) -> int:
@@ -56,7 +59,7 @@ def test_every_service_has_a_memory_limit_a_bounded_tmp_and_rotated_logs(name: s
     service = SERVICES[name]
 
     assert service["mem_limit"] == MEMORY[name]
-    assert service["pids_limit"] == (512 if name == "converter" else 256)
+    assert service["pids_limit"] == (512 if name in TORCH else 256)
     assert tmp_size(service) == TMP_SIZE.get(name, "64m")
     assert mebibytes(tmp_size(service)) < mebibytes(service["mem_limit"])
     assert service["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3"}}

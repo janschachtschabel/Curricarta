@@ -9,6 +9,13 @@
 #
 # Without this file the API offers pdfplumber alone: no Docling job waits for a worker that is not
 # there. The converter does not start while a model file is missing (app/jobs/handlers.py).
+#
+# The interpretation's embedder (plan M3b), a second worker of the same image, stays out of all this until
+# its profile is asked for. Its models (~580 MB) are fetched once into the same volume, the two values of the
+# interpretation are set in deploy/docker-compose.yml (x-app), then:
+#
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml run --rm embedding-models
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
 
 # Bounds as in the service's file (anchors do not cross files): memory, processes, /tmp, logs
 x-logging: &logging
@@ -71,7 +78,7 @@ services:
     <<: *convert
     command: [python, -m, app.conversion.fetch_models, /models]
     mem_limit: 1g             # not measured: the fetch imports Docling's downloader and EasyOCR (torch)
-    environment:
+    environment: &fetch-env
       # the image keeps Hugging Face offline: the fetch alone asks it
       HF_HUB_OFFLINE: "0"
       # the root is read-only and the service's user has no home: the library's refs and locks go to the
@@ -80,6 +87,48 @@ services:
       HF_HUB_DISABLE_XET: "1"
     volumes: ["models:/models"]
     profiles: [models]
+
+  # The interpretation's vectors (embed.run) and nothing else, only with --profile interpretation. It needs
+  # the database and the store, no pepper and no key of the language model
+  embedder:
+    <<: *convert
+    profiles: [interpretation]
+    command: [python, -m, app.jobs.worker]
+    mem_limit: 3g             # not measured: torch, e5's 470 MB and 32 texts at a time in a child process
+    tmpfs: ["/tmp:size=256m"]   # each round's texts and vectors, some 10 MB
+    pids_limit: 512           # torch's threads count as processes
+    secrets: [database_url, s3_access_key, s3_secret_key]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      STORAGE_BACKEND: s3
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_BUCKET: curricarta
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      LOG_FORMAT: json
+      WORKER_KINDS: embed.run
+      # the same as the API and the workers have (docker-compose.yml, x-app)
+      INTERPRETATION_ENABLED: "true"
+      EMBEDDING_MODELS: m2v,e5
+    volumes: ["models:/models:ro"]
+    # it reads its models' files whole and compares their hashes before /health answers; without them it ends
+    healthcheck:
+      start_period: 10m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+
+  # The embedding models' fetch, by hand: `run --rm embedding-models`, while no embedder runs - it compares
+  # the files at its start alone. Beside Docling's in the volume, under embedding/; the converter may run on
+  embedding-models:
+    <<: *convert
+    profiles: [embedding-models]
+    command: [python, -m, app.embedding.fetch_models, /models, m2v, e5]
+    mem_limit: 1g             # not measured
+    environment: *fetch-env
+    volumes: ["models:/models"]
 
   # Docling first, once the converter is healthy: without its models it ends at its start, and `up` fails
   # rather than the API taking conversions that no worker takes
