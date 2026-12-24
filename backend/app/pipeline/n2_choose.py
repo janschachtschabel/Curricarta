@@ -5,10 +5,10 @@ unique key, so rule and model never run side by side.
 
 Asked is once a model and version of the question (app/db/alignment_open.py), ten cases at a time, one request
 after the other: what each shows is app/pipeline/n2_batches.py's, how the answer is read n2_read.py's. Each
-batch is looked at once more before it is paid for, and each answer written as soon as it is there, in one
-transaction under the attempt's lease and the concepts' lock (n2_write.py); no lock and no connection is
-held while the model is asked. A choice is a proposal, for the editors to confirm; that no candidate fits is
-noted and proposes nothing.
+batch, and each half of one asked in halves, is looked at once more before it is paid for, and each answer
+written as soon as it is there, in one transaction under the attempt's lease and the concepts' lock
+(n2_write.py); no lock and no connection is held while the model is asked. A choice is a proposal, for the
+editors to confirm; that no candidate fits is noted and proposes nothing.
 
 No case comes back for ever:
 - One the answer leaves out, or whose choice was dropped, is asked once more at the end of the run, and then
@@ -17,7 +17,8 @@ No case comes back for ever:
   where the model answers otherwise, in this run or one before (app/pipeline/in_vain.py): under a higher
   cap it is not asked again before the question or the model is another.
 - One without any candidate, or longer than the model's window holds, is not asked and costs nothing: every
-  run looks at it, and asks once a release brings a candidate.
+  run looks at it, and asks once a release brings a candidate. Where all are too long and the model never
+  answered, the window is set too small, and the run fails as ``prefix_too_long``.
 
 A run the account's budget will not hold (app/pipeline/n2_reckoned.py) ends before its first request, as
 ``run_over_budget``, and leaves no run. A model silent, a budget spent and a provider's error end the run as
@@ -40,6 +41,7 @@ from pydantic_ai.messages import UserContent
 from app.db.alignment_open import OpenCase, open_cases
 from app.db.alignments import end_alignment_run, start_alignment_run
 from app.jobs.context import JobContext
+from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
 from app.llm.calls import StageAgent
 from app.llm.raw import RawResponses
@@ -113,6 +115,12 @@ async def _run(
     llm: LLMSettings,
     stage: StageAgent,
 ) -> dict[str, object]:
+    if not batches and writer.total and not await writer.answered_before():  # the window is set too small
+        raise PermanentError("prefix_too_long", f"none of {writer.total} cases fits the model's window")
+
+    async def still(half: Sequence[Offered]) -> list[Offered]:
+        return await writer.offered([each.case for each in half])
+
     async def ask_all(batches: Sequence[Sequence[OpenCase]], *, again: bool) -> None:
         async def ask(batch: Sequence[Offered]) -> Failure | None:
             if requests.stopped:
@@ -129,7 +137,7 @@ async def _run(
             if requests.stopped:
                 return
             if offered := await writer.offered(batch):
-                await ask_in_halves(offered, ask, requests.in_vain)
+                await ask_in_halves(offered, ask, requests.in_vain, still)
 
     await ask_all(batches, again=False)
     once_more, _ = await asyncio.to_thread(batches_of, writer.left_out, llm)

@@ -7,7 +7,7 @@ that, so progress is told behind it. Under the lock everything is looked at agai
 - Neither does an entry rejected meanwhile, or gone from the active release; the case stays to be asked, with
   the candidates there are then (``candidate_gone``).
 - What the model proposed before, by another question, and nobody has seen goes where it names another entry
-  now, or none.
+  now, the same in another relation, or none.
 - Where what Wikidata says of a concept is another by this, its GND is due again (``gnd_due_again``).
 """
 
@@ -62,6 +62,7 @@ class ChoiceWriter:
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
     left_out: list[OpenCase] = field(default_factory=list)  # by an answer: to be asked once more
+    seen: bool = False  # an answer in form, whatever became of its cases
 
     async def offered(self, batch: Sequence[OpenCase]) -> list[Offered]:
         """Those of ``batch`` still to be asked about, with their candidates; the others are counted."""
@@ -81,6 +82,7 @@ class ChoiceWriter:
     ) -> None:
         """Write what was read of the answer about ``batch``, asked as ``items``, and note those ``held``.
         What it left out waits to be asked once more; ``again`` says that it was, and then it is noted too."""
+        self.seen = True
         system = batch[0].case.system
         counts: Counter[str] = Counter()
         left_out: list[OpenCase] = []
@@ -120,7 +122,8 @@ class ChoiceWriter:
                     wanted[source.id] = iri
                     new.append(self._proposal(case, choice, entry, iri, relations[choice.relation]))
                 asked.append(source)
-            await drop_unwanted(connection, system, wanted, origin=MODEL)
+            relation_of = {each.source_id: each.relation for each in new}
+            await drop_unwanted(connection, system, wanted, origin=MODEL, relations=relation_of)
             await add_alignments(connection, new)
             await note_asked(connection, system, self.asker, asked)
             await self._hold(connection, held)
@@ -133,10 +136,15 @@ class ChoiceWriter:
         self.dropped += read.dropped
         await self._tell(counts + _by_kind(held))
 
+    async def answered_before(self) -> bool:
+        """Whether the model answered this question in form in a run before."""
+        async with self.context.pool.connection() as connection:
+            return await was_answered(connection, self.asker)
+
     async def settle(self, in_vain: InVain[Offered]) -> None:
         """Note what failed alone after the last answer, where the fault is the cases' own."""
         async with self._writing() as connection:
-            held = in_vain.end(answered=await was_answered(connection, self.asker))
+            held = in_vain.end(answered=self.seen or await was_answered(connection, self.asker))
             await self._hold(connection, held)
         await self._tell(_by_kind(held))
 

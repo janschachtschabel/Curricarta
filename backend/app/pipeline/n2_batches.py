@@ -1,5 +1,5 @@
 """The requests of N2's choice (plan M3c C4): the cases that go into one question (``batches_of``), what is
-offered for each (``offers_of``), and the question's text (``question_of``).
+offered for each (``offers_of``, ``candidates_of``), and the question's text (``question_of``).
 
 Wikidata's cases and ESCO's are asked apart: a relation is chosen for the second alone. The GND's are not
 asked: its record follows the item chosen here, by rule, at the next align.run (app/pipeline/alignment.py).
@@ -11,13 +11,15 @@ concept, the best of each name in turn - its label's first, then its alternative
 (app/db/authority_search.py); and for ESCO, behind them, those alike by words, the best fitting first.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
+from uuid import UUID
 
 import psycopg
 
 from app.core.settings import Settings
+from app.db.alignment_lookup import DueSource
 from app.db.alignment_open import OpenCase, open_cases
 from app.db.authority import active_release
 from app.db.authority_search import Found, skills_like, titled
@@ -75,7 +77,8 @@ async def offers_of(connection: psycopg.AsyncConnection, asker: Asker, batch: Se
     """The cases of ``batch`` as they are now, each with its candidates in the active release."""
     system = batch[0].system
     still = await open_cases(connection, system, asker, [case.source.id for case in batch])
-    candidates = await _candidates(connection, system, still)
+    refused = {case.source.id: case.refused for case in still}
+    candidates = await candidates_of(connection, system, [case.source for case in still], refused)
     offered = [Offered(case, some) for case, some in zip(still, candidates, strict=True) if some]
     return Offers(offered, len(batch) - len(still), len(still) - len(offered))
 
@@ -107,24 +110,31 @@ def _item(key: str, case: OpenCase, candidates: tuple[Found, ...]) -> ChoiceItem
     )
 
 
-async def _candidates(
-    connection: psycopg.AsyncConnection, system: System, cases: Sequence[OpenCase]
-) -> list[tuple[Found, ...]]:
-    keys = [keys_of(case.source) for case in cases]
+async def candidates_of(
+    connection: psycopg.AsyncConnection, system: System, sources: Sequence[DueSource],
+    refused: Mapping[UUID, Collection[str]] | None = None,
+) -> list[tuple[Found, ...]]:  # fmt: skip
+    """What Wikidata or ESCO has for each concept, in the order the model sees it, as the module says; without
+    the entries ``refused`` for it, given as IRIs by its id. A question too long shows fewer of them, the
+    first (``question_of``)."""
+    without = refused or {}
+    keys = [keys_of(source) for source in sources]
     found = await titled(connection, system, {key for some in keys for key in some})
-    alike: Sequence[Sequence[Found]] = [()] * len(cases)
+    alike: Sequence[Sequence[Found]] = [()] * len(sources)
     if system == "esco":
-        most = MOST_CANDIDATES + max((len(case.refused) for case in cases), default=0)
-        alike = await skills_like(connection, [case.source.label for case in cases], limit=most)
+        most = MOST_CANDIDATES + max(map(len, without.values()), default=0)
+        alike = await skills_like(connection, [source.label for source in sources], limit=most)
     return [
-        _picked(case, [found[key] for key in some], like)
-        for case, some, like in zip(cases, keys, alike, strict=True)
+        _picked(system, source, [found[key] for key in some], like, without.get(source.id, ()))
+        for source, some, like in zip(sources, keys, alike, strict=True)
     ]
 
 
-def _picked(case: OpenCase, named: Sequence[Collection[Found]], alike: Sequence[Found]) -> tuple[Found, ...]:
-    """The candidates of the case, as the module says: ``named`` are those found by each of its keys."""
-    source = case.source
+def _picked(
+    system: System, source: DueSource, named: Sequence[Collection[Found]], alike: Sequence[Found],
+    refused: Collection[str],
+) -> tuple[Found, ...]:  # fmt: skip
+    """The candidates of the concept, as the module says: ``named`` are those found by each of its keys."""
     name = f"{source.label} ({source.qualifier})" if source.qualifier else source.label
     by_name = sorted(
         ((each, place) for place, some in enumerate(named) for each in some),
@@ -134,7 +144,7 @@ def _picked(case: OpenCase, named: Sequence[Collection[Found]], alike: Sequence[
         each.id: each
         for each in [*(each for each, _ in by_name), *alike]
         if not each.ambiguous
-        and (case.system != "esco" or each.kind == "skill")
-        and target_iri(case.system, each.id) not in case.refused
+        and (system != "esco" or each.kind == "skill")
+        and target_iri(system, each.id) not in refused
     }
     return tuple(fit.values())[:MOST_CANDIDATES]

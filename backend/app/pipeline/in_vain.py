@@ -51,10 +51,12 @@ class InVain[T]:
 
 
 async def ask_in_halves[T](
-    batch: Sequence[T], ask: Callable[[Sequence[T]], Awaitable[Failure | None]], in_vain: InVain[T]
-) -> None:
+    batch: Sequence[T], ask: Callable[[Sequence[T]], Awaitable[Failure | None]], in_vain: InVain[T],
+    still: Callable[[Sequence[T]], Awaitable[Sequence[T]]] | None = None,
+) -> None:  # fmt: skip
     """``ask`` for the batch, and where that fails for its halves, one after the other; ``ask`` returns how
-    it failed, None where it did not or asks no more."""
+    it failed, None where it did not or asks no more. ``still`` says which of a half are to be asked yet, if
+    some may be settled meanwhile."""
     if (failure := await ask(batch)) is None:
         return
     if len(batch) == 1:
@@ -62,4 +64,5 @@ async def ask_in_halves[T](
         return
     half = len(batch) // 2
     for part in (batch[:half], batch[half:]):
-        await ask_in_halves(part, ask, in_vain)
+        if left := part if still is None else await still(part):
+            await ask_in_halves(left, ask, in_vain, still)
