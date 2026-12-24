@@ -139,6 +139,8 @@ async def review_alignment(
     With a confirmation go the ``concept`` it was shown at with that one's revision, which nothing else asks
     for, and the ``relation`` (an IRI of cv:AlignmentRelations), None for the one it has: another makes the
     alignment a person's, for good, and its rule and confidence go. One that stands so already stays as it is.
+    Taken back, a decision hides no more what a concept merged into this one had: two exact matches may then
+    stand at it, as after a merge.
     What is to be looked up again after it is said in app/db/alignment_again.py. NoAlignment, StaleAlignment,
     StaleConcept - merged since, too -, ExactMatchExists or FieldError, and then nothing is changed."""
     if verdict != "confirmed" and relation is not None:
@@ -170,7 +172,8 @@ async def set_alignment(
     system's active release, confirmed; its alignment, and whether that is a new one. One the concept has
     already is confirmed with ``relation`` as in a review, its label and version as they are now, also where
     it was rejected: this overrides that, unasked. One of a concept merged into it is that one's, and stays
-    beside. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or merged), UnknownTarget,
+    beside; two exact matches may stand at the concept once the decision that hides that one's is taken back,
+    as after a merge. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or merged), UnknownTarget,
     ExactMatchExists or FieldError - a concept of its class is not aligned to the system -, and then nothing
     is changed."""
     await _check_relation(connection, relation)

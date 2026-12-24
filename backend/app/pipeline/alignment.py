@@ -45,6 +45,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.alignment_again import is_same_thing, items_of
 from app.db.alignment_lookup import (
     DueSource,
     Outcome,
@@ -63,12 +64,10 @@ from app.db.alignments import (
     end_alignment_run,
     start_alignment_run,
 )
-from app.db.anchors import CV
 from app.db.authority import active_release
 from app.db.authority_search import Found, of_items, skills_like, titled
-from app.db.concept_standing import CONFIRMED
 from app.db.concepts import lock_concepts
-from app.db.decompositions import PROPOSED, REJECTED
+from app.db.decompositions import PROPOSED
 from app.db.link_choice import RULE
 from app.domain.alignment import PROPOSED_RELATION, System, target_iri
 from app.jobs.context import JobContext
@@ -85,8 +84,6 @@ ALIGNMENT_KEY: Final = "alignment"  # one of both at a time, over the whole inst
 SYSTEMS: Final[tuple[System, ...]] = ("wikidata", "gnd", "esco")
 BATCH: Final = 200  # whoever writes a concept waits while one is written
 _COUNTS: Final = ("linked", "open", "none", "kept", "changed", "not_loaded")
-# Whose item is the concept itself: the record of a broader or related one is of another thing
-_SAME_THING: Final = (CV + "rel_exactMatch", PROPOSED_RELATION)
 
 
 @dataclass(frozen=True)
@@ -192,7 +189,7 @@ class _Aligner:
                 target = None if decision.target is None else target_iri(system, decision.target.id)
                 looked.append((source, decision.outcome))
                 of_system = [row for row in standing[source.id] if row.system == system]
-                same = {row.target_iri for row in of_system if _confirmed_same(row)}
+                same = {row.target_iri for row in of_system if is_same_thing(row)}
                 wanted[source.id] = None if same - {target} else target
                 if same or any(
                     row.target_iri == target and row.review_status != PROPOSED for row in of_system
@@ -260,28 +257,11 @@ async def _items(
     connection: psycopg.AsyncConnection, sources: Collection[DueSource],
     standing: Mapping[UUID, Sequence[AlignmentRow]],
 ) -> dict[UUID, _Item]:  # fmt: skip
-    """What Wikidata says of each source, by its alignments ``standing``: the items confirmed, and only where
-    none is, those proposed that were read from the label the source has."""
+    """What Wikidata says of each source, by its alignments ``standing``."""
     outcomes = await outcomes_of(connection, "wikidata", [source.id for source in sources])
     said = {}
     for source in sources:
-        items, refused = {}, set()
-        for row in standing[source.id]:
-            if row.system != "wikidata":
-                continue
-            qid = row.target_iri.removeprefix(target_iri("wikidata", ""))
-            if row.review_status == REJECTED:
-                refused.add(qid)
-            elif _confirmed_same(row):
-                items[qid] = True
-            elif (
-                row.review_status == PROPOSED
-                and row.relation in _SAME_THING
-                and row.source_hash == source.source_hash
-            ):
-                items[qid] = False
-        if any(items.values()):
-            items = {qid: True for qid, confirmed in items.items() if confirmed}
+        items, refused = items_of(standing[source.id], source.source_hash)
         said[source.id] = _Item(items, frozenset(refused), outcomes.get(source.id))
     return said
 
@@ -290,11 +270,6 @@ async def _unsettled(connection: psycopg.AsyncConnection, ids: Collection[UUID])
     """Those of ``ids`` that are due in Wikidata; none where that is not loaded."""
     release = await active_release(connection, "wikidata")
     return set() if release is None else await still_due(connection, "wikidata", release.id, ids)
-
-
-def _confirmed_same(row: AlignmentRow) -> bool:
-    """Whether a person confirmed that the entry is the concept itself."""
-    return row.review_status == CONFIRMED and row.relation in _SAME_THING
 
 
 def _flat(found: Iterable[Sequence[Found]]) -> list[Found]:

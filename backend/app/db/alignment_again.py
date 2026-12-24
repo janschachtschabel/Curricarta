@@ -1,6 +1,7 @@
 """What a person's decision on an alignment makes due to be looked up again (plan M3c D1; migration
 alignment_lookup): a system whose entry was let go, as beside one confirmed as the concept itself - exact or
-close - the rules propose nothing; and the GND where the Wikidata items it goes by are others.
+close - the rules propose nothing; and the GND where the Wikidata items it goes by are others. Which items
+those are is said here for the job of the rules, too (``items_of``; app/pipeline/alignment.py).
 """
 
 from collections.abc import Collection
@@ -9,15 +10,16 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.alignment_lookup import gnd_due_again
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
 from app.db.concept_standing import CONFIRMED, Standing
 from app.db.decompositions import PROPOSED, REJECTED
-from app.db.link_choice import RULE
-from app.domain.alignment import PROPOSED_RELATION, System, source_hash
+from app.domain.alignment import PROPOSED_RELATION, System, source_hash, target_iri
 
 EXACT: Final = CV + "rel_exactMatch"
-_SAME_THING: Final = (EXACT, PROPOSED_RELATION)  # the entry is the concept itself
+# The entry is the concept itself: the record of a broader or related item is of another thing
+_SAME_THING: Final = (EXACT, PROPOSED_RELATION)
 _GROUP = """
 WITH RECURSIVE same (id) AS (
     SELECT %s::uuid UNION SELECT c.id FROM concept c JOIN same ON c.merged_into_id = same.id
@@ -25,11 +27,6 @@ WITH RECURSIVE same (id) AS (
 SELECT id FROM same
 """
 _DUE = "DELETE FROM alignment_lookup WHERE source_id = ANY(%s) AND system = %s"
-# What the rules found in the GND by another item, or by none, and nobody has seen
-_GND_PROPOSED = """
-DELETE FROM alignment WHERE source_id = ANY(%s) AND system = 'gnd' AND origin_iri = %s AND revision = 1
-    AND review_status_iri = %s
-"""
 
 
 async def alignments_in(
@@ -48,27 +45,36 @@ async def look_up_again(
     now = await alignments_in(connection, concept.id, system)
     cursor = await connection.execute(_GROUP, (concept.id,))
     group = [each for (each,) in await cursor.fetchall()]
-    if _confirmed(before) - _confirmed(now):
+    held = {row.target_iri for row in now if is_same_thing(row)}
+    if any(is_same_thing(row) and row.target_iri not in held for row in before):
         await connection.execute(_DUE, (group, system))
-    if system == "wikidata" and _items(concept, before) != _items(concept, now):
-        # At the join: gnd_due_again of app/db/alignment_lookup.py in place of these two
-        await connection.execute(_DUE, (group, "gnd"))
-        await connection.execute(_GND_PROPOSED, (group, RULE, PROPOSED))
-
-
-def _confirmed(rows: Collection[AlignmentRow]) -> set[str]:
-    """The entries that are the concept itself, as a person has it."""
-    return {
-        row.target_iri for row in rows if row.review_status == CONFIRMED and row.relation in _SAME_THING
-    }  # fmt: skip
-
-
-def _items(concept: Standing, rows: Collection[AlignmentRow]) -> tuple[set[str], set[str]]:
-    """What the GND goes by (app/pipeline/n2_rules.py, decide_record): the items that are the concept itself,
-    confirmed, or where none is, proposed for the present label, and those refused."""
+    if system != "wikidata":
+        return
     present = source_hash(concept.label, concept.qualifier)
-    proposed = {
-        row.target_iri for row in rows
-        if row.review_status == PROPOSED and row.relation in _SAME_THING and row.source_hash == present
-    }  # fmt: skip
-    return _confirmed(rows) or proposed, {row.target_iri for row in rows if row.review_status == REJECTED}
+    (items, refused), (items_now, refused_now) = items_of(before, present), items_of(now, present)
+    # which they are, not whether confirmed: the record of an item confirmed as it was proposed is the same
+    if (items.keys(), refused) != (items_now.keys(), refused_now):
+        await gnd_due_again(connection, group)  # what the rules proposed of a merged one, too
+
+
+def is_same_thing(row: AlignmentRow) -> bool:
+    """Whether a person confirmed that the entry is the concept itself."""
+    return row.review_status == CONFIRMED and row.relation in _SAME_THING
+
+
+def items_of(rows: Collection[AlignmentRow], present: str) -> tuple[dict[str, bool], set[str]]:
+    """What the GND goes by (app/pipeline/n2_rules.py, ``decide_record``) of a concept's alignments ``rows``:
+    the Wikidata items that are the concept itself, by QID, each with whether that is confirmed - and only
+    where none is, those proposed for the label and qualifier of the hash ``present`` -, and those refused."""
+    confirmed, proposed, refused = set(), set(), set()
+    for row in rows:
+        if row.system != "wikidata":
+            continue
+        qid = row.target_iri.removeprefix(target_iri("wikidata", ""))
+        if row.review_status == REJECTED:
+            refused.add(qid)
+        elif is_same_thing(row):
+            confirmed.add(qid)
+        elif (row.review_status, row.source_hash) == (PROPOSED, present) and row.relation in _SAME_THING:
+            proposed.add(qid)
+    return dict.fromkeys(confirmed, True) or dict.fromkeys(proposed, False), refused
