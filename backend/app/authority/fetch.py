@@ -1,0 +1,145 @@
+"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]``: the dumps of authority data
+(app/authority/files.py) fetched into ``<folder>`` and checked against their list, by size and SHA-256; every
+source of the list where none is named. Run by the operator, with the net and without the database or any
+setting: app/authority/load.py has it the other way round.
+
+It asks the net only for a file that is not as pinned: run again, or after the files were copied into the
+folder by hand, it checks, offline. A file without an address (ESCO's) is never fetched: the log names it, to
+be copied. A fetch is written to ``<name>.part`` and takes the file's name once it is as pinned; until then,
+and where it fails, what was there stays. Exit code 0 when every file is as pinned, 1 when one is not (each
+named on stderr) or a source has none pinned, 2 for a call amiss.
+"""
+
+import asyncio
+import logging
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Final, get_args
+
+import httpx2
+
+from app.authority.files import DUMPS, Dump, DumpFile
+from app.conversion.models import ModelFile, differing
+from app.core.logging import configure_logging
+from app.db.authority import Source
+
+log = logging.getLogger("app.authority.fetch")  # also when run as __main__
+
+SOURCES: Final[tuple[Source, ...]] = get_args(Source)
+READ_TIMEOUT_S = 30.0
+# One file, redirects included: a server sending a byte every 29 s would hold the command for ever. A file
+# that needs longer is copied by hand
+TOTAL_TIMEOUT_S = 3600.0
+MAX_REDIRECTS = 3
+# The name alone: whose installation asks is none of a source's business. And the file as it lies there:
+# packed for the way, its bytes would not be those pinned
+HEADERS: Final = {"User-Agent": "Curricarta", "Accept-Encoding": "identity"}
+
+
+class Refused(Exception):
+    """An answer that is not the pinned file, in words without its address: that may be a signed one."""
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    dumps: Mapping[Source, Dump] = DUMPS,
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if not args or set(args[1:]) - set(SOURCES):
+        log.error("usage: python -m app.authority.fetch <folder> %s", " ".join(f"[{s}]" for s in SOURCES))
+        return 2
+    folder = Path(args[0])
+    wanted = [source for source in SOURCES if source in (args[1:] or dumps)]
+    if not wanted:
+        log.error("no dump is pinned in this version")
+        return 1
+    done = [_complete(source, folder, dumps.get(source), transport) for source in wanted]
+    return 0 if all(done) else 1
+
+
+def _complete(
+    source: Source, folder: Path, dump: Dump | None, transport: httpx2.AsyncBaseTransport | None
+) -> bool:
+    """Whether every file of ``dump`` is in ``folder`` as pinned, those that were not fetched where they
+    have an address."""
+    if dump is None:
+        log.error("%s: no dump is pinned in this version", source)
+        return False
+    amiss = [file for file in dump.files if not _as_pinned(folder, file.path, file)]
+    left = [file for file in amiss if not _fetched(folder, file, transport)]
+    if not left:
+        log.info("%s: %d files in %s, each as pinned", source, len(dump.files), folder)
+    return not left
+
+
+def _fetched(folder: Path, file: DumpFile, transport: httpx2.AsyncBaseTransport | None) -> bool:
+    if file.url is None:
+        log.error("%s is absent or not as pinned, and has no address: copy it there", folder / file.path)
+        return False
+    try:
+        asyncio.run(_fetch(folder, file, file.url, transport))
+    except Refused as refused:
+        log.error("%s was not fetched: %s", file.path, refused)
+    except Exception as error:  # the net down, the disk full: the next file is tried too
+        log.error("%s was not fetched: %s", file.path, type(error).__name__)
+    else:
+        return True
+    return False
+
+
+async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.AsyncBaseTransport | None) -> None:
+    part = f"{file.path}.part"
+    (folder / part).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        async with (
+            asyncio.timeout(TOTAL_TIMEOUT_S),
+            # trust_env: no proxy, and no password from a .netrc
+            httpx2.AsyncClient(
+                transport=transport, headers=HEADERS, timeout=READ_TIMEOUT_S, trust_env=False
+            ) as client,
+        ):
+            await _download(client, httpx2.URL(url), folder / part, file.size)
+        if not _as_pinned(folder, part, file):  # read back: what counts is what the disk holds
+            raise Refused("its size or SHA-256 is not the one pinned")
+        (folder / part).replace(folder / file.path)
+    finally:
+        (folder / part).unlink(missing_ok=True)
+
+
+async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path, size: int) -> None:
+    """The answer of ``address`` written to ``part``, ``size`` bytes at most; its redirects followed by hand,
+    on its host and by https alone."""
+    host = address.host
+    for _ in range(MAX_REDIRECTS + 1):
+        if address.scheme != "https" or address.host != host:
+            raise Refused("its address leads to another host or away from https")
+        async with client.stream("GET", address) as response:
+            if response.has_redirect_location:
+                address = address.join(response.headers["location"])
+                continue
+            if response.status_code != 200:
+                raise Refused(f"the server answered {response.status_code}")
+            written = 0
+            with part.open("wb") as opened:
+                # raw: some servers tell a .gz file's own packing as the answer's, and it would be unpacked
+                async for chunk in response.aiter_raw():
+                    written += len(chunk)
+                    if written > size:
+                        raise Refused("the answer is longer than the file pinned")
+                    opened.write(chunk)
+            return
+    raise Refused("too many redirects")
+
+
+def _as_pinned(folder: Path, path: str, file: DumpFile) -> bool:
+    """Whether what lies at ``path`` has the size and the bytes of ``file``."""
+    return not differing(folder, [ModelFile(path, file.size, file.sha256)])
+
+
+if __name__ == "__main__":
+    # the HTTP client quiet: the addresses it is sent on to may be signed
+    configure_logging("INFO", "text", stream=sys.stderr)
+    sys.exit(main())
