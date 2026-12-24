@@ -18,7 +18,7 @@ from app.domain.alignment import System, target_iri
 
 # The steps the confidence is shown in (app/domain/interpretation.py, confidence_level)
 _LIKELY, _SURE = Decimal("0.7"), Decimal("0.9")
-_PLACES: Final = "012345"  # of the list: by confidence (_PLACE), a target gone, a case left open
+_PLACES: Final = frozenset("012345")  # of the list: by confidence (_PLACE), a target gone, a case left open
 # ``shown`` is what app/db/alignments.py, alignments_of, reads: a target once a concept and what was merged
 # into it. An entry is looked up by itself (OFFSET 0): joined freely, a release of millions may be read whole
 _PLACE: Final[LiteralString] = """CASE WHEN a.confidence >= %(sure)s THEN 1
@@ -56,7 +56,7 @@ WITH RECURSIVE up (id, reached) AS (
     UNION ALL
     SELECT 5, k.source_id, k.system, k.source_id, k.source_id
     FROM alignment_lookup k JOIN concept c ON c.id = k.source_id
-    WHERE k.outcome = 'open' AND c.merged_into_id IS NULL
+    WHERE k.outcome <> 'none' AND c.merged_into_id IS NULL
         AND (%(system)s::text IS NULL OR k.system = %(system)s)
         AND NOT EXISTS (
             SELECT FROM shown a WHERE a.concept_id = k.source_id AND a.system = k.system
@@ -69,9 +69,10 @@ WITH RECURSIVE up (id, reached) AS (
             > (%(place)s::integer, %(item)s::uuid, %(past)s::text COLLATE "C")
     ORDER BY place, item, system COLLATE "C" LIMIT %(limit)s
 )
-SELECT p.place, p.item, p.system, p.source_id, c.id AS concept_id, c.pref_label, c.qualifier, c.definition,
-    c.concept_class, a.id AS alignment_id, a.target_iri, a.target_label, a.target_version,
-    a.relation_iri, a.confidence, a.origin_iri, a.rule_id, a.review_status_iri, a.revision, entry.description,
+SELECT p.place, p.item, p.system, p.source_id, c.id AS concept_id, c.revision AS concept_revision,
+    c.pref_label, c.qualifier, c.definition, c.concept_class, a.id AS alignment_id, a.target_iri,
+    a.target_label, a.target_version, a.relation_iri, a.confidence, a.origin_iri, a.rule_id,
+    a.review_status_iri, a.revision, entry.description,
     a.id IS NOT NULL AND n.release_id IS NOT NULL AND entry.found IS NULL AS target_gone
 FROM page p
     JOIN concept c ON c.id = p.concept_id
@@ -86,9 +87,10 @@ _NO_JIT = "SET LOCAL jit = off"
 
 @dataclass(frozen=True)
 class ReviewConcept:
-    """The concept as it is called now."""
+    """The concept as it is called now, at the ``revision`` a confirmation names."""
 
     id: UUID
+    revision: int
     label: str
     qualifier: str
     definition: str | None
@@ -134,9 +136,11 @@ async def alignments_to_review(
     proposals - those of middle confidence first, where a look decides most, then the sure, the doubtful and
     those without one -, the confirmed alignments whose target is gone, and the cases left open. A target
     proposed to several concepts merged into one is there once, and not where a person decided on it for one
-    of them. A case is open while its concept has no alignment there but rejected ones. What others decide
-    moves nothing else: an item keeps its place while nobody decides on it. ValueError where ``after`` is no
-    key."""
+    of them. A case is open while its concept has no alignment there but rejected ones, unless the look-up
+    found no candidate or the editors closed it (app/db/alignment_cases.py). What others decide moves nothing
+    else: an item keeps its place while nobody decides on it. A proposal whose target is gone comes again
+    among the confirmed ones once it is confirmed, also in the pages still to come: ``alignment_id`` tells it
+    is the same. ValueError where ``after`` is no key."""
     place, item, past = (None, None, None) if after is None else _read_key(after)
     systems = get_args(System)
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
@@ -166,7 +170,12 @@ def _item(row: dict[str, Any]) -> ReviewItem:
         key=f"{row['place']}.{row['item']}.{row['system']}",
         system=row["system"],
         concept=ReviewConcept(
-            row["concept_id"], row["pref_label"], row["qualifier"], row["definition"], row["concept_class"]
+            id=row["concept_id"],
+            revision=row["concept_revision"],
+            label=row["pref_label"],
+            qualifier=row["qualifier"],
+            definition=row["definition"],
+            concept_class=row["concept_class"],
         ),
         source_id=row["source_id"],
         alignment_id=row["alignment_id"],

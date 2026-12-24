@@ -1,39 +1,51 @@
 """The editors' decisions on alignments (plan M3c D1; migration alignment): one confirmed, rejected or taken
 back (``review_alignment``), and one set by hand (``set_alignment``). What there is to decide on is told by
-app/db/alignment_proposals.py. Who may decide is the caller's to ask; the row keeps the role alone.
+app/db/alignment_proposals.py; a case no entry fits is closed in app/db/alignment_cases.py. Who may decide is
+the caller's to ask; the row keeps the role alone.
 
 A verdict is of the row it was read from, whose source may have been merged into the concept shown: it goes
 with that source where the merge is taken back, and the other concept may be offered the target anew. But a
 concept is the same as one entry of a system at most, and of that all that was merged into it is one concept:
-a second exact match is refused wherever in it the first one is. Two that a merge brought together stay until
-one of them is decided on otherwise.
+a second exact match is refused wherever in it the first one is, as it is read (app/db/alignments.py,
+alignments_of). Two that a merge brought together stay until one of them is decided on otherwise.
+
+Whoever aligns a concept to an entry does it for the name they saw: they say at which revision of the concept,
+and a concept renamed since is told as stale. A rejection asks for none: it is easily taken back.
 
 Every decision holds the concepts' lock, as the runs that propose do (app/db/alignments.py): a job's row and a
 tree's lock are taken before it, never after. It is all or nothing, in a transaction of its own or within its
 caller's.
 """
 
-import hashlib
-from collections.abc import Mapping, Sequence
-from typing import Any, Final, Literal, LiteralString
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any, Final, Literal, LiteralString, NamedTuple
 from uuid import UUID
 
 import psycopg
 from psycopg import errors
 from psycopg.rows import dict_row
 
+from app.db.alignment_again import EXACT, alignments_in, look_up_again
+from app.db.alignments import AlignmentRow
 from app.db.anchors import CV, new_entity
-from app.db.concept_standing import CONFIRMED, MANUAL, allow, kept_text, standing
+from app.db.concept_standing import (
+    CONFIRMED,
+    MANUAL,
+    StaleConcept,
+    Standing,
+    kept_text,
+    standing,
+    standing_at,
+)
 from app.db.concepts import canonical, lock_concepts
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.editing import StaleRevision
-from app.domain.alignment import System, target_iri
+from app.domain.alignment import System, source_hash, target_iri
 from app.domain.text import UNSTORABLE
 from app.vocab.form_values import FieldError
 
 Verdict = Literal["confirmed", "rejected", "proposed"]  # proposed: a decision taken back
 
-EXACT: Final = CV + "rel_exactMatch"
 _STATUS: Final[dict[Verdict, str]] = {"confirmed": CONFIRMED, "rejected": REJECTED, "proposed": PROPOSED}
 
 _ROW = """
@@ -50,20 +62,13 @@ SELECT FROM vocab_concept WHERE iri = %s AND scheme_iri = %s AND retired_in IS N
     AND starts_with(properties -> 'https://w3id.org/wlo/curriculum/core#shortcut' -> 0 ->> 'iri',
         'http://www.w3.org/2004/02/skos/core#')
 """
-_GROUP = """
-WITH RECURSIVE same (id) AS (
-    SELECT %s::uuid UNION SELECT c.id FROM concept c JOIN same ON c.merged_into_id = same.id
-)
-SELECT id FROM same
-"""
-_OTHER_EXACT = """
+# Of the row's own source, as the index alignment_one_confirmed has it
+_OWN_EXACT = """
 SELECT id FROM alignment
-WHERE source_id = ANY(%s) AND system = %s AND target_iri <> %s
-    AND review_status_iri = %s AND relation_iri = %s
-ORDER BY id LIMIT 1
+WHERE source_id = %s AND system = %s AND target_iri <> %s AND review_status_iri = %s AND relation_iri = %s
 """
 _DECIDE = """
-UPDATE alignment SET review_status_iri = %(status)s, relation_iri = %(relation)s,
+UPDATE alignment SET review_status_iri = %(review_status)s, relation_iri = %(relation)s,
     target_label = %(target_label)s, target_version = %(target_version)s, reviewed_by_role = %(role)s,
     origin_iri = CASE WHEN relation_iri = %(relation)s THEN origin_iri ELSE %(human)s END,
     rule_id = CASE WHEN relation_iri = %(relation)s THEN rule_id END,
@@ -74,7 +79,7 @@ WHERE id = %(id)s RETURNING revision
 """
 # ESCO's release has occupations and ISCO groups, too: a competency is none of them
 _TARGET = """
-SELECT e.label, r.version FROM authority_source s
+SELECT e.label AS target_label, r.version AS target_version FROM authority_source s
     JOIN authority_release r ON r.id = s.active_release_id
     JOIN authority_entry e ON e.release_id = r.id
 WHERE s.source = %s AND e.id = %s AND (s.source <> 'esco' OR e.kind = 'skill')
@@ -86,12 +91,6 @@ INSERT INTO alignment (id, source_id, system, target_iri, target_label, target_v
 VALUES (%(id)s, %(source)s, %(system)s, %(target)s, %(target_label)s, %(target_version)s,
     %(relations)s, %(relation)s, %(origins)s, %(human)s, %(methods)s, %(manual)s, %(statuses)s,
     %(confirmed)s, %(role)s, %(hash)s)
-"""
-# What was looked up in the GND by another item, or by none
-_GND_DUE = "DELETE FROM alignment_lookup WHERE source_id = ANY(%s) AND system = 'gnd'"
-_GND_OF_ITEM = """
-DELETE FROM alignment WHERE source_id = ANY(%s) AND system = 'gnd' AND rule_id = 'n2.item' AND revision = 1
-    AND review_status_iri = %s
 """
 
 
@@ -114,7 +113,9 @@ class StaleAlignment(StaleRevision):
 
 class ExactMatchExists(Exception):
     """The concept is the same as another entry of the system already, by the alignment ``alignment_id``: its
-    own, or one of a concept that is the same since they were merged."""
+    own, or one of a concept that is the same since they were merged. That may be one that is not read, as the
+    concept it was merged into has decided on that entry otherwise: then the entry wanted can still be set by
+    hand (``set_alignment``) at the concept shown."""
 
     def __init__(self, alignment_id: UUID) -> None:
         super().__init__(f"the alignment {alignment_id} is the exact match")
@@ -125,19 +126,26 @@ class UnknownTarget(Exception):
     """The system's active release has no such entry to align to, or the system none."""
 
 
+class AlignmentSet(NamedTuple):
+    id: UUID
+    new: bool  # not where the concept had the entry already, whatever had been decided on it
+
+
 async def review_alignment(
     connection: psycopg.AsyncConnection, alignment_id: UUID, verdict: Verdict, *, revision: int,
-    relation: str | None, role: str,
+    concept: tuple[UUID, int] | None, relation: str | None, role: str,
 ) -> int:  # fmt: skip
     """Decide on the alignment as it stood at ``revision``, or take the decision back; its revision after.
-    With a confirmation goes the ``relation`` (an IRI of cv:AlignmentRelations), None for the one it has:
-    another makes the alignment a person's, for good, and its rule and confidence go. One that stands so
-    already stays as it is. A decision on a Wikidata item makes the GND due for its concept, whose records are
-    found by the item: the untouched proposals found so go, one confirmed stays. NoAlignment, StaleAlignment,
-    ExactMatchExists or FieldError, and then nothing is changed."""
+    With a confirmation go the ``concept`` it was shown at with that one's revision, which nothing else asks
+    for, and the ``relation`` (an IRI of cv:AlignmentRelations), None for the one it has: another makes the
+    alignment a person's, for good, and its rule and confidence go. One that stands so already stays as it is.
+    What is to be looked up again after it is said in app/db/alignment_again.py. NoAlignment, StaleAlignment,
+    StaleConcept - merged since, too -, ExactMatchExists or FieldError, and then nothing is changed."""
+    if verdict != "confirmed" and relation is not None:
+        raise FieldError("relation", "not_offered")
+    if verdict == "confirmed" and concept is None:
+        raise FieldError("concept", "required")
     if relation is not None:
-        if verdict != "confirmed":
-            raise FieldError("relation", "not_offered")
         await _check_relation(connection, relation)
     async with connection.transaction():
         await lock_concepts(connection)
@@ -146,43 +154,46 @@ async def review_alignment(
             raise NoAlignment(alignment_id)
         if row["revision"] != revision:
             raise StaleAlignment(alignment_id, row["revision"])
-        return await _decide(connection, row, verdict, relation or row["relation"], role)
+        end = (await canonical(connection, [row["source_id"]]))[row["source_id"]]
+        shown = (await standing(connection, [end]))[end]
+        # by its id, too: what it was merged into since may have the same revision
+        if verdict == "confirmed" and concept != (shown.id, shown.revision):
+            raise StaleConcept(shown.id, shown.revision)
+        return await _decide(connection, shown, row, verdict, relation or row["relation"], role)
 
 
 async def set_alignment(
     connection: psycopg.AsyncConnection, concept_id: UUID, system: System, entry_id: str, relation: str, *,
-    role: str,
-) -> UUID:  # fmt: skip
-    """Align the confirmed concept to the entry a person chose from the system's active release, confirmed;
-    the alignment's id. One the concept has already, rejected or not, is confirmed with ``relation`` as in a
-    review, its label and version as they are now; one of a concept merged into it is that one's, and stays
-    beside. GND as in ``review_alignment``. NoConcept, ConceptDecided (it is not confirmed, or merged),
-    UnknownTarget, ExactMatchExists or FieldError - a concept of its class is not aligned to the system -, and
-    then nothing is changed."""
+    concept_revision: int, role: str,
+) -> AlignmentSet:  # fmt: skip
+    """Align the confirmed concept, seen at ``concept_revision``, to the entry a person chose from the
+    system's active release, confirmed; its alignment, and whether that is a new one. One the concept has
+    already is confirmed with ``relation`` as in a review, its label and version as they are now, also where
+    it was rejected: this overrides that, unasked. One of a concept merged into it is that one's, and stays
+    beside. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or merged), UnknownTarget,
+    ExactMatchExists or FieldError - a concept of its class is not aligned to the system -, and then nothing
+    is changed."""
     await _check_relation(connection, relation)
     async with connection.transaction():
         await lock_concepts(connection)
-        concept = (await standing(connection, [concept_id]))[concept_id]
-        allow(concept, "confirmed")
-        # its texts are copied as they are read here: a release that takes over meanwhile changes neither
+        (concept,) = await standing_at(connection, {concept_id: concept_revision}, "confirmed")
+        # its texts are of one release, read in one statement: one that takes over meanwhile changes neither
         entry = None if UNSTORABLE.search(entry_id) else await _one(connection, _TARGET, (system, entry_id))
         if entry is None:
             raise UnknownTarget(f"no such entry of {system}")
         target = target_iri(system, entry_id)
-        copied = {"target_label": entry["label"], "target_version": entry["version"]}
         row = await _one(connection, _BY_TARGET, (concept_id, system, target))
         if row is not None:
-            await _decide(connection, row | copied, "confirmed", relation, role)
-            return UUID(str(row["id"]))
-        group = await _group(connection, concept_id)
-        await _check_exact(connection, group, system, target, relation)
+            await _decide(connection, concept, row, "confirmed", relation, role, entry)
+            return AlignmentSet(row["id"], False)
+        before = await alignments_in(connection, concept_id, system)
+        await _check_exact(connection, before, concept_id, system, target, relation)
         made = await new_entity(connection, "alignment")
-        values = copied | {
+        values = entry | {
             "id": made, "source": concept_id, "system": system, "target": target,
             "relations": CV + "AlignmentRelations", "relation": relation, "origins": CV + "Origins",
             "human": HUMAN, "methods": CV + "Methods", "manual": MANUAL, "statuses": CV + "ReviewStatuses",
-            "confirmed": CONFIRMED, "role": role,
-            "hash": hashlib.sha256(f"{concept.label}\0{concept.qualifier}".encode()).hexdigest(),
+            "confirmed": CONFIRMED, "role": role, "hash": source_hash(concept.label, concept.qualifier),
         }  # fmt: skip
         try:
             await connection.execute(_SET, values)
@@ -190,53 +201,46 @@ async def set_alignment(
             if error.diag.constraint_name != "alignment_fits":
                 raise
             raise FieldError("system", "not_offered") from error
-        await _follow(connection, group, system)
-        return made
+        await look_up_again(connection, concept, system, before)
+        return AlignmentSet(made, True)
 
 
 async def _decide(
-    connection: psycopg.AsyncConnection, row: dict[str, Any], verdict: Verdict, relation: str, role: str
-) -> int:
-    """Write the verdict to the alignment ``row``; its revision after."""
-    status = _STATUS[verdict]
-    if (row["review_status"], row["relation"]) == (status, relation):
+    connection: psycopg.AsyncConnection, concept: Standing, row: dict[str, Any], verdict: Verdict,
+    relation: str, role: str, entry: dict[str, Any] | None = None,
+) -> int:  # fmt: skip
+    """Write the verdict to the alignment ``row``, shown at ``concept``, and the texts of its ``entry`` where
+    they were read anew; its revision after."""
+    decided = row | (entry or {}) | {"review_status": _STATUS[verdict], "relation": relation}
+    if decided == row:
         return int(row["revision"])
-    group = await _group(connection, row["source_id"])
+    system: System = row["system"]
+    before = await alignments_in(connection, concept.id, system)
     if verdict == "confirmed":
-        await _check_exact(connection, group, row["system"], row["target_iri"], relation)
-    decided = {
-        "status": status, "relation": relation, "human": HUMAN, "manual": MANUAL,
+        await _check_exact(connection, before, row["source_id"], system, row["target_iri"], relation)
+    decided |= {
+        "human": HUMAN, "manual": MANUAL,
         "role": None if verdict == "proposed" else role,  # taken back, nobody has decided
     }  # fmt: skip
-    after = await _one(connection, _DECIDE, row | decided)
+    after = await _one(connection, _DECIDE, decided)
     assert after is not None  # noqa: S101 - read above, under the lock its deletion takes
-    await _follow(connection, group, row["system"])
+    await look_up_again(connection, concept, system, before)
     return int(after["revision"])
 
 
-async def _follow(connection: psycopg.AsyncConnection, group: list[UUID], system: System) -> None:
-    """The GND after a decision on an item: due for the concept, and what was found by an item undone."""
-    if system == "wikidata":
-        await connection.execute(_GND_DUE, (group,))
-        await connection.execute(_GND_OF_ITEM, (group, PROPOSED))
-
-
-async def _group(connection: psycopg.AsyncConnection, source: UUID) -> list[UUID]:
-    """What the source was merged into at last, with all that was merged into that."""
-    end = (await canonical(connection, [source])).get(source, source)
-    cursor = await connection.execute(_GROUP, (end,))
-    return [each for (each,) in await cursor.fetchall()]
-
-
 async def _check_exact(
-    connection: psycopg.AsyncConnection, group: list[UUID], system: System, target: str, relation: str
-) -> None:
-    """ExactMatchExists where ``relation`` would make a second one; the same target at two of the group is
-    one."""
-    if relation == EXACT and (
-        other := await _one(connection, _OTHER_EXACT, (group, system, target, CONFIRMED, EXACT))
-    ):
-        raise ExactMatchExists(other["id"])
+    connection: psycopg.AsyncConnection, read: Collection[AlignmentRow], source: UUID, system: System,
+    target: str, relation: str,
+) -> None:  # fmt: skip
+    """ExactMatchExists where ``relation`` would make a second one, among those ``read`` at the concept or of
+    the ``source`` itself."""
+    if relation != EXACT:
+        return
+    for row in read:
+        if row.target_iri != target and (row.review_status, row.relation) == (CONFIRMED, EXACT):
+            raise ExactMatchExists(row.id)
+    if own := await _one(connection, _OWN_EXACT, (source, system, target, CONFIRMED, EXACT)):
+        raise ExactMatchExists(own["id"])
 
 
 async def _check_relation(connection: psycopg.AsyncConnection, relation: str) -> None:

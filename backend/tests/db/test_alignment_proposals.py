@@ -49,15 +49,16 @@ async def waiting(
 async def test_an_item_tells_what_it_takes_to_judge_it(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection
 ) -> None:
-    concept = add_concept(sync, None, "Folge", qualifier="Mathematik", definition="Erfundene Reihung.")
+    described = {"qualifier": "Mathematik", "definition": "Erfundene Reihung.", "revision": 4}
+    concept = add_concept(sync, None, "Folge", **described)
     proposed = item(sync, concept, revision=3)
     await release(connection, "wikidata", entry(FIRST, "Neu benannt", description="Erfundenes Ding."))
 
     (found,) = await waiting(connection)
 
     told = found.concept
-    assert (told.id, told.label, told.qualifier, told.definition, told.concept_class) == (
-        concept, "Folge", "Mathematik", "Erfundene Reihung.", "content",
+    assert (told.id, told.revision, told.label, told.qualifier, told.definition, told.concept_class) == (
+        concept, 4, "Folge", "Mathematik", "Erfundene Reihung.", "content",
     )  # fmt: skip
     assert found.target is not None
     # as the alignment names it, described as it is now
@@ -109,8 +110,7 @@ async def test_an_open_case_has_no_target_and_goes_with_an_alignment(
     merged = add_concept(sync, None, "Strom")
     looked_up(sync, merged, "wikidata", "open")
     merge(sync, merged, concept, uuid.uuid4())
-    for outcome in ("linked", "none"):
-        looked_up(sync, add_concept(sync, None, outcome), "wikidata", outcome)
+    looked_up(sync, add_concept(sync, None, "Spannung"), "wikidata", "none")
 
     found = await waiting(connection)
 
@@ -125,10 +125,22 @@ async def test_an_open_case_has_no_target_and_goes_with_an_alignment(
     # what is there of the system stands for the case, a rejected one does not
     proposed = item(sync, merged)
     assert [each.alignment_id for each in await waiting(connection, "wikidata")] == [proposed]
-    await reviewed(connection, proposed, "confirmed")
-    assert await waiting(connection, "wikidata") == []
-    await reviewed(connection, proposed, "rejected", 2)
+    await reviewed(connection, proposed, "rejected")
     assert [each.target for each in await waiting(connection, "wikidata")] == [None]
+    await reviewed(connection, proposed, "confirmed", 2)
+    assert await waiting(connection, "wikidata") == []
+
+
+async def test_a_concept_whose_only_proposal_was_rejected_is_an_open_case(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    proposed = item(sync, concept)
+    looked_up(sync, concept, "wikidata", "linked")
+    assert [each.alignment_id for each in await waiting(connection)] == [proposed]
+
+    await reviewed(connection, proposed, "rejected")
+
+    assert [(each.concept.id, each.target) for each in await waiting(connection)] == [(concept, None)]
 
 
 async def test_a_target_gone_from_the_release_is_told(
@@ -236,8 +248,8 @@ async def test_a_page_may_end_between_two_cases_of_one_concept(
 
 @pytest.mark.parametrize(
     "key",
-    ["", "x", "0.nein.gnd", f"9.{ANY_ID}.gnd", f"0.{ANY_ID}.kldb", f"0.{ANY_ID}"],
-    ids=["empty", "no parts", "no id", "no place", "no system", "without a system"],
+    ["", "x", "0.nein.gnd", f"9.{ANY_ID}.gnd", f"12.{ANY_ID}.gnd", f"0.{ANY_ID}.kldb", f"0.{ANY_ID}"],
+    ids=["empty", "no parts", "no id", "no place", "two places", "no system", "without a system"],
 )
 async def test_what_is_no_key_is_refused(connection: psycopg.AsyncConnection, key: str) -> None:
     with pytest.raises(ValueError):

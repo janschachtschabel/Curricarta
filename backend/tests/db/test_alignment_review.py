@@ -2,7 +2,6 @@
 they choose, rejected, taken back and set by hand, each on the revision it was seen at."""
 
 import asyncio
-import hashlib
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -19,8 +18,9 @@ from app.db.alignment_review import (
     set_alignment,
 )
 from app.db.alignments import alignments_of
-from app.db.concept_standing import ConceptDecided, NoConcept
-from app.domain.alignment import target_iri
+from app.db.concept_standing import ConceptDecided, NoConcept, StaleConcept
+from app.db.concepts import canonical, lock_concepts
+from app.domain.alignment import System, source_hash, target_iri
 from app.vocab.form_values import FieldError
 from tests.db.alignment_rows import add_alignment
 from tests.db.authority_rows import entry, release
@@ -79,9 +79,36 @@ async def row(connection: psycopg.AsyncConnection, alignment: uuid.UUID, columns
 async def reviewed(
     connection: psycopg.AsyncConnection, alignment: uuid.UUID, verdict: Any, revision: int = 1, **given: Any
 ) -> int:
+    """Decided on by an editor who sees the concept as it is now."""
+    if verdict == "confirmed" and "concept" not in given:
+        given["concept"] = await seen(connection, alignment)
     return await review_alignment(
-        connection, alignment, verdict, revision=revision, **{"relation": None, "role": "redaktion"} | given
+        connection, alignment, verdict, revision=revision,
+        **{"relation": None, "concept": None, "role": "redaktion"} | given,
+    )  # fmt: skip
+
+
+async def seen(connection: psycopg.AsyncConnection, alignment: uuid.UUID) -> tuple[uuid.UUID, int] | None:
+    """The concept the alignment is shown at, and its revision."""
+    cursor = await connection.execute("SELECT source_id FROM alignment WHERE id = %s", (alignment,))
+    if (found := await cursor.fetchone()) is None:
+        return uuid.uuid4(), 1
+    end = (await canonical(connection, found))[found[0]]
+    (revision,) = await one(connection, "SELECT revision FROM concept WHERE id = %s", end)
+    return end, revision
+
+
+async def hand_set(
+    connection: psycopg.AsyncConnection, concept: uuid.UUID, system: System, entry_id: str, relation: str, *,
+    role: str,
+) -> uuid.UUID:  # fmt: skip
+    """Set by an editor who sees the concept as it is; the alignment's id."""
+    cursor = await connection.execute("SELECT revision FROM concept WHERE id = %s", (concept,))
+    (revision,) = await cursor.fetchone() or (1,)
+    done = await set_alignment(
+        connection, concept, system, entry_id, relation, concept_revision=revision, role=role
     )
+    return done.id
 
 
 async def test_a_confirmation_keeps_who_by_role_alone(
@@ -196,7 +223,7 @@ async def test_a_relation_that_matches_nothing_is_refused(
         await reviewed(connection, proposed, "confirmed", relation=relation)
     assert refused.value.key == "relation"
     with pytest.raises(FieldError):
-        await set_alignment(connection, concept, "wikidata", SECOND, relation, role="admin")
+        await hand_set(connection, concept, "wikidata", SECOND, relation, role="admin")
 
     assert await one(connection, "SELECT count(*), max(revision) FROM alignment") == (1, 1)
 
@@ -214,7 +241,7 @@ async def test_an_entry_is_set_by_hand(
     other = add_concept(sync, None, "Folge", qualifier="Mathematik")
     await release(connection, "wikidata", entry(FIRST, "Erfundene Folge"), version="2026-12-20")
 
-    made = await set_alignment(connection, other, "wikidata", FIRST, EXACT, role="redaktion")
+    made = await hand_set(connection, other, "wikidata", FIRST, EXACT, role="redaktion")
 
     (found,) = (await alignments_of(connection, [other]))[other]
     assert (found.id, found.source_id, found.system) == (made, other, "wikidata")
@@ -225,20 +252,20 @@ async def test_an_entry_is_set_by_hand(
     assert (found.review_status, found.reviewed_by_role, found.confidence, found.revision) == (
         CONFIRMED, "redaktion", None, 1,
     )  # fmt: skip
-    assert found.source_hash == hashlib.sha256(b"Folge\0Mathematik").hexdigest()
+    assert found.source_hash == source_hash("Folge", "Mathematik")
 
 
 async def test_a_target_outside_the_release_is_refused(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
 ) -> None:
     with pytest.raises(UnknownTarget):  # none is loaded
-        await set_alignment(connection, concept, "wikidata", FIRST, CLOSE, role="admin")
+        await hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="admin")
     await release(connection, "wikidata", entry(FIRST, "Alt"))
     await release(connection, "wikidata", entry(SECOND, "Neu"))
     await release(connection, "gnd", entry(RECORD, "Satz", kind="subject"))
     for entry_id in (FIRST, RECORD, "", "Q9\0", "\ud800"):
         with pytest.raises(UnknownTarget):
-            await set_alignment(connection, concept, "wikidata", entry_id, CLOSE, role="admin")
+            await hand_set(connection, concept, "wikidata", entry_id, CLOSE, role="admin")
 
     assert await one(
         connection, "SELECT (SELECT count(*) FROM alignment), count(*) FROM entity WHERE kind = 'alignment'"
@@ -257,8 +284,8 @@ async def test_a_competency_is_aligned_to_skills_alone(
 
     for other in (occupation, "9999"):
         with pytest.raises(UnknownTarget):
-            await set_alignment(connection, competency, "esco", other, CLOSE, role="admin")
-    made = await set_alignment(connection, competency, "esco", SKILL, EXACT, role="admin")
+            await hand_set(connection, competency, "esco", other, CLOSE, role="admin")
+    made = await hand_set(connection, competency, "esco", SKILL, EXACT, role="admin")
 
     assert await row(connection, made, "target_iri, relation_iri") == (SKILL, EXACT)
 
@@ -273,7 +300,7 @@ async def test_a_concept_not_confirmed_or_of_another_class_is_aligned_to_nothing
 
     async def refused(source: uuid.UUID, error: type[Exception]) -> Any:
         with pytest.raises(error) as told:
-            await set_alignment(connection, source, "wikidata", FIRST, CLOSE, role="admin")
+            await hand_set(connection, source, "wikidata", FIRST, CLOSE, role="admin")
         return told.value
 
     assert (await refused(proposal, ConceptDecided)).state == "proposed"
@@ -289,15 +316,15 @@ async def test_a_target_there_already_is_confirmed_and_not_doubled(
     there = item(sync, concept, review_status_iri=status)
     await release(connection, "wikidata", entry(FIRST, "Neu benannte Folge"), version="2026-12-20")
 
-    assert await set_alignment(connection, concept, "wikidata", FIRST, CLOSE, role="admin") == there
+    assert await hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="admin") == there
 
     told = "review_status_iri, reviewed_by_role, target_label, target_version, origin_iri, revision"
     now = (CONFIRMED, "admin", "Neu benannte Folge", "2026-12-20", RULE, 2)
     assert await row(connection, there, told) == now
     # once more it is nothing new, and another relation is a person's
-    assert await set_alignment(connection, concept, "wikidata", FIRST, CLOSE, role="redaktion") == there
+    assert await hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="redaktion") == there
     assert await row(connection, there, told) == now
-    await set_alignment(connection, concept, "wikidata", FIRST, BROAD, role="redaktion")
+    await hand_set(connection, concept, "wikidata", FIRST, BROAD, role="redaktion")
     assert await row(connection, there, "relation_iri, origin_iri, revision") == (BROAD, HUMAN, 3)
     assert await one(connection, "SELECT count(*) FROM alignment") == (1,)
 
@@ -311,9 +338,9 @@ async def test_two_editors_set_one_target_once(
         await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
     ):
         async with other.transaction():
-            made = await set_alignment(other, concept, "wikidata", FIRST, CLOSE, role="admin")
+            made = await hand_set(other, concept, "wikidata", FIRST, CLOSE, role="admin")
             waiting = asyncio.create_task(
-                set_alignment(connection, concept, "wikidata", FIRST, CLOSE, role="redaktion")
+                hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="redaktion")
             )
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
         assert await waiting == made
@@ -332,10 +359,10 @@ async def test_two_exact_matches_of_one_system_are_refused(
             await reviewed(connection, second, "confirmed", **given)
         assert exists.value.alignment_id == first
     with pytest.raises(ExactMatchExists):
-        await set_alignment(connection, concept, "wikidata", "Q900000003", EXACT, role="admin")
+        await hand_set(connection, concept, "wikidata", "Q900000003", EXACT, role="admin")
 
     await reviewed(connection, record, "confirmed", relation=EXACT)  # another system has its own
-    await set_alignment(connection, concept, "wikidata", "Q900000003", CLOSE, role="admin")
+    await hand_set(connection, concept, "wikidata", "Q900000003", CLOSE, role="admin")
     await reviewed(connection, first, "proposed", 2)
     assert await reviewed(connection, second, "confirmed") == 2
 
@@ -400,7 +427,7 @@ async def test_another_item_makes_the_gnd_due(
     elsewhere = add_alignment(sync, bystander, **OF_ITEM)
     await release(connection, "wikidata", entry(SECOND, "Andere Folge"))
 
-    await set_alignment(connection, concept, "wikidata", SECOND, CLOSE, role="admin")
+    await hand_set(connection, concept, "wikidata", SECOND, CLOSE, role="admin")
 
     assert lookups(sync) == {(concept, "wikidata"), (bystander, "wikidata"), (bystander, "gnd")}
     left = {row for (row,) in sync.execute("SELECT id FROM alignment WHERE system = 'gnd'")}
@@ -420,10 +447,11 @@ async def test_a_rejected_item_takes_its_gnd_proposal_along(
         )
 
     record(1)
+    record(6, rule_id="n2.name")  # found by the name as there was no item
     kept = {
         record(2, review_status_iri=CONFIRMED), record(3, review_status_iri=REJECTED),
         record(4, revision=3),  # taken back: a person has seen it
-        record(5, rule_id="n2.name"),
+        record(5, origin_iri=CV + "orig_model", rule_id=None),
     }  # fmt: skip
 
     await reviewed(connection, proposed, "rejected")
@@ -461,15 +489,204 @@ async def test_a_decision_on_a_record_makes_nothing_due(
     assert await row(connection, second, "revision") == (1,)
 
 
-async def test_a_swap_beside_leaves_the_texts_of_one_release(
+async def test_a_swap_that_commits_beside_leaves_the_texts_of_one_release(
     url: str, connection: psycopg.AsyncConnection, concept: uuid.UUID
 ) -> None:
     await release(connection, "wikidata", entry(FIRST, "Alt"), version="1")
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as loader,
-        loader.transaction(),
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
     ):
-        await release(loader, "wikidata", entry(FIRST, "Neu"), version="2")
-        made = await set_alignment(connection, concept, "wikidata", FIRST, CLOSE, role="admin")
+        async with loader.transaction():
+            await loader.execute("LOCK TABLE authority_entry IN ACCESS EXCLUSIVE MODE")
+            await release(loader, "wikidata", entry(FIRST, "Neu"), version="2")
+            reading = asyncio.create_task(
+                hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="admin")
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid, "relation")
+        made = await reading
 
-    assert await row(connection, made, "target_label, target_version") == ("Alt", "1")
+    assert await row(connection, made, "target_label, target_version") == ("Neu", "2")
+
+
+async def test_a_match_that_is_shown_as_rejected_blocks_no_other(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    target = add_concept(sync, None, "Strom")
+    exact = {"relation_iri": EXACT, "review_status_iri": CONFIRMED}
+    hidden = item(sync, concept, **exact)
+    item(sync, target, review_status_iri=REJECTED)
+    other, beside = item(sync, target, SECOND), item(sync, concept, "Q900000003")
+    merge(sync, concept, target, uuid.uuid4())
+
+    assert await reviewed(connection, other, "confirmed", relation=EXACT) == 2
+    await reviewed(connection, other, "rejected", 2)
+
+    # but the hidden one's own concept has one row of the kind at most: there it can be set at the target
+    with pytest.raises(ExactMatchExists) as exists:
+        await reviewed(connection, beside, "confirmed", relation=EXACT)
+    assert exists.value.alignment_id == hidden
+    await release(connection, "wikidata", entry("Q900000003", "Dritte"))
+    assert await hand_set(connection, target, "wikidata", "Q900000003", EXACT, role="admin") != beside
+
+
+async def test_a_concept_renamed_since_it_was_shown_is_aligned_to_nothing(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    proposed = item(sync, concept)
+    await release(connection, "wikidata", entry(SECOND, "Reihe"))
+    shown = await seen(connection, proposed)
+    sync.execute("UPDATE concept SET pref_label = 'Masse', revision = 2 WHERE id = %s", (concept,))
+
+    with pytest.raises(StaleConcept) as stale:
+        await reviewed(connection, proposed, "confirmed", concept=shown)
+    assert (stale.value.concept_id, stale.value.current) == (concept, 2)
+    with pytest.raises(StaleConcept):
+        await set_alignment(connection, concept, "wikidata", SECOND, CLOSE, concept_revision=1, role="admin")
+    with pytest.raises(FieldError):  # whoever confirms says what they saw
+        await reviewed(connection, proposed, "confirmed", concept=None)
+
+    assert await row(connection, proposed, "revision") == (1,)
+    assert await reviewed(connection, proposed, "rejected") == 2  # wrong whatever it is called
+
+
+async def test_a_confirmation_waits_for_a_merge_and_is_told(
+    url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    target = add_concept(sync, None, "Strom")
+    exact = item(sync, target, SECOND, relation_iri=EXACT, review_status_iri=CONFIRMED)
+    proposed = item(sync, concept)
+    before = await seen(connection, proposed)
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            await lock_concepts(other)
+            await other.execute(
+                "UPDATE concept SET merged_into_id = %s, merge_id = %s WHERE id = %s",
+                (target, uuid.uuid4(), concept),
+            )
+            waiting = asyncio.create_task(
+                reviewed(connection, proposed, "confirmed", relation=EXACT, concept=before)
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+        # it is shown at another concept now, though that has the same revision
+        with pytest.raises(StaleConcept) as stale:
+            await waiting
+    assert stale.value.concept_id == target
+    with pytest.raises(ExactMatchExists) as exists:
+        await reviewed(connection, proposed, "confirmed", relation=EXACT)
+    assert exists.value.alignment_id == exact
+
+
+async def test_a_new_row_is_told_from_one_that_was_there(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    there = item(sync, concept, review_status_iri=REJECTED)
+    await release(connection, "wikidata", entry(FIRST, "Folge"), entry(SECOND, "Reihe"))
+
+    async def told(entry_id: str) -> tuple[uuid.UUID, bool]:
+        return await set_alignment(
+            connection, concept, "wikidata", entry_id, CLOSE, concept_revision=1, role="admin"
+        )
+
+    assert await told(FIRST) == (there, False)
+    made, new = await told(SECOND)
+    assert new
+    assert await told(SECOND) == (made, False)
+
+
+async def test_a_target_set_again_is_of_the_newer_release(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    there = item(sync, concept, review_status_iri=CONFIRMED)
+    await release(connection, "wikidata", entry(FIRST, "Neu benannt"), version="2027-06-01")
+
+    await hand_set(connection, concept, "wikidata", FIRST, CLOSE, role="admin")
+
+    told = "target_label, target_version, origin_iri, revision"
+    assert await row(connection, there, told) == ("Neu benannt", "2027-06-01", RULE, 2)
+
+
+NOW, BEFORE = source_hash("Stromstärke", ""), "a" * 64
+DECISIONS: dict[str, tuple[dict[str, Any], str, str | None, bool]] = {
+    # how the item stands, what is decided, with which relation, whether the GND's record may be another
+    "confirmed as it was": ({}, "confirmed", None, False),
+    "confirmed as the same": ({}, "confirmed", EXACT, False),
+    "a confirmation taken back": ({"review_status_iri": CONFIRMED}, "proposed", None, False),
+    "rejected": ({}, "rejected", None, True),
+    "a rejection taken back": ({"review_status_iri": REJECTED}, "proposed", None, True),
+    "confirmed as broader": ({}, "confirmed", BROAD, True),
+    "no more broader": ({"review_status_iri": CONFIRMED, "relation_iri": BROAD}, "confirmed", CLOSE, True),
+    "of an older label confirmed": ({"source_hash": BEFORE}, "confirmed", None, True),
+}
+
+
+async def test_a_proposed_item_counts_no_more_beside_a_confirmed_one(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    chosen, beside = (item(sync, concept, each, source_hash=NOW) for each in (FIRST, SECOND))
+    looked_up(sync, concept, "gnd")
+    await reviewed(connection, chosen, "confirmed")
+    assert lookups(sync) == set()  # of two items it is one now
+
+    looked_up(sync, concept, "gnd")
+    await reviewed(connection, beside, "confirmed", relation=BROAD)
+    assert lookups(sync) == {(concept, "gnd")}  # it did not count before either
+
+
+LETS_GO: dict[str, tuple[dict[str, Any], str, str | None, bool]] = {
+    # how a confirmed entry stands, what is decided, with which relation, whether the rule may propose again
+    "rejected": ({}, "rejected", None, True),
+    "the exact one rejected": ({"relation_iri": EXACT}, "rejected", None, True),
+    "taken back": ({}, "proposed", None, True),
+    "made broader": ({}, "confirmed", BROAD, True),
+    "made exact": ({}, "confirmed", EXACT, False),
+    "a broader one rejected": ({"relation_iri": BROAD}, "rejected", None, False),
+    "a proposal rejected": ({"review_status_iri": PROPOSED}, "rejected", None, False),
+}
+
+
+@pytest.mark.parametrize("case", LETS_GO)
+@pytest.mark.parametrize("system", ["wikidata", "gnd", "esco"])
+async def test_a_system_is_looked_up_again_once_its_entry_is_let_go(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID, system: System,
+    case: str,
+) -> None:  # fmt: skip
+    standing, verdict, relation, due = LETS_GO[case]
+    source = add_competency(sync, None, concept) if system == "esco" else concept
+    confirmed = item(sync, source, system=system, **{"review_status_iri": CONFIRMED} | standing)
+    looked_up(sync, source, system)
+
+    await reviewed(connection, confirmed, verdict, relation=relation)
+
+    assert lookups(sync) == (set() if due else {(source, system)})
+
+
+async def test_an_entry_let_go_at_a_merged_concept_is_looked_up_at_its_target(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    target = add_concept(sync, None, "Strom")
+    confirmed = item(sync, concept, review_status_iri=CONFIRMED)
+    merge(sync, concept, target, uuid.uuid4())
+    looked_up(sync, target, "wikidata")
+
+    await reviewed(connection, confirmed, "rejected")
+
+    assert lookups(sync) == set()
+
+
+@pytest.mark.parametrize("case", DECISIONS)
+async def test_the_gnd_is_due_where_its_record_may_be_another(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID, case: str
+) -> None:
+    standing, verdict, relation, due = DECISIONS[case]
+    decided = item(sync, concept, **{"source_hash": NOW} | standing)
+    add_alignment(sync, concept, **OF_ITEM)
+    looked_up(sync, concept, "gnd")
+
+    await reviewed(connection, decided, verdict, relation=relation)
+
+    left = await one(connection, "SELECT count(*) FROM alignment WHERE system = 'gnd'")
+    assert (lookups(sync), left) == ((set(), (0,)) if due else ({(concept, "gnd")}, (1,)))
