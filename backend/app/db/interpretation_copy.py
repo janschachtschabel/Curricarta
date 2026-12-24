@@ -1,17 +1,22 @@
-"""A draft copy's interpretation, taken over from the frozen revision it copies (plan M3b B2, V15; migration
-interpretation): the copy itself takes none (app/db/draft_copy.py), as it is no row of the document, and the
-frozen one may be interpreted after it was copied. So N1 begins with it, and asks for the rest alone.
+"""A draft copy's interpretation, taken over from the frozen revisions it goes back to (plan M3b B2, V15;
+migration interpretation): the copy itself takes none (app/db/draft_copy.py), as it is no row of the document,
+and the frozen one may be interpreted after it was copied. So N1 begins with it, and asks for the rest alone.
 
 Statements and nodes are one where their IRI is. A statement not decomposed in the copy yet takes the
 decompositions of the wording it has, a node or statement without a link there the links of its title or
-wording, with their origin, review status and revision, and no run. What the copy's editors changed takes
-nothing: another wording, title or kind, a statement rejected, a competency where learners are no longer
-addressed.
+wording, with their origin, review status and revision, and no run: each of the nearest revision that has any
+for it, as one between may have been frozen without N1. What the copy's editors changed takes nothing: another
+wording, title or kind, a statement or node rejected, a competency where learners are no longer addressed.
 
-A concept proposed in the frozen revision is that document's, and the copy may not name it: it is proposed in
-the copy, by its label as ever (app/db/concepts.py, ``propose``) - its other labels, its definition and what
-is broader stay behind -, or named by the confirmed concept the editors merged it into. So are those the
-editors rejected, linked or not, lest they are proposed again.
+A copy keeps the owner and the entry of what it copies (app/db/draft_copy.py), so whoever reads it reads every
+revision it goes back to. The way back ends all the same at a document of another owner or entry: what it
+says, and the labels proposed in it, would reach readers who may not read it.
+
+A concept proposed in a frozen revision is that document's, and the copy may not name it: it is proposed in
+the copy (app/db/concept_copy.py) - its other labels, its definition and what is broader stay behind -, or
+named by the confirmed concept the editors merged it into. So are those the editors rejected, linked or
+not, lest they are proposed again - once, and none beside a concept confirmed since of the same label, or of
+the same operator and content.
 """
 
 from typing import Any
@@ -21,18 +26,34 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.ids import new_id
+from app.db.concept_copy import own_concepts
 from app.db.concept_links import LEARNERS
-from app.db.concepts import NewConcept, canonical, lock_concepts, propose
+from app.db.concepts import lock_concepts
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.nodes import lock_tree
 from app.domain.interpretation import DECOMPOSED_KINDS
 from app.domain.wording import text_hash
 
+# The revisions the copy goes back to, the nearest first
+_BACK = """
+WITH RECURSIVE back (id, copy_of, owner_id, source_id, depth) AS (
+    SELECT id, copy_of, owner_id, source_id, 0 FROM document WHERE id = %s
+    UNION ALL
+    SELECT d.id, d.copy_of, d.owner_id, d.source_id, b.depth + 1
+    FROM back b JOIN document d ON d.id = b.copy_of AND d.owner_id = b.owner_id AND d.source_id = b.source_id
+)
+SELECT id FROM back WHERE depth > 0 ORDER BY depth
+"""
+# OFFSET 0 keeps the look into the copy one by the IRI: in tables not analyzed yet the planner compared every
+# decomposition with every statement of the copy instead, 8 s for 3,000
 _FITTING = """
 SELECT d.id, t.id FROM decomposition d JOIN statement s ON s.id = d.statement_id
-    JOIN statement t ON t.document_id = %(copy)s AND t.iri = s.iri AND t.text_hash = d.text_hash
+    CROSS JOIN LATERAL (
+        SELECT * FROM statement WHERE document_id = %(copy)s AND iri = s.iri OFFSET 0
+    ) AS t
     JOIN vocab_concept k ON k.iri = t.statement_kind_iri
-WHERE d.document_id = %(source)s AND k.notation = ANY(%(kinds)s) AND t.review_status_iri <> %(rejected)s
+WHERE d.document_id = %(source)s AND t.text_hash = d.text_hash AND k.notation = ANY(%(kinds)s)
+    AND t.review_status_iri <> %(rejected)s
     AND NOT EXISTS (SELECT FROM decomposition own WHERE own.statement_id = t.id)
 """
 _DECOMPOSITION = """
@@ -40,11 +61,12 @@ INSERT INTO decomposition (id, document_id, statement_id, position, text_hash, a
     object_text, condition_text, quality_criterion, development_qualifier, autonomy_scheme, autonomy_iri,
     knowledge_type_scheme, knowledge_type_iri, competence_dimension_iri, checks, origin_scheme, origin_iri,
     review_status_scheme, review_status_iri, confidence, revision, created_at, updated_at)
-SELECT %(new)s, %(copy)s, %(statement)s, position, text_hash, action_text, operator_iri,
+SELECT t.new, %(copy)s, t.statement, position, text_hash, action_text, operator_iri,
     object_text, condition_text, quality_criterion, development_qualifier, autonomy_scheme, autonomy_iri,
     knowledge_type_scheme, knowledge_type_iri, competence_dimension_iri, checks, origin_scheme, origin_iri,
     review_status_scheme, review_status_iri, confidence, revision, created_at, updated_at
-FROM decomposition WHERE id = %(old)s
+FROM decomposition JOIN unnest(%(new)s::uuid[], %(old)s::uuid[], %(statement)s::uuid[])
+    AS t (new, old, statement) ON decomposition.id = t.old
 """
 # The links with what holds them in the copy - a decomposition's by the one it was taken over as -, those a
 # person decided on first: of two whose concepts were merged one stays
@@ -54,6 +76,7 @@ SELECT l.id, l.decomposition_id, tn.id AS node, tn.original_title AS title, ts.i
 FROM concept_link l
     LEFT JOIN node n ON n.id = l.node_id
     LEFT JOIN node tn ON tn.document_id = %(copy)s AND tn.iri = n.iri
+        AND tn.review_status_iri <> %(rejected)s
         AND NOT EXISTS (SELECT FROM concept_link own WHERE own.node_id = tn.id)
     LEFT JOIN decomposition d ON d.id = l.decomposition_id
     LEFT JOIN statement s ON s.id = coalesce(l.statement_id, d.statement_id)
@@ -73,42 +96,43 @@ _LINK = """
 INSERT INTO concept_link (id, document_id, node_id, statement_id, decomposition_id, relation, concept_id,
     mention_text, text_hash, origin_scheme, origin_iri, rule_id, method_scheme, method_iri,
     review_status_scheme, review_status_iri, confidence, candidate_rank, revision, created_at, updated_at)
-SELECT %(new)s, %(copy)s, %(node)s, %(statement)s, %(decomposition)s, relation, %(concept)s,
+SELECT t.new, %(copy)s, t.node, t.statement, t.decomposition, relation, t.concept,
     mention_text, text_hash, origin_scheme, origin_iri, rule_id, method_scheme, method_iri,
     review_status_scheme, review_status_iri, confidence, candidate_rank, revision, created_at, updated_at
-FROM concept_link WHERE id = %(old)s
-"""
-_PROPOSALS = """
-SELECT id, concept_class, pref_label, language, granularity_iri, operator_iri, content_concept_id, origin_iri,
-    rule_id, method_iri, confidence, review_status_iri FROM concept WHERE home_document_id = %s ORDER BY id
+FROM concept_link JOIN unnest(%(new)s::uuid[], %(old)s::uuid[], %(node)s::uuid[], %(statement)s::uuid[],
+    %(decomposition)s::uuid[], %(concept)s::uuid[]) AS t (new, old, node, statement, decomposition, concept)
+    ON concept_link.id = t.old
 """
 
 
 async def adopt_interpretation(connection: psycopg.AsyncConnection, document_id: UUID) -> int:
-    """Take over into the draft copy ``document_id`` what still fits of the interpretation of the revision it
-    copies; how many decompositions and links were. 0 for a document that is no copy, or where there is
+    """Take over into the draft copy ``document_id`` what still fits of the interpretation of the revisions it
+    goes back to; how many decompositions and links were. 0 for a document that is no copy, or where there is
     nothing (more) to take."""
     async with connection.transaction():
         await lock_tree(connection, document_id)
-        cursor = await connection.execute("SELECT copy_of FROM document WHERE id = %s", (document_id,))
-        found = await cursor.fetchone()
-        if found is None or (source := found[0]) is None:
-            return 0
-        # a copy before what it copies, so no two wait for each other; then no review of it goes on beside
-        await lock_tree(connection, source)
+        cursor = await connection.execute(_BACK, (document_id,))
+        revisions = [row for (row,) in await cursor.fetchall()]
+        # a copy before what it copies, so no two wait for each other; then no review of any goes on beside
+        for revision in revisions:
+            await lock_tree(connection, revision)
         await lock_concepts(connection)
-        asked = {
-            "copy": document_id, "source": source, "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
-            "human": HUMAN, "proposed": PROPOSED, "rejected": REJECTED,
-        }  # fmt: skip
-        cursor = await connection.execute(_FITTING, asked)
-        rows = [
-            {"old": old, "new": new_id(), "copy": document_id, "statement": statement}
-            for old, statement in await cursor.fetchall()
-        ]
-        await _write(connection, "decomposition", _DECOMPOSITION, rows)
-        taken = {row["old"]: row["new"] for row in rows}
-        return len(rows) + await _adopt_links(connection, asked, taken)
+        return sum([await _adopt_from(connection, document_id, revision) for revision in revisions])
+
+
+async def _adopt_from(connection: psycopg.AsyncConnection, copy: UUID, source: UUID) -> int:
+    """What fits of ``source`` alone, where the copy has nothing yet; how many rows."""
+    asked = {
+        "copy": copy, "source": source, "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
+        "human": HUMAN, "proposed": PROPOSED, "rejected": REJECTED,
+    }  # fmt: skip
+    cursor = await connection.execute(_FITTING, asked)
+    rows = [
+        {"old": old, "new": new_id(), "statement": statement} for old, statement in await cursor.fetchall()
+    ]
+    await _write(connection, copy, "decomposition", _DECOMPOSITION, rows)
+    taken = {row["old"]: row["new"] for row in rows}
+    return len(rows) + await _adopt_links(connection, asked, taken)
 
 
 async def _adopt_links(
@@ -128,68 +152,26 @@ async def _adopt_links(
             ):
                 continue
             fitting.append({"decomposition": None} | link)
-    own = await _own_concepts(connection, asked["copy"], asked["source"], {f["concept_id"] for f in fitting})
+    own = await own_concepts(connection, asked["copy"], asked["source"], {f["concept_id"] for f in fitting})
     rows: dict[tuple[Any, ...], dict[str, Any]] = {}
     for link in fitting:
         held = {name: link[name] for name in ("node", "statement", "decomposition")}
         concept = own.get(link["concept_id"], link["concept_id"])
         rows.setdefault(
             (*held.values(), link["relation"], concept),
-            held | {"old": link["id"], "new": new_id(), "copy": asked["copy"], "concept": concept},
+            held | {"old": link["id"], "new": new_id(), "concept": concept},
         )
-    await _write(connection, "concept_link", _LINK, list(rows.values()))
+    await _write(connection, asked["copy"], "concept_link", _LINK, list(rows.values()))
     return len(rows)
 
 
-async def _own_concepts(
-    connection: psycopg.AsyncConnection, copy: UUID, source: UUID, linked: set[UUID]
-) -> dict[UUID, UUID]:
-    """What the copy names in place of each proposal of ``source`` among ``linked``: the confirmed concept it
-    was merged into, else a proposal of its own; the rejected ones are proposed, and rejected, beside."""
-    async with connection.cursor(row_factory=dict_row) as cursor:
-        await cursor.execute(_PROPOSALS, (source,))
-        proposals = {row["id"]: row for row in await cursor.fetchall()}
-        await cursor.execute("SELECT id FROM concept WHERE home_document_id = %s", (copy,))
-        standing = {row["id"] for row in await cursor.fetchall()}
-    ends = await canonical(connection, proposals)
-    own: dict[UUID, UUID] = {}
-
-    async def named(concept: UUID) -> UUID:
-        end = ends.get(concept, concept)
-        if (row := proposals.get(end)) is None:
-            return end  # confirmed
-        if end in own:
-            return own[end]
-        content = row["content_concept_id"]
-        made = await propose(
-            connection,
-            copy,
-            NewConcept(
-                concept_class=row["concept_class"], label=row["pref_label"], language=row["language"],
-                granularity=row["granularity_iri"], operator_iri=row["operator_iri"],
-                content_concept_id=None if content is None else await named(content),
-                origin=row["origin_iri"], rule_id=row["rule_id"], method=row["method_iri"],
-                confidence=row["confidence"],
-            ),
-        )  # fmt: skip
-        if row["review_status_iri"] == REJECTED and made not in standing:
-            await connection.execute(
-                "UPDATE concept SET review_status_iri = %s, revision = revision + 1, updated_at = now()"
-                " WHERE id = %s",
-                (REJECTED, made),
-            )
-        own[end] = made
-        return made
-
-    rejected = {row["id"] for row in proposals.values() if row["review_status_iri"] == REJECTED}
-    return {concept: await named(concept) for concept in sorted((linked & proposals.keys()) | rejected)}
-
-
 async def _write(
-    connection: psycopg.AsyncConnection, kind: str, query: str, rows: list[dict[str, Any]]
+    connection: psycopg.AsyncConnection, copy: UUID, kind: str, query: str, rows: list[dict[str, Any]]
 ) -> None:
-    async with connection.cursor() as cursor:
-        await cursor.executemany(
-            "INSERT INTO entity (id, kind) VALUES (%s, %s)", [(row["new"], kind) for row in rows]
+    """The rows at once, each column of ``rows`` an array: one by one, thousands took most of the time."""
+    if rows:
+        columns = {name: [row[name] for row in rows] for name in rows[0]}
+        await connection.execute(
+            "INSERT INTO entity (id, kind) SELECT unnest(%s::uuid[]), %s", (columns["new"], kind)
         )
-        await cursor.executemany(query, rows)
+        await connection.execute(query, columns | {"copy": copy})

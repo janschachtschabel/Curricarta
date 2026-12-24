@@ -11,10 +11,13 @@ from typing import Any
 
 import psycopg
 import pytest
+from psycopg import sql
 
 from app.db.concept_links import Holder, NewLink, add_links
 from app.db.decompositions import (
+    _DUE,
     NewDecomposition,
+    _asking,
     due_statements,
     empty_answer,
     replace_decompositions,
@@ -22,7 +25,7 @@ from app.db.decompositions import (
 from app.db.freezing import freeze
 from app.db.interpretations import interpretation_of
 from app.db.nodes import write_subtree
-from app.db.runs import RunStart, finish_run, start_run, x5_owed
+from app.db.runs import RunStart, finish_run, stage_iri, start_run, x5_owed
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports.kern_child import turtle
@@ -347,3 +350,16 @@ async def test_an_interpretation_leaves_the_kern_export_as_it_was(
 
     assert turtle(await read_document(connection, document.id)) == before
     assert await x5_owed(connection, document.id) is False
+
+
+async def test_what_the_runs_say_is_read_once_for_all_statements(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # looked into for each statement, the runs' results took over 25 s for 1,500 statements: kept apart, they
+    # are a step of their own in the plan
+    cursor = await connection.execute(
+        sql.SQL("EXPLAIN ") + sql.SQL(_DUE),
+        _asking(document.id) | {"stage": stage_iri("N1")},
+    )
+
+    assert "CTE empty" in [str(line).strip() for (line,) in await cursor.fetchall()]

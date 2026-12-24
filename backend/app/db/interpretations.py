@@ -2,49 +2,63 @@
 decompositions with their links, and the links of its nodes and statements.
 
 It is never changed for what is edited beside it, so each row says how it stands now. ``stale``: it was read
-from another text than there is. ``applies``: a decomposition's statement is still of a kind decomposed, and a
-competency's still addresses learners - an editor of a draft may change both after, and the row stays: a run
-adds none like it, and what leaves the service leaves it out. A link names the concept that was chosen, merged
+from another text than there is. ``applies``: the statement or node it is of is not rejected, a
+decomposition's statement is still of a kind decomposed, and a competency's still addresses learners - an
+editor of a draft may change each after, and the row stays: a run adds none like it, and what leaves the
+service leaves it out. A link names the concept that was chosen, merged
 since or not: app/db/concepts.py, ``canonical``, says into what.
 """
 
 from collections import defaultdict
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app.db.concept_links import LEARNERS, Holder, Relation
+from app.db.decompositions import REJECTED
 from app.domain.interpretation import DECOMPOSED_KINDS, Check
 from app.domain.wording import text_hash
 
-_DECOMPOSITIONS = """
-SELECT d.id, d.statement_id, d.position, d.text_hash, d.action_text, d.operator_iri, d.object_text,
-    d.condition_text, d.quality_criterion, d.development_qualifier, d.autonomy_iri AS autonomy,
-    d.knowledge_type_iri AS knowledge_type, d.competence_dimension_iri AS competence_dimension, d.checks,
-    d.origin_iri AS origin, d.review_status_iri AS review_status, d.confidence, d.revision,
-    d.text_hash <> s.text_hash AS stale, k.notation = ANY(%(kinds)s) AS applies
-FROM decomposition d JOIN statement s ON s.id = d.statement_id
-    JOIN vocab_concept k ON k.iri = s.statement_kind_iri
-WHERE d.document_id = %(document)s AND (%(only)s::uuid[] IS NULL OR d.statement_id = ANY(%(only)s))
-ORDER BY d.statement_id, d.position
-"""
-_LINKS = """
-SELECT l.id, l.node_id, l.statement_id, l.decomposition_id, l.relation, l.concept_id, l.mention_text,
-    l.text_hash, l.origin_iri AS origin, l.rule_id, l.method_iri AS method,
-    l.review_status_iri AS review_status, l.confidence, l.candidate_rank, l.revision,
-    n.original_title AS title, s.text_hash AS now,
-    l.relation <> 'expresses' OR EXISTS (
-        SELECT FROM statement_addressee a WHERE a.statement_id = s.id AND a.addressee_iri = %(learners)s
-    ) AS applies
-FROM concept_link l LEFT JOIN node n ON n.id = l.node_id
-    LEFT JOIN decomposition d ON d.id = l.decomposition_id
-    LEFT JOIN statement s ON s.id = coalesce(l.statement_id, d.statement_id)
-WHERE l.document_id = %(document)s AND (%(only)s::uuid[] IS NULL OR s.id = ANY(%(only)s))
-ORDER BY l.id
+# In one statement, so at one moment: a run may replace decompositions, with their links, beside the reading.
+# A row is a decomposition with one of its links or none, or a link of a node or statement alone
+_READ = """
+WITH read AS (
+    SELECT d.id, d.statement_id, d.position, d.text_hash, d.action_text, d.operator_iri, d.object_text,
+        d.condition_text, d.quality_criterion, d.development_qualifier, d.autonomy_iri AS autonomy,
+        d.knowledge_type_iri AS knowledge_type, d.competence_dimension_iri AS competence_dimension, d.checks,
+        d.origin_iri AS origin, d.review_status_iri AS review_status, d.confidence, d.revision,
+        d.text_hash <> s.text_hash AS stale,
+        k.notation = ANY(%(kinds)s) AND s.review_status_iri <> %(rejected)s AS applies
+    FROM decomposition d JOIN statement s ON s.id = d.statement_id
+        JOIN vocab_concept k ON k.iri = s.statement_kind_iri
+    WHERE d.document_id = %(document)s AND (%(only)s::uuid[] IS NULL OR d.statement_id = ANY(%(only)s))
+), link AS (
+    SELECT l.id AS link_id, l.node_id AS link_node, l.statement_id AS link_statement,
+        l.decomposition_id AS link_decomposition, l.relation AS link_relation,
+        l.concept_id AS link_concept_id, l.mention_text AS link_mention_text, l.text_hash AS link_text_hash,
+        l.origin_iri AS link_origin, l.rule_id AS link_rule_id,
+        l.method_iri AS link_method, l.review_status_iri AS link_review_status,
+        l.confidence AS link_confidence, l.candidate_rank AS link_candidate_rank, l.revision AS link_revision,
+        n.original_title AS title, s.text_hash AS now,
+        coalesce(n.review_status_iri, s.review_status_iri) <> %(rejected)s
+            AND (l.decomposition_id IS NULL OR k.notation = ANY(%(kinds)s))
+            AND (l.relation <> 'expresses' OR EXISTS (
+                SELECT FROM statement_addressee a
+                WHERE a.statement_id = s.id AND a.addressee_iri = %(learners)s
+            )) AS link_applies
+    FROM concept_link l LEFT JOIN node n ON n.id = l.node_id
+        LEFT JOIN decomposition d ON d.id = l.decomposition_id
+        LEFT JOIN statement s ON s.id = coalesce(l.statement_id, d.statement_id)
+        LEFT JOIN vocab_concept k ON k.iri = s.statement_kind_iri
+    WHERE l.document_id = %(document)s AND (%(only)s::uuid[] IS NULL OR s.id = ANY(%(only)s))
+)
+SELECT * FROM read FULL JOIN link ON link.link_decomposition = read.id
+ORDER BY read.statement_id, read.position, link.link_id
 """
 
 
@@ -92,6 +106,10 @@ class DecompositionRow:
     links: tuple[LinkRow, ...]
 
 
+_OF_DECOMPOSITION = [field.name for field in fields(DecompositionRow) if field.name != "links"]
+_OF_LINK = [field.name for field in fields(LinkRow) if field.name not in ("holder", "stale")]
+
+
 @dataclass(frozen=True)
 class Interpretation:
     decompositions: tuple[DecompositionRow, ...]  # by statement, in their order there
@@ -104,31 +122,34 @@ async def interpretation_of(
     """What was read of the document, or of ``statement_ids`` of it alone - then without its nodes' links."""
     asked = {
         "document": document_id, "only": None if statement_ids is None else list(statement_ids),
-        "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
+        "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS, "rejected": REJECTED,
     }  # fmt: skip
+    read: dict[UUID, dict[str, Any]] = {}
     of: dict[UUID, list[LinkRow]] = defaultdict(list)  # by decomposition
     beside: list[LinkRow] = []
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_DECOMPOSITIONS, asked)
-        found = await rows.fetchall()
-        await rows.execute(_LINKS, asked)
+        await rows.execute(_READ, asked)
         for row in await rows.fetchall():
-            title, now = row.pop("title"), row.pop("now")
-            node, statement, decomposition = (
-                row.pop("node_id"), row.pop("statement_id"), row.pop("decomposition_id"),
-            )  # fmt: skip
-            if node is not None:
-                holder, now = Holder("node", node), None if title is None else text_hash(title)
-            elif statement is not None:
-                holder = Holder("statement", statement)
-            else:
-                holder = Holder("decomposition", decomposition)
-            link = LinkRow(**row, holder=holder, stale=now != row["text_hash"])
-            (beside if decomposition is None else of[decomposition]).append(link)
+            if (decomposition := row["id"]) is not None:
+                read[decomposition] = {name: row[name] for name in _OF_DECOMPOSITION}
+            if row["link_id"] is not None:
+                (beside if decomposition is None else of[decomposition]).append(_link(row))
     return Interpretation(
         tuple(
-            DecompositionRow(**row | {"checks": tuple(row["checks"])}, links=tuple(of[row["id"]]))
-            for row in found
+            DecompositionRow(**values | {"checks": tuple(values["checks"])}, links=tuple(of[each]))
+            for each, values in read.items()
         ),
         tuple(beside),
     )
+
+
+def _link(row: dict[str, Any]) -> LinkRow:
+    now = row["now"]
+    if (node := row["link_node"]) is not None:
+        holder, now = Holder("node", node), None if row["title"] is None else text_hash(row["title"])
+    elif (statement := row["link_statement"]) is not None:
+        holder = Holder("statement", statement)
+    else:
+        holder = Holder("decomposition", row["link_decomposition"])
+    values = {name: row[f"link_{name}"] for name in _OF_LINK}
+    return LinkRow(**values, holder=holder, stale=now != row["link_text_hash"])
