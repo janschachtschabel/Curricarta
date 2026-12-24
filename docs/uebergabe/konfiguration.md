@@ -247,7 +247,7 @@ ein Test schlägt an, wenn sie veraltet.
   Sperre einer anderen, solange diese läuft. Das Aufräumen arbeitet in kurzen Stapeln, jeder eine eigene
   Transaktion, und hält keine offen, während es den Objektspeicher liest und löscht. Nur `--dry-run`
   zählt in einer einzigen Transaktion, die es am Ende zurückrollt: Sie hält ihre Zeilensperren (alte
-  beendete Jobs, alte Läufe) bis dahin, liest den Objektspeicher aber erst danach. Nutzungsbericht, Nachspielen, Goldbericht, MEM-Bericht und der Bericht zur Kandidatensuche halten für
+  beendete Jobs, alte Läufe) bis dahin, liest den Objektspeicher aber erst danach. Nutzungsbericht, Nachspielen, Goldbericht, MEM-Bericht und die Berichte zur Kandidatensuche und zu den Verknüpfungen halten für
   ihren ganzen Lauf eine Transaktion offen (ein Schnappschuss, nur lesend), auch während sie den
   Objektspeicher lesen und, mit `--endpoint-counts`, den Endpunkt fragen. Eine an der Rolle gesetzte
   `idle_in_transaction_session_timeout` (der Weg hinter einem Pooler, unten) begrenzt die Pause

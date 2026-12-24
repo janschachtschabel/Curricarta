@@ -1297,7 +1297,12 @@ lautende Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner 
 ab. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
 Häufigkeit; anderen Wortlaut gibt er nicht aus.
 
-Wie lange die Suche dauert, misst ein zweiter Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
+Wie gut die Verknüpfungen mit Wikidata, GND und ESCO vor der Redaktion bestanden, wie oft die Suche die von Hand
+gesetzten Ziele findet und wie viele Konzepte verknüpft sind, sagt über den ganzen Bestand
+`python -m app.quality.alignment_report`, ebenso im Container `worker`. Er liest nur und gibt allein Zählwerte
+und Raten aus.
+
+Wie lange die Suche nach Konzepten dauert, misst ein weiterer Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
 braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
 Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält oder
 anders heißt als genannt. Er räumt nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`,
