@@ -7,9 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 
+from app.jobs.queue import complete
+from app.pipeline.in_vain import InVain
 from app.pipeline.interpretation import LINK_KIND
 from tests.llm.test_client import llm_settings
 from tests.pipeline.n1_support import (
@@ -18,6 +21,7 @@ from tests.pipeline.n1_support import (
     Fails,
     a_plan,
     asked_in,
+    claimed,
     cut,
     decomposed,
     due,
@@ -188,9 +192,13 @@ async def test_a_statement_too_long_for_the_window_is_counted_and_asked_once_the
     assert (outcome, result["counts"]["too_long"], result["cut"]) == ("done", 1, [])
     assert model.asked == [[said[0], said[2]]]
 
-    # none is left but that one: nothing is asked, and the run says why
-    assert await started(connection, document, small) == "prefix_too_long"
-    assert len(model.asked) == 1
+    # none is left but that one: nothing is asked, and the document's next step does not wait for it
+    steps = await jobs_made(connection, LINK_KIND)
+    await complete(connection, await claimed(connection, LINK_KIND), None)
+    assert await started(connection, document, small) == "done"
+    _, (outcome, result) = await n1_runs(connection, document)
+    assert (outcome, result["counts"]["too_long"], result["asked"]) == ("done", 1, 1)
+    assert (len(model.asked), await jobs_made(connection, LINK_KIND)) == (1, steps + 1)
 
     assert await started(connection, document, context) == "done"
     assert len(await decomposed(connection, document)) == 3
@@ -214,6 +222,43 @@ async def test_a_window_set_too_small_for_any_statement_fails_the_run(
     assert await rows(connection, "SELECT count(*) FROM decomposition") == [(0,)]
     assert await started(connection, document, context) == "done"
     assert await decomposed(connection, document) == said
+
+
+async def test_a_provider_s_error_after_failures_holds_none_of_them_back(
+    setup: Any, tmp_path: Path, database_url: str
+) -> None:
+    # a provider going down answers out of form first: with each attempt some more would be held back
+    pool, connection = setup
+    said = wordings(75)
+    document = await a_plan(connection, *said)
+    before = n1_context(pool, tmp_path, Decomposer(left_out=said[25:]), database_url)
+    assert await started(connection, document, before) == "done"
+
+    for _ in range(3):
+        failed: list[str] = []
+
+        def answer(messages: list[ModelMessage], info: AgentInfo, alone: list[str] = failed) -> ModelResponse:
+            asked = asked_in(messages)
+            if len(set(alone)) == 20 and asked != alone[-1:]:
+                raise ModelAPIError("gpt-6-luna", "gone")
+            if len(asked) == 1:
+                alone += asked
+            return unformed(info)
+
+        with pytest.raises(ModelAPIError):
+            await started(connection, document, n1_context(pool, tmp_path, answer, database_url))
+        assert len(set(failed)) == 20
+
+    assert [result["unformed"] for _, result in await n1_runs(connection, document)] == [[]] * 4
+    mended = n1_context(pool, tmp_path, Decomposer(), database_url)
+    assert await started(connection, document, mended) == "done"
+    assert await decomposed(connection, document) == said
+
+
+@pytest.mark.parametrize("answered", [True, False])
+async def test_an_end_with_nothing_waiting_is_none_s_fault(answered: bool) -> None:
+    in_vain: InVain[str] = InVain()
+    assert (in_vain.end(answered=answered), in_vain.failed) == ([], None)
 
 
 async def test_a_budget_spent_after_an_answer_leaves_what_failed_noted(

@@ -13,13 +13,15 @@ an empty answer, a note holds in every revision of the document.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from app.db.runs import stage_iri
+
+Part = Literal["decompose", "link"]  # of N1, as a run's result names it
 
 # Added to what is there in one statement: batches written side by side lose none of each other's
 _NOTE = """
@@ -40,7 +42,7 @@ WITH told (id, iri, text_hash) AS MATERIALIZED (
             WHERE r.model = %(model)s AND r.prompt_version = %(prompt)s
         ) AS held
         JOIN statement t ON t.document_id = r.document_id AND t.id::text = held.item ->> 'statement'
-    WHERE r.stage_iri = %(stage)s AND r.result ->> 'part' = 'decompose' AND r.document_id IN (
+    WHERE r.stage_iri = %(stage)s AND r.result ->> 'part' = %(part)s AND r.document_id IN (
         SELECT %(document)s UNION
         SELECT o.id FROM document o JOIN document own ON own.iri = o.iri WHERE own.id = %(document)s
     )
@@ -51,7 +53,7 @@ SELECT s.id FROM told JOIN statement s ON s.document_id = %(document)s AND s.tex
 _ANSWERED = """
 SELECT EXISTS (
     SELECT FROM extraction_run WHERE document_id = %(document)s AND stage_iri = %(stage)s
-        AND result ->> 'part' = 'decompose' AND (result -> 'answered')::boolean
+        AND result ->> 'part' = %(part)s AND (result -> 'answered')::boolean
         AND model = %(model)s AND prompt_version = %(prompt)s
 )
 """
@@ -66,9 +68,9 @@ class Asker:
     cap: int
 
 
-async def begin_notes(connection: psycopg.AsyncConnection, run_id: UUID) -> None:
+async def begin_notes(connection: psycopg.AsyncConnection, run_id: UUID, *, part: Part = "decompose") -> None:
     """Of a run just started: nothing noted yet."""
-    nothing = {"part": "decompose", "answered": False, "empty": [], "cut": [], "unformed": []}
+    nothing: dict[str, Any] = {"part": part, "answered": False, "empty": [], "cut": [], "unformed": []}
     await connection.execute("UPDATE extraction_run SET result = %s WHERE id = %s", (Jsonb(nothing), run_id))
 
 
@@ -87,24 +89,28 @@ async def note(
     await connection.execute(_NOTE, {"run": run_id, "answered": answered} | given)
 
 
-async def held_back(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> set[UUID]:
+async def held_back(
+    connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker, *, part: Part = "decompose"
+) -> set[UUID]:
     """The document's statements that ``asker`` would ask in vain, by the notes of the runs before."""
-    return {found for (found,) in await _rows(connection, _HELD, document_id, asker)}
+    return {found for (found,) in await _rows(connection, _HELD, document_id, asker, part)}
 
 
-async def was_answered(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> bool:
+async def was_answered(
+    connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker, *, part: Part = "decompose"
+) -> bool:
     """Whether a run on the document, one going on too, had an answer in form to the same question by the
     same model."""
-    [(found,)] = await _rows(connection, _ANSWERED, document_id, asker)
+    [(found,)] = await _rows(connection, _ANSWERED, document_id, asker, part)
     return bool(found)
 
 
 async def _rows(
-    connection: psycopg.AsyncConnection, query: str, document_id: UUID, asker: Asker
+    connection: psycopg.AsyncConnection, query: str, document_id: UUID, asker: Asker, part: Part
 ) -> list[tuple[Any, ...]]:
     given = {"model": asker.model, "prompt": asker.prompt_version, "cap": asker.cap}
     cursor = await connection.execute(
         query,
-        given | {"document": document_id, "stage": stage_iri("N1")},
+        given | {"document": document_id, "part": part, "stage": stage_iri("N1")},
     )
     return await cursor.fetchall()

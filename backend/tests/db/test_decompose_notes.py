@@ -1,6 +1,7 @@
 """What the runs of N1's decomposition noted (app/db/decompose_notes.py; plan M3b E2): a statement asked in
 vain is not due for the same asker while it reads the same, in every revision of the document."""
 
+import uuid
 from dataclasses import replace
 from typing import Any
 
@@ -106,3 +107,21 @@ async def test_an_answer_before_speaks_for_the_same_question_and_model(
     assert [await was_answered(connection, document.id, asker) for asker in askers] == [
         True, True, False, False,
     ]  # fmt: skip
+
+
+async def test_the_notes_of_the_two_parts_are_told_apart(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    await ready(connection, document)
+    given = await told(connection, document)
+    run = await start_run(
+        connection,
+        RunStart(document.id, None, None, "N1", ASKER.model, ASKER.prompt_version, None, None),
+    )
+    await begin_notes(connection, run, part="link")
+    await note(connection, run, answered=True, unformed=[given])
+
+    assert await held_back(connection, document.id, ASKER, part="link") == {uuid.UUID(given["statement"])}
+    assert await was_answered(connection, document.id, ASKER, part="link") is True
+    assert await held_back(connection, document.id, ASKER) == set()
+    assert await was_answered(connection, document.id, ASKER) is False

@@ -36,9 +36,9 @@ class InVain[T]:
         return held
 
     def end(self, *, answered: bool) -> list[tuple[Failure, T]]:
-        """Nothing is asked any more, and something waits: that, to be noted, where the model has ``answered``
-        in form, in this run or one before; else none, and ``failed`` is set."""
-        if not answered:
+        """Nothing is asked any more: what waited, to be noted, where the model has ``answered`` in form, in
+        this run or one before; else none, and ``failed`` is set where something waited."""
+        if self.waiting and not answered:
             self._fail()
         return self.answer()
 
