@@ -180,6 +180,127 @@ async def test_a_repair_keeps_a_statement_a_person_linked_by_hand(
     assert {row for (row,) in left} == {read_as["concept_link"], by_hand.id}
 
 
+async def _points_to(connection: psycopg.AsyncConnection, wording: str, targets: list[int]) -> None:
+    await connection.execute(
+        "UPDATE statement SET details = details || %s WHERE verbatim = %s",
+        (Jsonb({"targetsContent": targets}), wording),
+    )
+
+
+async def _held(connection: psycopg.AsyncConnection, sync: psycopg.Connection, how: str, *of: Any) -> None:
+    """ "Erklären alt" held: by a decision on its decomposition, by an edit, or by a rule that links it."""
+    document, node, x6 = of
+    if how == "decided":
+        read_as = await interpreted(connection, sync, document, "Erklären alt", x6)
+        await _confirmed(connection, document.id, "decomposition", read_as["decomposition"])
+    elif how == "edited":
+        await connection.execute("UPDATE statement SET revision = 2 WHERE verbatim = 'Erklären alt'")
+    else:
+        await connection.execute("UPDATE statement SET verbatim = 'x' WHERE verbatim = 'Aussage alt'")
+        await connection.execute("UPDATE statement SET verbatim = 'Aussage alt' WHERE position = 2")
+        await named_by(connection, document, node, how)
+        await connection.execute("UPDATE statement SET verbatim = 'Erklären alt' WHERE position = 2")
+
+
+async def _lost(connection: psycopg.AsyncConnection) -> list[tuple[Any, ...]]:
+    return await rows(
+        connection,
+        "SELECT s.verbatim, f.severity, f.details FROM validation_finding f"
+        " JOIN statement s ON s.id = f.focus_id WHERE f.rule = 'x6.target_lost'",
+    )
+
+
+@pytest.mark.parametrize("how", ["decided", "edited", "rule"])
+async def test_a_kept_statement_points_to_its_content_where_that_is_written_anew(
+    setup: Any, sync: psycopg.Connection, how: str
+) -> None:
+    _, connection = setup
+    document, job, node, x6, unit = await written(connection)
+    await _points_to(connection, "Erklären alt", [9, 3])  # at 9 nothing stood before the repair
+    await _held(connection, sync, how, document, node, x6)
+    before = await rows(connection, "SELECT revision, updated_at FROM statement WHERE position = 2")
+
+    answer = read(statement("Neu"), statement("Licht alt", kind="kind_content"))
+    made = await rewrite_unit(connection, job, document, unit, answer, run_id=x6)
+
+    assert (made.statements, made.targets_lost) == (2, 0)
+    assert [(at, said, details) for _, at, said, details in await statements_of(connection, document)] == [
+        (2, "Erklären alt", {"targetsContent": [9, 5]}),
+        (4, "Neu", {}),
+        (5, "Licht alt", {}),
+    ]
+    assert await rows(connection, "SELECT revision, updated_at FROM statement WHERE position = 2") == before
+    assert await _lost(connection) == []
+
+
+@pytest.mark.parametrize("kind", [None, "kind_learningOutcome"])
+async def test_a_target_the_answer_lost_goes_and_is_told(
+    setup: Any, sync: psycopg.Connection, kind: str | None
+) -> None:
+    # not in the answer, or no content there any more
+    _, connection = setup
+    document, job, node, x6, unit = await written(connection)
+    await _points_to(connection, "Erklären alt", [3])
+    await _held(connection, sync, "decided", document, node, x6)
+    answer = read(statement("Neu"), *([statement("Licht alt", kind=kind)] if kind else []))
+
+    made = await rewrite_unit(connection, job, document, unit, answer, run_id=x6)
+
+    assert made.targets_lost == 1
+    assert (await statements_of(connection, document))[0][2:] == ("Erklären alt", {})
+    assert await _lost(connection) == [("Erklären alt", "info", {"lost": 1})]
+
+
+async def test_a_target_goes_on_to_the_equal_content_that_is_held(
+    setup: Any, sync: psycopg.Connection
+) -> None:
+    # two of one wording, the one pointed to untouched, the other confirmed: the answer brings it once
+    _, connection = setup
+    document, job, node, x6, unit = await written(connection)
+    await connection.execute(
+        "UPDATE statement SET (verbatim, text_hash, statement_kind_iri, subkind_iri, review_status_iri)"
+        " = (SELECT verbatim, text_hash, statement_kind_iri, subkind_iri, %s FROM statement"
+        " WHERE position = 3) WHERE position = 1",
+        (CV + "rev_confirmed",),
+    )
+    await _points_to(connection, "Erklären alt", [1, 3])
+    await _held(connection, sync, "decided", document, node, x6)
+
+    answer = read(statement("Neu"), statement("Licht alt", kind="kind_content"))
+    made = await rewrite_unit(connection, job, document, unit, answer, run_id=x6)
+
+    assert made == Rewritten(statements=1, dropped=1)
+    assert [(at, said, details) for _, at, said, details in await statements_of(connection, document)] == [
+        (1, "Licht alt", {}),
+        (2, "Erklären alt", {"targetsContent": [1]}),
+        (4, "Neu", {}),
+    ]
+
+
+async def test_a_wording_held_once_is_left_out_once(setup: Any) -> None:
+    _, connection = setup
+    document, job, _, x6, unit = await written(connection)
+    await connection.execute(
+        "UPDATE statement SET (verbatim, text_hash) = (SELECT verbatim, text_hash FROM statement"
+        " WHERE position = 3) WHERE position = 1"
+    )
+    await connection.execute(
+        "UPDATE statement SET review_status_iri = %s WHERE position = 3", (CV + "rev_confirmed",)
+    )
+    twice = statement("Licht alt", kind="kind_content")
+
+    made = await rewrite_unit(
+        connection, job, document, unit, read(twice, twice, statement("Neu", targets=(0, 1))), run_id=x6
+    )
+
+    assert made == Rewritten(statements=2, dropped=1)
+    assert [(at, said, details) for _, at, said, details in await statements_of(connection, document)] == [
+        (3, "Licht alt", {}),
+        (4, "Licht alt", {}),
+        (5, "Neu", {"targetsContent": [3, 4]}),
+    ]
+
+
 async def test_a_statement_so_interpreted_is_none_a_repair_is_asked_for_and_is_told_to_the_model(
     setup: Any, sync: psycopg.Connection
 ) -> None:

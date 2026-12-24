@@ -141,7 +141,7 @@ async def test_a_repair_asks_again_only_the_packages_with_defects_and_checks_the
         ("X6", "done"),
         ("X5", "done"),
     ]
-    assert runs[1][2] == {"units": 1, "statements": 1, "dropped": 0, "unanswered": []}
+    assert runs[1][2] == {"units": 1, "statements": 1, "dropped": 0, "targets_lost": 0, "unanswered": []}
     assert await rows(
         connection,
         "SELECT unit_key, repairs FROM extraction_unit WHERE document_id = %s ORDER BY 1",
@@ -563,7 +563,7 @@ async def test_a_repair_leaves_out_the_wording_the_editors_hold_and_names_it(
 
     assert "=== BLEIBT (nicht zurückgeben) ===\n- „Zweite E3“\n" in fixer.prompts[0]
     [*_, (_, _, repaired), _] = await runs_of(connection, document)
-    assert repaired == {"units": 1, "statements": 1, "dropped": 1, "unanswered": []}
+    assert repaired == {"units": 1, "statements": 1, "dropped": 1, "targets_lost": 0, "unanswered": []}
     assert sorted(await wordings(connection, document)).count("Zweite E3") == 1
 
 
