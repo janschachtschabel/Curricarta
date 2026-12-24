@@ -254,9 +254,11 @@ def test_what_is_left_out_is_counted_not_named(tmp_path: Path, caplog: pytest.Lo
     assert caplog.messages == [
         "kldb read: 1 entries; 1 rows of other levels, 2 left out for their label, 1 as named before; "
         "1 names without a code, 1 codes without a name, 1 names of a code that is no entry; "
+        "read were 1 of 1 sheets of names.xlsx, 1 of 2 sheets of systematic.xlsx; "
         "0 numbers of fewer digits than a code, their zeros perhaps lost",
         "the key of kldb to isco read: 4 relations; 2 rows left out without both codes, 1 as named before; "
         "1 codes of several groups without one main group; "
+        "read were 1 of 2 sheets of key-isco08.xlsx; "
         "0 numbers of fewer digits than a code, their zeros perhaps lost",
     ]
 

@@ -41,6 +41,11 @@ MAX_REDIRECTS = 3
 # The name alone: whose installation asks is none of a source's business. And the file as it lies there:
 # packed for the way, its bytes would not be those pinned
 HEADERS: Final = {"User-Agent": "Curricarta", "Accept-Encoding": "identity"}
+# The source keeps no edition for ever
+_GONE: Final = (
+    ": the source no longer has this edition; copy the pinned file there if you kept it, or name a newer "
+    "edition in a list of your own (--pins; README, Normdaten)"
+)
 
 
 class Refused(Exception):
@@ -154,7 +159,8 @@ async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path,
                 address = address.join(response.headers["location"])
                 continue
             if response.status_code != 200:
-                raise Refused(f"the server answered {response.status_code}")
+                gone = _GONE if response.status_code in (404, 410) else ""
+                raise Refused(f"the server answered {response.status_code}{gone}")
             written = 0
             with part.open("wb") as opened:
                 # raw: some servers tell a .gz file's own packing as the answer's, and it would be unpacked

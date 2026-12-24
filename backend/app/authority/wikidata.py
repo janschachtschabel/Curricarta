@@ -6,6 +6,10 @@ one on purpose, and its number is not that of the page it goes on to. Of an item
 the lower id counts, the first in the dump: one that was moved keeps its id, the redirect it leaves has a new
 one.
 
+A title without an item is no entry, and nobody sees it later: some 2 million redirects, and a few thousand
+articles and disambiguation pages. A second meaning of a word that stands under such a title alone is unknown
+here.
+
 The dump is read as MariaDB writes it, one tuple a line or all of a statement in one; none of it is run.
 """
 

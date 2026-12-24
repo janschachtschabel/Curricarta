@@ -54,8 +54,9 @@ def read_kldb(folder: Path, dump: Dump) -> tuple[Iterator[Entry], Iterator[Relat
 def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
     """One for each code; of two rows with one code the first counts."""
     amiss: Counter[str] = Counter()
+    sheets: list[str] = []
     names: dict[str, dict[str, None]] = {}  # of each code, in the file's order
-    for code, name in _table(_path(folder, dump, NAMES), NAMES):
+    for code, name in _table(_path(folder, dump, NAMES), NAMES, sheets):
         if _shortened(code, 5):
             amiss["short"] += 1
         elif _KLDB.fullmatch(code) is None:
@@ -67,7 +68,7 @@ def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
     if not names:
         raise _no_code(NAMES)
     read: set[str] = set()
-    for code, label in _table(_path(folder, dump, SYSTEMATIC), SYSTEMATIC):
+    for code, label in _table(_path(folder, dump, SYSTEMATIC), SYSTEMATIC, sheets):
         if _shortened(code, 5):
             amiss["short"] += 1
         elif _KLDB.fullmatch(code) is None:
@@ -87,17 +88,20 @@ def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
     log.info(
         "kldb read: %d entries; %d rows of other levels, %d left out for their label, %d as named before; "
         "%d names without a code, %d codes without a name, %d names of a code that is no entry; "
+        "read were %s; "
         "%d numbers of fewer digits than a code, their zeros perhaps lost",
         len(read), amiss["level"], amiss["label"], amiss["twice"], amiss["uncoded"], amiss["unnamed"],
-        sum(len(of_code) for code, of_code in names.items() if code not in read), amiss["short"],
+        sum(len(of_code) for code, of_code in names.items() if code not in read), ", ".join(sheets),
+        amiss["short"],
     )  # fmt: skip
 
 
 def _relations(folder: Path, dump: Dump) -> Iterator[Relation]:
     """From each code to its groups: the main one first, the others as they come in the file."""
     amiss: Counter[str] = Counter()
+    sheets: list[str] = []
     groups: dict[str, dict[str, bool]] = {}  # of each code, whether it is the main one
-    for kldb, isco, main in _table(_path(folder, dump, KEY), KEY):
+    for kldb, isco, main in _table(_path(folder, dump, KEY), KEY, sheets):
         if _shortened(kldb, 5) or _shortened(isco, 4):
             amiss["short"] += 1
             continue
@@ -116,8 +120,10 @@ def _relations(folder: Path, dump: Dump) -> Iterator[Relation]:
     log.info(
         "the key of kldb to isco read: %d relations; %d rows left out without both codes, %d as named "
         "before; %d codes of several groups without one main group; "
+        "read were %s; "
         "%d numbers of fewer digits than a code, their zeros perhaps lost",
-        sum(map(len, groups.values())), amiss["uncoded"], amiss["twice"], amiss["mains"], amiss["short"],
+        sum(map(len, groups.values())), amiss["uncoded"], amiss["twice"], amiss["mains"], ", ".join(sheets),
+        amiss["short"],
     )  # fmt: skip
 
 
@@ -137,12 +143,15 @@ def _no_code(table: Table) -> DumpUnreadable:
     return DumpUnreadable(f"{table.file} has no code of five digits, with what belongs to it, under its head")
 
 
-def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
+def _table(path: Path, table: Table, sheets: list[str]) -> Iterator[tuple[str, ...]]:
     """The cells of the table's columns in each row under its head, of every sheet that has one; a row empty
     in all of them is passed by. The head is the last row that can be it before the first code of five digits:
-    a title may have its words too. A sheet with another head is another table, and ends the reading."""
+    a title may have its words too. A sheet with another head is another table, and ends the reading;
+    one without any is passed by. ``sheets`` is told how many were read of how many, as a new edition may
+    have a part of the table under another head."""
     first: tuple[str, ...] | None = None  # the head of the first sheet that has one
-    for sheet in range(sheet_count(path)):
+    count, read = sheet_count(path), 0
+    for sheet in range(count):
         head: tuple[str, ...] = ()
         places: list[int] = []
         before: list[tuple[str, ...]] = []  # under the head, until the first code
@@ -161,12 +170,14 @@ def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
                 first, coded = _same_head(path, sheet, first, head), True
                 yield from before
             yield cells
+        read += bool(head)
         if head and not coded:
             first = _same_head(path, sheet, first, head)
             yield from before
     if first is None:
         wanted = ", ".join(table.columns)
         raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
+    sheets.append(f"{read} of {count} sheets of {path.name}")
 
 
 def _same_head(

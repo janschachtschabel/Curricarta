@@ -51,7 +51,9 @@ def decide_title(source: DueSource, found: Mapping[str, Sequence[Found]]) -> Dec
     """``n2.title``: the concept and Wikipedia's titles, ``found`` by its keys (``titled``, ``keys_of``). With
     a qualifier its very title is linked, without one the only title of its word, which has no qualifier
     either; never a disambiguation page, nor one of several titles. An entry the label's key found by a
-    variant holds the link back, one that only an alternative found does not."""
+    variant holds the link back, one that only an alternative found does not. The only title is the
+    only one with an item: others, redirects mostly, are not in the data (app/authority/wikidata.py) and hold
+    nothing back."""
     name = _qualified(source.label, source.qualifier)
     key, wanted = base_key(name), label_key(name)
     titles = _distinct(found[key])

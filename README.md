@@ -1562,6 +1562,9 @@ Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngst
 Darum die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
 mehr hat, nennt in beiden Befehlen nur die übrigen Quellen oder legt eine neuere Fassung selbst fest (`--pins`, unten).
 
+Platz: neben den Dateien braucht PostgreSQL für diese drei Quellen 1,7 GB, ab dem ersten Tausch dauerhaft 3,4 GB, dazu
+während des Ladens bis zu 1 GB WAL.
+
 Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
 genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
 gilt als gescheitert und schlägt Alarm. Wer etwa ohne ESCO auskommt, nennt es also nicht:

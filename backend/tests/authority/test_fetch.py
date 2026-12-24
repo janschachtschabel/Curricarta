@@ -335,6 +335,20 @@ def test_a_call_amiss_fetches_nothing_and_says_how(
     assert "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]" in caplog.text
 
 
+@pytest.mark.parametrize("status", [404, 410])
+def test_an_address_that_is_gone_leads_to_the_next_step(
+    status: int, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.ERROR):
+        assert run(tmp_path, "gnd", net=Net(sending(status=status))) == 1
+
+    (line,) = caplog.messages
+    assert f"the server answered {status}: the source no longer has this edition" in line
+    assert "copy the pinned file there if you kept it" in line
+    assert "--pins" in line and "README" in line
+    assert HOST not in line
+
+
 def test_a_source_without_a_pinned_dump_is_not_told_as_done(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
