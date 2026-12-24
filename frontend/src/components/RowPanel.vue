@@ -269,7 +269,8 @@ defineExpose({ addAnchor, focus: toHeading });
         @dirty="(open) => dirty(open, 'placements')"
       />
       <RowDetail :row="row" :form="form" :fields="!editing" @show="(page) => emit('show', page)" />
-      <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable" />
+      <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable"
+        :on-late="(words) => (status = sayAnew(status, words))" />
     </template>
     <p v-else>{{ t("documents.tree.detail.none") }}</p>
     <!-- always in the page, so the first word is read out -->

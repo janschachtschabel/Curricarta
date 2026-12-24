@@ -9,11 +9,13 @@ import { computed, nextTick, ref, useId } from "vue";
 
 import type { ConceptHit, ConceptLink, LinkHolder } from "@/api";
 import { isolate } from "@/bidi";
+import AppIcon from "@/components/AppIcon.vue";
 import ConceptPicker from "@/components/ConceptPicker.vue";
 import InterpretationMarks from "@/components/InterpretationMarks.vue";
 import InterpretationReview from "@/components/InterpretationReview.vue";
+import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
-import { conceptName } from "@/interpretationWords";
+import { conceptName, foreign, quoted } from "@/interpretationWords";
 import type { Notice } from "@/notice";
 import type { RowActs } from "@/rowInterpretation";
 
@@ -24,7 +26,7 @@ const props = defineProps<{
   name?: string;
   documentId: string;
   acts: RowActs;
-  /** `edit`: reviewed, chosen and added; `reset`: only taken back, as of an outdated decomposition; `read`: read. */
+  /** `edit`: reviewed, chosen and added; `reset`: turned down or taken back, as of an outdated decomposition; `read`: read. */
   mode: "edit" | "reset" | "read";
 }>();
 
@@ -51,29 +53,26 @@ function pick(link: ConceptLink | null): void {
   picking.value = same ? null : { replaces: link?.id ?? null, relation: link?.relation ?? "mentions" };
 }
 
-function cancel(): void {
+/** Closes the picker, the keyboard to `target`, else to the button that opened it, or the one to add where that went. */
+async function close(target?: string): Promise<void> {
   const from = picking.value?.replaces ?? null;
   picking.value = null;
-  // the link may have gone while the picker was open: then the button to add one is there
-  (document.getElementById(openerId(from)) ?? document.getElementById(openerId(null)))?.focus();
+  await nextTick();
+  const places = [target, openerId(from), openerId(null)].map((place) => (place ? document.getElementById(place) : null));
+  places.find(Boolean)?.focus();
 }
 
 async function choose(hit: ConceptHit): Promise<void> {
   if (busy.value) return;
-  // the link to replace as it stands now; else one to this concept already there, which the server wants named
+  // the link to replace as it stands now, and one to this concept already there
   const replaced = props.links.find((link) => link.id === picking.value?.replaces);
   const there = props.links.find((link) => link.concept.id === hit.id);
   busy.value = true;
   problem.value = null;
-  const done = await props.acts.link(props.holder, hit, replaced ?? there ?? null);
+  const done = await props.acts.link(props.holder, hit, { replaced, there });
   busy.value = false;
-  if ("problem" in done) {
-    problem.value = done.problem;
-    return;
-  }
-  picking.value = null;
-  await nextTick();
-  document.getElementById(`${id}-${done.link}`)?.focus();
+  problem.value = done.problem ?? null;
+  if (done.link) await close(`${id}-${done.link}`);
 }
 </script>
 
@@ -83,7 +82,7 @@ async function choose(hit: ConceptHit): Promise<void> {
       <!-- tabindex -1: where the keyboard goes once the link was chosen -->
       <li v-for="link in links" :id="`${id}-${link.id}`" :key="link.id" class="concept-links__item" tabindex="-1">
         <p>
-          <bdi class="concept-links__name" :lang="link.concept.language">{{ conceptName(link.concept) }}</bdi>
+          <bdi class="concept-links__name" :lang="foreign(link.concept)">{{ conceptName(link.concept) }}</bdi>
           <span class="concept-links__fact">{{ facts(link) }}</span>
         </p>
         <p v-if="link.mention_text" class="concept-links__fact">
@@ -100,15 +99,16 @@ async function choose(hit: ConceptHit): Promise<void> {
             kind="concept_link"
             :row="link"
             :name="conceptName(link.concept)"
+            :at="name"
             :acts="acts"
-            :reset-only="link.stale || mode === 'reset'"
+            :outdated="link.stale || mode === 'reset'"
           />
           <button
             v-if="mode === 'edit'"
             :id="openerId(link.id)"
             type="button"
             class="btn btn-sm secondary concept-links__button"
-            :aria-label="t('interpretation.concepts.otherNamed', { name: conceptName(link.concept) })"
+            :aria-label="t('interpretation.concepts.otherNamed', { what: quoted(conceptName(link.concept), name) })"
             :aria-expanded="isOpen(link.id) ? 'true' : 'false'"
             @click="pick(link)"
           >
@@ -136,8 +136,10 @@ async function choose(hit: ConceptHit): Promise<void> {
         :busy="busy"
         :problem="problem"
         @choose="choose"
-        @cancel="cancel"
+        @cancel="close()"
       />
+      <!-- of a choice made in part, its picker gone -->
+      <p v-else-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     </template>
   </div>
 </template>

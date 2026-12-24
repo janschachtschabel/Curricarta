@@ -2,7 +2,7 @@ import { flushPromises, mount, RouterLinkStub, type VueWrapper } from "@vue/test
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type Interpretation, type InterpretationStep, type Job } from "@/api";
+import { ApiError, type Interpretation, type InterpretationStep, type Job, type Run } from "@/api";
 import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
 import { t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
@@ -28,9 +28,9 @@ function reading(...answers: Parameters<typeof interpretationOf>[0][]) {
   });
 }
 
-async function open(changes: Parameters<typeof documentOf>[0] = {}): Promise<VueWrapper> {
+async function open(changes: Parameters<typeof documentOf>[0] = {}, runs: Run[] = []): Promise<VueWrapper> {
   shown = mount(DocumentInterpretation, {
-    props: { document: documentOf(changes), refresh: 0 },
+    props: { document: documentOf(changes), runs, refresh: 0 },
     global: { stubs: { RouterLink: RouterLinkStub } },
     attachTo: document.body,
   });
@@ -136,6 +136,23 @@ describe("a document's interpretation", () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 
+  it.each([true, false])("takes the keyboard to the heading as a step ends only where it was in the section: %s", async (inside) => {
+    reading({ step: stepOf() }, { step: stepOf({ status: "done" }), statements: { decomposed: 4 } });
+    let answer = job("running");
+    vi.spyOn(api, "getJob").mockImplementation(() => Promise.resolve({ ...answer }));
+    const wrapper = await open();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    if (inside) wrapper.get<HTMLElement>("[data-test=job-cancel]").element.focus();
+
+    answer = job("done");
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(wrapper.find(".job").exists()).toBe(false);
+    expect(document.activeElement).toBe(inside ? wrapper.get("h2").element : document.body);
+  });
+
   it("names no next step where the state was not read again after one ended", async () => {
     vi.spyOn(api, "getInterpretation")
       .mockResolvedValueOnce(interpretationOf({ step: stepOf() }))
@@ -184,6 +201,7 @@ describe("a document's interpretation", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await flushPromises();
     const asked = read.mock.calls.length;
+    expect(wrapper.text()).not.toContain(t("interpretation.following"));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(read).toHaveBeenCalledTimes(asked);
 
@@ -276,7 +294,8 @@ describe("how the statements stand", () => {
     ];
     reading({ statements: { due: 3 }, runs });
     expect(counted(await open())).toEqual([
-      counts("due", 3),
+      // the one too long is no run's to do
+      counts("due", 2),
       counts("unanswered", 2),
       counts("too_long", 1),
       counts("linkUnanswered", 1),
@@ -288,10 +307,55 @@ describe("how the statements stand", () => {
     expect(counted(await open())).toEqual([counts("due", 3)]);
   });
 
-  it("says that nothing is left to decompose beside the start", async () => {
-    reading({ step: stepOf({ kind: "interpret.link", status: "done" }), statements: { decomposed: 4 } });
+  const DONE = { step: stepOf({ kind: "interpret.link", status: "done" }), statements: { decomposed: 4 } } as const;
+  const linkRun = (changes: Partial<Interpretation["runs"][0]> = {}): Interpretation["runs"][0] => ({
+    part: "link",
+    outcome: "done",
+    started_at: "2026-12-24T10:06:00Z",
+    finished_at: "2026-12-24T10:09:00Z",
+    counts: { linked: 4 },
+    ...changes,
+  });
+  const check = (started_at: string): Run => ({ stage: "X5", attempt: 1, state: "done", started_at, finished_at: started_at, failure: null });
 
-    expect((await open()).text()).toContain(t("interpretation.nothingDue"));
+  it("offers no start where nothing is left, and says so", async () => {
+    reading({ ...DONE, runs: [linkRun()] });
+    const wrapper = await open({}, [check("2026-12-24T09:00:00Z")]);
+
+    expect(start(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain(t("interpretation.nothingLeft"));
+  });
+
+  it("offers none for statements too long alone", async () => {
+    const decompose = { ...linkRun(), part: "decompose" as const, started_at: "2026-12-24T10:00:00Z", counts: { too_long: 2 } };
+    reading({ ...DONE, statements: { decomposed: 4, due: 2 }, runs: [decompose, linkRun()] });
+
+    expect(start(await open()).exists()).toBe(false);
+  });
+
+  it.each<[string, Partial<Interpretation>, Run[]]>([
+    ["never looked for", {}, []],
+    ["left unanswered", { runs: [linkRun({ counts: { unanswered: 1 } })] }, []],
+    ["left by a run that broke off", { runs: [linkRun({ outcome: "failed", counts: {} })] }, []],
+    ["of a chain that broke off", { step: stepOf({ kind: "embed.run", status: "failed" }), runs: [linkRun()] }, []],
+    ["of a document changed and checked since", { runs: [linkRun()] }, [check("2026-12-24T12:00:00Z")]],
+    ["cut, which a higher cap mends", { runs: [linkRun({ counts: { cut: 1 } })] }, []],
+  ])("keeps the start where concepts may still be missing: %s", async (_, changes, runs) => {
+    reading({ ...DONE, ...changes, statements: DONE.statements });
+    const wrapper = await open({}, runs);
+
+    expect(start(wrapper).exists()).toBe(true);
+    expect(wrapper.text()).toContain(t("interpretation.nothingDue"));
+  });
+
+  it("does not send anybody to a place that is not there, nor promises a run on a locked server", async () => {
+    reading({ closed: "interpretation_locked", statements: { cut: 1, stale: 1 }, runs: [{ ...linkRun(), part: "decompose", counts: { too_long: 1 } }] });
+    const text = (await open()).text();
+
+    expect(text).not.toContain("aufteil");
+    expect(text).not.toContain("Der nächste Lauf");
+    expect(text).toContain("Entwurfskopie");
+    expect(text).toContain("Ein neuer Lauf würde sie ersetzen");
   });
 
   it("says that there is none yet", async () => {

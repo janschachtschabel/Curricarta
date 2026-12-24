@@ -7,7 +7,8 @@ import RowPanel from "@/components/RowPanel.vue";
 import { rowsOf, type Row, type RowKey } from "@/documentTree";
 import { t } from "@/i18n/de";
 
-import { noInterpretation } from "./interpretationFixtures";
+import { noInterpretation, readOf } from "./interpretationFixtures";
+import { deferred } from "./registerEntries";
 import { CV, field, form_, node_, noValues, statement_, tree_, value_ } from "./treeFixtures";
 
 let shown: VueWrapper | null = null;
@@ -236,5 +237,24 @@ describe("the interpretation of the row chosen", () => {
     await flushPromises();
     expect(vi.mocked(api.getNodeInterpretation).mock.calls).toEqual([["d1", "a"]]);
     expect(api.getStatementInterpretation).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a review that failed after another row was chosen in the panel's own line", async () => {
+    vi.mocked(api.getStatementInterpretation).mockImplementation(() => Promise.resolve(readOf()));
+    const answer = deferred<{ revisions: [] }>();
+    vi.spyOn(api, "reviewInterpretation").mockReturnValue(answer.promise);
+    shown = mount(RowPanel, {
+      props: { row: row("statement:s1"), tree: tree_(TREE), form: form_(), documentId: "d1" },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await shown.findAll(".decompositions button").find((one) => one.text() === "Bestätigt")?.trigger("click");
+
+    await shown.setProps({ row: row("node:a") });
+    answer.reject(new api.ApiError("network", 0));
+    await flushPromises();
+
+    expect(shown.get(".row-panel__status").text()).toContain("Aussage s1");
+    expect(shown.get(".row-panel__status").text()).toContain(t("interpretation.row.reviewFailed"));
   });
 });

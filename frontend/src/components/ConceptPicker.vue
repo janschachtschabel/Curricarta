@@ -14,7 +14,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { MOST_FOUND, useConceptSearch } from "@/conceptSearch";
 import { t } from "@/i18n/de";
-import { conceptName } from "@/interpretationWords";
+import { conceptName, foreign } from "@/interpretationWords";
 import type { Notice } from "@/notice";
 
 const props = defineProps<{
@@ -111,7 +111,7 @@ onMounted(() => input.value?.focus());
         :aria-selected="at === marked ? 'true' : 'false'"
         @click="take(hit)"
       >
-        <bdi :lang="hit.language">{{ conceptName(hit) }}</bdi>
+        <bdi :lang="foreign(hit)">{{ conceptName(hit) }}</bdi>
         <span v-if="hit.broader" class="concept-picker__fact">{{ t("interpretation.picker.broader", { label: hit.broader }) }}</span>
         <span v-if="!hit.confirmed" class="concept-picker__fact">{{ t("interpretation.picker.proposal") }}</span>
       </li>

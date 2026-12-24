@@ -11,6 +11,12 @@ function nodeName(row: Row | null): string {
   return [code, title].filter((part) => typeof part === "string" && part).join(" ") || t("documents.tree.untitled");
 }
 
+/** The row by its own words: a node's name, a statement's wording. */
+export function rowName(row: Row): string {
+  const wording = row.kind === "statement" && row.statement.fields.verbatim;
+  return typeof wording === "string" ? wording : nodeName(row);
+}
+
 export function panelHeading(row: Row | null, creating: CreateTarget | null): string {
   if (creating?.kind === "statement") return t("documents.tree.create.headingStatement", { name: nodeName(row) });
   if (creating) {

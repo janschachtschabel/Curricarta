@@ -96,7 +96,8 @@ WITH RECURSIVE above (id, reached) AS (
     SELECT a.id, c.merged_into_id FROM above a JOIN concept c ON c.id = a.reached
     WHERE c.merged_into_id IS NOT NULL
 )
-SELECT s.id, s.concept_class, s.pref_label AS label, s.qualifier, s.home_document_id IS NULL AS confirmed, (
+SELECT s.id, s.concept_class, s.pref_label AS label, s.language, s.qualifier,
+    s.home_document_id IS NULL AS confirmed, (
     SELECT c.pref_label FROM above a JOIN concept c ON c.id = a.reached
     WHERE a.id = s.id AND c.id <> s.id AND {SEEN}
     ORDER BY c.pref_label COLLATE "C", c.id LIMIT 1
@@ -141,6 +142,7 @@ class ConceptHit:
     concept_id: UUID
     concept_class: ConceptClass
     label: str
+    language: str
     qualifier: str
     broader: str | None
     confirmed: bool
@@ -222,7 +224,8 @@ async def search_concepts(
         shown = await _shown(rows, document_id, found)
     return [
         ConceptHit(
-            each, row["concept_class"], row["label"], row["qualifier"], row["broader"], row["confirmed"]
+            each, row["concept_class"], row["label"], row["language"], row["qualifier"], row["broader"],
+            row["confirmed"],
         )
         for each in found if (row := shown.get(each)) is not None
     ]  # fmt: skip

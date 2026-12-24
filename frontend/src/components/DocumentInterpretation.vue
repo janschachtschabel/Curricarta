@@ -6,12 +6,12 @@
  *
  * A step is followed and cancelled by who may (JobProgress); another reads how it stands, asked after as a job is
  * (jobWatch.ts). Ended, the state is read again: the next step was made before, and is followed in turn, until none
- * is open. What changes is said once in a region of the section's own. What the keyboard rested on goes with the
- * state it belonged to: it then goes to the section's heading.
+ * is open. What changes is said once in a region of the section's own. What the keyboard rested on in the
+ * section goes with the state it belonged to: it then goes to the section's heading.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
-import { getInterpretation, type CurriculumDocument, type Interpretation, type Job } from "@/api";
+import { getInterpretation, type CurriculumDocument, type Interpretation, type Job, type Run } from "@/api";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import InterpretationCounts from "@/components/InterpretationCounts.vue";
@@ -27,8 +27,9 @@ import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch
 import { sayAnew } from "@/liveRegion";
 import { useSectionReading } from "@/sectionReading";
 
-const props = defineProps<{ document: CurriculumDocument; refresh: number }>();
+const props = defineProps<{ document: CurriculumDocument; runs: Run[]; refresh: number }>();
 
+const section = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
 const { shown, failure, hidden, load, retry } = useSectionReading<Interpretation>(
   () => getInterpretation(props.document.id),
@@ -64,10 +65,12 @@ function say(words: string): void {
   status.value = sayAnew(status.value, words);
 }
 
-// what the keyboard rested on went with the state it belonged to
-async function keepKeyboard(): Promise<void> {
+/** Reads the state again; the keyboard, where it was in the section, stays there once what it rested on went. */
+async function loadAnew(): Promise<void> {
+  const wasHere = section.value?.contains(document.activeElement) ?? false;
+  await load();
   await nextTick();
-  if (focusIsFree()) heading.value?.focus();
+  if (wasHere && focusIsFree()) heading.value?.focus();
 }
 
 /** How a step ended, with the one that follows it where the state was read again. */
@@ -77,29 +80,20 @@ function sayEnded(ended: string): void {
 }
 
 async function onEnded(job: Job): Promise<void> {
-  await load();
+  await loadAnew();
   sayEnded(stateLine(job));
-  await keepKeyboard();
 }
 
 async function onGone(): Promise<void> {
   lost.value = followed.value?.id ?? null;
   started.value = null;
-  await load();
-  await keepKeyboard();
+  await loadAnew();
 }
 
 async function onStarted(job: Job): Promise<void> {
   started.value = job;
   say(t("interpretation.started"));
-  await keepKeyboard();
-  await load();
-}
-
-// the document stands otherwise by now: the state says why none starts
-async function onRefused(): Promise<void> {
-  await load();
-  await keepKeyboard();
+  await loadAnew();
 }
 
 /** Asks how the interpretation stands until no step is open. */
@@ -131,7 +125,7 @@ onUnmounted(() => asking?.stop());
 </script>
 
 <template>
-  <section aria-labelledby="document-interpretation">
+  <section ref="section" aria-labelledby="document-interpretation">
     <!-- tabindex -1: where the keyboard goes once what it pressed went with its state -->
     <h2 id="document-interpretation" ref="heading" tabindex="-1">{{ t("interpretation.heading") }}</h2>
     <p class="interpretation__note">{{ t("interpretation.intro") }}</p>
@@ -154,7 +148,7 @@ onUnmounted(() => asking?.stop());
       </template>
       <template v-else-if="unfollowed">
         <p data-test="interpretation-step">{{ stepLine }}</p>
-        <p class="interpretation__note">{{ t("interpretation.following") }}</p>
+        <p v-if="asked" class="interpretation__note">{{ t("interpretation.following") }}</p>
       </template>
       <p v-else-if="stepLine" class="interpretation__note">{{ t("interpretation.last", { line: stepLine }) }}</p>
       <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
@@ -165,8 +159,9 @@ onUnmounted(() => asking?.stop());
         :own="document.own"
         :found="shown"
         :begun="begun"
+        :runs="runs"
         @started="onStarted"
-        @refused="onRefused"
+        @refused="loadAnew"
       />
     </template>
     <!-- both in the page from the start, so a screen reader hears each change of their text -->

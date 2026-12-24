@@ -14,8 +14,8 @@ interface ConceptNamed {
   label: string;
   /** Tells homonyms apart; empty where there is none. */
   qualifier: string;
-  /** The label's language (BCP 47). The routes do not name it yet: unmarked then, as the page's own. */
-  language?: string;
+  /** The label's language (BCP 47). */
+  language: string;
 }
 
 /** A concept as another row names it (backend ConceptBrief). */

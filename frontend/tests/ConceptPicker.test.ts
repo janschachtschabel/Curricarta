@@ -162,12 +162,14 @@ describe("a concept to choose", () => {
   });
 
   it("takes a click, and shows a label as text, in the language it is in", async () => {
-    vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve([hitOf("k1", "<b>voltage</b>", { language: "en" })]));
+    vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve([hitOf("k1", "<b>voltage</b>", { language: "en" }), hitOf("k2", "Spannung")]));
     const wrapper = picker();
     await type(wrapper, "volt");
 
     expect(options(wrapper)[0]?.find("b").exists()).toBe(false);
     expect(options(wrapper)[0]?.get("[lang=en]").text()).toBe("<b>voltage</b>");
+    // German as the page is: not marked anew
+    expect(options(wrapper)[1]?.find("[lang]").exists()).toBe(false);
     await options(wrapper)[0]?.trigger("click");
     expect(wrapper.emitted("choose")).toHaveLength(1);
   });

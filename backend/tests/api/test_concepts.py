@@ -58,6 +58,18 @@ def test_a_word_begun_finds_the_concepts_it_begins(
         assert found(client, stranger, nothing) == []
 
 
+def test_a_hit_names_the_language_of_its_label(
+    client: TestClient, url: str, stranger: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        add_concept(connection, None, "Strom")
+        add_concept(connection, None, "Stream", language="en")
+
+    hits = client.get(CONCEPTS, headers=stranger, params={"q": "str"}).json()
+
+    assert {hit["label"]: hit["language"] for hit in hits} == {"Strom": "de", "Stream": "en"}
+
+
 def test_a_question_is_bounded(client: TestClient, stranger: dict[str, str]) -> None:
     for q in ("", "a" * (SEARCHED_SIGNS + 1), "a\x00"):
         refused = client.get(CONCEPTS, headers=stranger, params={"q": q})
@@ -99,7 +111,7 @@ def test_a_concept_is_read_with_its_names_and_what_is_broader(
             connection, None, "Strom", qualifier="Physik", definition="Bewegte Ladung.",
             granularity_scheme=CV + "ContentGranularities", granularity_iri=CV + "gran_topic",
         )  # fmt: skip
-        above = add_concept(connection, None, "Elektrizität")
+        above = add_concept(connection, None, "Elektrizität", language="en")
         private = add_concept(connection, other.document, "Geheimes")
         connection.execute(
             "INSERT INTO concept_label (concept_id, label, label_key, role)"
@@ -122,7 +134,7 @@ def test_a_concept_is_read_with_its_names_and_what_is_broader(
 
     told = read(concept, stranger)
     brief = {"id": str(concept), "concept_class": "content", "label": "Strom", "qualifier": "Physik",
-             "state": "confirmed"}  # fmt: skip
+             "language": "de", "state": "confirmed"}  # fmt: skip
     assert {name: told[name] for name in brief} == brief
     assert (told["definition"], told["granularity"], told["revision"], told["iri"]) == (
         "Bewegte Ladung.", CV + "gran_topic", 1, f"https://example.org/concept/{concept}",
@@ -131,7 +143,7 @@ def test_a_concept_is_read_with_its_names_and_what_is_broader(
     assert (told["document_id"], told["merged_into"], told["content"]) == (None, None, None)
     assert told["labels"][CV + "gran_topic"]
     # another document's proposal above it is told to the editors alone
-    assert [each["label"] for each in told["broader"]] == ["Elektrizität"]
+    assert [(each["label"], each["language"]) for each in told["broader"]] == [("Elektrizität", "en")]
     assert {each["label"] for each in read(concept, editor)["broader"]} == {"Elektrizität", "Geheimes"}
 
     of_own = read(below, made.header)["broader"]

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type StatementInterpretation } from "@/api";
+import { ApiError, type ConceptLink, type StatementInterpretation } from "@/api";
+import ConceptPicker from "@/components/ConceptPicker.vue";
 import RowInterpretation from "@/components/RowInterpretation.vue";
 import { isolate } from "@/bidi";
 import { rowsOf, type Row } from "@/documentTree";
@@ -18,6 +19,7 @@ import { SRC, cssRules, stylesOf } from "./sources";
 import { CV, node_, statement_ } from "./treeFixtures";
 
 let shown: VueWrapper | null = null;
+let late = vi.fn<(words: string) => void>();
 
 const rows = (revision = 1) => rowsOf([node_("a", { revision, statements: [statement_("s1", { revision })] })]);
 const STATEMENT = rows().get("statement:s1") as Row;
@@ -32,7 +34,7 @@ function reading(...answers: StatementInterpretation[]) {
 }
 
 async function open(row = STATEMENT, editable = true): Promise<VueWrapper> {
-  shown = mount(RowInterpretation, { props: { row, documentId: "d1", editable }, attachTo: document.body });
+  shown = mount(RowInterpretation, { props: { row, documentId: "d1", editable, onLate: late }, attachTo: document.body });
   await flushPromises();
   return shown;
 }
@@ -40,13 +42,17 @@ async function open(row = STATEMENT, editable = true): Promise<VueWrapper> {
 const status = (wrapper: VueWrapper) => wrapper.get("[data-test=row-interpretation-status]").text();
 const button = (wrapper: VueWrapper, label: string) => wrapper.findAll("button").filter((one) => one.text() === label);
 /** The toggles that set the review status of what is named `name`. */
-function toggles(wrapper: VueWrapper, name: string) {
-  const label = t("interpretation.row.review", { name: isolate(name) });
+function toggles(wrapper: VueWrapper, name: string, at?: string) {
+  const what = at ? t("interpretation.row.quotedAt", { name: isolate(name), at: isolate(at) }) : t("interpretation.row.quoted", { name: isolate(name) });
+  const label = t("interpretation.row.review", { what });
   const group = wrapper.findAll("[role=group]").find((one) => document.getElementById(one.attributes("aria-labelledby") ?? "")?.textContent === label);
   return group?.findAll("button") ?? [];
 }
 
-beforeEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.restoreAllMocks();
+  late = vi.fn();
+});
 
 afterEach(() => {
   shown?.unmount();
@@ -114,8 +120,8 @@ describe("a statement's decompositions", () => {
     expect(wrapper.get(".marks").text()).toContain("Überholt");
     expect(wrapper.text()).toContain(t("interpretation.row.stale"));
     expect(wrapper.text()).toContain(t("interpretation.row.staleReplaced"));
-    // nothing to decide on: the next run replaces it
-    expect(wrapper.findAll("button")).toHaveLength(0);
+    // it and its concept may be turned down, not confirmed; no concept is chosen for it
+    expect(wrapper.findAll("button").map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen", "Vorgeschlagen", "Verworfen"]);
   });
 
   it("offers to take back the decision that keeps an outdated one", async () => {
@@ -126,21 +132,25 @@ describe("a statement's decompositions", () => {
     const sent = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [{ id: "z1", revision: 4 }] });
     const wrapper = await open();
     expect(wrapper.text()).toContain(t("interpretation.row.staleDecided"));
-    expect(toggles(wrapper, "messen").map((one) => one.text())).toEqual(["Vorgeschlagen", "Bestätigt"]);
+    expect(toggles(wrapper, "messen").map((one) => one.text())).toEqual(["Vorgeschlagen", "Bestätigt", "Verworfen"]);
 
     toggles(wrapper, "messen")[0]?.element.focus();
     await toggles(wrapper, "messen")[0]?.trigger("click");
     await flushPromises();
 
     expect(sent).toHaveBeenCalledWith("d1", "proposed", [{ kind: "decomposition", id: "z1", revision: 3 }]);
-    // its toggles went with the decision: the keyboard stays in the section
-    expect(document.activeElement).toBe(wrapper.get("h3").element);
+    expect(toggles(wrapper, "messen").map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen"]);
+    expect(document.activeElement).toBe(toggles(wrapper, "messen")[0]?.element);
   });
 
-  it("says that no run replaces an outdated one a person chose a concept for", async () => {
+  it("says that no run replaces an outdated one a person chose a concept for, and lets it be rejected", async () => {
+    const sent = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [{ id: "z1", revision: 4 }] });
     reading(readOf({ decompositions: [decompositionOf("z1", { stale: true, links: [linkOf("l1", conceptOf("k1", "Spannung"), { stale: true, origin: CV + "orig_human", review_status: CV + "rev_confirmed" })] })] }));
 
-    expect((await open()).text()).toContain(t("interpretation.row.staleKept"));
+    const wrapper = await open();
+    expect(wrapper.text()).toContain(t("interpretation.row.staleKept"));
+    await toggles(wrapper, "messen").find((one) => one.text() === "Verworfen")?.trigger("click");
+    expect(sent).toHaveBeenCalledWith("d1", "rejected", [{ kind: "decomposition", id: "z1", revision: 3 }]);
   });
 
   it("only reads what applies no more, saying so", async () => {
@@ -183,7 +193,7 @@ describe("a review of it", () => {
     const sent = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [{ id: "l1", revision: 2 }] });
     const wrapper = await open();
 
-    await toggles(wrapper, "Spannung")[2]?.trigger("click");
+    await toggles(wrapper, "Spannung", "messen")[2]?.trigger("click");
     await flushPromises();
 
     expect(sent).toHaveBeenCalledWith("d1", "rejected", [{ kind: "concept_link", id: "l1", revision: 1 }]);
@@ -215,12 +225,59 @@ describe("a review of it", () => {
     expect(toggles(wrapper, "messen")[0]?.attributes("aria-pressed")).toBe("true");
   });
 
+  it("is sent once however often a toggle is pressed", async () => {
+    reading(readOf());
+    const sent = vi.spyOn(api, "reviewInterpretation").mockReturnValue(deferred<{ revisions: [] }>().promise);
+    const wrapper = await open();
+
+    await toggles(wrapper, "messen")[1]?.trigger("click");
+    await toggles(wrapper, "messen")[2]?.trigger("click");
+
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(toggles(wrapper, "messen")[1]?.attributes("aria-disabled")).toBe("true");
+  });
+
+  it("names the action in the groups and buttons of a concept two decompositions have", async () => {
+    const twice = ["messen", "berechnen"].map((action, at) =>
+      decompositionOf(`z${at}`, { action_text: action, links: [linkOf(`l${at}`, conceptOf("k1", "Spannung"))] }),
+    );
+    reading(readOf({ decompositions: twice }));
+    const wrapper = await open();
+
+    expect(toggles(wrapper, "Spannung", "messen")).toHaveLength(3);
+    expect(toggles(wrapper, "Spannung", "berechnen")).toHaveLength(3);
+    const names = button(wrapper, t("interpretation.concepts.other")).map((one) => one.attributes("aria-label"));
+    expect(names[0]).toContain("messen");
+    expect(names[1]).toContain("berechnen");
+  });
+
+  it.each([
+    ["a failure", new ApiError("network", 0), () => t("interpretation.row.reviewFailed")],
+    ["a change meanwhile", new ApiError("server", 409, "stale_revision"), () => t("interpretation.row.changedLate")],
+  ])("that did not succeed after another row was chosen is told with the row's name: %s", async (_, error, words) => {
+    const read = reading(readOf());
+    const answer = deferred<{ revisions: [] }>();
+    vi.spyOn(api, "reviewInterpretation").mockReturnValue(answer.promise);
+    const wrapper = await open();
+    await toggles(wrapper, "messen")[1]?.trigger("click");
+
+    wrapper.unmount();
+    shown = null;
+    answer.reject(error);
+    await flushPromises();
+
+    expect(late).toHaveBeenCalledTimes(1);
+    expect(late.mock.calls[0]?.[0]).toContain("Aussage s1");
+    expect(late.mock.calls[0]?.[0]).toContain(words());
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no concept to choose at a rejected decomposition", async () => {
     reading(readOf({ decompositions: [decompositionOf("z1", { review_status: CV + "rev_rejected" })] }));
     const wrapper = await open();
 
     expect(toggles(wrapper, "messen")).toHaveLength(3);
-    expect(toggles(wrapper, "Spannung")).toHaveLength(0);
+    expect(toggles(wrapper, "Spannung", "messen")).toHaveLength(0);
     expect(button(wrapper, t("interpretation.concepts.other"))).toHaveLength(0);
     expect(button(wrapper, t("interpretation.concepts.add"))).toHaveLength(0);
   });
@@ -261,8 +318,141 @@ describe("another concept", () => {
     expect(found).toHaveBeenCalledWith("Strom", { documentId: "d1", conceptClass: "content", limit: 20 });
     expect(sent).toHaveBeenCalledWith("d1", { kind: "decomposition", id: "z1" }, "k2", { id: "l1", revision: 1 });
     expect(wrapper.find("[role=combobox]").exists()).toBe(false);
-    expect(status(wrapper)).toBe(t("interpretation.concepts.chosen", { name: isolate("Strom") }));
+    expect(status(wrapper)).toBe(t("interpretation.concepts.chosenInstead", { name: isolate("Strom"), was: isolate("Spannung") }));
     expect(document.activeElement?.textContent).toContain("Strom");
+  });
+
+  /** A decomposition with "Spannung" open and "Strom" as `other` says; after `spannung`'s changes. */
+  const both = (strom: Partial<ConceptLink>, spannung: Partial<ConceptLink> = {}) =>
+    readOf({
+      decompositions: [
+        decompositionOf("z1", {
+          links: [
+            linkOf("l1", conceptOf("k1", "Spannung"), spannung),
+            linkOf("l2", conceptOf("k2", "Strom"), { revision: 7, ...strom }),
+          ],
+        }),
+      ],
+    });
+  const REJECTED = CV + "rev_rejected";
+  const CONFIRMED = CV + "rev_confirmed";
+  const strom = () => vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve([hitOf("k2", "Strom")]));
+
+  it("already confirmed there only takes the one replaced away, told as one act", async () => {
+    reading(both({ review_status: CONFIRMED }), both({ review_status: CONFIRMED }, { review_status: REJECTED, revision: 2 }));
+    strom();
+    const linked = vi.spyOn(api, "linkConcept");
+    const reviewed = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [{ id: "l1", revision: 2 }] });
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(linked).not.toHaveBeenCalled();
+    expect(reviewed.mock.calls).toEqual([["d1", "rejected", [{ kind: "concept_link", id: "l1", revision: 1 }]]]);
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
+    expect(status(wrapper)).toBe(t("interpretation.concepts.chosenInstead", { name: isolate("Strom"), was: isolate("Spannung") }));
+    expect(document.activeElement?.textContent).toContain("Strom");
+  });
+
+  it.each<[string, Partial<ConceptLink>]>([
+    ["rejected there before", { review_status: REJECTED }],
+    ["confirmed there for an older wording", { review_status: CONFIRMED, stale: true }],
+  ])("%s is chosen anew first, then the one replaced turned down", async (_, before) => {
+    reading(both(before), both({ review_status: CONFIRMED }, { review_status: REJECTED, revision: 2 }));
+    strom();
+    const order: string[] = [];
+    const linked = vi.spyOn(api, "linkConcept").mockImplementation(() => (order.push("link"), Promise.resolve({ id: "l2" })));
+    const reviewed = vi
+      .spyOn(api, "reviewInterpretation")
+      .mockImplementation(() => (order.push("review"), Promise.resolve({ revisions: [{ id: "l1", revision: 2 }] })));
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(order).toEqual(["link", "review"]);
+    expect(linked).toHaveBeenCalledWith("d1", { kind: "decomposition", id: "z1" }, "k2", { id: "l2", revision: 7 });
+    expect(reviewed).toHaveBeenCalledWith("d1", "rejected", [{ kind: "concept_link", id: "l1", revision: 1 }]);
+    expect(status(wrapper)).toBe(t("interpretation.concepts.chosenInstead", { name: isolate("Strom"), was: isolate("Spannung") }));
+  });
+
+  it("says what stands where only the first of the two succeeded", async () => {
+    const read = reading(both({ review_status: REJECTED }), both({ review_status: CONFIRMED }));
+    strom();
+    vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    vi.spyOn(api, "reviewInterpretation").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(
+      t("interpretation.concepts.halfDone", { name: isolate("Strom"), was: isolate("Spannung") }),
+    );
+    expect(document.activeElement?.textContent).toContain("Strom");
+  });
+
+  it("leaves the keyboard at the button where the new link was not read", async () => {
+    vi.spyOn(api, "getStatementInterpretation").mockResolvedValueOnce(readOf()).mockRejectedValue(new ApiError("network", 0));
+    strom();
+    vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(document.activeElement).toBe(button(wrapper, t("interpretation.concepts.other"))[0]?.element);
+  });
+
+  it("is sent once however often it is taken", async () => {
+    reading(readOf());
+    strom();
+    const sent = vi.spyOn(api, "linkConcept").mockReturnValue(deferred<{ id: string }>().promise);
+    const wrapper = await open();
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    // past the picker's own guard
+    wrapper.getComponent(ConceptPicker).vm.$emit("choose", hitOf("k3", "Leistung"));
+    await flushPromises();
+
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("chosen anew for an outdated link is that link, not put in place of itself", async () => {
+    vi.spyOn(api, "getNodeInterpretation").mockImplementation(() =>
+      Promise.resolve({ node_id: "a", links: [linkOf("l2", conceptOf("k2", "Strom"), { stale: true, review_status: CONFIRMED })] }),
+    );
+    strom();
+    const sent = vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open(NODE);
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(sent).toHaveBeenCalledWith("d1", { kind: "node", id: "a" }, "k2", { id: "l2", revision: 1 });
+    expect(status(wrapper)).toBe(t("interpretation.concepts.chosen", { name: isolate("Strom") }));
+  });
+
+  it("reads again where the link to replace is gone", async () => {
+    const read = reading(readOf());
+    strom();
+    vi.spyOn(api, "linkConcept").mockRejectedValue(new ApiError("server", 404, "no_link"));
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.row.changed"));
+  });
+
+  it("is a competency where a competency is replaced", async () => {
+    const competency = linkOf("l1", conceptOf("k1", "Spannung messen", { concept_class: "competency" }), { relation: "expresses" });
+    reading(readOf({ decompositions: [decompositionOf("z1", { links: [competency] })] }));
+    const found = strom();
+    vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l1" });
+    const wrapper = await open();
+
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    expect(found).toHaveBeenCalledWith("Strom", { documentId: "d1", conceptClass: "competency", limit: 20 });
   });
 
   it("added is sent without a link to replace, but names one to the same concept already there", async () => {
@@ -361,6 +551,8 @@ describe("a node's concepts", () => {
     // outdated, it is chosen anew where it still fits
     expect(wrapper.text()).toContain(t("interpretation.row.staleLink"));
     expect(button(wrapper, t("interpretation.concepts.other"))).toHaveLength(1);
+    // turned down, not confirmed as it is
+    expect(toggles(wrapper, "Optik").map((one) => one.text())).toEqual(["Vorgeschlagen", "Verworfen"]);
     const found = await violations(wrapper.html());
     expect(found, describeViolations(found)).toEqual([]);
   });
@@ -371,6 +563,15 @@ describe("a node's concepts", () => {
 
     expect(wrapper.text()).toContain(t("interpretation.row.none.node"));
     expect(button(wrapper, t("interpretation.concepts.add"))).toHaveLength(1);
+  });
+});
+
+describe("a node without a title", () => {
+  it("is offered no concept", async () => {
+    vi.spyOn(api, "getNodeInterpretation").mockImplementation(() => Promise.resolve({ node_id: "a", links: [] }));
+    const untitled = rowsOf([node_("a", { fields: { original_title: null, code: "1" } })]).get("node:a") as Row;
+
+    expect((await open(untitled)).findAll("button")).toHaveLength(0);
   });
 });
 

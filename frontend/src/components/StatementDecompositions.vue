@@ -2,7 +2,7 @@
 /**
  * What a statement was decomposed into (plan M3b H1): each action with its object and what qualifies it, in the
  * statement's own words and by the labels of the lists, what the back check found, said to an editor, its review and
- * its concepts (ConceptLinks). One read from another wording says that it is outdated and what brings a new one; one
+ * its concepts (ConceptLinks). One read from another wording says that it is outdated and what brings a new one, and may be turned down; one
  * that applies no more, or was rejected, takes no concept.
  */
 import { computed } from "vue";
@@ -28,17 +28,16 @@ const props = defineProps<{
 const shown = computed(() => props.decompositions.map((one) => ({ one, notes: checkWords(one.checks), ...standing(one) })));
 
 /** What is said of one that is not simply current, and what may be done with it and with its concepts. */
-function standing(one: Decomposition): { said: string[]; review: "all" | "reset" | null; mode: "edit" | "reset" | "read" } {
-  if (!one.applies) return { said: [t("interpretation.row.notApplies")], review: null, mode: "read" };
+function standing(one: Decomposition): { said: string[]; mode: "edit" | "reset" | "read" } {
+  if (!one.applies) return { said: [t("interpretation.row.notApplies")], mode: "read" };
   if (one.stale) {
     // a concept a person chose keeps it, whatever is taken back
     const kept = one.links.some(byPerson);
     const decided = decidedOn(one) || one.links.some(decidedOn);
     const next = kept ? "staleKept" : decided ? "staleDecided" : "staleReplaced";
-    const said = [t("interpretation.row.stale"), t(`interpretation.row.${next}`)];
-    return kept ? { said, review: null, mode: "read" } : { said, review: "reset", mode: "reset" };
+    return { said: [t("interpretation.row.stale"), t(`interpretation.row.${next}`)], mode: "reset" };
   }
-  return { said: [], review: "all", mode: statusOf(one.review_status) === "rejected" ? "read" : "edit" };
+  return { said: [], mode: statusOf(one.review_status) === "rejected" ? "read" : "edit" };
 }
 
 /** The fields given, in words. */
@@ -52,7 +51,7 @@ function fieldsOf(one: Decomposition): { field: (typeof FIELDS)[number]; words: 
 
 <template>
   <ol class="decompositions">
-    <li v-for="{ one, notes, said, review, mode } in shown" :key="one.id" class="decompositions__item">
+    <li v-for="{ one, notes, said, mode } in shown" :key="one.id" class="decompositions__item">
       <dl class="decompositions__fields">
         <template v-for="{ field, words } in fieldsOf(one)" :key="field">
           <dt>{{ t(`interpretation.decomposition.fields.${field}`) }}</dt>
@@ -68,12 +67,12 @@ function fieldsOf(one: Decomposition): { field: (typeof FIELDS)[number]; words: 
         </ul>
       </div>
       <InterpretationReview
-        v-if="review"
+        v-if="one.applies"
         kind="decomposition"
         :row="one"
         :name="one.action_text"
         :acts="acts"
-        :reset-only="review === 'reset'"
+        :outdated="one.stale"
       />
       <div v-if="one.links.length || mode === 'edit'" class="decompositions__concepts">
         <h5>{{ t("interpretation.concepts.heading") }}</h5>
