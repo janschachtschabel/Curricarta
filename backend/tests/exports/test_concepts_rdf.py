@@ -43,14 +43,20 @@ STATEMENT = DOC + "/lf-1/s-1"
 SCHEME = "https://example.org/concept/"
 
 
-async def interpreted(connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any) -> None:
-    """The document frozen as the shapes ask it to be, a statement decomposed and linked to a content and a
-    competency, its node to the content: all confirmed but the decomposition."""
+async def interpreted(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, language: str = "de"
+) -> None:
+    """The document frozen as the shapes ask it to be, a statement in ``language`` decomposed and linked to
+    a content and a competency, its node to the content: all confirmed but the decomposition."""
     top = await ready(connection, document)
     await specified(connection, document.id, "lp")
     await connection.execute(
         "UPDATE document SET title = 'Lehrplan Physik', document_type_iri = %s WHERE id = %s",
         (SCHOOL + "dt-Lehrplan", document.id),
+    )
+    await connection.execute(
+        "UPDATE statement SET language = %s WHERE document_id = %s AND verbatim = %s",
+        (language, document.id, WORDING),
     )
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
@@ -128,16 +134,13 @@ async def test_the_graph_says_what_was_read_and_only_names_the_statements(
 async def test_each_label_is_in_its_own_language(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
-    await interpreted(connection, sync, document)
+    await interpreted(connection, sync, document, language="en")
     concept = add_concept(sync, None, "current", language="en", qualifier="physics")
     names = [ConceptLabel("amperage", "alt", "en"), ConceptLabel("Strom", "alt", "de")]
     await edit_concept(connection, concept, 1, {"labels": names})
     linked(sync, document, "decomposition_id", None, concept)
 
-    rows = await read_concepts(connection, document.id)
-    graph = concepts_graph(
-        replace(rows, decompositions=tuple(replace(row, language="en") for row in rows.decompositions))
-    )
+    graph = concepts_graph(await read_concepts(connection, document.id))
 
     subject = URIRef(f"{SCHEME}{concept}")
     assert set(graph.objects(subject, SKOS.prefLabel)) == {Literal("current", lang="en")}
