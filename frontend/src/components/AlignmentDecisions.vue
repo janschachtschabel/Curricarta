@@ -37,10 +37,11 @@ async function run(act: () => Promise<unknown> | undefined): Promise<void> {
           </p>
           <button
             v-if="decision.back && !closed"
+            :id="`${decisionId(decision)}-undo`"
             type="button"
             class="btn btn-sm secondary"
             :aria-disabled="decision.busy || undefined"
-            :aria-describedby="decisionId(decision)"
+            :aria-labelledby="`${decisionId(decision)}-undo ${decisionId(decision)}`"
             @click="run(() => acts.undo(decision))"
           >
             {{ t("alignments.decisions.undo") }}

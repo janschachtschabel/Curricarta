@@ -10,7 +10,7 @@ import { entryAddress } from "@/alignmentWords";
 import AppIcon from "@/components/AppIcon.vue";
 import { t } from "@/i18n/de";
 
-const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null }>();
+const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** The id of its name, to name a button by. */ nameId?: string }>();
 
 const address = computed(() => entryAddress(props.system, props.iri));
 </script>
@@ -19,9 +19,9 @@ const address = computed(() => entryAddress(props.system, props.iri));
   <div class="alignment-entry">
     <p class="alignment-entry__name">
       <a v-if="address" class="section-link" :href="address" target="_blank" rel="noopener noreferrer">
-        <bdi>{{ label }}</bdi> <AppIcon name="newTab" /> <span class="visually-hidden">{{ t("alignments.item.newTab") }}</span>
+        <bdi :id="nameId">{{ label }}</bdi> <AppIcon name="newTab" /> <span class="visually-hidden">{{ t("alignments.item.newTab") }}</span>
       </a>
-      <bdi v-else>{{ label }}</bdi>
+      <bdi v-else :id="nameId">{{ label }}</bdi>
     </p>
     <p class="alignment-entry__fact">{{ t("alignments.item.version", { system: t(`alignments.systems.${system}`), version }) }}</p>
     <p v-if="description"><bdi>{{ description }}</bdi></p>

@@ -984,7 +984,7 @@ export const messages = {
       releases: "Geladene Abzüge",
       release: "Fassung {version} vom {day}, geladen am {moment}",
       notLoaded: "nicht geladen",
-      kinds: { rule: "Verknüpfen nach Regeln", model: "Auswahl durch das Modell" },
+      kinds: { rule: "Nach Regeln verknüpfen", model: "Auswahl durch das Modell" },
       ruleStart: "Nach Regeln verknüpfen",
       ruleHint: "Schlägt Einträge vor, wo der Name eindeutig ist. Das fragt kein Sprachmodell und kostet nichts.",
       due: "Zurzeit {count|steht|stehen} {count} {count|Abfrage|Abfragen} an.",
@@ -999,6 +999,7 @@ export const messages = {
       nothingToAsk: "Zurzeit gibt es keinen Fall, den das Sprachmodell noch entscheiden könnte.",
       countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
       startFailed: "Der Lauf wurde nicht gestartet.",
+      startUnknown: "Auf den Start kam keine Antwort. Wird hier kein laufender Lauf gezeigt, starte ihn einfach noch einmal.",
       started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },
       // a start answered with the run that was open already
       already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",
@@ -1024,12 +1025,12 @@ export const messages = {
       linked: "Verknüpfter Eintrag",
       version: "{system}, Fassung {version}",
       newTab: "(neuer Tab)",
-      open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde abgelehnt.",
+      open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde verworfen.",
       gone: "Nicht mehr im Abzug",
-      goneHint: "Der geladene Abzug kennt diesen Eintrag nicht mehr. Eine bestätigte Verknüpfung gilt trotzdem weiter, bis du sie ablehnst.",
+      goneHint: "Der geladene Abzug kennt diesen Eintrag nicht mehr. Eine bestätigte Verknüpfung gilt trotzdem weiter, bis du sie verwirfst.",
       relation: "Beziehung zum Eintrag (Ziel)",
       confirm: "Bestätigen",
-      reject: "Ablehnen",
+      reject: "Verwerfen",
       other: "Anderen Eintrag wählen",
       choose: "Eintrag wählen",
       noneFits: "Kein Eintrag passt",
@@ -1064,7 +1065,7 @@ export const messages = {
       loadFailed: "Die andere Verknüpfung wurde nicht geladen.",
       heading: "Schon gleichwertig verknüpft",
       gone: "Die andere Verknüpfung besteht nicht mehr. Versuch es noch einmal.",
-      reject: "Diese Verknüpfung ablehnen",
+      reject: "Diese Verknüpfung verwerfen",
     },
     // what was decided on this visit, each with the way back (AlignmentDecisions.vue)
     decisions: {
@@ -1072,7 +1073,7 @@ export const messages = {
       intro: "Was du entschieden hast, seit du auf dieser Seite bist. Verlässt du sie, ist die Liste weg.",
       confirmed: "verknüpft mit",
       set: "verknüpft mit",
-      rejected: "abgelehnt:",
+      rejected: "nicht verknüpft, verworfen:",
       closed: "kein Eintrag passt",
       undone: "zurückgenommen",
       elsewhere: "inzwischen von jemand anderem geändert",
@@ -1081,15 +1082,20 @@ export const messages = {
     },
     said: {
       linked: "„{name}“ ist mit „{target}“ verknüpft.",
-      linkedBeside: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ steht weiter zur Entscheidung.",
-      rejected: "„{target}“ ist für „{name}“ abgelehnt.",
+      // another entry chosen in place of the one proposed: that one rejected with it, or not
+      linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
+      linkedBeside:
+        "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      rejected: "„{target}“ ist für „{name}“ verworfen.",
       closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
       undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
+      // a link set by hand: the server keeps the entry, as a proposal
+      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ steht jetzt als Vorschlag in der Liste.",
       gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {
       confirm: "Die Verknüpfung wurde nicht bestätigt.",
-      reject: "Die Verknüpfung wurde nicht abgelehnt.",
+      reject: "Die Verknüpfung wurde nicht verworfen.",
       set: "Der Eintrag wurde nicht verknüpft.",
       close: "Der Fall wurde nicht geschlossen.",
       // set and close, whose answer was lost: sent once more they do nothing twice
@@ -1276,7 +1282,7 @@ export const messages = {
     authority_not_loaded:
       "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO). Laden kann sie nur die " +
       "Administration.",
-    no_alignment: "Diese Verknüpfung gibt es nicht mehr. Lade die Liste neu.",
+    no_alignment: "Diese Verknüpfung gibt es nicht mehr.",
     concept_not_confirmed:
       "Nur bestätigte Konzepte lassen sich mit Normdaten verknüpfen. Dieses ist noch offen, verworfen oder in " +
       "einem anderen aufgegangen.",
@@ -1285,10 +1291,10 @@ export const messages = {
     exact_match_exists:
       "Das Konzept ist schon mit einem anderen Eintrag als gleichwertig verknüpft, und nur einer kann gleichwertig " +
       "sein. Wähle hier eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
-    no_open_case: "Hier ist kein Fall mehr offen. Lade die Liste neu.",
+    no_open_case: "Hier ist kein Fall mehr offen.",
     proposal_waiting: "Zu diesem Konzept wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
     nothing_to_ask:
-      "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Abgleich nach Regeln, wenn Konzepte dazukommen.",
+      "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Lauf „Nach Regeln verknüpfen“, wenn Konzepte dazukommen.",
   },
   // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
   // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand

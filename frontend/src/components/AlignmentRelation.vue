@@ -5,15 +5,15 @@ import { useId } from "vue";
 import type { RelationFacts } from "@/alignmentList";
 import { t } from "@/i18n/de";
 
-defineProps<{ facts: RelationFacts }>();
+defineProps<{ facts: RelationFacts; /** The id of its row's heading: every row has such a choice. */ heading: string }>();
 const relation = defineModel<string>({ required: true });
 const id = useId();
 </script>
 
 <template>
   <div class="field alignment-relation">
-    <label :for="id">{{ t("alignments.item.relation") }}</label>
-    <select :id="id" v-model="relation">
+    <label :id="`${id}-label`" :for="id">{{ t("alignments.item.relation") }}</label>
+    <select :id="id" v-model="relation" :aria-labelledby="`${id}-label ${heading}`">
       <option v-for="iri in facts.relations" :key="iri" :value="iri">{{ facts.labels[iri] ?? iri }}</option>
     </select>
   </div>

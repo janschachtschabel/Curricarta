@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * An entry of the authority data to choose by its name (plan M3c D4; SearchPicker), in the system a concept is to be
- * aligned in. Entries of one name are told apart by their description and id; what it is linked with is the caller's.
+ * aligned in. Entries of one name are told apart by their description and id; what it is linked with is the caller's,
+ * and so are the words where it keeps them (`v-model`): found again as the search opens.
  */
-import { computed, ref } from "vue";
+import { computed, onMounted } from "vue";
 
 import { MOST_ENTRIES, findEntries, type AlignmentSystem, type AuthorityEntry } from "@/api";
 import SearchPicker from "@/components/SearchPicker.vue";
@@ -13,7 +14,7 @@ import { useWordSearch } from "@/wordSearch";
 const props = defineProps<{ system: AlignmentSystem }>();
 const emit = defineEmits<{ choose: [entry: AuthorityEntry]; cancel: [] }>();
 
-const words = ref("");
+const words = defineModel<string>({ default: "" });
 const { hits, searching, failure, ask } = useWordSearch(words, (asked) => findEntries(props.system, asked), t("alignments.picker.failed"));
 const status = computed(() => {
   const count = hits.value?.length;
@@ -21,6 +22,7 @@ const status = computed(() => {
   if (!count) return t("alignments.picker.foundNone");
   return t(count < MOST_ENTRIES ? "alignments.picker.found" : "alignments.picker.foundMost", { count });
 });
+onMounted(() => void (words.value && ask()));
 /** An id a person can read; that of ESCO is an address. */
 const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco" ? null : entry.id);
 </script>

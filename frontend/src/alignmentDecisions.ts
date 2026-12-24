@@ -179,28 +179,51 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
     });
   }
 
+  /** What rejects an alignment read at the concept `at`, and keeps it: its place among the decisions. */
+  async function turnDown(item: AlignmentReviewItem, alignment: Alignment, at: string, lookOnly: boolean): Promise<number> {
+    const now = await judge(alignment.id, { status: "rejected", revision: alignment.revision }, at, lookOnly);
+    const status = statusOf(alignment.review_status) ?? "proposed";
+    // confirmed again, it is at the concept shown: the one it was read at may be merged into that
+    return keep("rejected", item, alignment.target.label, { alignment: now, status, concept: seen(item.concept) });
+  }
+
   /** Rejects the row's alignment, or one that stands in its way, read at the concept `at`. */
-  function reject(item: AlignmentReviewItem, alignment: Alignment, at = seen(item.concept)): Promise<AlignmentRefused | null> {
+  function reject(item: AlignmentReviewItem, alignment: Alignment, at = item.concept.id): Promise<AlignmentRefused | null> {
     return attempt(t("alignments.failed.reject"), item, async (lookOnly) => {
-      const now = await judge(alignment.id, { status: "rejected", revision: alignment.revision }, at.id, lookOnly);
-      const { label } = alignment.target;
-      const status = statusOf(alignment.review_status) ?? "proposed";
-      const id = keep("rejected", item, label, { alignment: now, status, concept: at });
-      say(t("alignments.said.rejected", { name: nameOf(item), target: isolate(label) }), id);
+      const id = await turnDown(item, alignment, at, lookOnly);
+      say(t("alignments.said.rejected", { name: nameOf(item), target: isolate(alignment.target.label) }), id);
       await done(item, alignment.id === item.alignment?.id);
     });
   }
 
-  /** Links an entry chosen by hand. A proposal of another entry stays to be decided on, and that is said. */
+  /**
+   * Links an entry chosen by hand. The row's own, where that is another, is rejected with it: "this one, not that". The
+   * two are decisions of their own, each taken back by itself. Where the second does not go through, the link stands,
+   * and what waits on is said.
+   */
   function set(item: AlignmentReviewItem, entry: AuthorityEntry, relation: string): Promise<AlignmentRefused | null> {
     const { concept, system, alignment } = item;
     return attempt(t("alignments.failed.set"), item, async () => {
       const made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
       const id = keep("set", item, entry.label, { alignment: made, status: "proposed", concept: seen(concept) });
       const words = { name: nameOf(item), target: isolate(entry.label) };
-      const beside = alignment !== null && alignment.id !== made.id;
-      say(beside ? t("alignments.said.linkedBeside", { ...words, other: isolate(alignment.target.label) }) : t("alignments.said.linked", words), id);
-      await done(item, !beside);
+      if (alignment === null || alignment.id === made.id) {
+        say(t("alignments.said.linked", words), id);
+        return done(item, true);
+      }
+      const other = isolate(alignment.target.label);
+      try {
+        await turnDown(item, alignment, concept.id, false);
+      } catch (error) {
+        if (notEditor(error)) list.shut();
+        recount();
+        await list.reload(); // decided on by another meanwhile, it is gone
+        const waits = list.has(keyOf(item));
+        return say(waits ? t("alignments.said.linkedBeside", { ...words, other }) : t("alignments.said.linked", words), id);
+      }
+      // of no single decision: one button would not say which of the two it takes back
+      say(t("alignments.said.linkedInstead", { ...words, other }));
+      await done(item, true);
     });
   }
 
@@ -225,7 +248,8 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
     try {
       await judge(id, verdict, back.concept.id, lookOnly);
       decision.undone = "undone";
-      say(t("alignments.said.undone", { name: isolate(decision.name), target: isolate(decision.target ?? "") }));
+      const words = { name: isolate(decision.name), target: isolate(decision.target ?? "") };
+      say(decision.kind === "set" ? t("alignments.said.setUndone", words) : t("alignments.said.undone", words));
     } catch (error) {
       if (codeOf(error) === "stale_revision" || codeOf(error) === "no_alignment") decision.undone = "elsewhere";
       else {

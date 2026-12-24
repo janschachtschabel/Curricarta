@@ -4,28 +4,30 @@
  * concept the refusal names - one merged into this one, it may be -, to be rejected here, so that the first decision
  * can go through. A merge may have left two; of them too, only one can hold.
  */
-import { computed, onMounted, shallowRef } from "vue";
+import { computed, onMounted, shallowRef, useId } from "vue";
 
-import { getConcept, type Alignment, type AlignmentSystem, type AtRevision, type Concept } from "@/api";
+import { getConcept, type Alignment, type AlignmentSystem, type Concept } from "@/api";
 import { EXACT } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { seen } from "@/conceptRefusals";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { statusOf } from "@/reviewStatus";
 
-const props = defineProps<{ rival: { alignment: string; concept: string }; system: AlignmentSystem; busy: boolean }>();
-const emit = defineEmits<{ reject: [alignment: Alignment, at: AtRevision] }>();
+const props = defineProps<{ rival: { alignment: string; concept: string }; system: AlignmentSystem; /** The id of the row's heading. */ heading: string; busy: boolean }>();
+/** `at`: the concept it is read at. */
+const emit = defineEmits<{ reject: [alignment: Alignment, at: string] }>();
+
+const id = useId();
 
 const concept = shallowRef<Concept | null>(null);
 const failure = shallowRef<Notice | null>(null);
 const rivals = computed(() =>
   (concept.value?.alignments ?? []).filter(
-    ({ id, system, relation, review_status }) =>
-      id === props.rival.alignment || (system === props.system && relation === EXACT && statusOf(review_status) === "confirmed"),
+    ({ id: one, system, relation, review_status }) =>
+      one === props.rival.alignment || (system === props.system && relation === EXACT && statusOf(review_status) === "confirmed"),
   ),
 );
 
@@ -54,12 +56,14 @@ onMounted(load);
       <p v-if="rivals.length > 1">{{ t("alignments.item.oneExact") }}</p>
       <ul>
         <li v-for="one in rivals" :key="one.id">
-          <AlignmentEntry :system="one.system" :iri="one.target.iri" :label="one.target.label" :version="one.target.version" />
+          <AlignmentEntry :system="one.system" :iri="one.target.iri" :label="one.target.label" :version="one.target.version" :name-id="`${id}-${one.id}-name`" />
           <button
+            :id="`${id}-${one.id}`"
             type="button"
             class="btn btn-sm secondary"
             :aria-disabled="busy || undefined"
-            @click="!busy && emit('reject', one, seen(concept))"
+            :aria-labelledby="`${id}-${one.id} ${id}-${one.id}-name ${heading}`"
+            @click="!busy && emit('reject', one, concept.id)"
           >
             {{ t("alignments.rival.reject") }}
           </button>

@@ -14,7 +14,7 @@ import { CV } from "./treeFixtures";
 
 const CONFIRMED = CV + "rev_confirmed";
 const CONFIRM = "Bestätigen";
-const REJECT = "Ablehnen";
+const REJECT = "Verwerfen";
 const OTHER = "Anderen Eintrag wählen";
 const CHOOSE = "Eintrag wählen";
 const NONE_FITS = "Kein Eintrag passt";
@@ -115,6 +115,40 @@ describe("what waits for a decision", () => {
     expect(third.text()).not.toContain("Nur einer kann gleichwertig sein");
     await relation(first).setValue(CLOSE);
     expect(first.text()).not.toContain("Nur einer kann gleichwertig sein");
+  });
+
+  it("lets one entry of each system be the same", async () => {
+    const same = (id: string, system: api.AlignmentSystem) =>
+      proposalOf(id, "Strom", {
+        concept: { id: "k1", revision: 3, concept_class: "content", label: "Strom", qualifier: "", definition: null },
+        alignment: alignmentOf(id, `Strom ${id}`, { relation: EXACT, system }),
+      });
+    serve([same("1", "wikidata"), same("2", "gnd")]);
+    const wrapper = await page();
+
+    for (const item of items(wrapper)) expect(item.text()).not.toContain("Nur einer kann gleichwertig sein");
+  });
+
+  it("names each button and choice with its concept and system", async () => {
+    serve([proposalOf("1", "Strom"), caseOf("2", "Folge")]);
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Folge (Mathematik)")]));
+    const wrapper = await page();
+    const named = (element: Element) =>
+      (element.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent?.trim() ?? "?").join(" ");
+    const all = (part: ReturnType<typeof items>[number]) => part.findAll("button, select").map(({ element }) => named(element));
+
+    const [first] = items(wrapper);
+    expect(all(first)).toHaveLength(4);
+    for (const name of all(first)) expect(name).toMatch(/^\S.* Strom\s*Inhalt.*Wikidata$/s);
+    expect(all(first)[0]).toContain("Beziehung zum Eintrag");
+    expect(all(first)[1]).toContain(CONFIRM);
+    await press(items(wrapper)[1], CHOOSE);
+    await pick(wrapper, "Folge");
+    expect(all(items(wrapper)[1])).toHaveLength(4);
+    for (const name of all(items(wrapper)[1])) expect(name).toMatch(/^\S.* Folge\s*Inhalt.*Wikidata$/s);
+    await press(items(wrapper)[0], CONFIRM);
+    expect(named(button(wrapper.get(".concept-said"), UNDO).element)).toMatch(/^Zurücknehmen\s+Strom/);
+    expect(named(button(decided(wrapper), UNDO).element)).toMatch(/^Zurücknehmen\s+Strom/);
   });
 
   it("goes on by pages, a row that comes again shown once", async () => {
@@ -233,7 +267,7 @@ describe("a decision", () => {
     await press(items(wrapper)[1], REJECT);
     // the last one gone, the list's heading
     expect(document.activeElement?.id).toBe("alignment-list");
-    expect(said(wrapper)).toContain("abgelehnt");
+    expect(said(wrapper)).toContain("verworfen");
     expect(api.getAlignmentCounts).toHaveBeenCalledTimes(3);
   });
 
@@ -270,6 +304,32 @@ describe("a decision", () => {
     expect(first.element.contains(document.activeElement)).toBe(true);
     // the later one can still be taken back
     expect(buttonNames(decided(wrapper))).toEqual([UNDO]);
+  });
+
+  it("is taken back once, however often that is pressed", async () => {
+    serve(three());
+    const wrapper = await page();
+    await press(items(wrapper)[0], REJECT);
+    vi.mocked(api.reviewAlignment).mockReturnValue(new Promise(() => undefined));
+
+    await press(wrapper.get(".concept-said"), UNDO);
+    await press(wrapper.get(".concept-said"), UNDO);
+    await press(decided(wrapper), UNDO);
+
+    expect(api.reviewAlignment).toHaveBeenCalledTimes(2);
+  });
+
+  it("not taken back leads from the line at the page's end to where that is told", async () => {
+    serve(three());
+    const wrapper = await page();
+    await press(items(wrapper)[0], REJECT);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+
+    await press(wrapper.get(".concept-said"), UNDO);
+
+    const entry = decided(wrapper).get("ol > li");
+    expect(entry.get("[role=alert]").text()).toContain(t("alignments.failed.undo"));
+    expect(entry.element.contains(document.activeElement)).toBe(true);
   });
 
   it("gives a confirmation taken away by a rejection back as one", async () => {
@@ -361,7 +421,7 @@ describe("a refusal", () => {
     expect(way.text()).toContain("Strom (alt)");
     expect(way.text()).not.toContain("anderer");
 
-    await press(way, "Diese Verknüpfung ablehnen");
+    await press(way, "Diese Verknüpfung verwerfen");
     expect(vi.mocked(api.reviewAlignment).mock.calls[1]).toEqual(["9", { status: "rejected", revision: 6 }]);
     expect(items(wrapper)[0].find("[data-test=alignment-rival]").exists()).toBe(false);
     expect(items(wrapper)[0].find("[role=alert]").exists()).toBe(false);
@@ -369,6 +429,22 @@ describe("a refusal", () => {
     expect(document.activeElement).toBe(button(items(wrapper)[0], CONFIRM).element);
     await press(items(wrapper)[0], CONFIRM);
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+  });
+
+  it("takes the rejection of another's exact match back at the concept shown, which it was merged into", async () => {
+    serve(three());
+    const wrapper = await page();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(
+      new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
+    );
+    const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED, revision: 6 });
+    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [structuredClone(other)])));
+    await press(items(wrapper)[0], CONFIRM);
+    await press(items(wrapper)[0].get("[data-test=alignment-rival]"), "Diese Verknüpfung verwerfen");
+
+    await press(wrapper.get(".concept-said"), UNDO);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls[2]).toEqual(["9", { status: "confirmed", revision: 7, concept: { id: "k1", revision: 3 } }]);
   });
 
   it("notes two exact matches a merge brought together", async () => {
@@ -450,9 +526,11 @@ describe("an entry chosen by hand", () => {
     expect(said(wrapper)).toBe("„Folge“ ist mit „Folge (Mathematik)“ verknüpft.");
     await press(wrapper.get(".concept-said"), UNDO);
     expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["new", { status: "proposed", revision: 1 }]]);
+    // the case does not come back: the entry is a proposal now
+    expect(said(wrapper)).toContain("„Folge (Mathematik)“ steht jetzt als Vorschlag in der Liste");
   });
 
-  it("leaves the proposal beside it to be decided on, and says so", async () => {
+  it("takes the place of the proposal, which is rejected as a decision of its own", async () => {
     serve(three());
     vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Anderer Strom")]));
     const wrapper = await page();
@@ -461,10 +539,73 @@ describe("an entry chosen by hand", () => {
     await pick(wrapper, "Strom");
     await press(items(wrapper)[0], LINK);
 
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "rejected", revision: 1 }]]);
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+    expect(focused()).toContain("Kraft");
+    expect(said(wrapper)).toBe("„Strom“ ist mit „Anderer Strom“ verknüpft, „Strom (Eintrag)“ ist verworfen.");
+    // one button beside two decisions would not say which it takes back
+    expect(buttonNames(wrapper.get(".concept-said"))).toEqual([]);
+    const [rejected, linked] = decided(wrapper).findAll("ol > li");
+    expect(rejected.text()).toContain("Strom (Eintrag)");
+    expect(linked.text()).toContain("Anderer Strom");
+    await press(rejected, UNDO);
+    expect(vi.mocked(api.reviewAlignment).mock.calls[1]).toEqual(["1", { status: "proposed", revision: 2 }]);
+    expect(buttonNames(linked)).toEqual([UNDO]);
+  });
+
+  it("stands where the proposal could not be rejected, which waits on, and says so", async () => {
+    serve(three());
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Anderer Strom")]));
+    const wrapper = await page();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+
+    await press(items(wrapper)[0], OTHER);
+    await pick(wrapper, "Strom");
+    await press(items(wrapper)[0], LINK);
+
+    expect(api.setAlignment).toHaveBeenCalledTimes(1);
     expect(names(wrapper)).toEqual(["Strom", "Kraft", "Arbeit"]);
-    expect(said(wrapper)).toContain("„Strom (Eintrag)“ steht weiter zur Entscheidung");
-    expect(items(wrapper)[0].text()).not.toContain("Anderer Strom");
+    expect(said(wrapper)).toBe(
+      "„Strom“ ist mit „Anderer Strom“ verknüpft. „Strom (Eintrag)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+    );
+    expect(decided(wrapper).findAll("ol > li")).toHaveLength(1);
+    expect(items(wrapper)[0].find("[role=combobox]").exists()).toBe(false);
     expect(focused()).toContain("Strom");
+    await press(wrapper.get(".concept-said"), UNDO);
+    expect(vi.mocked(api.reviewAlignment).mock.calls[1]).toEqual(["new", { status: "proposed", revision: 1 }]);
+  });
+
+  it("rejects nothing where it is the proposal's own", async () => {
+    const server = serve(three());
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900001", "Strom (Eintrag)")]));
+    const wrapper = await page();
+    vi.mocked(api.setAlignment).mockImplementationOnce(() => {
+      server.items = server.items.slice(1);
+      return Promise.resolve({ id: "1", revision: 2 });
+    });
+
+    await press(items(wrapper)[0], OTHER);
+    await pick(wrapper, "Strom");
+    await press(items(wrapper)[0], LINK);
+
+    expect(api.reviewAlignment).not.toHaveBeenCalled();
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (Eintrag)“ verknüpft.");
+    expect(decided(wrapper).findAll("ol > li")).toHaveLength(1);
+  });
+
+  it("is looked for again by the words typed before", async () => {
+    serve(three());
+    const found = vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Anderer Strom")]));
+    const wrapper = await page();
+    await press(items(wrapper)[0], OTHER);
+    await pick(wrapper, "Strom");
+
+    await press(items(wrapper)[0], "Anderen suchen");
+
+    expect(wrapper.get<HTMLInputElement>("[role=combobox]").element.value).toBe("Strom");
+    expect(wrapper.findAll("[role=option]")).toHaveLength(1);
+    expect(found).toHaveBeenCalledTimes(2);
   });
 
   it("stays chosen, with its relation, after a refusal", async () => {

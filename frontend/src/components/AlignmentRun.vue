@@ -24,6 +24,7 @@ import JobProgress from "@/components/JobProgress.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import PartialState from "@/components/PartialState.vue";
+import { isLost } from "@/conceptRefusals";
 import { focusIsFree } from "@/focusRescue";
 import { dayFormat, momentFormat, t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
@@ -71,12 +72,8 @@ function releaseWords({ version, released_on, loaded_at }: AuthorityRelease): st
   return t("alignments.run.release", { version, day, moment });
 }
 
-/** Shows the run as `now`; the keyboard stays in the section once what it rested on went. */
-async function showJob(now: AlignmentJob): Promise<void> {
-  const wasHere = section.value?.contains(document.activeElement) ?? false;
+function showJob(now: AlignmentJob): void {
   if (shown.value) shown.value = { ...shown.value, job: now };
-  await nextTick();
-  if (wasHere && focusIsFree()) heading.value?.focus();
 }
 
 function sayEnded(ended: Pick<AlignmentJob, "kind" | "status" | "error_code">): void {
@@ -84,10 +81,10 @@ function sayEnded(ended: Pick<AlignmentJob, "kind" | "status" | "error_code">): 
   emit("ended");
 }
 
-async function onEnded({ status, error_code, finished_at }: Job): Promise<void> {
+function onEnded({ status, error_code, finished_at }: Job): void {
   if (!job.value) return;
   const ended = { ...job.value, status, error_code, finished_at };
-  await showJob(ended);
+  showJob(ended);
   sayEnded(ended);
 }
 
@@ -102,10 +99,17 @@ async function start(way: "rule" | "model"): Promise<void> {
   refused.value = null;
   try {
     const { job: now, started } = await startAlignment(way === "model");
-    await showJob(now);
+    showJob(now);
     emit("say", started ? t(`alignments.run.started.${way}`) : t("alignments.run.already", { kind: runWord(now.kind) }));
   } catch (error) {
-    refused.value = { way, notice: failureNotice(error, t("alignments.run.startFailed")) };
+    const notice = failureNotice(error, t("alignments.run.startFailed"));
+    if (isLost(error)) {
+      // it may be going, at the editor's cost: the state tells
+      await load();
+      if (!open.value) refused.value = { way, notice: { ...notice, text: t("alignments.run.startUnknown") } };
+      return;
+    }
+    refused.value = { way, notice };
     if (error instanceof ApiError && error.code === "nothing_to_ask") emit("recount");
     // locked or unloaded since: the state says so in place of the buttons
     else if (error instanceof ApiError && error.status === 409) await load();
@@ -134,8 +138,8 @@ watch(unfollowed, (now) => {
   asking?.stop();
   asking = now ? follow() : null;
 });
-// before the render: the button goes with the last case, the keyboard on it to the heading
-watch(modelOffered, async () => {
+// before the render: what the keyboard rests on may go with a start, an end or a notice; then to the heading
+watch([open, followed, modelOffered, () => shown.value?.closed, () => props.countsFailure], async () => {
   const wasHere = section.value?.contains(document.activeElement) ?? false;
   await nextTick();
   if (wasHere && focusIsFree()) heading.value?.focus();

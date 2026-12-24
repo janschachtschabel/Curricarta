@@ -9,7 +9,7 @@
 import { onMounted, ref, shallowRef } from "vue";
 
 import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem } from "@/api";
-import { useAlignmentDecisions } from "@/alignmentDecisions";
+import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
 import { LIST_ID, keyOf, useAlignmentList } from "@/alignmentList";
 import { EXACT } from "@/alignmentWords";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
@@ -50,6 +50,12 @@ async function recount(): Promise<void> {
 function readAgain(): void {
   void list.reload();
   void recount();
+}
+
+/** Not taken back, the page says why at the decision, which may be far off: the keyboard goes there. */
+async function undo(decision: AlignmentDecision): Promise<void> {
+  await acts.undo(decision);
+  if (decision.problem) document.getElementById(decisionId(decision))?.focus();
 }
 
 /** The other entries of the system that are to be the same as the concept: only one can. */
@@ -111,7 +117,15 @@ onMounted(readAgain);
       <p>{{ t("alignments.sources.kldb") }}</p>
     </section>
     <ConceptSaid :said="said" :link="false" @height="saidHeight = $event">
-      <button v-if="revocable && !closed" type="button" class="btn btn-sm secondary" :aria-disabled="revocable.busy || undefined" @click="acts.undo(revocable)">
+      <button
+        v-if="revocable && !closed"
+        id="alignment-said-undo"
+        type="button"
+        class="btn btn-sm secondary"
+        :aria-disabled="revocable.busy || undefined"
+        :aria-labelledby="`alignment-said-undo ${decisionId(revocable)}`"
+        @click="undo(revocable)"
+      >
         {{ t("alignments.decisions.undo") }}
       </button>
       <a v-if="decisions.length" class="section-link" href="#alignment-decisions">{{ t("alignments.decisions.show") }}</a>

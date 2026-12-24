@@ -8,7 +8,7 @@
  */
 import { computed, nextTick, ref } from "vue";
 
-import type { Alignment, AlignmentReviewItem, AtRevision, AuthorityEntry } from "@/api";
+import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
 import type { AlignmentActs, AlignmentRefused } from "@/alignmentDecisions";
 import { headingId, keyOf, type RelationFacts } from "@/alignmentList";
 import { EXACT, alignmentMade } from "@/alignmentWords";
@@ -88,7 +88,7 @@ async function close(): Promise<void> {
 }
 
 /** What stood in the way is gone: back to the button of the decision it stopped. */
-async function rejectRival(rival: Alignment, at: AtRevision): Promise<void> {
+async function rejectRival(rival: Alignment, at: string): Promise<void> {
   if (!(await act(() => props.acts.reject(props.item, rival, at)))) return;
   if (choosing.value) choice.value?.focusSubmit();
   else submit.value?.focus();
@@ -133,33 +133,83 @@ async function letGo(): Promise<void> {
         </span>
       </p>
       <p v-if="item.target_gone" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
-      <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" />
+      <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" :heading="heading" />
       <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
     </template>
     <p v-else class="alignment-item__text">{{ t("alignments.item.open") }}</p>
-    <AlignmentChoice v-if="choosing && !closed" ref="choice" :system="item.system" :facts="facts" :busy="busy" @link="link" @cancel="letGo" />
+    <AlignmentChoice
+      v-if="choosing && !closed"
+      ref="choice"
+      :system="item.system"
+      :facts="facts"
+      :heading="heading"
+      :busy="busy"
+      @link="link"
+      @cancel="letGo"
+    />
     <p v-if="!closed && twinNames" class="alignment-item__text">
       <AppIcon name="warning" /> {{ t("alignments.item.twins", { names: twinNames }) }} {{ t("alignments.item.oneExact") }}
     </p>
+    <!-- each named with the concept: a long list holds many buttons that say the same -->
     <div v-if="deciding" class="alignment-item__actions">
       <template v-if="alignment">
-        <button v-if="confirmable" ref="submit" type="button" class="btn btn-sm primary" :aria-disabled="busy || undefined" @click="confirm(alignment)">
+        <button
+          v-if="confirmable"
+          :id="`${heading}-confirm`"
+          ref="submit"
+          type="button"
+          class="btn btn-sm primary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${heading}-confirm ${heading}`"
+          @click="confirm(alignment)"
+        >
           {{ t("alignments.item.confirm") }}
         </button>
-        <button type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="reject(alignment)">
+        <button
+          :id="`${heading}-reject`"
+          type="button"
+          class="btn btn-sm secondary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${heading}-reject ${heading}`"
+          @click="reject(alignment)"
+        >
           {{ t("alignments.item.reject") }}
         </button>
       </template>
-      <button ref="opener" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && (choosing = true)">
+      <button
+        :id="`${heading}-choose`"
+        ref="opener"
+        type="button"
+        class="btn btn-sm secondary"
+        :aria-disabled="busy || undefined"
+        :aria-labelledby="`${heading}-choose ${heading}`"
+        @click="!busy && (choosing = true)"
+      >
         {{ alignment ? t("alignments.item.other") : t("alignments.item.choose") }}
       </button>
-      <button v-if="!alignment" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && (asking = true)">
+      <button
+        v-if="!alignment"
+        :id="`${heading}-none`"
+        type="button"
+        class="btn btn-sm secondary"
+        :aria-disabled="busy || undefined"
+        :aria-labelledby="`${heading}-none ${heading}`"
+        @click="!busy && (asking = true)"
+      >
         {{ t("alignments.item.noneFits") }}
       </button>
     </div>
     <template v-if="refused">
       <ConceptRefusal :refused="refused" :attempt="attempt" :busy="busy" @again="act(async () => (await refused?.again?.()) ?? null)" />
-      <AlignmentRival v-if="refused.rival && !closed" :key="attempt" :rival="refused.rival" :system="item.system" :busy="busy" @reject="rejectRival" />
+      <AlignmentRival
+        v-if="refused.rival && !closed"
+        :key="attempt"
+        :rival="refused.rival"
+        :system="item.system"
+        :heading="heading"
+        :busy="busy"
+        @reject="rejectRival"
+      />
     </template>
     <ConfirmDialog
       v-if="asking"

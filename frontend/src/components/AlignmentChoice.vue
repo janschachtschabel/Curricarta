@@ -3,7 +3,7 @@
  * An entry chosen by hand (plan M3c D4): searched (AuthorityPicker), shown with what it is to the concept, and linked
  * on the next press. What is sent is the caller's; the choice stays until that let the form go.
  */
-import { nextTick, ref } from "vue";
+import { nextTick, ref, useId } from "vue";
 
 import type { AlignmentSystem, AuthorityEntry } from "@/api";
 import type { RelationFacts } from "@/alignmentList";
@@ -13,9 +13,12 @@ import AlignmentRelation from "@/components/AlignmentRelation.vue";
 import AuthorityPicker from "@/components/AuthorityPicker.vue";
 import { t } from "@/i18n/de";
 
-const props = defineProps<{ system: AlignmentSystem; facts: RelationFacts; busy: boolean }>();
+const props = defineProps<{ system: AlignmentSystem; facts: RelationFacts; /** The id of the row's heading. */ heading: string; busy: boolean }>();
 const emit = defineEmits<{ link: [entry: AuthorityEntry, relation: string]; cancel: [] }>();
 
+const id = useId();
+/** What was searched, for the next search. */
+const words = ref("");
 const entry = ref<AuthorityEntry | null>(null);
 const relation = ref(props.facts.relations.includes(CLOSE) ? CLOSE : (props.facts.relations[0] ?? CLOSE));
 const submit = ref<HTMLElement | null>(null);
@@ -34,7 +37,7 @@ defineExpose({ relation, focusSubmit });
 
 <template>
   <div class="alignment-choice">
-    <AuthorityPicker v-if="!entry" :system="system" @choose="choose" @cancel="emit('cancel')" />
+    <AuthorityPicker v-if="!entry" v-model="words" :system="system" @choose="choose" @cancel="emit('cancel')" />
     <template v-else>
       <p>{{ t("alignments.picker.chosen") }}</p>
       <AlignmentEntry
@@ -44,15 +47,37 @@ defineExpose({ relation, focusSubmit });
         :version="entry.version"
         :description="entry.description"
       />
-      <AlignmentRelation v-model="relation" :facts="facts" />
+      <AlignmentRelation v-model="relation" :facts="facts" :heading="heading" />
       <div class="alignment-choice__actions">
-        <button ref="submit" type="button" class="btn btn-sm primary" :aria-disabled="busy || undefined" @click="!busy && emit('link', entry, relation)">
+        <button
+          :id="`${id}-link`"
+          ref="submit"
+          type="button"
+          class="btn btn-sm primary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${id}-link ${heading}`"
+          @click="!busy && emit('link', entry, relation)"
+        >
           {{ t("alignments.picker.submit") }}
         </button>
-        <button type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && (entry = null)">
+        <button
+          :id="`${id}-again`"
+          type="button"
+          class="btn btn-sm secondary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${id}-again ${heading}`"
+          @click="!busy && (entry = null)"
+        >
           {{ t("alignments.picker.again") }}
         </button>
-        <button type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && emit('cancel')">
+        <button
+          :id="`${id}-cancel`"
+          type="button"
+          class="btn btn-sm secondary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${id}-cancel ${heading}`"
+          @click="!busy && emit('cancel')"
+        >
           {{ t("alignments.picker.cancel") }}
         </button>
       </div>

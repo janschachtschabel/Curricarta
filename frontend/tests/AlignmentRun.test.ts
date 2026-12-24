@@ -134,6 +134,37 @@ describe("the start of a run", () => {
     expect(api.startAlignment).toHaveBeenCalledTimes(1);
   });
 
+  it("looks whether it runs where its answer was lost", async () => {
+    const server = serve([]);
+    vi.spyOn(api, "startAlignment").mockImplementation(() => {
+      server.run = runOf({ job: jobOf({ kind: "align.choose" }) });
+      return Promise.reject(new ApiError("network", 0));
+    });
+    const wrapper = await page();
+
+    await press(run(wrapper), MODEL);
+
+    expect(run(wrapper).text()).toContain("Auswahl durch das Modell");
+    expect(run(wrapper).find("[role=alert]").exists()).toBe(false);
+    expect(document.activeElement?.id).toBe("alignment-run");
+    server.run = runOf({ job: jobOf({ kind: "align.choose", status: "done", finished_at: "2026-12-24T09:10:00Z" }) });
+    await wait(1000);
+    expect(buttonNames(run(wrapper))).toEqual([RULE, MODEL]);
+    expect(run(wrapper).find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("does not call a start without an answer not started", async () => {
+    serve([]);
+    vi.spyOn(api, "startAlignment").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await page();
+
+    await press(run(wrapper), RULE);
+
+    expect(api.getAlignmentRun).toHaveBeenCalledTimes(2);
+    expect(run(wrapper).get("[role=alert]").text()).toContain(t("alignments.run.startUnknown"));
+    expect(run(wrapper).text()).not.toContain(t("alignments.run.startFailed"));
+  });
+
   it("says where another run was open instead, of whichever kind", async () => {
     serve([]);
     vi.spyOn(api, "startAlignment").mockImplementation(() => Promise.resolve({ job: jobOf({ kind: "align.run" }), started: false }));
@@ -141,7 +172,7 @@ describe("the start of a run", () => {
 
     await press(run(wrapper), MODEL);
 
-    expect(said(wrapper)).toContain("Es läuft schon ein Lauf (Verknüpfen nach Regeln)");
+    expect(said(wrapper)).toContain("Es läuft schon ein Lauf (Nach Regeln verknüpfen)");
     expect(said(wrapper)).toContain("nicht gestartet");
   });
 });
@@ -163,7 +194,7 @@ describe("a run under way", () => {
 
     expect(wrapper.findAll("article")).toHaveLength(1);
     expect(api.getAlignmentCounts).toHaveBeenCalledTimes(2);
-    expect(said(wrapper)).toContain("Verknüpfen nach Regeln");
+    expect(said(wrapper)).toContain("Nach Regeln verknüpfen");
     expect(asked).not.toHaveBeenCalled();
     const times = vi.mocked(api.getAlignmentRun).mock.calls.length;
     await wait(60_000);
@@ -192,6 +223,22 @@ describe("a run under way", () => {
     expect(api.getAlignmentCounts).toHaveBeenCalledTimes(2);
   });
 
+  it("of one's own, its job no longer to be read, is followed by the state", async () => {
+    const server = serve([], runOf({ job: jobOf({ job_id: "j1" }) }));
+    vi.spyOn(api, "getJob").mockRejectedValue(new ApiError("server", 404, "not_found"));
+    const wrapper = await page();
+    await wait(1000);
+    expect(run(wrapper).text()).toContain(t("alignments.run.following"));
+    const times = vi.mocked(api.getAlignmentRun).mock.calls.length;
+
+    server.run = runOf({ job: jobOf({ job_id: "j1", status: "done", finished_at: "2026-12-24T09:10:00Z" }) });
+    await wait(1000);
+
+    expect(api.getAlignmentRun).toHaveBeenCalledTimes(times + 1);
+    expect(api.getJob).toHaveBeenCalledTimes(1);
+    expect(buttonNames(run(wrapper))).toEqual([RULE, MODEL]);
+  });
+
   it("stops asking once the page is left", async () => {
     serve([], runOf({ job: jobOf() }));
     await page();
@@ -215,6 +262,20 @@ describe("the state of the runs", () => {
     expect(document.activeElement?.id).toBe("alignment-run");
   });
 
+  it("shows the numbers asked for last, not those that came last", async () => {
+    serve([proposalOf("1", "Strom")]);
+    const early = deferred<api.AlignmentCounts[]>();
+    vi.mocked(api.getAlignmentCounts).mockReturnValueOnce(early.promise);
+    const wrapper = await page();
+    await press(wrapper.get("article"), "Bestätigen");
+    expect(run(wrapper).text()).toContain("1 Fall kann");
+
+    early.resolve([{ system: "wikidata", due: 0, open: 9, unreviewed: 0, target_gone: 0, to_ask: 9 }]);
+    await flushPromises();
+
+    expect(run(wrapper).text()).toContain("1 Fall kann");
+  });
+
   it("offers the starts without numbers where the counts did not come, and says so", async () => {
     serve([caseOf("1", "Folge")]);
     vi.mocked(api.getAlignmentCounts).mockRejectedValueOnce(new ApiError("network", 0));
@@ -224,6 +285,8 @@ describe("the state of the runs", () => {
     expect(run(wrapper).text()).toContain("Token deines Kontos");
 
     await press(run(wrapper), t("states.retry"));
+    // its button went with the notice
+    expect(document.activeElement?.id).toBe("alignment-run");
     expect(run(wrapper).text()).toContain("1 Fall kann dem Modell noch vorgelegt werden");
     expect(run(wrapper).text()).not.toContain(t("alignments.run.countsFailed"));
   });
