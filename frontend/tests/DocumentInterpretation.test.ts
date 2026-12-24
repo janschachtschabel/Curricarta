@@ -1,0 +1,340 @@
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "@/api";
+import { ApiError, type Interpretation, type InterpretationStep, type Job } from "@/api";
+import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
+import { t } from "@/i18n/de";
+import { jobFailureText } from "@/jobMessages";
+import { refusalText } from "@/refusals";
+
+import { describeViolations, violations } from "./axe";
+import { documentOf } from "./documentFixtures";
+import { interpretationOf } from "./interpretationFixtures";
+import { deferred, job } from "./registerEntries";
+
+let shown: VueWrapper | null = null;
+
+function stepOf(changes: Partial<InterpretationStep> = {}): InterpretationStep {
+  return { kind: "interpret.run", status: "queued", error_code: null, job_id: "j1", created_at: "2026-12-24T10:00:00Z", ...changes };
+}
+
+/** Each reading a fresh answer, the last one again once they are through. */
+function reading(...answers: Parameters<typeof interpretationOf>[0][]) {
+  let at = 0;
+  return vi.spyOn(api, "getInterpretation").mockImplementation(() => {
+    const now = answers[Math.min(at++, answers.length - 1)];
+    return Promise.resolve(structuredClone(interpretationOf(now)));
+  });
+}
+
+async function open(changes: Parameters<typeof documentOf>[0] = {}): Promise<VueWrapper> {
+  shown = mount(DocumentInterpretation, {
+    props: { document: documentOf(changes), refresh: 0 },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return shown;
+}
+
+const start = (wrapper: VueWrapper) => wrapper.find<HTMLElement>("[data-test=interpretation-start]");
+const said = (wrapper: VueWrapper) => wrapper.get("[data-test=interpretation-status]").text();
+const counted = (wrapper: VueWrapper) => wrapper.findAll("[data-test=interpretation-counts] li").map((one) => one.text());
+const running = (id: string, kind: string): Job => ({ ...job("running"), id, kind });
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
+afterEach(() => {
+  shown?.unmount();
+  shown = null;
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+});
+
+describe("a document's interpretation", () => {
+  it("offers no start where the interpretation is locked", async () => {
+    reading({ enabled: false, closed: "interpretation_locked", statements: { due: 12 } });
+    const wrapper = await open();
+
+    expect(wrapper.findAll("button")).toHaveLength(0);
+    expect(wrapper.get("[data-test=interpretation-closed]").text()).toBe(refusalText("interpretation_locked"));
+    // what a next run would do says nothing where there is none
+    expect(counted(wrapper)).toEqual([]);
+    vi.useRealTimers(); // axe waits by them
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it.each(["not_checked", "not_interpretable"] as const)("says why it cannot start: %s", async (closed) => {
+    reading({ closed });
+    const wrapper = await open();
+
+    expect(start(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain(refusalText(closed));
+  });
+
+  it("offers no start to who did not make the document, and says who may", async () => {
+    reading({ statements: { due: 3 } });
+    const wrapper = await open({ own: false });
+
+    expect(start(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain(t("interpretation.notOwn"));
+  });
+
+  it("may be started of a frozen document: it lies beside it", async () => {
+    reading({ statements: { due: 3 } });
+
+    expect(start(await open({ frozen_at: "2026-12-01T10:00:00Z" })).text()).toBe(t("interpretation.start"));
+  });
+
+  it("shows the step that waits", async () => {
+    reading({ step: stepOf({ kind: "embed.run", created_at: "2026-12-24T10:00:00Z" }), statements: { decomposed: 3 } });
+    vi.spyOn(api, "getJob").mockImplementation(() => Promise.resolve({ ...job("queued"), kind: "embed.run" }));
+    const wrapper = await open();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    const shownJob = wrapper.get(".job");
+    expect(shownJob.get(".job__label").text()).toBe(t("interpretation.steps.embed"));
+    expect(shownJob.get(".status-badge").text()).toBe(t("jobs.status.queued"));
+    expect(shownJob.get("[data-test=job-cancel]").text()).toBe(t("jobs.cancel.button"));
+    expect(start(wrapper).exists()).toBe(false);
+    vi.useRealTimers(); // axe waits by them
+    const found = await violations(wrapper.html());
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("goes on to the next step as one ends, and stops asking once nothing is open", async () => {
+    const read = reading(
+      { step: stepOf() },
+      { step: stepOf({ kind: "interpret.link", job_id: "j2" }) },
+      { step: stepOf({ kind: "interpret.link", job_id: "j2", status: "done" }), statements: { decomposed: 4 } },
+    );
+    const asked = vi.spyOn(api, "getJob").mockImplementation((id) => Promise.resolve({ ...job("done"), id }));
+    const wrapper = await open();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(wrapper.get(".job__label").text()).toBe(t("interpretation.steps.link"));
+    expect(said(wrapper)).toContain(t("interpretation.steps.link"));
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(wrapper.find(".job").exists()).toBe(false);
+    expect(wrapper.text()).toContain(
+      t("interpretation.last", {
+        line: t("interpretation.stepState", { step: t("interpretation.steps.link"), status: t("jobs.status.done") }),
+      }),
+    );
+    expect(counted(wrapper)).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("names no next step where the state was not read again after one ended", async () => {
+    vi.spyOn(api, "getInterpretation")
+      .mockResolvedValueOnce(interpretationOf({ step: stepOf() }))
+      .mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getJob").mockImplementation(() => Promise.resolve({ ...job("done"), kind: "interpret.run" }));
+    const wrapper = await open();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    expect(said(wrapper)).toBe(t("interpretation.stepState", { step: t("interpretation.steps.run"), status: t("jobs.status.done") }));
+    expect(wrapper.text()).toContain(t("interpretation.loadFailed"));
+  });
+
+  it("asks after a step another follows, without a cancel, until it ended or the page is left", async () => {
+    const read = reading(
+      { step: stepOf({ status: "running", job_id: null }) },
+      { step: stepOf({ status: "running", job_id: null }) },
+      { step: stepOf({ status: "failed", job_id: null, error_code: "model_unanswered" }) },
+    );
+    const wrapper = await open({ own: false });
+    expect(wrapper.text()).toContain(t("interpretation.stepState", { step: t("interpretation.steps.run"), status: t("jobs.status.running") }));
+    expect(wrapper.find("[data-test=job-cancel]").exists()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    await flushPromises();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(wrapper.text()).toContain(jobFailureText("model_unanswered"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(3);
+
+    wrapper.unmount();
+    const again = reading({ step: stepOf({ status: "running", job_id: null }) });
+    again.mockClear();
+    (await open({ own: false })).unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(again).toHaveBeenCalledTimes(1);
+    shown = null;
+  });
+
+  it("stops asking once it is refused for good, and goes on after a retry that brings it", async () => {
+    const going = () => Promise.resolve(interpretationOf({ step: stepOf({ status: "running", job_id: null }) }));
+    const read = vi.spyOn(api, "getInterpretation").mockImplementationOnce(going).mockRejectedValue(new ApiError("server", 404, "no_document"));
+    const wrapper = await open({ own: false });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    const asked = read.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(asked);
+
+    read.mockImplementation(going);
+    await wrapper.findAll("button").find((one) => one.text() === t("states.retry"))?.trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledTimes(asked + 2);
+  });
+
+  it("starts it, follows the step and keeps the keyboard in the section", async () => {
+    reading({ statements: { due: 3 } }, { step: stepOf({ status: "running" }), statements: { due: 3 } });
+    const begun = vi.spyOn(api, "startInterpretation").mockResolvedValue(running("j1", "interpret.run"));
+    const wrapper = await open();
+
+    start(wrapper).element.focus();
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(begun).toHaveBeenCalledWith("d1");
+    expect(wrapper.get(".job__label").text()).toBe(t("interpretation.steps.run"));
+    expect(said(wrapper)).toBe(t("interpretation.started"));
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+  });
+
+  it("asks for one start however often the button is pressed", async () => {
+    reading({ statements: { due: 3 } });
+    const answer = deferred<Job>();
+    const begun = vi.spyOn(api, "startInterpretation").mockReturnValue(answer.promise);
+    const wrapper = await open();
+
+    await start(wrapper).trigger("click");
+    await start(wrapper).trigger("click");
+
+    expect(begun).toHaveBeenCalledTimes(1);
+    expect(start(wrapper).attributes("aria-disabled")).toBe("true");
+  });
+
+  it.each(["no_budget", "too_many_starts"])("says why a start was refused: %s", async (code) => {
+    reading({ statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("server", 409, code));
+    const wrapper = await open();
+
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText(code));
+    expect(start(wrapper).exists()).toBe(true);
+  });
+
+  it("reads it again where a start is refused for how the document stands by now", async () => {
+    reading({ statements: { due: 3 } }, { closed: "not_checked", statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("server", 409, "not_checked"));
+    const wrapper = await open();
+
+    start(wrapper).element.focus();
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(start(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain(refusalText("not_checked"));
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+  });
+});
+
+describe("how the statements stand", () => {
+  const counts = (key: string, count: number) => t(`interpretation.counts.${key}`, { count });
+
+  it("is said with what to do about it, each count that is not zero", async () => {
+    reading({ statements: { decomposed: 40, unreviewed: 30, due: 5, stale: 1, cut: 2, unformed: 3 } });
+    const wrapper = await open();
+
+    expect(counted(wrapper)).toEqual([
+      counts("decomposed", 40),
+      counts("unreviewed", 30),
+      counts("due", 5),
+      counts("stale", 1),
+      counts("cut", 2),
+      counts("unformed", 3),
+    ]);
+    expect(counts("stale", 1)).toMatch(/^1 Aussage wurde nach der Zerlegung geändert/);
+    expect(start(wrapper).text()).toBe(t("interpretation.resume"));
+  });
+
+  it("names what the last runs left open, of a run that ended", async () => {
+    const run = { started_at: "2026-12-24T10:00:00Z", finished_at: "2026-12-24T10:05:00Z", outcome: "done" };
+    const runs: Interpretation["runs"] = [
+      { ...run, part: "decompose", counts: { decomposed: 4, unanswered: 2, too_long: 1, cut: 9 } },
+      { ...run, part: "link", counts: { linked: 4, unanswered: 1, cut: 1, unformed: 1, held: 2 } },
+    ];
+    reading({ statements: { due: 3 }, runs });
+    expect(counted(await open())).toEqual([
+      counts("due", 3),
+      counts("unanswered", 2),
+      counts("too_long", 1),
+      counts("linkUnanswered", 1),
+      counts("linkHeld", 4),
+    ]);
+    shown?.unmount();
+
+    reading({ statements: { due: 3 }, runs: runs.map((one) => ({ ...one, outcome: null, finished_at: null })) });
+    expect(counted(await open())).toEqual([counts("due", 3)]);
+  });
+
+  it("says that nothing is left to decompose beside the start", async () => {
+    reading({ step: stepOf({ kind: "interpret.link", status: "done" }), statements: { decomposed: 4 } });
+
+    expect((await open()).text()).toContain(t("interpretation.nothingDue"));
+  });
+
+  it("says that there is none yet", async () => {
+    reading({});
+
+    expect((await open()).text()).toContain(t("interpretation.none"));
+  });
+});
+
+describe("the section's states", () => {
+  it("says that it loads, then that it failed, and brings it with a retry", async () => {
+    const answer = deferred<Interpretation>();
+    const read = vi.spyOn(api, "getInterpretation").mockReturnValueOnce(answer.promise);
+    const wrapper = await open();
+    expect(wrapper.text()).toContain(t("interpretation.loading"));
+
+    answer.reject(new ApiError("network", 0));
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.loadFailed"));
+
+    read.mockImplementation(() => Promise.resolve(interpretationOf({ statements: { decomposed: 2 } })));
+    await wrapper.get("[role=alert] button").trigger("click");
+    await flushPromises();
+    expect(counted(wrapper)).toHaveLength(1);
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+  });
+
+  it("only says so where the entry's content is no longer the reader's", async () => {
+    vi.spyOn(api, "getInterpretation").mockRejectedValue(new ApiError("forbidden", 403, "file_hidden"));
+    const wrapper = await open();
+
+    expect(wrapper.text()).toContain(refusalText("file_hidden"));
+    expect(wrapper.findAll("button")).toHaveLength(0);
+  });
+
+  it("reads again as the page's extraction moves on", async () => {
+    const read = reading({ closed: "not_checked" }, { statements: { due: 7 } });
+    const wrapper = await open();
+
+    await wrapper.setProps({ refresh: 1 });
+    await flushPromises();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(start(wrapper).exists()).toBe(true);
+  });
+});

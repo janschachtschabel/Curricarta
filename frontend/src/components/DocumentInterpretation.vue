@@ -1,0 +1,184 @@
+<script setup lang="ts">
+/**
+ * A document's interpretation, on its page (plan M3b H1; backend app/api/interpretation.py): what it is, how the
+ * statements stand (InterpretationCounts), the step of its chain that waits or runs, and its start
+ * (InterpretationStart). What was read of each row is reviewed in the tree (RowInterpretation).
+ *
+ * A step is followed and cancelled by who may (JobProgress); another reads how it stands, asked after as a job is
+ * (jobWatch.ts). Ended, the state is read again: the next step was made before, and is followed in turn, until none
+ * is open. What changes is said once in a region of the section's own. What the keyboard rested on goes with the
+ * state it belonged to: it then goes to the section's heading.
+ */
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+
+import { getInterpretation, type CurriculumDocument, type Interpretation, type Job } from "@/api";
+import EmptyState from "@/components/EmptyState.vue";
+import ErrorState from "@/components/ErrorState.vue";
+import InterpretationCounts from "@/components/InterpretationCounts.vue";
+import InterpretationStart from "@/components/InterpretationStart.vue";
+import JobProgress from "@/components/JobProgress.vue";
+import LoadingState from "@/components/LoadingState.vue";
+import PartialState from "@/components/PartialState.vue";
+import { focusIsFree } from "@/focusRescue";
+import { t } from "@/i18n/de";
+import { stepWord } from "@/interpretationWords";
+import { jobFailureText } from "@/jobMessages";
+import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch";
+import { sayAnew } from "@/liveRegion";
+import { useSectionReading } from "@/sectionReading";
+
+const props = defineProps<{ document: CurriculumDocument; refresh: number }>();
+
+const heading = ref<HTMLElement | null>(null);
+const { shown, failure, hidden, load, retry } = useSectionReading<Interpretation>(
+  () => getInterpretation(props.document.id),
+  t("interpretation.loadFailed"),
+  heading,
+);
+/** The step a start gave back, followed until the state is read again. */
+const started = ref<Job | null>(null);
+/** The job that is no longer the reader's to follow: its state is asked after instead. */
+const lost = ref<string | null>(null);
+const status = ref("");
+let asking: JobWatch | null = null;
+
+const step = computed(() => shown.value?.step ?? null);
+const open = computed(() => step.value !== null && !hasEnded(step.value.status));
+const followed = computed(() => {
+  if (started.value) return { id: started.value.id, kind: started.value.kind };
+  const id = step.value?.job_id;
+  return open.value && step.value && id && id !== lost.value ? { id, kind: step.value.kind } : null;
+});
+const unfollowed = computed(() => open.value && followed.value === null);
+/** Asked after while the last reading came: one that did not is said, with its retry. */
+const asked = computed(() => unfollowed.value && failure.value === null);
+const begun = computed(() => step.value !== null || (shown.value?.statements.decomposed ?? 0) > 0);
+const stepLine = computed(() => step.value && stateLine(step.value));
+
+function stateLine({ kind, status: now, error_code }: Pick<Job, "kind" | "status" | "error_code">): string {
+  const line = t("interpretation.stepState", { step: stepWord(kind), status: t(`jobs.status.${now}`) });
+  return now === "failed" ? `${line}. ${jobFailureText(error_code)}` : line;
+}
+
+function say(words: string): void {
+  status.value = sayAnew(status.value, words);
+}
+
+// what the keyboard rested on went with the state it belonged to
+async function keepKeyboard(): Promise<void> {
+  await nextTick();
+  if (focusIsFree()) heading.value?.focus();
+}
+
+/** How a step ended, with the one that follows it where the state was read again. */
+function sayEnded(ended: string): void {
+  const next = failure.value || !open.value ? null : step.value;
+  say(next ? t("interpretation.stepNext", { ended, step: stepWord(next.kind) }) : ended);
+}
+
+async function onEnded(job: Job): Promise<void> {
+  await load();
+  sayEnded(stateLine(job));
+  await keepKeyboard();
+}
+
+async function onGone(): Promise<void> {
+  lost.value = followed.value?.id ?? null;
+  started.value = null;
+  await load();
+  await keepKeyboard();
+}
+
+async function onStarted(job: Job): Promise<void> {
+  started.value = job;
+  say(t("interpretation.started"));
+  await keepKeyboard();
+  await load();
+}
+
+// the document stands otherwise by now: the state says why none starts
+async function onRefused(): Promise<void> {
+  await load();
+  await keepKeyboard();
+}
+
+/** Asks how the interpretation stands until no step is open. */
+function follow(): JobWatch {
+  return askWithBackoff(async (wanted) => {
+    try {
+      const was = step.value;
+      const found = await getInterpretation(props.document.id);
+      if (!wanted()) return false;
+      shown.value = found;
+      const now = found.step;
+      if (now && (now.status !== was?.status || now.kind !== was.kind)) say(stateLine(now));
+    } catch (error) {
+      if (!wanted()) return false;
+      if (!mayAskAgain(error)) await load(); // gone or refused meanwhile: the section shows why
+    }
+    return asked.value;
+  });
+}
+
+watch(asked, (now) => {
+  asking?.stop();
+  asking = now ? follow() : null;
+});
+watch(shown, () => (started.value = null), { flush: "sync" });
+watch(() => props.refresh, load);
+onMounted(load);
+onUnmounted(() => asking?.stop());
+</script>
+
+<template>
+  <section aria-labelledby="document-interpretation">
+    <!-- tabindex -1: where the keyboard goes once what it pressed went with its state -->
+    <h2 id="document-interpretation" ref="heading" tabindex="-1">{{ t("interpretation.heading") }}</h2>
+    <p class="interpretation__note">{{ t("interpretation.intro") }}</p>
+    <template v-if="!shown">
+      <!-- no retry: none changes whose content it is -->
+      <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
+      <ErrorState
+        v-else-if="failure"
+        :message="failure.text"
+        :reason="failure.reason"
+        :explanation="failure.explanation"
+        @retry="retry()"
+      />
+      <LoadingState v-else :label="t('interpretation.loading')" />
+    </template>
+    <template v-else>
+      <template v-if="followed">
+        <JobProgress :key="followed.id" :job-id="followed.id" :label="stepWord(followed.kind)" quiet @ended="onEnded" @gone="onGone" />
+        <p class="interpretation__note">{{ t("interpretation.chain") }}</p>
+      </template>
+      <template v-else-if="unfollowed">
+        <p data-test="interpretation-step">{{ stepLine }}</p>
+        <p class="interpretation__note">{{ t("interpretation.following") }}</p>
+      </template>
+      <p v-else-if="stepLine" class="interpretation__note">{{ t("interpretation.last", { line: stepLine }) }}</p>
+      <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
+      <InterpretationCounts :found="shown" :document-id="document.id" />
+      <InterpretationStart
+        v-if="!hidden && !open && !followed"
+        :document-id="document.id"
+        :own="document.own"
+        :found="shown"
+        :begun="begun"
+        @started="onStarted"
+        @refused="onRefused"
+      />
+    </template>
+    <!-- both in the page from the start, so a screen reader hears each change of their text -->
+    <PartialState :notice="shown ? failure : null" :retry="!hidden" @retry="retry()" />
+    <p class="visually-hidden" role="status" data-test="interpretation-status">{{ status }}</p>
+  </section>
+</template>
+
+<style scoped>
+.interpretation__note {
+  max-width: var(--reading-width);
+  color: var(--text-muted);
+  margin: 0 0 var(--space-2);
+}
+</style>

@@ -16,6 +16,7 @@ import { clearSession, setSession } from "@/session";
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
 import { describeViolations, pageViolations } from "./axe";
 import { block, blockPage, conversion, table } from "./conversions";
+import { noInterpretation } from "./interpretationFixtures";
 import { CV, LABELS, REGION, cueDecision, newTerm, nodeType, reviewCue, termDecision } from "./lexiconFixtures";
 import { documentOf } from "./documentFixtures";
 import { detail } from "./registerEntries";
@@ -65,6 +66,7 @@ async function show(path: string): Promise<VueWrapper> {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  noInterpretation();
   api.clearToken();
   clearSession();
   // as index.html says it

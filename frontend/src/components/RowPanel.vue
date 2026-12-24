@@ -17,7 +17,8 @@
  * spans and workloads stand under its form (ValueSection, plan M3a G), set as a whole: saved, or a value's review
  * status set - the holder's revision moved with it -, the tree is read again; a draft of them is a draft as the
  * form's is, to the leave guard and where the tree closes under it. A node's placements stand under its values
- * (NodePlacements, plan M3a K), with the time spans and workloads of each, and are so too.
+ * (NodePlacements, plan M3a K), with the time spans and workloads of each, and are so too. What was read of the
+ * row stands last (RowInterpretation, plan M3b H1).
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
 
@@ -26,6 +27,7 @@ import RowActions from "@/components/RowActions.vue";
 import RowCreator from "@/components/RowCreator.vue";
 import RowDetail from "@/components/RowDetail.vue";
 import RowEditor from "@/components/RowEditor.vue";
+import RowInterpretation from "@/components/RowInterpretation.vue";
 import NodePlacements from "@/components/NodePlacements.vue";
 import ReviewToggles from "@/components/ReviewToggles.vue";
 import ValueSection from "@/components/ValueSection.vue";
@@ -267,6 +269,7 @@ defineExpose({ addAnchor, focus: toHeading });
         @dirty="(open) => dirty(open, 'placements')"
       />
       <RowDetail :row="row" :form="form" :fields="!editing" @show="(page) => emit('show', page)" />
+      <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable" />
     </template>
     <p v-else>{{ t("documents.tree.detail.none") }}</p>
     <!-- always in the page, so the first word is read out -->

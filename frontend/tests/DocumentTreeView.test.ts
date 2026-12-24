@@ -23,6 +23,7 @@ import DocumentTreeView from "@/views/DocumentTreeView.vue";
 
 import { violations } from "./axe";
 import { block } from "./conversions";
+import { noInterpretation } from "./interpretationFixtures";
 import { job } from "./registerEntries";
 import { CV, form_, node_, statement_, tree_ } from "./treeFixtures";
 import { documentOf } from "./documentFixtures";
@@ -127,6 +128,7 @@ function query(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  noInterpretation();
   api.setToken("curricarta_token");
   vi.spyOn(api, "getDocument").mockResolvedValue(document_());
   vi.spyOn(api, "getTree").mockResolvedValue(TREE);

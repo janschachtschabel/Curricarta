@@ -4,15 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
 
 import RowPanel from "@/components/RowPanel.vue";
-import { rowsOf, type Row } from "@/documentTree";
+import { rowsOf, type Row, type RowKey } from "@/documentTree";
 import { t } from "@/i18n/de";
 
+import { noInterpretation } from "./interpretationFixtures";
 import { CV, field, form_, node_, noValues, statement_, tree_, value_ } from "./treeFixtures";
 
 let shown: VueWrapper | null = null;
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  noInterpretation();
 });
 
 afterEach(() => {
@@ -211,5 +213,28 @@ describe("the placements of the node chosen", () => {
     await flushPromises();
 
     expect(set).toHaveBeenCalledWith("a", 5, [expect.objectContaining({ obligation: CV + "obl_binding" })]);
+  });
+});
+
+describe("the interpretation of the row chosen", () => {
+  const TREE = [node_("a", { statements: [statement_("s1"), statement_("s2"), statement_("s3")] })];
+  const row = (key: RowKey) => rowsOf(TREE).get(key) as Row;
+
+  it("is read for that row alone, in the panel, open to change or not", async () => {
+    shown = mount(RowPanel, {
+      props: { row: null, tree: tree_(TREE, { editable: false, closed: "frozen" }), form: form_(), documentId: "d1" },
+      attachTo: document.body,
+    });
+    expect(api.getStatementInterpretation).not.toHaveBeenCalled();
+
+    await shown.setProps({ row: row("statement:s2") });
+    await flushPromises();
+    expect(vi.mocked(api.getStatementInterpretation).mock.calls).toEqual([["d1", "s2"]]);
+    expect(shown.get(".row-interpretation").text()).toContain(t("interpretation.row.beside"));
+
+    await shown.setProps({ row: row("node:a") });
+    await flushPromises();
+    expect(vi.mocked(api.getNodeInterpretation).mock.calls).toEqual([["d1", "a"]]);
+    expect(api.getStatementInterpretation).toHaveBeenCalledTimes(1);
   });
 });
