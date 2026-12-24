@@ -1,6 +1,8 @@
 """m2v (plan M3b V6, D2): a static model, JanSchachtschabel/m2v-gte-256-int8-edu - a row of int8 for each
 token, a text's vector the normalized mean of its tokens' rows. Reckoned as model2vec 0.8.2 does, without that
-package, but for a text without a known token: None in place of the zero vector.
+package, with two differences: the unknown token is dropped with a tokenizer of pieces (Unigram) too, where
+model2vec finds no name for it and keeps its row; and a text no vector can be made of has None - model2vec
+gives the zero vector, or for a lone word mark (app/embedding/tokens.py) the mark's row.
 
 A change that gives other vectors raises ``encoder`` in ``EMBEDDERS`` (app/embedding/base.py).
 """

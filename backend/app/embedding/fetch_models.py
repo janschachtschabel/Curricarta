@@ -4,9 +4,9 @@ against their list, by size and SHA-256; every model where none is named. Once, 
 converter's image (it carries huggingface_hub), with HF_HUB_OFFLINE=0: the image keeps the library offline.
 
 It asks Hugging Face for a model only where one of its files is not as listed: run again, or after the files
-were copied into the folder by hand, it checks, offline. A file not as listed after the fetch is removed.
-Exit code 0 when every file is as listed, 1 when one is not (each named on stderr and gone), 2 for a call
-amiss.
+were copied into the folder by hand, it checks, offline. A file not as listed after the fetch is removed,
+and a download that fails keeps no other model from its own. Exit code 0 when every file is as listed, 1
+when one is not (each named on stderr and gone), 2 for a call amiss.
 """
 
 import logging
@@ -56,7 +56,10 @@ def main(
             continue
         amiss = differing(directory, listed)
         if amiss:
-            download(name, model_folder(name, directory))
+            try:
+                download(name, model_folder(name, directory))
+            except Exception as error:  # the net down, or HF_HUB_OFFLINE left on: the next model is tried too
+                log.error("%s: the download raised %s", name, type(error).__name__)
             amiss = differing(directory, listed)
         if not amiss:
             log.info("%s: %d model files in %s, each as listed", name, len(listed), directory)

@@ -80,6 +80,8 @@ def test_past_512_known_tokens_nothing_counts(folder: Path) -> None:
     within, past = one(folder, "a " * 511 + "b"), one(folder, "blorx " + "a " * 512 + "b")
 
     assert within == unit(511, 1, 0, 0) and past == unit(1, 0, 0, 0)
+    # an unknown word takes no place among them
+    assert one(folder, "blorx " + "a " * 511 + "b") == within
 
 
 def test_a_text_is_cut_at_512_tokens_of_the_middle_length_first(folder: Path) -> None:

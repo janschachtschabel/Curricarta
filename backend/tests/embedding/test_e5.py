@@ -3,7 +3,9 @@ of its stack. On a dwarf of a few words and 8 dimensions with weights at random,
 
 import json
 import math
-from collections.abc import Sequence
+import re
+import shutil
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +145,45 @@ def test_the_vectors_are_plain_numbers_of_length_1(e5: E5) -> None:
 
 def test_it_is_the_model_the_table_pins(e5: E5) -> None:
     assert (e5.name, e5.version, e5.dimensions) == ("e5", EMBEDDERS["e5"].version, 384)
+
+
+def rewritten(folder: Path, target: Path, change: Callable[[dict[str, Any]], None]) -> Path:
+    """The dwarf in ``target``, its weights changed."""
+    from safetensors.torch import load_file, save_file
+
+    shutil.copytree(folder, target)
+    weights = load_file(str(target / "model.safetensors"))
+    change(weights)
+    save_file(weights, str(target / "model.safetensors"), metadata={"format": "pt"})
+    return target
+
+
+KEY = "encoder.layer.1.output.dense.weight"
+
+
+def test_weights_that_lack_a_part_of_the_model_are_refused(folder: Path, tmp_path: Path) -> None:
+    # transformers fills it at random and says so in a report: vectors would come, of no meaning
+    def without(weights: dict[str, Any]) -> None:
+        del weights[KEY]
+
+    with pytest.raises(RuntimeError, match=re.escape(KEY)):
+        E5(rewritten(folder, tmp_path / "e5", without))
+
+
+def test_weights_of_another_shape_are_refused(folder: Path, tmp_path: Path) -> None:
+    def cut(weights: dict[str, Any]) -> None:
+        weights[KEY] = weights[KEY][:, :8].clone()
+
+    with pytest.raises(RuntimeError):
+        E5(rewritten(folder, tmp_path / "e5", cut))
+
+
+def test_the_pooler_no_vector_is_made_of_may_be_missing(e5: E5, folder: Path, tmp_path: Path) -> None:
+    def without(weights: dict[str, Any]) -> None:
+        for key in [key for key in weights if key.startswith("pooler.")]:
+            del weights[key]
+
+    assert same(E5(rewritten(folder, tmp_path / "e5", without)).embed(["strom"]), e5.embed(["strom"]))
 
 
 @pytest.mark.anyio
