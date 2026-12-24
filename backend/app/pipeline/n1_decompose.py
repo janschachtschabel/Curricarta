@@ -18,7 +18,7 @@ statement it fails on. Is the fault the statement's and not the model's (app/pip
 in the run's result and held back from later runs (app/db/decompose_notes.py): one statement keeps neither the
 others nor the document's next step waiting, and the run ends done. Is it the model's, the run ends as
 ``answer_cut`` or ``model_unanswered``. A statement too long for the model's window is counted, not asked and
-not held back; where no other is due, the run ends as ``prefix_too_long``.
+not held back; where no other is due in a document never answered, the run ends as ``prefix_too_long``.
 
 A budget spent and a provider's error end the run as they end X4's: the batches asking are written first, and
 the next job asks the rest alone. No finding is written (V16) and nothing of the document changes, so X5
@@ -137,7 +137,7 @@ class _Batches:
     in_vain: InVain[DueStatement] = field(default_factory=InVain)
 
     async def run(self, batches: Sequence[Sequence[DueStatement]], too_long: int) -> dict[str, object]:
-        if not batches:
+        if not batches and not await self._answered_before():  # the window is set too small, it seems
             raise PermanentError("prefix_too_long", f"none of {too_long} statements fits the model's window")
         self.counts["too_long"] = too_long
         stage = self.asking.agent(n1.SCHEMA, n1.SCHEMA_NAME, n1.INSTRUCTIONS)
@@ -149,6 +149,10 @@ class _Batches:
             self.asking.context.settings, batches, lambda batch: ask_in_halves(batch, ask, self.in_vain)
         )
         return await self._end()
+
+    async def _answered_before(self) -> bool:
+        async with self.asking.context.pool.connection() as connection:
+            return await was_answered(connection, self.asking.document.id, self.asker)
 
     async def _ask(self, batch: Sequence[DueStatement], stage: StageAgent) -> Failure | None:
         """Ask for the batch and write what is answered; how it failed where asking for less may help."""
@@ -242,7 +246,9 @@ class _Batches:
         self.counts.update(kind for kind, _ in held)
 
     async def _end(self) -> dict[str, object]:
-        if self.in_vain.waiting and self.in_vain.failed is None:
+        # not after a provider's error: one going down answers out of form first, and the job's attempts would
+        # hold back some more each
+        if self.in_vain.waiting and self.in_vain.failed is None and self.broken is None:
             await self._settle()
         if self.spent is not None:
             raise self.spent
