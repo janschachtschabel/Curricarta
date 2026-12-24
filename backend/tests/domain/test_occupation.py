@@ -173,6 +173,25 @@ TRADES = names(
         # two fields of one name
         ("Fachlampner Flackerei und Schimmerei", {"99993"}),
         ("Fachlampner/in Flackerei/Schimmerei", {"99993"}),
+        # a field it has not, set apart by a sign or by nothing
+        ("Funkler - Garten- und Landschaftslicht", {"99995"}),
+        ("Funkler/-in \N{EN DASH} Netztechnik", {"99995"}),
+        ("Funkler (Energie- und Gebäudelicht)", {"99995"}),
+        ("Funkler Netztechnik", {"99995"}),
+        ("Staatlich geprüfter Funkler, Netztechnik", {"99995"}),
+        ("Funkler: Netztechnik", {"99995"}),
+        ("Funkler 3D-Licht", {"99995"}),
+        ("Glimmermann im Einzelfunkel (Netztechnik)", {"99992"}),
+        # an occupation the directory has not
+        ("Funkler und Holzwerker", {"99995"}),
+        ("Funkler bzw. Holzwerker", {"99995"}),
+        ("Funkler, Holzwerker", {"99995"}),
+        ("Funkler/Holzwerker", {"99995"}),
+        ("Funkler + Beifunkler", {"99995"}),
+        ("Funkler & Holzwerker", {"99995"}),
+        # also behind what says nothing
+        ("Funkler, Lehrplan 2020, Netztechnik", {"99995"}),
+        ("Funkler in Klasse 10 (Netztechnik)", {"99995"}),
     ],
 )
 def test_what_names_more_than_the_hit_is_left_open(text: str, codes: set[str]) -> None:
@@ -200,6 +219,32 @@ def test_one_occupation_in_all_its_forms_is_one_hit(text: str, code: str) -> Non
 
     assert isinstance(found, Named)
     assert found.name.code == code
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rahmenlehrplan für den Ausbildungsberuf Funkler/Funklerin",
+        "Funkler/in - Rahmenlehrplan",
+        "Funkler/-in, Lehrplan für die Berufsschule, Klassen 10 bis 12",
+        "Bildungsplan Funkler/in (Berufsschule, Fachklasse)",
+        "Funkler, 1. Ausbildungsjahr",
+        "Funklerin Lernfelder 1-4",
+        "Funkler im 2. Ausbildungsjahr, Lernfeld 5",
+        "Funkler/in in der Fassung vom 3. Mai 2019",
+        "Funkler (Beschluss der Konferenz vom 01.02.2003)",
+        "Funkler/in, Stand: August 2021",
+        "FUNKLER/IN \N{EN DASH} RAHMENLEHRPLAN 2020/21",
+        "Funkler Fachstufe II",
+        "Funkler (m/w/d)",
+        "Funkler, 3-jährig",
+    ],
+)
+def test_the_words_of_an_ordinary_title_say_nothing_of_the_occupation(text: str) -> None:
+    found = named_in(text, TRADES)
+
+    assert isinstance(found, Named)
+    assert found.name.code == "99995"
 
 
 def test_a_plural_alone_names_nothing() -> None:

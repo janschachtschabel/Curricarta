@@ -20,6 +20,7 @@ from uuid import UUID
 
 from app.domain.concepts import folded_label
 from app.domain.iris import checked_base
+from app.domain.title_words import SAYS_NOTHING
 from app.domain.wording import unbroken
 
 SEARCHED_SIGNS: Final = 4  # of a word at least, to look names up by it: "der" is part of too many
@@ -37,12 +38,14 @@ _BETWEEN: Final = frozenset({"für", "im", "fachrichtung", "schwerpunkt"})
 # The endings a woman's name adds "in" to and nothing else; others ("Köchin") are told beside the man's alone
 _WOMAN = re.compile(r"(?<=er|or|är)in\Z|(?<=ist|eur|ent|ant)in\Z", re.IGNORECASE)
 _WIFE = re.compile(r"frau\Z", re.IGNORECASE)
+_NUMBER = re.compile(r"[0-9]+[a-z]?|[IVX]+")
+_BESIDE = re.compile(r"[^\w.!?]*(?:(?:und|oder|bzw\.|beziehungsweise|sowie)(?=\W)[^\w.!?]*)?", re.IGNORECASE)
+_WHERE = re.compile(r"(?:für|im|in) (?:(?:der|die|das|den|dem) )?", re.IGNORECASE)
 # Behind a name: a field it has not
 _FIELD = re.compile(
-    r"[^\w.]*(?:mit |in )?(?:der |dem |den )?(?:für|im|in|Fachrichtung(?:en)?|Schwerpunkt(?:en?)?)\b\W*\w",
+    r"(?:mit |in )?(?:der |dem |den )?(?:für|im|in|Fachrichtung(?:en)?|Schwerpunkt(?:en?)?)\b\W*\w",
     re.IGNORECASE,
 )
-_MORE = re.compile(r"\s?(?:/|,? (?:und|oder|bzw\.|beziehungsweise) )\s?\w")  # and one more field
 _PLURALS: Final = ("nen", "en", "e", "n")
 _TRAINING = re.compile(r"\bAusbildungsberuf(?:e?s|e)?\b", re.IGNORECASE)
 
@@ -132,8 +135,8 @@ def index_of(names: Iterable[OccupationName]) -> NameIndex:
 def named_in(text: str, names: NameIndex) -> Named | Open | None:
     """The occupation the text names, in what follows the word "Ausbildungsberuf", else in the whole; None
     where it names none. Of names within each other's words the longest counts. ``Open`` where another
-    occupation is named beside it or by the same name, and where the text goes on with a field the name has
-    not: "Elektroniker für Geräte", of which the directory has "Elektroniker" alone."""
+    occupation is named beside it or by the same name, and where the text goes on with what the name has not,
+    a field or an occupation the directory lacks: "Elektroniker für Geräte", "Tischler und Holzwerker"."""
     line = _line(text)
     follows = [line[found.end() :] for found in _TRAINING.finditer(line)][:1]
     for passage in (*follows, line):
@@ -211,13 +214,22 @@ def _outermost(hits: Iterable[_Hit]) -> list[_Hit]:
 
 
 def _goes_on(line: str, words: Sequence[_Word], hit: _Hit, hits: Sequence[_Hit]) -> bool:
-    """Whether a field follows the hit that its name has not, or one more beside the name's own."""
-    rest = words[hit.end - 1].end
-    if _FIELD.match(line, rest):
-        return True
-    if hit.end - hit.start == 1 or (more := _MORE.match(line, rest)) is None:
-        return False
-    return all(words[other.start].start != more.end() - 1 for other in hits)  # no field, but a name
+    """Whether the hit is followed by a field its name has not, or by any word with a capital letter that is
+    of no hit; what says nothing of the occupation is passed over."""
+    named = {words[other.start].start for other in hits}
+    at = words[hit.end - 1].end
+    while (beside := _BESIDE.match(line, at)) is not None:
+        at = beside.end()
+        if field := _FIELD.match(line, at):
+            where = _WHERE.match(line, at)
+            at = at if where is None else where.end()
+        if (word := _WORD.match(line, at)) is None or at in named:
+            return field is not None
+        said = word.group()
+        if said.casefold() not in SAYS_NOTHING and not _NUMBER.fullmatch(said):
+            return field is not None or any(sign.isupper() for sign in said)
+        at = word.end() + line.startswith(".", word.end())  # "1. Ausbildungsjahr"
+    return False
 
 
 def _singulars(word: str) -> set[str]:
