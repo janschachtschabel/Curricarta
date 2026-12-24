@@ -1094,14 +1094,19 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     abgelehnt haben, kommt nicht wieder. Ein Text ohne Konzept wird erst nach einer Änderung des Textes, des
     Modells oder der Frage wieder gefragt, einer mit abgelehntem Konzept auch, sobald dieses wieder offen ist.
   - **Ende ohne Ergebnis:** beide Modellschritte mit `budget_exhausted`, `run_over_budget`, `model_refused`,
-    `model_unanswered`, `answer_cut`, `prefix_too_long`, `model_not_configured`, `document_gone` oder `not_interpretable` (Import
-    aus MEM-Schule); `interpret.run` auch mit `document_not_checked`, wo X5 aussteht oder seit einer
-    Bearbeitung geschuldet ist.
+    `model_unanswered`, `answer_cut`, `prefix_too_long`, `model_not_configured`, `document_gone` oder
+    `not_interpretable` (Import aus MEM-Schule); `interpret.run` auch mit `document_not_checked`, wo X5
+    aussteht oder seit einer Bearbeitung geschuldet ist.
   - **Kosten:** `interpret.run` und `interpret.link` buchen auf das Kontingent des Eigentümers wie die
     Extraktion, unter den Zwecken `n1.decompose` und `n1.link`; ihre Rohantworten liegen unter
     `runs/<Lauf>/n1/`. `embed.run` rechnet auf der CPU und kostet keine Token.
     Vorher rechnet `docker compose -f deploy/docker-compose.yml exec -T worker python -m app.pipeline.estimate
-    <Dokument-ID> --interpretation`, was beide fragen werden, ohne zu fragen oder zu schreiben.
+    <Dokument-ID> --interpretation`, was beide fragen werden, ohne zu fragen oder zu schreiben. Als Rest des
+    Budgets setzen: `total.left_needed`, mit vollen Kandidatenlisten. Vor der Zerlegung ist `link`
+    hochgerechnet; `assumptions` nennt, was noch nicht gemessen ist. Was eine einzige Aussage oder ein Text
+    mehr kostet, dessen Antwort immer an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, nennt
+    `one_always_cut_adds`. Beide Jobs enden vor ihrer ersten Anfrage mit `run_over_budget`, wo der Rest
+    voraussichtlich nicht reicht (`EXTRACT_BUDGET_WATCH`); volle Listen rechnet diese Wacht nicht ein.
   - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
     nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.

@@ -28,6 +28,7 @@ def estimate(database_url: str, *arguments: str) -> subprocess.CompletedProcess[
     with without_settings_variables():  # no key among them: the command needs none
         # the model named: its weights are what the reckoning prints (app/llm/client.py)
         environment = {**os.environ, "DATABASE_URL": database_url, "OPENAI_MODEL": "gpt-6-luna"}
+        environment["INTERPRETATION_ENABLED"] = "true"
     return subprocess.run(  # noqa: S603 - the interpreter running the tests, the tests' own arguments
         [sys.executable, "-m", "app.pipeline.estimate", *arguments],
         cwd=BACKEND,
