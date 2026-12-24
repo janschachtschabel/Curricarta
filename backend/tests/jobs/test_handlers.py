@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.api.app import create_app
 from app.conversion import job as convert_job
 from app.conversion.models import ModelFile
+from app.embedding import base as embedding
 from app.jobs import handlers
 from app.jobs.context import JobContext
 from app.jobs.handlers import ModelsMissing, check_models, handlers_for, make_handlers, select_handlers
@@ -79,11 +80,13 @@ def test_a_worker_without_docling_knows_no_docling_conversion(monkeypatch: pytes
 def test_every_kind_a_worker_has_a_handler_for_is_a_kind_the_gauges_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # the API's image has no Docling, yet the converter's workers queue its kind: the queue's
-    # gauges name it all the same, not as "other"
+    # the API's image has neither Docling nor the embedders' libraries, yet the converter's image runs
+    # their kinds: the queue's gauges name them all the same, not as "other"
     monkeypatch.setattr(handlers, "find_spec", installed())
+    monkeypatch.setattr(embedding, "installed", lambda: False)
     named = create_app(make_settings()).state.job_kinds
     monkeypatch.setattr(handlers, "find_spec", installed("docling"))
+    monkeypatch.setattr(embedding, "installed", lambda: True)
 
     assert set(make_handlers(NO_CONTEXT)) <= named
 
