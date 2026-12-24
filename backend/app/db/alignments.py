@@ -28,7 +28,7 @@ _SCHEMES: Final = {
     "relations": CV + "AlignmentRelations", "origins": CV + "Origins", "methods": CV + "Methods",
     "statuses": CV + "ReviewStatuses", "proposed": PROPOSED,
 }  # fmt: skip
-# An alignment a a person decided on, by hand or in a review
+# An alignment a person decided on, by hand or in a review
 _DECIDED: Final[LiteralString] = "(a.origin_iri = %(human)s OR a.review_status_iri <> %(proposed)s)"
 # Each source asked for, and with it all that was merged into it
 _SAME: Final[LiteralString] = """
@@ -129,7 +129,9 @@ async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[New
     """Propose ``rows``; the ids of those written, in their order. Left out is a target the source has
     already, rejected or not, and one a person decided on for a concept that is the same since they were
     merged. First go the proposals nobody has seen that were read from another label than a row here of their
-    source and system; where the new label found nothing there is no row to say so, and they stay.
+    source and system; where the new label found nothing there is no row to say so, and they stay. No hash
+    says which of two labels is the older one: the caller gives one hash a source and system, and has compared
+    it with the concept as it is under ``lock_concepts``, in this transaction.
     CheckViolation for a source that is not aligned to the row's system: a caller's mistake, and nothing is
     changed. Holds ``lock_concepts``, as whoever decides on an alignment does: take a job's row and a tree's
     lock before, never after."""

@@ -233,6 +233,23 @@ async def test_of_two_decisions_on_a_target_the_concept_s_own_is_read(
     assert await targets(connection, target) == {FIRST: (target, REJECTED)}
 
 
+async def test_of_two_decisions_on_what_was_merged_the_latest_is_read(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, concept: uuid.UUID
+) -> None:
+    other, target = add_concept(sync, None, "Strom"), add_concept(sync, None, "Elektrischer Strom")
+    # the later one at the higher id: neither the ids' order nor the earlier decision gives it
+    first, second = sorted(add_alignment(sync, each) for each in (concept, other))
+    decide = "UPDATE alignment SET review_status_iri = %s, updated_at = %s WHERE id = %s"
+    sync.execute(decide, (CONFIRMED, "2026-01-01", first))
+    sync.execute(decide, (REJECTED, "2026-02-01", second))
+    for each in (concept, other):
+        merge(sync, each, target, uuid.uuid4())
+
+    (row,) = (await alignments_of(connection, [target]))[target]
+
+    assert (row.id, row.review_status) == (second, REJECTED)
+
+
 async def test_two_exact_matches_that_a_merge_brought_together_are_both_read(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection, concept: uuid.UUID
 ) -> None:
