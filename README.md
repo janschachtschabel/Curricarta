@@ -1158,6 +1158,35 @@ Bericht, Nachspielen und MEM-Bericht prüfen das vor der Ausgabe und verweigern 
 (`report_not_closed`). Exit-Code 1 heißt abgewiesen (die Meldung steht auf stderr), 2 falscher
 Aufruf.
 
+### Kandidatensuche messen
+
+Zur Deutung gehört die Suche nach Konzepten, die ein Text meinen könnte. Wie gut sie findet, was Menschen
+gewählt haben, sagt ein Bericht über ein oder mehrere Dokumente:
+
+```sh
+docker compose -f deploy/docker-compose.yml exec -T worker python -m app.quality.retrieval_report <Dokument-ID>
+```
+
+Er liest nur und sucht jeden Text mit einem bestätigten oder von Hand gesetzten Bezug neu. Je Variante der
+Suche nennt er Recall@40 und nDCG@10 mit Fallzahl; ohne Fall steht ein Strich. Aussagekräftig ist die Gruppe
+`free search` (von Hand gewählt): Einen bestätigten Vorschlag (`proposal confirmed`) hatte die Suche selbst
+gemacht, er schönt den Wert. Bezüge, deren Text wie das Konzept heißt (`same label`), stehen gesondert, denn
+für sie braucht es keine Suche. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
+Häufigkeit; anderen Wortlaut gibt er nicht aus.
+
+Wie lange die Suche dauert, misst ein zweiter Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
+braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
+Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält. Er räumt
+nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`, `DATABASE_URL` auf diese Datenbank:
+
+```sh
+python -m app.db.measure_candidates --concepts 50000
+```
+
+Ausgegeben werden p50 und p95 je Variante für einen Text und für zehn zugleich, mit der Zahl der Suchen
+(`--searches`, Standard 50, für zehn Texte ein Fünftel davon). `--hnsw` baut dort zusätzlich einen
+Näherungsindex und vergleicht ihn mit der exakten Suche; der Dienst selbst hat keinen.
+
 ### Compose
 
 `deploy/docker-compose.yml` startet alles auf einem Rechner: PostgreSQL mit pgvector, MinIO
