@@ -11,6 +11,7 @@ import DocumentView from "@/views/DocumentView.vue";
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
 import { violations } from "./axe";
 import { documentOf } from "./documentFixtures";
+import { noInterpretation } from "./interpretationFixtures";
 import { detail } from "./registerEntries";
 import { rulesOf } from "./ruleFixtures";
 import { specificationsOf, valuedSpecification } from "./scopeFixtures";
@@ -45,6 +46,7 @@ async function draftTitle(wrapper: VueWrapper): Promise<void> {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  noInterpretation();
   setSession({ id: "a2", name: "Redakteurin", roles: ["redaktion"] });
   vi.spyOn(api, "getDocument").mockResolvedValueOnce(DRAFT).mockResolvedValue(FROZEN);
   vi.spyOn(api, "getRuns").mockResolvedValue([]);

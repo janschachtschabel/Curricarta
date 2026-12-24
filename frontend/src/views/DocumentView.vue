@@ -4,8 +4,9 @@
  * (DocumentExtraction: followed, cancelled, started again), its work packages (DocumentUnits), what the stages
  * found on it with the repair offered to its owner (DocumentFindings) and the runs of its stages (DocumentRuns).
  * The page reads the document again when its extraction has moved on or a repair was started, its work packages
- * and findings at each progress too. No repair is offered while a job of the document waits or runs: one followed
- * under the extraction, or one just started and not yet read with the document. Which revision it is stands at
+ * and findings at each progress too, and how its interpretation stands (DocumentInterpretation, plan M3b H1).
+ * No repair is offered while a job of the document waits or runs: one followed under the extraction, or one just
+ * started and not yet read with the document. Which revision it is stands at
  * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy); where it comes from
  * (DocumentSource) and its work and edition (DocumentEdition) beside its facts, the sections that edit it below
  * (DocumentEditors: its applicability, rules and assessments, a draft there asked about before the page goes);
@@ -23,6 +24,7 @@ import DocumentExport from "@/components/DocumentExport.vue";
 import DocumentExtraction from "@/components/DocumentExtraction.vue";
 import DocumentFindings from "@/components/DocumentFindings.vue";
 import DocumentFreeze from "@/components/DocumentFreeze.vue";
+import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
 import DocumentKernExport from "@/components/DocumentKernExport.vue";
 import DocumentRuns from "@/components/DocumentRuns.vue";
 import DocumentSource from "@/components/DocumentSource.vue";
@@ -259,6 +261,7 @@ watch(
         :closed="document_.frozen_at !== null"
         @started="repairing()"
       />
+      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead" />
       <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="frozen" @changed="load()" />
       <DocumentKernExport

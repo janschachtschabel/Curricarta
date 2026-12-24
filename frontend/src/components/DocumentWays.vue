@@ -28,6 +28,7 @@ const sections = computed(() => {
     { id: "document-extraction", label: mem ? t("mem.job.heading") : t("documents.page.extraction") },
     ...(mem ? [] : [{ id: "document-units", label: t("documents.units.heading") }]),
     { id: "document-findings", label: t("documents.findings.heading") },
+    { id: "document-interpretation", label: t("interpretation.heading") },
     // as DocumentFreeze offers itself
     ...(isEditor() && shown.frozen_at === null ? [{ id: "document-freeze", label: t("documents.page.freeze.heading") }] : []),
     ...(shown.frozen_at !== null ? [{ id: "document-kern-export", label: t("documents.page.kernExport.heading") }] : []),

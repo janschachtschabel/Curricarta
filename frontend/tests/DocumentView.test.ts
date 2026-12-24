@@ -16,6 +16,7 @@ import DocumentView from "@/views/DocumentView.vue";
 import { assessmentsOf } from "./assessmentFixtures";
 import { violations } from "./axe";
 import { documentOf } from "./documentFixtures";
+import { noInterpretation } from "./interpretationFixtures";
 import { detail } from "./registerEntries";
 import { rulesOf } from "./ruleFixtures";
 import { SCOPE_FORM, specificationsOf, valuedSpecification } from "./scopeFixtures";
@@ -79,6 +80,7 @@ async function open(id = "d1"): Promise<VueWrapper> {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  noInterpretation();
   vi.spyOn(api, "getJob").mockResolvedValue(job("queued"));
   vi.spyOn(api, "getUnits").mockResolvedValue([]);
   vi.spyOn(api, "getFindings").mockResolvedValue(NO_FINDINGS);
@@ -338,6 +340,7 @@ describe("a document's page", () => {
       "document-extraction",
       "document-units",
       "document-findings",
+      "document-interpretation",
       "document-runs",
     ]);
     expect(wrapper.get("section[aria-labelledby=document-units]").text()).toContain("Kompetenzen");

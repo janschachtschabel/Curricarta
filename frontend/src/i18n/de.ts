@@ -904,6 +904,164 @@ export const messages = {
     broader_unfit:
       "Ein Vorschlag kann nur unter einem bestätigten Konzept stehen oder unter einem aus demselben Dokument.",
   },
+  // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
+  // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand
+  // (ConceptPicker.vue).
+  interpretation: {
+    heading: "Deutung",
+    intro:
+      "Ein Sprachmodell zerlegt Aussagen in Handlung und Gegenstand und ordnet ihnen und den Titeln Konzepte zu. " +
+      "Der Text des Lehrplans ändert sich dadurch nicht. Prüfen kannst du das Ergebnis im Baum, Zeile für Zeile.",
+    loading: "Der Stand der Deutung wird geladen …",
+    loadFailed: "Der Stand der Deutung wurde nicht geladen.",
+    none: "Noch keine Deutung.",
+    start: "Deutung starten",
+    resume: "Deutung fortsetzen",
+    startFailed: "Die Deutung wurde nicht gestartet.",
+    started: "Die Deutung ist gestartet; ihr Stand steht hier.",
+    notOwn: "Die Deutung startet nur, wer das Dokument angelegt hat. Prüfen kannst du sie im Baum.",
+    // every statement decomposed: another run looks only for concepts still missing
+    nothingDue: "Zu zerlegen ist gerade nichts. Ein weiterer Lauf ordnet nur noch fehlende Konzepte zu.",
+    // the chain's steps by their job's kind (interpretationWords.ts)
+    steps: {
+      run: "Deutung: Aussagen zerlegen",
+      embed: "Deutung: Konzeptsuche vorbereiten",
+      link: "Deutung: Konzepte zuordnen",
+      other: "Deutung",
+    },
+    chain: "Die Deutung läuft in mehreren Schritten nacheinander. Du kannst die Seite verlassen; sie läuft weiter.",
+    // its job is another's to follow: the status is asked after
+    following: "Der Stand wird weiter abgefragt, bis die Deutung endet.",
+    stepState: "{step} – {status}",
+    last: "Zuletzt: {line}",
+    stepNext: "{ended}, es folgt: {step}.",
+    // how the statements stand, each with what to do about it; one of none is not shown (InterpretationCounts.vue)
+    counts: {
+      label: "Stand der Aussagen",
+      decomposed: "{count} {count|Aussage ist|Aussagen sind} zerlegt.",
+      unreviewed:
+        "{count} {count|Aussage ist|Aussagen sind} noch ungeprüft. Öffne sie im Baum und bestätige oder verwirf, was dort steht.",
+      due: "{count} {count|Aussage ist|Aussagen sind} noch nicht zerlegt. Der nächste Lauf holt das nach.",
+      unanswered:
+        "Bei {count} {count|Aussage|Aussagen} gab das Sprachmodell im letzten Lauf keine Antwort. Der nächste Lauf fragt noch einmal.",
+      too_long:
+        "{count} {count|Aussage ist|Aussagen sind} zu lang für eine Anfrage. Erst wenn du sie im Baum aufteilst, lassen sie sich zerlegen.",
+      stale:
+        "{count} {count|Aussage wurde|Aussagen wurden} nach der Zerlegung geändert; die Zerlegung ist überholt. " +
+        "Der nächste Lauf erneuert sie, solange dort nichts entschieden ist.",
+      cut:
+        "Bei {count} {count|Aussage|Aussagen} brach die Antwort des Sprachmodells ab. Neue Läufe lassen sie aus; " +
+        "teile sie im Baum auf, oder bitte die Administration um eine längere Antwort.",
+      unformed:
+        "Bei {count} {count|Aussage|Aussagen} war die Antwort des Sprachmodells unbrauchbar. Neue Läufe lassen sie aus; " +
+        "ein anderes Sprachmodell stellt die Administration ein.",
+      linkUnanswered:
+        "Bei {count} {count|Text|Texten} gab das Sprachmodell zu den Konzepten keine Antwort. Der nächste Lauf fragt noch einmal.",
+      linkHeld:
+        "Zu {count} {count|Text|Texten} hat das Sprachmodell kein Konzept genannt; neue Läufe lassen sie aus. " +
+        "Fehlt dort eines, wähle es im Baum selbst.",
+    },
+    // in the row's panel (RowInterpretation.vue)
+    row: {
+      heading: "Deutung",
+      loading: "Die Deutung wird geladen …",
+      loadFailed: "Die Deutung dieser Zeile wurde nicht geladen.",
+      // the tree closed to change, the interpretation not: it lies beside the document
+      beside: "Die Deutung liegt neben dem Dokument: Prüfen kannst du sie auch jetzt.",
+      none: {
+        statement: "Zu dieser Aussage gibt es noch keine Deutung.",
+        node: "Dem Titel ist noch kein Konzept zugeordnet.",
+      },
+      notApplies: "Das gilt hier nicht mehr: Die Zeile ist verworfen, oder ihre Art oder ihre Adressaten haben sich geändert.",
+      stale: "Der Wortlaut hat sich seitdem geändert.",
+      staleReplaced: "Der nächste Lauf ersetzt diese Zerlegung.",
+      staleDecided:
+        "Der nächste Lauf ersetzt diese Zerlegung erst, wenn du die Entscheidungen hier auf „Vorgeschlagen“ zurücksetzt.",
+      staleKept: "Kein Lauf ersetzt diese Zerlegung, weil jemand hier selbst ein Konzept gewählt hat.",
+      staleLink: "Passt das Konzept noch, wähle es neu.",
+      review: "Prüfstand von „{name}“",
+      reviewed: "„{name}“: {status}.",
+      reviewFailed: "Der Prüfstand wurde nicht gesetzt.",
+      changed: "Die Deutung wurde inzwischen geändert und ist neu geladen. Sieh sie dir an und entscheide dann noch einmal.",
+    },
+    // what stands beside each row of it (InterpretationMarks.vue)
+    marks: {
+      machine: {
+        proposed: "Maschinell erzeugt, noch nicht geprüft",
+        confirmed: "Maschinell erzeugt, von einer Person bestätigt",
+        rejected: "Maschinell erzeugt, von einer Person verworfen",
+      },
+      human: "Von einer Person gewählt",
+      // a person's choice decided on once more
+      humanLater: {
+        proposed: "Von einer Person gewählt, wieder offen",
+        rejected: "Von einer Person gewählt, später verworfen",
+      },
+      stale: "Überholt",
+      confidence: "Sicherheit: {level}",
+      levels: { high: "hoch", middle: "mittel", low: "niedrig" },
+    },
+    // one action of a statement (StatementDecompositions.vue)
+    decomposition: {
+      heading: "Zerlegung",
+      fields: {
+        action_text: "Handlung",
+        operator_iri: "Operator",
+        object_text: "Gegenstand",
+        condition_text: "Bedingung",
+        quality_criterion: "Gütekriterium",
+        development_qualifier: "Entwicklungsstand",
+        autonomy: "Selbstständigkeit",
+        knowledge_type: "Wissensart",
+        competence_dimension: "Kompetenzdimension",
+      },
+      // what the back check found, said to an editor
+      notes: "Darauf achten",
+      checks: {
+        object_not_verbatim: "Der Gegenstand steht so nicht in der Aussage. Vergleiche ihn mit dem Wortlaut.",
+        action_not_verbatim: "Das Verb der Handlung steht so nicht in der Aussage. Vergleiche es mit dem Wortlaut.",
+        part_not_verbatim:
+          "Bedingung, Gütekriterium oder Entwicklungsstand steht so nicht in der Aussage. Vergleiche mit dem Wortlaut.",
+        lemma_unknown: "Für diese Handlung kennt die Liste der Operatoren noch keinen Eintrag.",
+      },
+    },
+    concepts: {
+      heading: "Konzepte",
+      // a link's concept by its class and by how it stands itself
+      classes: { content: "Inhalt", competency: "Kompetenz", area: "Bereich" },
+      states: {
+        proposed: "Vorschlag aus diesem Dokument",
+        confirmed: "bestätigtes Konzept",
+        rejected: "als Konzept verworfen",
+        merged: "mit einem anderen zusammengeführt",
+      },
+      facts: "{kind}, {state}",
+      named: "{label} ({qualifier})",
+      mention: "Im Text: „{words}“",
+      none: "Noch kein Konzept zugeordnet.",
+      other: "Anderes Konzept wählen",
+      otherNamed: "Anderes Konzept wählen statt „{name}“",
+      add: "Konzept hinzufügen",
+      addNamed: "Konzept hinzufügen zu „{name}“",
+      chosen: "Du hast das Konzept „{name}“ gewählt; es ist damit bestätigt.",
+      linkFailed: "Das Konzept wurde nicht zugeordnet.",
+    },
+    picker: {
+      content: "Inhalt suchen",
+      competency: "Kompetenz suchen",
+      list: "Gefundene Konzepte",
+      hint: "Tippe ein Wort. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
+      searching: "Es wird gesucht …",
+      found: "{count} {count|Konzept|Konzepte} gefunden.",
+      foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
+      foundNone: "Kein Konzept gefunden. Versuch es mit einem anderen Wort.",
+      failed: "Die Suche hat nicht geklappt.",
+      proposal: "Vorschlag aus diesem Dokument, noch nicht bestätigt",
+      broader: "gehört zu: {label}",
+      saving: "Das Konzept wird zugeordnet …",
+      cancel: "Abbrechen",
+    },
+  },
   // MEM-Schule: its catalogue, the import of its plans and their export (plan M2-8)
   mem: {
     // the catalogue on the import's section (MemCatalog.vue)
