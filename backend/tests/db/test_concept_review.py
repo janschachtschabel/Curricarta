@@ -8,15 +8,15 @@ from typing import Any
 import psycopg
 import pytest
 
-from app.db.concept_merging import undo_merge
+from app.db.concept_merging import merge, undo_merge
+from app.db.concept_proposals import Passage, proposal_groups
 from app.db.concept_review import (
     ContentNotConfirmed,
     NoIriBase,
     NotOneGroup,
-    Passage,
     confirm,
-    proposal_groups,
     reject,
+    reopen,
 )
 from app.db.concept_standing import ConceptDecided, ConceptExists, NoConcept, StaleConcept
 from app.db.concepts import NewConcept, by_label, canonical, propose
@@ -164,6 +164,29 @@ async def test_a_competency_is_confirmed_after_its_content(
     assert exists.value.concept_id == made
 
 
+async def test_a_competency_keeps_its_confirmed_content_though_that_was_merged(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    source, target = add_concept(sync, None, "Strom"), add_concept(sync, None)
+    first, second = add_competency(sync, homes[0], source), add_competency(sync, homes[1], target)
+    await merge(connection, source, target, 1)
+    (group,) = await proposal_groups(connection, concept_class="competency", after=None, limit=9)
+    # shown with the content it is of by now
+    assert {each.content_concept_id for each in group.proposals} == {target}
+
+    await confirmed(connection, first, label="Stromstärke anwenden")
+
+    assert await row(connection, first, "content_concept_id, replaced_content_id") == (source, None)
+    # and by that content it is the same as the other
+    with pytest.raises(ConceptExists) as exists:
+        await confirmed(connection, second, label="Stromstärke anwenden")
+    assert exists.value.concept_id == first
+    (left,) = await proposal_groups(connection, concept_class="competency", after=None, limit=9)
+    assert left.confirmed == first
+    ((found,),) = (await by_label(connection, homes[2], ["stromstärke anwenden"])).values()
+    assert (found.id, found.content_concept_id) == (first, target)
+
+
 async def test_what_is_no_open_proposal_of_the_group_is_not_confirmed(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
 ) -> None:
@@ -204,9 +227,10 @@ async def test_what_is_no_open_proposal_of_the_group_is_not_confirmed(
         ({"label": "Strom\x00"}, "label"),
         ({"label": "\u1f80" * 450}, "label"),  # two letters when folded: a key the index has no room for
         ({"qualifier": "a" * 101}, "qualifier"),
+        ({"qualifier": "\u200b"}, "qualifier"),  # nobody sees it: two homonyms would look alike
         ({"granularity_iri": CV + "rev_proposed"}, "granularity"),
     ],
-    ids=["no letter", "long", "NUL", "long key", "qualifier", "granularity"],
+    ids=["no letter", "long", "NUL", "long key", "qualifier", "unseen qualifier", "granularity"],
 )
 async def test_what_the_table_does_not_keep_is_told_by_its_field(
     connection: psycopg.AsyncConnection,
@@ -268,6 +292,71 @@ async def test_a_rejected_proposal_stays_and_is_not_made_again(
         await reject(connection, {concept: 2, general: 1})
     with pytest.raises(StaleConcept):
         await reject(connection, {concept: 1})
+
+
+async def test_a_rejection_is_taken_back(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    concept, other = add_concept(sync, homes[0]), add_concept(sync, homes[1])
+    await reject(connection, {concept: 1, other: 1})
+
+    await reopen(connection, {concept: 2, other: 2})
+
+    assert await row(connection, concept, "review_status_iri, revision") == (PROPOSED, 3)
+    (group,) = await proposal_groups(connection, concept_class=None, after=None, limit=9)
+    assert {each.id for each in group.proposals} == {concept, other}
+    with pytest.raises(ConceptDecided) as open_already:
+        await reopen(connection, {concept: 3})
+    assert open_already.value.state == "proposed"
+    with pytest.raises(StaleConcept):
+        await reopen(connection, {concept: 2})
+
+
+async def test_a_rejection_is_not_taken_back_beside_the_same_concept(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    down = add_concept(sync, homes[0], review_status_iri=REJECTED)
+    known = await confirmed(connection, add_concept(sync, homes[1]))
+    with pytest.raises(ConceptExists) as exists:
+        await reopen(connection, {down: 1})
+    assert exists.value.concept_id == known
+
+    # two competencies of the document, one since their contents were merged
+    source, target = add_concept(sync, None, "Strom"), add_concept(sync, None, "Spannung")
+    turned_down = add_competency(sync, homes[0], source, review_status_iri=REJECTED)
+    proposed = add_competency(sync, homes[0], target)
+    await merge(connection, source, target, 1)
+    with pytest.raises(ConceptExists) as exists:
+        await reopen(connection, {turned_down: 1})
+    assert exists.value.concept_id == proposed
+    await reject(connection, {proposed: 1})
+    with pytest.raises(ConceptExists):  # nor both at once
+        await reopen(connection, {turned_down: 1, proposed: 2})
+    assert await row(connection, turned_down, "review_status_iri, revision") == (REJECTED, 1)
+
+
+async def test_a_rejection_taken_back_beside_a_confirmation_reads_what_that_left(
+    url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    down, rival = add_concept(sync, homes[0], review_status_iri=REJECTED), add_concept(sync, homes[1])
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            await confirmed(other, rival)
+            waiting = asyncio.create_task(reopen(connection, {down: 1}))
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+        with pytest.raises(ConceptExists):
+            await waiting
+
+
+async def test_a_label_replaced_as_it_is_confirmed_still_finds_it(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    concept = await confirmed(connection, add_concept(sync, homes[0]), label="Elektrische Stromstärke")
+    again = NewConcept("content", "Die Stromstärke", CV + "orig_model", CV + "meth_llmChoice")
+    assert await propose(connection, homes[1], again) == concept
 
 
 async def test_a_proposal_confirmed_meanwhile_is_not_rejected(

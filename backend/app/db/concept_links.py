@@ -24,8 +24,8 @@ HolderKind = Literal["node", "statement", "decomposition"]
 LEARNERS: Final = CV + "addr_learner"  # alone express competencies (cur-shapes.ttl, DecompositionShape)
 
 # What the holders say now, and whether learners are addressed. A rejected statement or node says nothing any
-# more, nor does a decomposition of a statement rejected, of another wording by now or of a kind that is not
-# decomposed; a node says its title, whose hash is not kept
+# more, nor does a decomposition rejected, of a statement rejected, of another wording by now or of a kind
+# that is not decomposed; a node says its title, whose hash is not kept
 _SAID = """
 SELECT 'statement', s.id, s.text_hash, false FROM statement s
 WHERE s.document_id = %(document)s AND s.id = ANY(%(statement)s) AND s.review_status_iri <> %(rejected)s
@@ -36,7 +36,7 @@ SELECT 'decomposition', d.id, d.text_hash, EXISTS (
 FROM decomposition d JOIN statement s ON s.id = d.statement_id AND s.text_hash = d.text_hash
     JOIN vocab_concept k ON k.iri = s.statement_kind_iri
 WHERE d.document_id = %(document)s AND d.id = ANY(%(decomposition)s) AND s.review_status_iri <> %(rejected)s
-    AND k.notation = ANY(%(kinds)s)
+    AND d.review_status_iri <> %(rejected)s AND k.notation = ANY(%(kinds)s)
 """
 _TITLES = """
 SELECT id, original_title FROM node

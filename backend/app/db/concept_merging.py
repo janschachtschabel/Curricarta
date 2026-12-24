@@ -11,8 +11,8 @@ changed in between:
 - a competency merged since - by hand, by a confirmation or with other contents - into one that is of the same
   content only through this merge: it would stand for another content's - MergeBuiltUpon, those go first;
 - the target merged further, a proposal confirmed, a link made: each is a decision of its own and stays. A
-  competency confirmed meanwhile names the content that was the canonical one then; a link the concept
-  that was chosen.
+  competency confirmed meanwhile is of its own content again where that is confirmed; one of a proposal took
+  what that was merged into for good, and ``undo_merge`` returns it.
 
 A merged concept is not changed until it is taken out again (app/db/concept_editing.py), so its
 ``updated_at`` says when it was merged: read off the clock under the concepts' lock, not at the
@@ -64,6 +64,17 @@ _SINCE = """
 SELECT k.id, k.content_concept_id, t.content_concept_id
 FROM concept k JOIN concept t ON t.id = k.merged_into_id
 WHERE k.concept_class = 'competency' AND k.updated_at > %s AND k.id <> ALL(%s) ORDER BY k.id
+"""
+_IS_REJECTED = "SELECT id FROM concept WHERE id = ANY(%s) AND review_status_iri = %s"
+# The confirmed competencies that were of a proposal among those taken apart, or merged into one
+_REPLACED = """
+WITH RECURSIVE same (id) AS (
+    SELECT unnest(%s::uuid[])
+    UNION
+    SELECT c.id FROM concept c JOIN same ON c.merged_into_id = same.id
+)
+SELECT k.id, k.replaced_content_id, k.content_concept_id
+FROM concept k JOIN same ON k.replaced_content_id = same.id ORDER BY k.id
 """
 _TAKE_APART = """
 UPDATE concept SET merged_into_id = NULL, merge_id = NULL, revision = revision + 1,
@@ -138,11 +149,15 @@ async def _competencies(
     go into the target's confirmed one; where only the source has a confirmed one, the target's go into that,
     as a confirmed concept is merged into no proposal; where neither has, a document's proposal goes into the
     document's own - those of two documents stay apart until the editors confirm them. Two of one side were
-    beside each other before, and stay so; one merged already goes where its target goes."""
+    beside each other before, and stay so; one merged already goes where its target goes, and
+    none goes into one that was rejected, itself or at its end."""
     async with connection.cursor(row_factory=class_row(_Competency)) as rows:
         await rows.execute(_COMPETENCIES, {"source": source, "target": target, "rejected": REJECTED})
         found = await rows.fetchall()
     ends = await canonical(connection, [each.id for each in found])
+    cursor = await connection.execute(_IS_REJECTED, (list(ends.values()), REJECTED))
+    rejected = {each for (each,) in await cursor.fetchall()}
+    found = [each for each in found if ends[each.id] not in rejected]
     pairs = []
     for _, of_operator in groupby(found, key=lambda each: each.operator_iri):
         sides: tuple[list[_Competency], list[_Competency]] = ([], [])
@@ -166,10 +181,12 @@ def _of(competencies: Collection[_Competency], home: UUID | None) -> _Competency
     return next((each for each in competencies if each.home_document_id == home), None)
 
 
-async def undo_merge(connection: psycopg.AsyncConnection, source: UUID, revision: int) -> None:
+async def undo_merge(connection: psycopg.AsyncConnection, source: UUID, revision: int) -> tuple[UUID, ...]:
     """Take apart what the operation that merged ``source``, seen at ``revision``, made one - for a content
     its competencies too, for one of these its content. NoConcept, StaleConcept, NotMerged, ConceptExists or
-    MergeBuiltUpon, and then nothing is changed."""
+    MergeBuiltUpon, and then nothing is changed.
+    Returned are the confirmed competencies that do not get their content back: of a proposal, they took
+    the target's when they were confirmed, and go on naming it."""
     async with connection.transaction():
         await lock_concepts(connection)
         (taken,) = await standing_at(connection, {source: revision})
@@ -182,17 +199,25 @@ async def undo_merge(connection: psycopg.AsyncConnection, source: UUID, revision
         await _alone(connection, [row for row in released if row.concept_class != "competency"])
         cursor = await connection.execute(_SINCE, (taken.updated_at, list(rows)))
         since = await cursor.fetchall()
-        contents = {content for _, *both in since for content in both}
+        cursor = await connection.execute(_REPLACED, (list(rows),))
+        replaced = await cursor.fetchall()
+        contents = {content for _, *both in since + replaced for content in both}
         before = await canonical(connection, contents)
         await connection.execute(_TAKE_APART, (list(rows),))
         after = await canonical(connection, contents)
-        if resting := [
-            concept
-            for concept, one, other in since
-            if before[one] == before[other] and after[one] != after[other]
-        ]:
+
+        def parted(pairs: list[tuple[UUID, UUID, UUID]]) -> tuple[UUID, ...]:
+            """The concepts whose two contents were one through this merge."""
+            return tuple(
+                concept
+                for concept, one, other in pairs
+                if before[one] == before[other] and after[one] != after[other]
+            )
+
+        if resting := parted(since):
             raise MergeBuiltUpon(resting)
         await _alone(connection, [row for row in released if row.concept_class == "competency"])
+        return parted(replaced)
 
 
 async def _alone(connection: psycopg.AsyncConnection, rows: Collection[Standing]) -> None:

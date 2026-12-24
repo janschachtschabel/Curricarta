@@ -1,8 +1,9 @@
 """What the editors change of a concept (plan M3b F1; migration concept): how it is called, its other names,
 what is broader than it, how fine it is and its definition. A confirmed concept keeps its IRI, whatever it is
-called, and stays confirmed; a proposal stays one. A change makes the concept the editors' - its origin
-theirs, its rule's name gone, no confidence -, as a node's does (app/db/editing.py), and one that changes
-nothing leaves it as it was. Under the concepts' lock, as every decision (app/db/concept_standing.py).
+called, and stays confirmed; the label it had goes on finding it; a proposal stays one. A change makes the
+concept the editors' - its origin theirs, its rule's name gone, no confidence -, as a node's does
+(app/db/editing.py), and one that changes nothing leaves it as it was. Under the concepts' lock, as every
+decision (app/db/concept_standing.py).
 """
 
 from collections.abc import Collection, Sequence
@@ -20,6 +21,7 @@ from app.db.concept_standing import (
     Standing,
     check_granularity,
     confirmed_as,
+    keep_former,
     kept_text,
     key_of,
     named,
@@ -64,7 +66,7 @@ class ConceptLabel:
 
 class ConceptChange(TypedDict, total=False):
     """The fields to change, each as it is to be after; one not named stays. ``labels`` and ``broader`` are
-    all there are to be."""
+    all there are to be - but the label a concept had, kept as a hidden one when it is renamed."""
 
     label: str
     qualifier: str
@@ -105,6 +107,7 @@ async def edit_concept(
             return revision
         fixed = {"granularities": CV + "ContentGranularities", "human": HUMAN, "manual": MANUAL}
         await connection.execute(_EDIT, values | fixed | {"id": concept_id})
+        await keep_former(connection, row, values["key"])
         return revision + 1
 
 

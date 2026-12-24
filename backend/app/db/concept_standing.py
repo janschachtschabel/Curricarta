@@ -50,6 +50,27 @@ _COMPETENCIES = """
 SELECT id, operator_iri, content_concept_id FROM concept
 WHERE concept_class = 'competency' AND home_document_id IS NULL AND operator_iri = ANY(%s) ORDER BY id
 """
+# The confirmed concepts a label names, by itself or beside another
+_CARRYING = """
+SELECT id FROM concept WHERE home_document_id IS NULL AND concept_class = %(class)s
+    AND language = %(language)s AND label_key = %(former)s
+UNION
+SELECT c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
+WHERE l.label_key = %(former)s AND l.language = %(language)s AND l.role IN ('alt', 'hidden')
+    AND c.home_document_id IS NULL AND c.concept_class = %(class)s
+"""
+_NO_SECOND_NAME = """
+DELETE FROM concept_label
+WHERE concept_id = %(concept)s AND role = 'hidden' AND language = %(language)s AND label_key = %(key)s
+"""
+_KEEP_FORMER = """
+INSERT INTO concept_label (concept_id, label, language, label_key, role)
+SELECT %(concept)s, %(label)s, %(language)s, %(former)s, 'hidden'
+WHERE NOT EXISTS (
+    SELECT FROM concept_label WHERE concept_id = %(concept)s AND language = %(language)s
+        AND label_key = %(former)s AND role IN ('alt', 'hidden')
+)
+"""
 _GRANULARITY = """
 SELECT FROM vocab_concept WHERE iri = %s AND scheme_iri = %s AND retired_in IS NULL
 """
@@ -185,7 +206,26 @@ def named(label: str, qualifier: str) -> tuple[str, str, str]:
     label, qualifier = label.strip(), qualifier.strip()
     for key, text, limit in (("label", label, LABEL_LIMIT), ("qualifier", qualifier, QUALIFIER_LIMIT)):
         kept_text(key, text, limit)
+    if qualifier and not any(sign.isalnum() for sign in qualifier):
+        raise FieldError("qualifier", "required")  # one nobody sees tells no homonyms apart
     return label, key_of("label", label), qualifier
+
+
+async def keep_former(connection: psycopg.AsyncConnection, row: Standing, key: str) -> None:
+    """The label the concept had, ``row``, kept to find it by (skos:hiddenLabel) now that its key is ``key``:
+    a document that says it would propose the concept anew. Not where another confirmed concept carries it,
+    itself or by what was merged into it: that is the one it names."""
+    if key == row.label_key:
+        return
+    values = {
+        "concept": row.id, "class": row.concept_class, "language": row.language, "label": row.label,
+        "former": row.label_key, "key": key,
+    }  # fmt: skip
+    await connection.execute(_NO_SECOND_NAME, values)
+    cursor = await connection.execute(_CARRYING, values)
+    ends = await canonical(connection, [each for (each,) in await cursor.fetchall()])
+    if not set(ends.values()) - {row.id}:
+        await connection.execute(_KEEP_FORMER, values)
 
 
 def key_of(field: str, label: str) -> str:

@@ -8,6 +8,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db.candidates import search_concepts
 from app.db.concept_editing import (
     BroaderRing,
     BroaderUnfit,
@@ -17,6 +18,7 @@ from app.db.concept_editing import (
 )
 from app.db.concept_merging import merge
 from app.db.concept_standing import ConceptDecided, ConceptExists, NoConcept, StaleConcept
+from app.db.concepts import NewConcept, by_label, propose
 from app.vocab.form_values import FieldError
 from tests.db.concept_rows import add_competency, add_concept
 from tests.db.test_concept_review import confirmed, homes, row
@@ -88,6 +90,60 @@ async def test_a_label_another_has_is_refused(
     assert await edit_concept(connection, proposal, 1, {"label": "Stromstärke"}) == 2
     competency = add_competency(sync, None, general)
     assert await edit_concept(connection, competency, 1, {"label": "Strom"}) == 2
+
+
+async def test_a_renamed_concept_is_found_by_its_former_label(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    concept = add_concept(sync, None, "Strom")
+    again = NewConcept("content", "der Strom", CV + "orig_model", CV + "meth_llmChoice")
+    labels = [ConceptLabel("Current", "alt", "en")]
+    await edit_concept(connection, concept, 1, {"label": "Ladungsbewegung", "labels": labels})
+
+    ((found,),) = (await by_label(connection, homes[0], ["strom"])).values()
+    assert found.id == concept
+    assert await propose(connection, homes[0], again) == concept
+    assert [hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None)] == [
+        concept
+    ]
+    # another wording of it is no other name, and its own name none beside it
+    await edit_concept(connection, concept, 2, {"label": "Die Ladungsbewegung"})
+    names = "SELECT label, role FROM concept_label WHERE language = 'de'"
+    assert sync.execute(names).fetchall() == [("Strom", "hidden")]
+    await edit_concept(connection, concept, 3, {"label": "Strom"})
+    assert sync.execute(names).fetchall() == [("Die Ladungsbewegung", "hidden")]
+
+    # the editor may take it away
+    await edit_concept(connection, concept, 4, {"labels": []})
+    assert sync.execute("SELECT count(*) FROM concept_label").fetchone() == (0,)
+
+
+async def test_a_renamed_proposal_is_not_proposed_again(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    concept = add_concept(sync, homes[0], "Strom")
+    await edit_concept(connection, concept, 1, {"label": "Ladungsbewegung"})
+    again = NewConcept("content", "Strom", CV + "orig_model", CV + "meth_llmChoice")
+
+    assert await propose(connection, homes[0], again) == concept
+    # its own: another document proposes the label anew
+    assert await propose(connection, homes[1], again) != concept
+
+
+@pytest.mark.parametrize("carried", ["as its label", "beside its label", "by what was merged into it"])
+async def test_a_former_label_another_concept_carries_is_not_kept(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, carried: str
+) -> None:
+    concept = add_concept(sync, None, "Strom", qualifier="Fluss")
+    other = add_concept(sync, None, "Strom" if carried == "as its label" else "Ladung")
+    if carried == "beside its label":
+        await edit_concept(connection, other, 1, {"labels": [ConceptLabel("Strom", "alt")]})
+    if carried == "by what was merged into it":
+        await merge(connection, add_concept(sync, None, "Strom"), other, 1)
+
+    await edit_concept(connection, concept, 1, {"label": "Flusslauf", "qualifier": ""})
+
+    assert sync.execute("SELECT count(*) FROM concept_label WHERE role = 'hidden'").fetchone() == (0,)
 
 
 async def test_two_renamed_alike_at_once_are_told_apart(

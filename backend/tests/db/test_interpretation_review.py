@@ -92,7 +92,7 @@ async def test_a_review_of_a_frozen_document_s_interpretation_is_taken(
     # there already: as it is
     again = [InterpretationItem(item.kind, item.id, 2) for item in items]
     assert await review_interpretation(connection, document.id, [*again, items[0]], CONFIRMED) == after
-    await set_link(connection, document.id, link.holder, add_concept(sync, None), replaces=link.id)
+    await set_link(connection, document.id, link.holder, add_concept(sync, None), replaces=(link.id, 2))
 
 
 async def test_a_review_is_all_or_nothing_on_the_revisions_seen(
@@ -159,7 +159,7 @@ async def test_a_link_set_by_hand_takes_the_place_of_the_model_s(
     wrong, right = add_concept(sync, None), add_concept(sync, None, "Strom")
     link = await linked(connection, document, wrong)
 
-    made = await set_link(connection, document.id, link.holder, right, replaces=link.id)
+    made = await set_link(connection, document.id, link.holder, right, replaces=(link.id, link.revision))
 
     links = {each.id: each for each in (await measured(connection, document)).links}
     assert (links[link.id].review_status, links[link.id].origin, links[link.id].revision) == (
@@ -185,7 +185,7 @@ async def test_a_concept_proposed_there_keeps_its_rank(
     await review_interpretation(connection, document.id, [item], REJECTED)
     await merge(connection, concept, into, 1)
 
-    assert await set_link(connection, document.id, link.holder, into, replaces=link.id) == link.id
+    assert await set_link(connection, document.id, link.holder, into, replaces=(link.id, 2)) == link.id
 
     (now,) = (await measured(connection, document)).links
     assert (now.candidate_rank, now.concept_id, now.origin, now.rule_id, now.method, now.review_status) == (
@@ -224,7 +224,7 @@ async def test_a_competency_is_set_for_learners_alone(
     )  # fmt: skip
     await add_links(connection, document.id, [by_rule])
     (found,) = [each for each in (await measured(connection, document)).links if each.relation == "expresses"]
-    made = await set_link(connection, document.id, link.holder, second, replaces=found.id)
+    made = await set_link(connection, document.id, link.holder, second, replaces=(found.id, 1))
     (relation,) = await one(connection, "SELECT relation FROM concept_link WHERE id = %s", made)
     assert relation == "expresses"
 
@@ -256,11 +256,11 @@ async def test_what_is_not_linked_is_refused_by_name(
 
     await refused(LinkUnfit, link.holder, area)
     await refused(LinkUnfit, statement, competency)
-    await refused(LinkUnfit, link.holder, competency, link.id)  # a content's place
+    await refused(LinkUnfit, link.holder, competency, (link.id, 1))  # a content's place
     await refused(NoConcept, link.holder, foreign)
     await refused(NoConcept, link.holder, uuid.uuid4())
     await refused(ConceptDecided, link.holder, down)
-    await refused(NoLink, statement, content, link.id)
+    await refused(NoLink, statement, content, (link.id, 1))
     await refused(HolderUnfit, Holder("node", uuid.uuid4()), content)
     await reworded(connection, document, decomposition.statement_id, "Sie wiegen.")
     await refused(HolderUnfit, link.holder, content)
@@ -290,6 +290,42 @@ async def test_a_link_set_beside_a_change_reads_what_that_left(
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
         with pytest.raises((HolderUnfit, ConceptDecided)):
             await waiting
+
+
+async def test_a_rejected_decomposition_takes_no_link(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    link = await linked(connection, document, add_concept(sync, None))
+    item = InterpretationItem("decomposition", link.holder.id, 1)
+    await review_interpretation(connection, document.id, [item], REJECTED)
+    other = add_concept(sync, None, "Strom")
+
+    with pytest.raises(HolderUnfit):
+        await set_link(connection, document.id, link.holder, other, replaces=None)
+    assert await add_links(connection, document.id, [mentions(link.holder, other, WORDING)]) == 0
+
+
+async def test_a_link_another_person_decided_on_meanwhile_is_not_replaced(
+    url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    link = await linked(connection, document, add_concept(sync, None))
+    other_concept = add_concept(sync, None, "Strom")
+    item = InterpretationItem("concept_link", link.id, 1)
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            await review_interpretation(other, document.id, [item], CONFIRMED)
+            waiting = asyncio.create_task(
+                set_link(connection, document.id, link.holder, other_concept, replaces=(link.id, 1))
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+        with pytest.raises(StaleInterpretation) as stale:
+            await waiting
+
+    assert stale.value.current == {link.id: 2}
+    assert [each.review_status for each in (await measured(connection, document)).links] == [CONFIRMED]
 
 
 async def test_two_links_set_at_once_are_one(

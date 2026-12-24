@@ -33,7 +33,7 @@ UPDATE {table} SET review_status_iri = %(status)s, revision = revision + 1, upda
 WHERE id = ANY(%(rows)s) AND review_status_iri <> %(status)s RETURNING id, revision
 """
 _OF_HOLDER = """
-SELECT id, concept_id, relation FROM concept_link
+SELECT id, concept_id, relation, revision FROM concept_link
 WHERE document_id = %s AND coalesce(node_id, statement_id, decomposition_id) = %s ORDER BY id
 """
 # The words that name the concept are those of the text as it was read
@@ -63,8 +63,8 @@ class StaleInterpretation(Exception):
 
 
 class HolderUnfit(Exception):
-    """What the link is to be of is gone or rejected, or a decomposition of another wording than its
-    statement's, or of a kind not decomposed any more."""
+    """What the link is to be of is gone or rejected, itself or its statement, or a decomposition of another
+    wording than its statement's, or of a kind not decomposed any more."""
 
 
 class LinkUnfit(Exception):
@@ -115,15 +115,15 @@ async def set_link(
     holder: Holder,
     concept_id: UUID,
     *,
-    replaces: UUID | None,
+    replaces: tuple[UUID, int] | None,
 ) -> UUID:
     """Link the holder to the concept a person chose - a content it mentions, a competency it expresses -, in
-    place of the link ``replaces`` of the same relation, which is rejected; the link's id. It is that person's
-    and confirmed. Where the holder has a link to the concept already, or to one that is the same since they
-    were merged, whatever its status, it is that link: it keeps the rank the concept had among the
-    candidates, and names the concept as chosen now. One not proposed before has no rank.
-    NoConcept - for another document's proposal too, which is not told -, ConceptDecided (rejected, or merged
-    meanwhile), HolderUnfit, LinkUnfit or NoLink, and then nothing is changed."""
+    place of the link ``replaces``, seen at that revision, of the same relation, which is rejected; the
+    link's id. It is that person's and confirmed. Where the holder has a link to the concept already, or to
+    one that is the same since they were merged, whatever its status, it is that link: it keeps the rank the
+    concept had among the candidates, and names the concept as chosen now. One not proposed before has no
+    rank. NoConcept - for another document's proposal too, which is not told -, ConceptDecided (rejected, or
+    merged meanwhile), HolderUnfit, LinkUnfit, NoLink or StaleInterpretation, and then nothing is changed."""
     async with connection.transaction():
         await lock_tree(connection, document_id)
         await lock_concepts(connection)
@@ -140,14 +140,18 @@ async def set_link(
         if relation == "expresses" and not learners:
             raise LinkUnfit("addressee")
         there = await _links(connection, document_id, holder)
-        if replaces is not None and replaces not in there:
-            raise NoLink(f"no link {replaces} there")
-        if replaces is not None and there[replaces]["relation"] != relation:
-            raise LinkUnfit("class")
         link = await _to(connection, there, concept_id)
-        if replaces is not None and replaces != link:
-            turned_down = {"status": REJECTED, "rows": [replaces]}
-            await connection.execute(_SET.format(table="concept_link"), turned_down)
+        if replaces is not None:
+            replaced, revision = replaces
+            if replaced not in there:
+                raise NoLink(f"no link {replaced} there")
+            if there[replaced]["revision"] != revision:
+                raise StaleInterpretation({replaced: there[replaced]["revision"]})
+            if there[replaced]["relation"] != relation:
+                raise LinkUnfit("class")
+            if replaced != link:
+                turned_down = {"status": REJECTED, "rows": [replaced]}
+                await connection.execute(_SET.format(table="concept_link"), turned_down)
         if link is not None:
             values: dict[str, Any] = {
                 "link": link, "concept": concept_id, "hash": hashed, "human": HUMAN, "manual": MANUAL,
