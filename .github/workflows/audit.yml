@@ -54,10 +54,12 @@ jobs:
       - name: Audit the API image's packages
         run: >-
           .venv/bin/pip-audit --strict --vulnerability-service osv --progress-spinner off
+          --ignore-vuln CVE-2026-137940
           --require-hashes --disable-pip -r ../deploy/requirements-api.txt
       - name: Audit the converter image's packages
         run: >-
           .venv/bin/pip-audit --strict --vulnerability-service osv --progress-spinner off
+          --ignore-vuln CVE-2026-137940
           --require-hashes --disable-pip -r ../deploy/requirements-convert.txt
 
   npm:

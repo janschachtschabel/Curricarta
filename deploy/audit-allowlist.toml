@@ -12,5 +12,12 @@
 # list, and turns red once a review date has passed: then lift the package, or write a new reason with a
 # new date.
 #
-# Empty: nothing needs ignoring (2026-11-14). npm has no list: the development tools' moderate advisories
+# npm has no list: the development tools' moderate advisories
 # are below the level their audit fails at.
+
+[[advisory]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "GHSA-rr9w-vmjp-9cg9, moderate, in ImageMath alone, which neither the app nor the converter's libraries call; no release carries a fix yet (newest 13.0.0): lift it with the first that does"
+added = 2026-12-24
+review = 2027-01-23
