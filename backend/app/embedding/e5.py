@@ -27,13 +27,25 @@ class E5:
         from transformers import AutoModel
         from transformers.utils import logging as said
 
-        said.disable_progress_bar()  # it would stand in the service's log
+        # neither its progress bar nor its report of the load in the service's log: what counts is asked below
+        said.disable_progress_bar()
+        said.set_verbosity_error()
         self._torch: Any = torch
         self._tokens = Tokens(directory / "tokenizer.json")
         self._tokens.tokenizer.enable_truncation(LONGEST)  # with <s>, the prefix and </s>
-        self._model: Any = AutoModel.from_pretrained(
-            str(directory), local_files_only=True, use_safetensors=True, dtype=torch.float32
-        ).eval()
+        model, loaded = AutoModel.from_pretrained(
+            str(directory),
+            local_files_only=True,
+            use_safetensors=True,
+            dtype=torch.float32,
+            add_pooling_layer=False,  # the mean is ours: whether the file has a pooler is no matter
+            output_loading_info=True,
+        )
+        # the library fills what the file lacks at random, with a mere report: vectors without a meaning
+        amiss = sorted(map(str, [*loaded["missing_keys"], *loaded["mismatched_keys"]]))
+        if amiss:
+            raise RuntimeError(f"e5's weights do not fit its class: {', '.join(amiss)}")
+        self._model: Any = model.eval()
 
     def embed(self, texts: Sequence[str]) -> list[list[float] | None]:
         vectors: list[list[float] | None] = [None] * len(texts)

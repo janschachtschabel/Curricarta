@@ -77,6 +77,27 @@ def test_a_file_of_other_bytes_is_removed_and_told(tmp_path: Path, caplog: pytes
     assert not (tmp_path / "embedding" / "m2v" / "model.bin").exists()
 
 
+def test_a_download_that_fails_is_told_and_the_next_model_fetched_all_the_same(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    asked: list[EmbedderName] = []
+
+    def broken(name: EmbedderName, folder: Path) -> None:
+        asked.append(name)
+        folder.mkdir(parents=True)
+        (folder / "model.bin").write_bytes(CONTENT if name == "e5" else b"we1ghts")
+        if name == "m2v":
+            raise ConnectionError("the net is down")
+
+    assert fetch_models.main([str(tmp_path)], download=broken, files=PINNED) == 1
+
+    assert asked == ["m2v", "e5"]
+    assert "m2v: the download raised ConnectionError" in caplog.text
+    assert "embedding/m2v/model.bin" in caplog.text and "embedding/e5/model.bin" not in caplog.text
+    assert not (tmp_path / "embedding" / "m2v" / "model.bin").exists()
+    assert (tmp_path / "embedding" / "e5" / "model.bin").exists()
+
+
 def test_a_file_copied_by_hand_needs_no_download(tmp_path: Path) -> None:
     by_hand, net = tmp_path / "embedding" / "m2v", Net()
     by_hand.mkdir(parents=True)
