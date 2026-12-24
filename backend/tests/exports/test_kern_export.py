@@ -5,6 +5,7 @@ child is none. A synthetic document (app/exports/measure_kern.py) on a store on 
 child throughout."""
 
 import asyncio
+import gc
 import uuid
 from pathlib import Path
 from typing import Any
@@ -242,8 +243,13 @@ async def test_a_build_broken_in_its_child_is_none(
 async def test_the_build_runs_beside_the_loop(exporter: KernExporter) -> None:
     rows = synthetic_rows(nodes=60, statements=600)
 
-    async with loop_watch() as longest:
-        made = await exporter.export(rows)
+    gc.collect()
+    gc.freeze()  # as app/serve.py: a full run over all the suite loaded is not the build's
+    try:
+        async with loop_watch() as longest:
+            made = await exporter.export(rows)
+    finally:
+        gc.unfreeze()
 
     assert isinstance(made, Exported)
     assert longest[0] < 0.25, longest  # the build takes seconds: in the loop it would halt it that long
