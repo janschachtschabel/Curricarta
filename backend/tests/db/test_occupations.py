@@ -1,6 +1,7 @@
 """The occupations and the links to them (app/db/occupations.py, occupation_search.py; migration occupation;
 plan M3c F1): reviewed, copied, and aligned to ESCO as a concept is. Every entry is invented."""
 
+import asyncio
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -11,18 +12,20 @@ from psycopg import errors
 
 from app.db.alignment_cases import close_case
 from app.db.alignment_lookup import due_sources, note_lookups
-from app.db.alignment_open import open_cases
+from app.db.alignment_open import any_open, count_open, open_cases
 from app.db.alignment_proposals import alignments_to_review, review_counts
 from app.db.alignment_review import UnknownTarget, review_alignment, set_alignment
 from app.db.alignments import alignments_of
 from app.db.authority import Relation, active_release
 from app.db.concept_review import NoIriBase
 from app.db.concept_standing import NoConcept, StaleConcept, standing
+from app.db.concepts import lock_concepts
 from app.db.decompose_notes import Asker
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
 from app.db.interpretation_copy import adopt_interpretation
 from app.db.interpretation_review import StaleInterpretation
+from app.db.nodes import lock_tree
 from app.db.occupation_search import directory_names, esco_occupations
 from app.db.occupations import occupation_of, occupations_of, review_occupation
 from app.domain.occupation import OccupationName
@@ -41,7 +44,7 @@ from tests.db.occupation_rows import (
 from tests.db.test_authority_search import iri, load, skill
 from tests.db.test_editing import document, one
 from tests.db.test_freeze import ready
-from tests.db.test_nodes import CV, connection, url
+from tests.db.test_nodes import CV, connection, url, waiting_for_a_lock
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures
@@ -190,6 +193,10 @@ async def test_an_occupation_goes_the_ways_of_a_concept(
     assert await due_sources(connection, "esco", release.id, after=None, limit=9) == []
     [case] = await open_cases(connection, "esco", ASKER)
     assert (case.source, case.definition, case.broader) == (due, None, None)
+    assert (await count_open(connection, "esco", ASKER), await any_open(connection, "esco", ASKER)) == (
+        1,
+        True,
+    )
     [item] = await alignments_to_review(connection, system=None, after=None, limit=9)
     assert (item.concept.id, item.concept.revision, item.concept.label, item.concept.concept_class) == (
         source, 2, "Glimmerfalter/in", "occupation",
@@ -278,3 +285,53 @@ async def test_candidates_come_from_the_key_s_groups_first(connection: psycopg.A
     assert {iri(2, "occupation"), iri(5, "occupation")} == unkeyed.named
     assert {each.id for each in unkeyed.candidates} >= unkeyed.named
     assert await esco_occupations(connection, []) == []
+
+
+async def test_of_two_reviews_at_once_the_second_is_told(
+    url: str, connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    link = await a_link(connection, document.id, await specification(connection, document.id, None))
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            # as a job that writes the document's links: under the tree's lock alone
+            await lock_tree(other, document.id)
+            late = asyncio.create_task(
+                review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+            await other.execute(
+                "UPDATE occupation_link SET review_status_iri = %s, revision = 2 WHERE id = %s",
+                (REJECTED, link),
+            )
+        with pytest.raises(StaleInterpretation) as stale:
+            await late
+    assert stale.value.current == {link: 2}
+    [row] = await occupations_of(connection, document.id)
+    assert (row.review_status, row.iri) == (REJECTED, None)
+
+
+async def test_two_documents_that_confirm_an_occupation_at_once_give_it_one_iri(
+    url: str, connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    link = await a_link(connection, document.id, await specification(connection, document.id, None))
+    [row] = await occupations_of(connection, document.id)
+    given = f"https://other.example/occupation/{row.occupation_id}"
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            # as the review of another document's link does it, whose tree is another
+            await lock_concepts(other)
+            late = asyncio.create_task(
+                review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+            await other.execute(
+                "UPDATE occupation SET iri = %s, revision = 2 WHERE id = %s", (given, row.occupation_id)
+            )
+        assert await late == 2
+    assert await occupation(connection, row.occupation_id) == (given, 2)

@@ -36,16 +36,16 @@ linked are made.
 A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
 notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
 (links to them), ``areas`` (links to areas), ``occupations`` (links to them) and
-``occupations_open`` (specifications that name two at once), ``dropped`` and of it ``reasons`` - those of
-app/pipeline/n1_link_read.py and app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and ``counts``,
-the texts by what became of them: ``known`` (linked by their label), ``linked`` (by the model), ``none`` (no
-concept), ``rejected``, ``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before), ``too_long``
-and ``nameless`` (signs alone).
+``occupations_open`` (specifications that name one, but not which), ``dropped`` and of it ``reasons`` - those
+of app/pipeline/n1_link_read.py and app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and
+``counts``, the texts by what became of them: ``known`` (linked by their label), ``linked`` (by the model),
+``none`` (no concept), ``rejected``, ``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before),
+``too_long`` and ``nameless`` (signs alone).
 """
 
 import asyncio
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
@@ -83,6 +83,7 @@ from app.pipeline.prompts import n1_link
 from app.vocab.lookup import current_release
 
 PURPOSE: Final = "n1.link"  # as the ledger books its requests
+_NO_OCCUPATIONS: Final = OccupationsDue()
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,7 @@ class LinkPlan:
     nameless: int
     competencies: bool  # whether some may be due already
     areas: AreasDue
-    occupations: OccupationsDue
+    occupations: OccupationsDue = _NO_OCCUPATIONS  # not read by ``plan_of``: no model is asked for them
 
     @property
     def entries(self) -> int:
@@ -115,7 +116,9 @@ async def link_document(context: JobContext, job: Job) -> None:
             raise PermanentError("document_gone", "the document to link is gone")
         if document.mem_iri is not None:
             raise PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
-        plan = await plan_of(connection, document, link_asker(context))
+        plan = await plan_of(connection, document.id, link_asker(context))
+    # holding no connection: it may take a child process
+    plan = replace(plan, occupations=await occupations_due(context.pool, context.settings, document))
     if await _something_to_do(context, document.id, plan):
         await _link(context, job, document, plan)
     async with context.pool.connection() as connection:
@@ -127,8 +130,7 @@ def link_asker(context: JobContext) -> Asker | None:
     return None if context.llm is None else asker_for(context.llm, n1_link.PROMPT_VERSION)
 
 
-async def plan_of(connection: psycopg.AsyncConnection, document: Document, asker: Asker | None) -> LinkPlan:
-    document_id = document.id
+async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker | None) -> LinkPlan:
     entries, nameless = entries_of(await unlinked(connection, document_id))
     named = await named_by(connection, document_id, [entry.label_key for entry in entries])
     noted = set() if asker is None else await held_entries(connection, document_id, asker)
@@ -141,7 +143,6 @@ async def plan_of(connection: psycopg.AsyncConnection, document: Document, asker
         nameless=nameless,
         competencies=(await to_express(connection, document_id)).anything,
         areas=await areas_due(connection, document_id),
-        occupations=await occupations_due(connection, document),
     )
 
 

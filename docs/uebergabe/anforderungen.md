@@ -114,7 +114,7 @@ Was die Deutung an den Anbieter des Sprachmodells schickt (`OPENAI_BASE_URL`), n
 - die Kandidaten mit Bezeichnung, Zusatz und Oberbegriff: bestätigte Konzepte, gleich aus welchem Dokument, und Vorschläge desselben Dokuments;
 - die Listen der Ontologie, aus denen das Modell wählt, und die Kopfzeilen mit Trace- und Request-ID (oben, „Tracing?“).
 
-Die Wahl unter Normdaten (`align.choose`) schickt, nur wenn sie eigens gestartet wird, von bestätigten Konzepten Bezeichnung, Zusatz, Alternativen, einen bestätigten Oberbegriff und die Definition, von Berufen den Namen aus der KldB, dazu die Kandidaten: Titel der Wikipedia oder Fertigkeiten und Berufe aus ESCO mit dem Anfang ihrer Beschreibung. Texte aus Dokumenten und Kennungen sind nicht dabei.
+Die Wahl unter Normdaten (`align.choose`) schickt, nur wenn sie eigens gestartet wird, von bestätigten Konzepten Bezeichnung, Zusatz, Alternativen, einen bestätigten Oberbegriff und die Definition, von Berufen den Namen aus der KldB, dazu die Kandidaten: Titel der Wikipedia oder Fertigkeiten und Berufe aus ESCO mit dem Anfang ihrer Beschreibung. Texte aus Dokumenten und Kennungen sind nicht dabei. Damit gehen auch Berufsbenennungen aus der KldB der Bundesagentur für Arbeit an den Anbieter des Modells; ob deren Rechte das erlauben, klärt der Betreiber vor dem ersten Lauf. Ein Beruf, der einmal bestätigt war, bleibt fällig und wird mitgefragt, auch wenn seither alle Bezüge zu ihm verworfen sind.
 
 Nie dabei sind Importe aus MEM-Schule, die Vorschläge anderer Dokumente, Vektoren, die Kennungen von Dokumenten, Aussagen und Konzepten sowie Namen und Tokens der Konten. Die Einbettungen rechnet der Einbetter selbst.
 

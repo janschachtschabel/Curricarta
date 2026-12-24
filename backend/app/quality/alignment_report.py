@@ -12,10 +12,11 @@ GND and ESCO held before the editors (plan M3c G1), as counts alone.
   where none is loaded, cannot be found and are told apart (``gone``), as are those of concepts whose label
   is not German, which no run looks up (``not searched``). For an entry set at a concept merged since, the
   one it was merged into is asked for, by its own label and alternatives: a merge brings it no names.
-- ``coverage``: the confirmed concepts a system is for, each once: ``linked`` by a confirmed alignment, else
-  ``open`` - a proposal waits, or a look-up left a case open -, else ``without`` where it was looked up, and
-  ``not looked up`` where no look-up is noted: there was none, or a decision took it back. One to be looked
-  up again for a new label or release counts by what the last look-up came to.
+- ``coverage``: the confirmed concepts a system is for, and for ESCO the occupations with an IRI, too, each
+  once: ``linked`` by a confirmed alignment, else ``open`` - a proposal waits, or a look-up left a case open
+  -, else ``without`` where it was looked up, and ``not looked up`` where no
+  look-up is noted: there was none, or a decision took it back. One to be looked up
+  again for a new label or release counts by what the last look-up came to.
 
 An alignment is read as the editors see it (app/db/alignments.py, ``alignments_of``): a merged concept is the
 one it was merged into, and an entry both have counts once. A rate of no case is a dash.
@@ -23,7 +24,7 @@ one it was merged into, and an entry both have counts once. A rate of no case is
 What the table does not say: a proposal confirmed with another relation is a person's from then on, its rule,
 method and former relation gone. Its run is kept, and that alone tells it from one set by hand, which has
 none; so nothing proposed counts for the search. Whether the run asked a model says who proposed it, and the
-system says which rule - but for the GND, which has two: these are in the
+system and the class of what is aligned say which rule - but for the GND, which has two: these are in the
 line over both alone. As the best links are changed so, to exact matches, a rule's own line then lacks its
 best, and has no rate. An entry set by hand that was proposed already, with the same relation, stands as
 that proposal confirmed. A proposal taken away unseen, as its concept was renamed, is not there to be counted.
@@ -38,7 +39,7 @@ import sys
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from itertools import batched
-from typing import Final, get_args
+from typing import Final, LiteralString, get_args
 from uuid import UUID
 
 import psycopg
@@ -47,6 +48,7 @@ from psycopg.rows import class_row
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.alignment_lookup import NAMES, DueSource, outcomes_of
+from app.db.alignment_source import ALIGNED, SOURCES
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
 from app.db.authority import active_release
@@ -65,24 +67,25 @@ SYSTEMS: Final[tuple[System, ...]] = get_args(System)
 MODEL: Final = "meth_llmChoice"
 # Which rules propose in a system (app/pipeline/n2_rules.py)
 RULES: Final[Mapping[System, tuple[str, ...]]] = {
-    "wikidata": ("n2.title",), "gnd": ("n2.item", "n2.name"), "esco": ("n2.skill",),
+    "wikidata": ("n2.title",),
+    "gnd": ("n2.item", "n2.name"),
+    "esco": ("n2.skill", "n2.occupation"),
 }  # fmt: skip
-# As the migration's alignment_fits has it
-CLASSES: Final[Mapping[System, str]] = {"wikidata": "content", "gnd": "content", "esco": "competency"}
+_GND_RULES: Final = "/".join(RULES["gnd"])
 
 STATES: Final = ("linked", "open", "without", "not_looked_up")
 
-_CONCEPTS = """
-SELECT id FROM concept
-WHERE home_document_id IS NULL AND merged_into_id IS NULL AND concept_class = %s ORDER BY id
-"""
+_CONCEPTS: Final[LiteralString] = f"""
+SELECT id, concept_class FROM {SOURCES} c
+WHERE home_document_id IS NULL AND merged_into_id IS NULL AND concept_class = ANY(%s) ORDER BY id
+"""  # noqa: S608 - fixed parts
 # Each alignment a run proposed, and whether the run asked a model
 _PROPOSED_BY = """
 SELECT a.id, r.model IS NOT NULL FROM alignment a JOIN alignment_run r ON r.id = a.run_id
 WHERE a.id = ANY(%s)
 """
 # What the runs look a concept up by, due or not
-_SOURCES = f"SELECT {NAMES} FROM concept c WHERE c.id = ANY(%s) AND c.language = 'de'"  # noqa: S608 - fixed
+_SOURCES = f"SELECT {NAMES} FROM {SOURCES} c WHERE c.id = ANY(%s) AND c.language = 'de'"  # noqa: S608 - fixed
 _KNOWN = "SELECT id FROM authority_entry WHERE release_id = %s AND id = ANY(%s)"
 
 
@@ -91,8 +94,8 @@ async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
     precision: dict[tuple[System, str], Precision] = {}
     found, coverage = {}, {}
     for system in SYSTEMS:
-        cursor = await connection.execute(_CONCEPTS, (CLASSES[system],))
-        concepts = [concept for (concept,) in await cursor.fetchall()]
+        cursor = await connection.execute(_CONCEPTS, (list(ALIGNED[system]),))
+        concepts: dict[UUID, str] = dict(await cursor.fetchall())
         verdicts = {line: Counter[str]() for line in (*RULES[system], *([] if system == "gnd" else [MODEL]))}
         covered: Counter[str] = Counter()
         by_hand: list[tuple[UUID, str]] = []
@@ -110,15 +113,19 @@ async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
                     if row.review_status == CONFIRMED:
                         by_hand.append((row.read_at, row.target_iri))
                 elif row.review_status != PROPOSED:
-                    line = _changed_line(system, asked_model[row.id]) if changed else _line(row)
+                    line = (
+                        _changed_line(system, concepts[row.read_at], asked_model[row.id])
+                        if changed
+                        else _line(row)
+                    )
                     counts = verdicts.setdefault(line, Counter())
                     counts["rejected" if row.review_status == REJECTED else "confirmed"] += 1
                     counts["changed"] += changed and row.review_status == CONFIRMED
             outcomes = await outcomes_of(connection, system, some)
             covered.update(_state(read[concept], outcomes.get(concept)) for concept in some)
-        own, joint = RULES[system], "/".join(RULES[system])
-        untold = len(own) > 1 and joint in verdicts
-        if len(own) > 1:
+        own, joint = RULES[system], _GND_RULES
+        untold = joint in verdicts
+        if system == "gnd":
             verdicts[joint] = sum((verdicts[rule] for rule in own), verdicts.pop(joint, Counter()))
         precision |= {
             (system, line): Precision(**counts, complete=not (untold and line in own))
@@ -134,8 +141,12 @@ def _line(row: AlignmentRow) -> str:
     return row.rule_id or row.method.removeprefix(CV)
 
 
-def _changed_line(system: System, asked_model: bool) -> str:
-    return MODEL if asked_model else "/".join(RULES[system])
+def _changed_line(system: System, concept_class: str, asked_model: bool) -> str:
+    if asked_model:
+        return MODEL
+    if system == "esco":
+        return "n2.occupation" if concept_class == "occupation" else "n2.skill"
+    return _GND_RULES if system == "gnd" else "n2.title"
 
 
 def _state(rows: Collection[AlignmentRow], outcome: str | None) -> str:

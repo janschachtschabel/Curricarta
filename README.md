@@ -1150,7 +1150,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   - **Berufe:** In Dokumenten der beruflichen Bildung liest `interpret.link` aus Fach und Titel jeder Spezifikation
     den Beruf, ohne Sprachmodell und nur mit geladener KldB: die längste Berufsbenennung des Verzeichnisses, die
     dort als ganze Wörter steht, gleich in welcher Form (männlich, weiblich oder beides wie „…er/-in“, „…frau/…mann“). Nennt die
-    Stelle zwei Berufe zugleich, bleibt sie offen (`occupations_open` im Ergebnis des Laufs). Der Bezug ist ein
+    Stelle mehrere Berufe oder ein Feld, das die Benennung nicht hat („… für Geräte“), bleibt sie offen; die Zahl
+    steht im Protokoll des Workers und als `occupations_open` im Ergebnis des Laufs. Der Bezug ist ein
     Vorschlag; mit der ersten Bestätigung bekommt der Beruf seine IRI und wird dann wie ein Konzept mit ESCO
     verknüpft: mit einem Beruf aus den ISCO-Gruppen, zu denen der Schlüssel der KldB führt.
   - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie

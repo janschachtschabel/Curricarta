@@ -1,12 +1,16 @@
 """An occupation in the words of a document and of the directory (app/domain/occupation.py; plan M3c F1): the
 forms of a name, the words that name one, and which it is. Every name and code is invented."""
 
+from collections.abc import Sequence
+
 import pytest
 
+from app.domain import occupation
 from app.domain.occupation import (
     Named,
     OccupationName,
-    named_in,
+    Open,
+    index_of,
     occupation_key,
     occupation_keys,
     search_words,
@@ -58,6 +62,16 @@ def names(*named: tuple[str, str]) -> list[OccupationName]:
 )  # fmt: skip
 def test_the_forms_of_a_name(text: str, forms: tuple[str, ...]) -> None:
     assert occupation_keys(text) == forms
+
+
+def named_in(text: str, some: Sequence[OccupationName]) -> Named | Open | None:
+    return occupation.named_in(text, index_of(some))
+
+
+def left_open(text: str, some: Sequence[OccupationName]) -> set[str]:
+    """The codes in question; none where the text is not open."""
+    found = named_in(text, some)
+    return {name.code for name in found.names} if isinstance(found, Open) else set()
 
 
 def test_the_forms_of_a_name_are_one_key() -> None:
@@ -121,18 +135,75 @@ def test_what_follows_the_training_occupation_counts_before_the_whole_text() -> 
 def test_a_name_of_two_codes_is_left_open() -> None:
     both = names(("99998", "Glimmerfalter/in"), ("99999", "Glimmerfalter/in"))
 
-    assert named_in("Glimmerfalter/in", both) == "open"
+    assert left_open("Glimmerfalter/in", both) == {"99998", "99999"}
     # nor is a shorter name taken in its place
-    assert named_in("Glimmerfalter/in Funkel", [
-        OccupationName("99990", "Glimmerfalter/in"),
-        *names(("99998", "Glimmerfalter/in - Funkel"), ("99999", "Glimmerfalter/in - Funkel")),
-    ]) == "open"  # fmt: skip
+    funkel = names(("99998", "Glimmerfalter/in - Funkel"), ("99999", "Glimmerfalter/in - Funkel"))
+    general = OccupationName("99990", "Glimmerfalter/in")
+    assert left_open("Glimmerfalter/in Funkel", [general, *funkel]) == {"99998", "99999"}
 
 
-def test_two_names_of_one_length_are_left_open() -> None:
-    text = "Falter und Kniffe"
+# A trade of one word, one whose man's name is of another stem, two of one name and two fields, a general one
+TRADES = names(
+    ("99990", "Falter/in"), ("99991", "Knoch/Knöchin"), ("99992", "Glimmermann/-frau - Einzelfunkel"),
+    ("99993", "Fachlampner/in - Flackerei"), ("99994", "Fachlampner/in - Schimmerei"),
+    ("99995", "Funkler/in"), ("99996", "Lampenist/in"),
+)  # fmt: skip
 
-    assert named_in(text, names(("99998", "Falter"), ("99999", "Kniffe"))) == "open"
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("Falter und Funkler", {"99990", "99995"}),
+        ("Falter/Funkler", {"99990", "99995"}),
+        ("Ausbildungsberufe Knoch/Knöchin und Falter/Falterin", {"99990", "99991"}),
+        ("Funkler/Glimmermann im Einzelfunkel", {"99992", "99995"}),
+        # a plural is a sign of the second
+        ("Berufsschule für Knöche und Falter", {"99990", "99991"}),
+        ("Falter und Lampenisten", {"99990", "99996"}),
+        ("Falter und Knöchinnen", {"99990", "99991"}),
+        ("Falter und Glimmerleute im Einzelfunkel", {"99990", "99992"}),
+        # a field the directory's name does not have
+        ("Funkler für Geräte und Systeme", {"99995"}),
+        ("Funkler/in im Betrieb", {"99995"}),
+        ("Funkler in Teilzeit", {"99995"}),
+        ("Funkler/-in, Fachrichtung Geräte", {"99995"}),
+        ("Funkler (Schwerpunkt: Geräte)", {"99995"}),
+        ("Funkler mit dem Schwerpunkt Geräte", {"99995"}),
+        ("Glimmermann im Einzelfunkel, Fachrichtung Lampen", {"99992"}),
+        # two fields of one name
+        ("Fachlampner Flackerei und Schimmerei", {"99993"}),
+        ("Fachlampner/in Flackerei/Schimmerei", {"99993"}),
+    ],
+)
+def test_what_names_more_than_the_hit_is_left_open(text: str, codes: set[str]) -> None:
+    assert left_open(text, TRADES) == codes
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("Knoch/Knöchin", "99991"),
+        ("Falter und Falterin", "99990"),
+        ("Falter, Falterinnen", "99990"),
+        ("Glimmermann im Einzelfunkel/Glimmerfrau im Einzelfunkel", "99992"),
+        ("Glimmermann und Glimmerfrau im Einzelfunkel", "99992"),
+        ("Fachlampner für Flackerei und Fachlampnerin für Flackerei", "99993"),
+        # the end of a sentence ends what is said of it
+        ("Der Falter. Für die Praxis", "99990"),
+        ("Rahmenlehrplan Falter/in, Berufsschule", "99990"),
+        # what the training is for goes before all else
+        ("Für Falter und Funkler: Ausbildungsberuf Knoch/Knöchin", "99991"),
+    ],
+)
+def test_one_occupation_in_all_its_forms_is_one_hit(text: str, code: str) -> None:
+    found = named_in(text, TRADES)
+
+    assert isinstance(found, Named)
+    assert found.name.code == code
+
+
+def test_a_plural_alone_names_nothing() -> None:
+    assert named_in("Berufsschule der Knöche", TRADES) is None
 
 
 def test_the_words_a_name_is_searched_by() -> None:
@@ -141,6 +212,10 @@ def test_the_words_a_name_is_searched_by() -> None:
         "Glimmer", "Falte", "Falterin", "Funkel", "Glimmerfrau", "Glimmermann",
     }  # fmt: skip
     assert "Angestellte" in search_words("Angestellter")
+    # and what its singular may have
+    assert {"Knoch", "Knöch"} <= search_words("Knöche")
+    assert {"Lampenist"} <= search_words("Lampenisten")
+    assert {"Glimmermann"} <= search_words("Glimmerleute")
 
 
 def test_a_mention_is_no_longer_than_a_link_holds() -> None:

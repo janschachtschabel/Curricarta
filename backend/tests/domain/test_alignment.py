@@ -3,12 +3,22 @@ C1)."""
 
 import time
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
-from app.domain.alignment import System, alignment_confidence, base_key, same_name, source_hash, target_iri
-from app.domain.concepts import label_key
+from app.domain.alignment import (
+    System,
+    alignment_confidence,
+    alignment_iri,
+    base_key,
+    same_name,
+    source_hash,
+    target_iri,
+)
+from app.domain.concepts import concept_iri, label_key
 from app.domain.interpretation import confidence_level, link_confidence
+from app.domain.occupation import occupation_iri
 
 
 @pytest.mark.parametrize(
@@ -128,3 +138,13 @@ def test_a_source_hash_tells_the_label_from_the_qualifier() -> None:
     assert source_hash("Folge", "") == source_hash("Folge", "")
     several = [("Folge", ""), ("Folge", "Mathematik"), ("FolgeMathematik", ""), ("Folge Mathematik", "")]
     assert len({source_hash(*each) for each in several}) == len(several)
+
+
+@pytest.mark.parametrize(
+    "base", ["https://example.org/", "https://example.org/occupation/", "http://a/concept/"]
+)
+def test_an_alignment_s_iri_is_under_the_base_of_what_it_is_of(base: str) -> None:
+    source, alignment = UUID(int=1), UUID(int=2)
+
+    for iri in (concept_iri(base, source), occupation_iri(base, source)):
+        assert alignment_iri(iri, alignment) == f"{base}alignment/{alignment}"

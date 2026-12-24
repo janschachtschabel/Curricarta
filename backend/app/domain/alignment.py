@@ -40,9 +40,10 @@ def target_iri(system: System, entry_id: str) -> str:
 
 
 def alignment_iri(concept: str, alignment_id: UUID) -> str:
-    """The IRI of an alignment of the concept of the IRI ``concept`` (app/domain/concepts.py, concept_iri):
+    """The IRI of an alignment of the concept, or the occupation, of the IRI ``concept``
+    (app/domain/concepts.py, concept_iri; app/domain/occupation.py, occupation_iri):
     ``<base>alignment/<uuid>`` under the base that one was given under, whatever the service's is now."""
-    return f"{concept.rpartition('concept/')[0]}alignment/{alignment_id}"
+    return f"{concept.rsplit('/', 2)[0]}/alignment/{alignment_id}"
 
 
 def base_key(label: str) -> str:

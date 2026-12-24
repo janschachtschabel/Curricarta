@@ -6,13 +6,16 @@ Compared are whole words. Either side writes a name for men and women in many wa
 all of them one's or all the other's. The hyphens of a word do not count, but they make it one word:
 "Elektroniker" is not in "Elektroniker-Ausbildung". The words between a name and its field (_BETWEEN) are left
 out, as the directory writes "Kaufmann/-frau - Büromanagement".
+
+A plural of another stem or ending ("Köche", "Kaufleute") names nothing by itself; beside a name it is the
+sign of a second occupation. It is told by its last letters alone, so some are missed.
 """
 
 import re
 import unicodedata
-from collections.abc import Collection, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final
 from uuid import UUID
 
 from app.domain.concepts import folded_label
@@ -34,6 +37,13 @@ _BETWEEN: Final = frozenset({"für", "im", "fachrichtung", "schwerpunkt"})
 # The endings a woman's name adds "in" to and nothing else; others ("Köchin") are told beside the man's alone
 _WOMAN = re.compile(r"(?<=er|or|är)in\Z|(?<=ist|eur|ent|ant)in\Z", re.IGNORECASE)
 _WIFE = re.compile(r"frau\Z", re.IGNORECASE)
+# Behind a name: a field it has not
+_FIELD = re.compile(
+    r"[^\w.]*(?:mit |in )?(?:der |dem |den )?(?:für|im|in|Fachrichtung(?:en)?|Schwerpunkt(?:en?)?)\b\W*\w",
+    re.IGNORECASE,
+)
+_MORE = re.compile(r"\s?(?:/|,? (?:und|oder|bzw\.|beziehungsweise) )\s?\w")  # and one more field
+_PLURALS: Final = ("nen", "en", "e", "n")
 _TRAINING = re.compile(r"\bAusbildungsberuf(?:e?s|e)?\b", re.IGNORECASE)
 
 
@@ -57,6 +67,22 @@ class Named:
 
 
 @dataclass(frozen=True)
+class Open:
+    """That a text names an occupation, but not which: ``names`` are those in question."""
+
+    names: tuple[OccupationName, ...]
+
+
+@dataclass(frozen=True)
+class NameIndex:
+    """Names by each of their forms (``index_of``), with what the forms of one have in common; ``longest`` is
+    the most words of any."""
+
+    by_form: Mapping[str, Sequence[tuple[OccupationName, str]]]
+    longest: int
+
+
+@dataclass(frozen=True)
 class _Word:
     """A word folded, in the man's form and the woman's, and where the text says it."""
 
@@ -65,16 +91,26 @@ class _Word:
     end: int
 
 
+@dataclass(frozen=True)
+class _Hit:
+    """A name the words from ``start`` to before ``end`` say, or, ``plural``, more than one of it."""
+
+    start: int
+    end: int
+    name: OccupationName
+    key: str
+    plural: bool
+
+
 def occupation_keys(text: str) -> tuple[str, ...]:
     """The text's words as they are compared, in the man's form and, where that is another, the woman's; none
     where it has no word."""
-    words = list(_words(_line(text)))
-    return tuple(dict.fromkeys(filter(None, (_said(words, form) for form in (0, 1)))))
+    return _forms(list(_words(_line(text))))
 
 
 def occupation_key(name: str) -> str:
     """What the forms of an occupation's name have in common, the man's form; "" for a name without a word."""
-    return " ".join(_WIFE.sub("mann", _WOMAN.sub("", word.forms[0])) for word in _words(_line(name)))
+    return _key(_words(_line(name)))
 
 
 def occupation_iri(base: str, occupation_id: UUID) -> str:
@@ -82,30 +118,42 @@ def occupation_iri(base: str, occupation_id: UUID) -> str:
     return f"{checked_base(base)}occupation/{occupation_id}"
 
 
-def named_in(text: str, names: Collection[OccupationName]) -> Named | Literal["open"] | None:
-    """The occupation the text names: the longest of ``names`` it says, in what follows the word
-    "Ausbildungsberuf", else in the whole. ``open`` where that is two occupations - by two names of one
-    length, or a name of two codes -, None where it says none."""
+def index_of(names: Iterable[OccupationName]) -> NameIndex:
+    """The names as ``named_in`` looks them up: to be made once for all texts, as it costs the most."""
+    by_form: dict[str, list[tuple[OccupationName, str]]] = {}
+    for name in names:
+        words = list(_words(_line(name.name)))
+        key = _key(words)
+        for form in _forms(words):
+            by_form.setdefault(form, []).append((name, key))
+    return NameIndex(by_form, max((form.count(" ") + 1 for form in by_form), default=0))
+
+
+def named_in(text: str, names: NameIndex) -> Named | Open | None:
+    """The occupation the text names, in what follows the word "Ausbildungsberuf", else in the whole; None
+    where it names none. Of names within each other's words the longest counts. ``Open`` where another
+    occupation is named beside it or by the same name, and where the text goes on with a field the name has
+    not: "Elektroniker für Geräte", of which the directory has "Elektroniker" alone."""
     line = _line(text)
     follows = [line[found.end() :] for found in _TRAINING.finditer(line)][:1]
-    forms = [(name, occupation_keys(name.name)) for name in names]
     for passage in (*follows, line):
         words = list(_words(passage))
-        said = [f" {_said(words, form)} " for form in (0, 1)]
-        hits = [
-            (max(map(len, fitting)), name, fitting)
-            for name, keys in forms
-            if (fitting := [key for key in keys if any(f" {key} " in each for each in said)])
-        ]
-        if not hits:
+        hits = _outermost(_hits(words, names))
+        said = [hit for hit in hits if not hit.plural]
+        if not said:
             continue
-        most = max(length for length, _, _ in hits)
-        longest = [(name, fitting) for length, name, fitting in hits if length == most]
-        if len({(name.code, occupation_key(name.name)) for name, _ in longest}) > 1:
-            return "open"
-        name, fitting = longest[0]
-        return Named(name, _mention(passage, words, max(fitting, key=len)))
+        occupations = {(hit.name.code, hit.key): hit.name for hit in reversed(hits)}
+        if len(occupations) > 1 or any(_goes_on(passage, words, hit, hits) for hit in said):
+            return Open(tuple(sorted(occupations.values(), key=lambda name: (name.code, name.name))))
+        mention = passage[words[said[0].start].start : words[said[0].end - 1].end]
+        closed = mention + ")" * (mention.count("(") > mention.count(")"))
+        return Named(said[0].name, closed[:MOST_MENTIONED])
     return None
+
+
+def first_named(texts: Iterable[str], names: NameIndex) -> Named | Open | None:
+    """What the first of the texts that names anything names."""
+    return next((said for text in texts if (said := named_in(text, names)) is not None), None)
 
 
 def search_words(text: str) -> set[str]:
@@ -116,6 +164,8 @@ def search_words(text: str) -> set[str]:
         for part in re.split(f"[{_HYPHENS}]", word):
             if part.casefold() in _BETWEEN or _TRAINING.fullmatch(part):
                 continue
+            if part[:1].isupper():
+                found |= _singulars(part)
             short = _WIFE.sub("mann", _WOMAN.sub("", _INNER.sub("", part)))
             found |= {part, short[:-1] if short.casefold().endswith("ter") else short}
     return {word for word in found if len(word) >= SEARCHED_SIGNS}
@@ -125,8 +175,59 @@ def _line(text: str) -> str:
     return " ".join(unbroken(text).replace("\N{SOFT HYPHEN}", "").split())
 
 
-def _said(words: list[_Word], form: int) -> str:
+def _said(words: Sequence[_Word], form: int) -> str:
     return " ".join(word.forms[form] for word in words)
+
+
+def _forms(words: Sequence[_Word]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(filter(None, (_said(words, form) for form in (0, 1)))))
+
+
+def _key(words: Iterable[_Word]) -> str:
+    return " ".join(_WIFE.sub("mann", _WOMAN.sub("", word.forms[0])) for word in words)
+
+
+def _hits(words: Sequence[_Word], names: NameIndex) -> Iterator[_Hit]:
+    """Every name the words say, wherever it stands."""
+    for start, first in enumerate(words):
+        some = words[start : start + names.longest]
+        for form in (0, 1):
+            begun = {first.forms[form]: False} | dict.fromkeys(_singulars(first.forms[form]), True)
+            for end in range(1, len(some) + 1):
+                rest = "".join(f" {word.forms[form]}" for word in some[1:end])
+                for begin, plural in begun.items():
+                    for name, key in names.by_form.get(begin + rest, ()):
+                        yield _Hit(start, start + end, name, key, plural)
+
+
+def _outermost(hits: Iterable[_Hit]) -> list[_Hit]:
+    """The hits that lie within the words of no longer one, in their order; those of the same words all."""
+    kept: list[_Hit] = []
+    for hit in sorted(hits, key=lambda hit: (hit.start, -hit.end, hit.plural)):
+        # what was kept begins no later than this one, and the last of it ends the latest
+        if not kept or hit.end > kept[-1].end or (hit.start, hit.end) == (kept[-1].start, kept[-1].end):
+            kept.append(hit)
+    return kept
+
+
+def _goes_on(line: str, words: Sequence[_Word], hit: _Hit, hits: Sequence[_Hit]) -> bool:
+    """Whether a field follows the hit that its name has not, or one more beside the name's own."""
+    rest = words[hit.end - 1].end
+    if _FIELD.match(line, rest):
+        return True
+    if hit.end - hit.start == 1 or (more := _MORE.match(line, rest)) is None:
+        return False
+    return all(words[other.start].start != more.end() - 1 for other in hits)  # no field, but a name
+
+
+def _singulars(word: str) -> set[str]:
+    """What the word may be the plural of."""
+    if word.endswith("leute"):
+        return {word.removesuffix("leute") + "mann"}
+    if word.endswith("in"):
+        return set()
+    ones = {word.removesuffix(ending) for ending in _PLURALS} - {word}
+    return ones | {_plain(one) for one in ones}
 
 
 def _words(line: str) -> Iterator[_Word]:
@@ -181,15 +282,3 @@ def _pair(one: str, other: str) -> tuple[str, str] | None:
 def _plain(word: str) -> str:
     """The word without the marks of its vowels: "Köchin" is of "Koch"."""
     return "".join(sign for sign in unicodedata.normalize("NFD", word) if not unicodedata.combining(sign))
-
-
-def _mention(line: str, words: list[_Word], key: str) -> str:
-    """The words of the line that say ``key``, the first time."""
-    wanted = key.split(" ")
-    for form in (0, 1):
-        said = [word.forms[form] for word in words]
-        for start in range(len(said) - len(wanted) + 1):
-            if said[start : start + len(wanted)] == wanted:
-                mention = line[words[start].start : words[start + len(wanted) - 1].end]
-                return (mention + ")" * (mention.count("(") > mention.count(")")))[:MOST_MENTIONED]
-    raise ValueError("the text does not say the name")

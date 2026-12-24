@@ -1,6 +1,7 @@
 """The rule n1.occupation of interpret.link (app/pipeline/n1_occupation.py; plan M3c F1): which occupation a
 vocational document's specifications name. No model is asked. Every name and code is invented."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -14,6 +15,8 @@ from app.db.occupations import occupations_of, review_occupation
 from app.domain.occupation import OccupationName
 from app.jobs.context import JobContext
 from app.pipeline import n1_occupation
+from app.pipeline.n1_occupation import OpenSpecification, open_occupations
+from app.pipeline.occupation_said import occupations_said
 from tests.db.occupation_rows import BASE, FALTER, KNICKER, directory, of_esco, specification
 from tests.db.test_authority_search import iri, load
 from tests.pipeline.n1_link_support import linked
@@ -25,6 +28,7 @@ from tests.pipeline.test_run import CV, a_document, rows, setup
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["setup"]  # the fixture
 
+SCHOOL = CV + "sec_school"
 CONFIRMED, REJECTED = CV + "rev_confirmed", CV + "rev_rejected"
 
 
@@ -48,6 +52,11 @@ async def a_training_plan(
     for number, field in enumerate(fields):
         await specification(db, document.id, field, title, key=f"s{number}")
     return document
+
+
+def document_of(made: Any, sector: str = "sec_vocational") -> Any:
+    """The document as it is read once its sector is the one ``a_training_plan`` gave it."""
+    return replace(made, sector_iri=CV + sector)
 
 
 async def named(db: psycopg.AsyncConnection, document: Any) -> list[tuple[str, str | None]]:
@@ -159,8 +168,12 @@ async def test_what_a_person_decided_stays(
     await reworded(db, document, "Glimmerknicker/in")
     await linked(db, document, context)
 
-    assert await occupations_of(db, document.id) == decided
-    assert len(await n1_runs(db, document)) == 1
+    # confirmed, it settles the specification; rejected, that occupation alone
+    stays, *others = await occupations_of(db, document.id)
+    assert [stays] == decided
+    assert [each.name for each in others] == ([] if status == CONFIRMED else ["Glimmerknicker/in"])
+    await linked(db, document, context)
+    assert len(await occupations_of(db, document.id)) == 1 + len(others)
 
 
 async def test_a_specification_edited_or_decided_on_meanwhile_is_left(
@@ -181,6 +194,101 @@ async def test_a_specification_edited_or_decided_on_meanwhile_is_left(
     assert await named(db, document) == []
     [(_, result)] = await n1_runs(db, document)
     assert result["occupations"] == 0
+
+
+async def test_a_rejected_occupation_is_not_proposed_again(
+    db: psycopg.AsyncConnection, context: JobContext
+) -> None:
+    await directory(db, FALTER, KNICKER)
+    document = await a_training_plan(db, "Glimmerfalter/in")
+    await linked(db, document, context)
+    [link] = await occupations_of(db, document.id)
+    await review_occupation(db, document.id, link.id, REJECTED, revision=1, base=BASE)
+
+    await reworded(db, document, "Ausbildungsberuf Glimmerfalterin")
+    await linked(db, document, context)
+
+    assert [each.id for each in await occupations_of(db, document.id)] == [link.id]
+    assert len(await n1_runs(db, document)) == 1
+
+
+async def test_a_document_that_is_vocational_no_more_is_left(
+    db: psycopg.AsyncConnection, context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await directory(db, FALTER)
+    document = await a_training_plan(db, "Glimmerfalter/in")
+
+    async def moved(*asked: Any) -> Any:
+        await db.execute("UPDATE document SET sector_iri = %s WHERE id = %s", (SCHOOL, document.id))
+        return await directory_names(*asked)
+
+    monkeypatch.setattr(n1_occupation, "directory_names", moved)
+
+    assert await linked(db, document, context) == "done"
+
+    assert await named(db, document) == []
+
+
+async def test_a_link_has_the_words_as_they_are_now(db: psycopg.AsyncConnection, context: JobContext) -> None:
+    await directory(db, FALTER)
+    document = await a_training_plan(db, "Glimmerfalter/in")
+    await linked(db, document, context)
+
+    await reworded(db, document, "Die Glimmerfalterin")
+    await linked(db, document, context)
+
+    assert await named(db, document) == [("Glimmerfalter/in", "Glimmerfalterin")]
+
+
+async def test_what_is_left_open_can_be_asked_for(
+    db: psycopg.AsyncConnection, context: JobContext, caplog: pytest.LogCaptureFixture
+) -> None:
+    more = [OccupationName(f"8{number:04}", "Schimmerfalter/in") for number in range(12)]
+    await directory(db, FALTER, KNICKER, *more)
+    document = await a_training_plan(
+        db, "Glimmerfalter und Glimmerknicker", None, "Schimmerfalter/in", "Glimmerfalter/in", "Technik"
+    )
+
+    with caplog.at_level("INFO", logger=n1_occupation.__name__):
+        assert await linked(db, document, context) == "done"
+
+    ids = {key: made for key, made in await rows(db, "SELECT key, id FROM specification")}
+    assert await open_occupations(context.pool, context.settings, document_of(document)) == [
+        OpenSpecification(ids["s0"], ("Glimmerfalter und Glimmerknicker", "Lehrplan"), (FALTER, KNICKER)),
+        OpenSpecification(ids["s2"], ("Schimmerfalter/in", "Lehrplan"), tuple(more[:10])),
+    ]
+    # the log has the count, and no word
+    assert [record.getMessage() for record in caplog.records if record.name == n1_occupation.__name__] == [
+        f"document {document.id}: 2 specifications name an occupation left open"
+    ]
+
+
+async def test_nothing_is_open_in_a_school_curriculum(
+    db: psycopg.AsyncConnection, context: JobContext
+) -> None:
+    await directory(db, FALTER, KNICKER)
+    document = await a_training_plan(db, "Glimmerfalter und Glimmerknicker", sector="sec_school")
+
+    assert await open_occupations(context.pool, context.settings, document_of(document, "sec_school")) == []
+
+
+async def test_no_connection_is_held_while_names_are_compared(
+    db: psycopg.AsyncConnection, context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await directory(db, FALTER)
+    document = await a_training_plan(db, "Glimmerfalter/in")
+    free = []
+
+    async def compared(*asked: Any) -> Any:
+        stats = context.pool.get_stats()
+        free.append(stats["pool_available"] == stats["pool_size"])
+        return await occupations_said(*asked)
+
+    monkeypatch.setattr(n1_occupation, "occupations_said", compared)
+
+    await linked(db, document, context)
+
+    assert (free, len(await named(db, document))) == ([True], 1)
 
 
 async def an_aligned(db: psycopg.AsyncConnection, context: JobContext, *, group: str = "9998") -> UUID:

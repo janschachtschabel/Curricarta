@@ -13,8 +13,9 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 
+from app.db.alignment_lookup import due_sources
 from app.db.alignments import AlignmentRow, alignments_of
-from app.db.authority import Relation
+from app.db.authority import Relation, active_release
 from app.domain.alignment import source_hash, target_iri
 from app.jobs.context import JobContext
 from app.jobs.handlers import make_handlers
@@ -487,6 +488,29 @@ async def test_a_choice_the_model_made_before_stands_once(
     await chosen(db, context)
 
     assert await of(db, concept) == [before]
+
+
+async def test_no_more_than_forty_occupations_are_offered(
+    db: psycopg.AsyncConnection, context_of: ContextOf
+) -> None:
+    await directory(db, FALTER, key=(Relation("99998", "9998", 1),))
+    await an_occupation(db)
+    await load(db, "esco", *(of_esco(number, f"Wart {number}") for number in range(1, 43)))
+    model = Chooser()
+    context = context_of(model)
+    await ruled(db, context)
+
+    await chosen(db, context)
+
+    [[asked]] = model.asked
+    assert len(asked.candidates) == 40
+    release = await active_release(db, "esco")
+    assert release is not None
+    await db.execute("DELETE FROM alignment")
+    await db.execute("DELETE FROM alignment_lookup")
+    sources = await due_sources(db, "esco", release.id, after=None, limit=9)
+    [offered] = await n2_batches.candidates_of(db, "esco", sources)  # as the quality report asks, too
+    assert len(offered) == 40
 
 
 async def test_the_model_chooses_among_the_occupations_of_the_groups(

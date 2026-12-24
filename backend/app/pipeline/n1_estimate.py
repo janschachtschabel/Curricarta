@@ -113,7 +113,7 @@ async def _link(
     model: Model,
     statements: int,
 ) -> tuple[Reckoned, dict[str, Any]]:
-    plan = await plan_of(connection, document, asker_for(llm, n1_link_prompt.PROMPT_VERSION))
+    plan = await plan_of(connection, document.id, asker_for(llm, n1_link_prompt.PROMPT_VERSION))
     if statements:
         texts = len(plan.to_ask) + math.ceil(statements * EXPECTED_TEXTS_PER_STATEMENT)
         projected = projected_links(texts, model, settings.ontology_dir, purpose=n1_link.PURPOSE)

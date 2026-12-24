@@ -20,7 +20,7 @@ from app.db.anchors import CV, new_entity
 from app.db.concept_review import NoIriBase
 from app.db.concept_standing import CONFIRMED
 from app.db.concepts import lock_concepts
-from app.db.decompositions import HUMAN, LINK_DECIDED, PROPOSED
+from app.db.decompositions import HUMAN, LINK_DECIDED, PROPOSED, REJECTED
 from app.db.interpretation_review import StaleInterpretation
 from app.db.nodes import lock_tree
 from app.domain.l1 import REVIEW_STATUSES
@@ -29,7 +29,8 @@ from app.vocab.form_values import FieldError
 
 _SPECIFICATIONS = "SELECT id, field_text, title FROM specification WHERE document_id = %s ORDER BY key, id"
 _STANDING: Final[LiteralString] = f"""
-SELECT l.specification_id, l.id, o.kldb_code, o.label_key, l.mention_text, {LINK_DECIDED} AS decided
+SELECT l.specification_id, l.id, o.kldb_code, o.label_key, l.mention_text, {LINK_DECIDED} AS decided,
+    l.review_status_iri = %(rejected)s AS rejected
 FROM occupation_link l JOIN occupation o ON o.id = l.occupation_id
 WHERE l.document_id = %(document)s ORDER BY l.id
 """  # noqa: S608 - fixed parts
@@ -64,13 +65,15 @@ UPDATE occupation_link SET review_status_iri = %s, revision = revision + 1, upda
 
 @dataclass(frozen=True)
 class LinkStanding:
-    """A link as the rule looks at it: to which occupation, and whether a person ``decided`` on it."""
+    """A link as the rule looks at it: to which occupation, and whether a person ``decided`` on it, or
+    ``rejected`` it."""
 
     id: UUID
     kldb_code: str
     label_key: str
     mention_text: str | None
     decided: bool
+    rejected: bool
 
 
 @dataclass(frozen=True)
@@ -129,7 +132,8 @@ async def specifications_said(
     """The document's specifications with their links, rejected ones too."""
     links: dict[UUID, list[LinkStanding]] = {}
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_STANDING, {"document": document_id, "human": HUMAN, "proposed": PROPOSED})
+        await rows.execute(_STANDING, {"document": document_id, "human": HUMAN, "proposed": PROPOSED,
+                                         "rejected": REJECTED})  # fmt: skip
         for row in await rows.fetchall():
             links.setdefault(row.pop("specification_id"), []).append(LinkStanding(**row))
     cursor = await connection.execute(_SPECIFICATIONS, (document_id,))
@@ -137,6 +141,14 @@ async def specifications_said(
         SpecificationSaid(row, field_text, title, tuple(links.get(row, ())))
         for row, field_text, title in await cursor.fetchall()
     ]
+
+
+async def sector_of(connection: psycopg.AsyncConnection, document_id: UUID) -> str | None:
+    """The document's sector now; None where there is no such document any more."""
+    row = await (
+        await connection.execute("SELECT sector_iri FROM document WHERE id = %s", (document_id,))
+    ).fetchone()
+    return None if row is None else str(row[0])
 
 
 async def kldb_names(

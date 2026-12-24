@@ -17,6 +17,7 @@ from app.db.migrate import migrate
 from app.db.snapshot import snapshot
 from app.domain import alignment
 from app.domain.alignment import System, target_iri
+from app.domain.occupation import OccupationName
 from app.pipeline.n2_rules import decide_skill
 from app.quality import alignment_report as module
 from app.quality.alignment_report import RULES, alignment_report, main
@@ -24,6 +25,7 @@ from app.quality.alignment_sections import Coverage, Found, Precision, Report, p
 from tests.db.alignment_rows import add_alignment, seed_alignment_vocabulary
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.l1 import CV, add_entity
+from tests.db.occupation_rows import KNICKER, an_occupation, of_esco
 from tests.db.test_alignment_lookup import name
 from tests.db.test_authority_search import entry, iri, load, skill
 from tests.quality.test_retrieval_report import written
@@ -413,3 +415,35 @@ def test_the_report_writes_nothing_and_names_nothing(
         assert secret not in everything
     assert (refused, told_then.out) == (1, b"")
     assert b"report_not_closed" in told_then.err
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_the_occupations_have_a_line_of_their_own_and_are_covered(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    await load(
+        connection, "esco", of_esco(1, "Glimmerfalter"), of_esco(2, "Glimmerknicker"), skill(3, "Falten")
+    )
+    run, falter, knicker = (
+        add_run(sync),
+        await an_occupation(connection),
+        await an_occupation(connection, KNICKER),
+    )
+    await an_occupation(connection, OccupationName("99997", "Funkler/in"), base=None)  # none confirmed yet
+    skilled = add_competency(sync, None, add_concept(sync, None, "Folge"), pref_label="Falten")
+    aligned(
+        sync, falter, "esco", iri(1, "occupation"),
+        **by_rule("n2.occupation"), run_id=run, review_status_iri=CONFIRMED,
+    )  # fmt: skip
+    # confirmed with another relation: what it is of says which rule it was
+    aligned(sync, knicker, "esco", iri(2, "occupation"), **CHANGED, run_id=run)
+    aligned(sync, skilled, "esco", iri(3), **CHANGED, run_id=run)
+
+    report = await alignment_report(connection)
+
+    assert judged(report) == {
+        ("esco", "n2.occupation"): Precision(confirmed=2, changed=1),
+        ("esco", "n2.skill"): Precision(confirmed=1, changed=1),
+    }
+    assert report.coverage["esco"] == Coverage(linked=3, open=0, without=0, not_looked_up=0)

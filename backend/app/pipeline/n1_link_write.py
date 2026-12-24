@@ -7,7 +7,6 @@ from collections import Counter
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from decimal import Decimal
 from itertools import batched
 from types import MappingProxyType
 from typing import Final
@@ -17,17 +16,15 @@ import psycopg
 
 from app.db.anchors import CV
 from app.db.area_work import AreasDue
-from app.db.candidates import Candidate
 from app.db.concept_links import NewLink, add_links
 from app.db.concepts import End, NewConcept, led_to, lock_concepts
 from app.db.decompose_notes import Asker, note, was_answered
 from app.db.decompositions import MODEL
-from app.db.link_choice import RULE, Named, express, named_by, propose_content, to_express
+from app.db.link_choice import Named, express, named_by, propose_content, to_express
 from app.db.link_work import Unlinked, drop_outdated, unlinked
 from app.db.nodes import lock_tree
 from app.db.runs import finish_run
 from app.domain.interpretation import link_confidence
-from app.domain.wording import folded
 from app.jobs.context import JobContext
 from app.jobs.queue import Job, hold_lease
 from app.pipeline.in_vain import Failure, InVain
@@ -35,11 +32,11 @@ from app.pipeline.interpretation import report_step
 from app.pipeline.n1_areas import link_areas
 from app.pipeline.n1_link_batches import LinkEntry
 from app.pipeline.n1_link_read import Choice, ReadChoices
+from app.pipeline.n1_links import by_label, chosen_link
 from app.pipeline.n1_occupation import OccupationsDue, link_occupations
 from app.pipeline.prompts.n1_link import LinkItem
 from app.vocab.lookup import notations_of
 
-LABEL_RULE: Final = "n1.label"
 KEPT_AT_ONCE: Final = 100  # by the rules: every other writer of concepts waits meanwhile
 _KINDS: Final = (
     "known", "linked", "none", "rejected", "cut", "unformed", "unanswered", "held", "too_long", "nameless",
@@ -59,7 +56,7 @@ class LinkWriter:
     expressed: int = 0  # links to competencies
     placed: int = 0  # links to areas
     trained: int = 0  # links to occupations
-    trained_open: int = 0  # specifications that name two occupations
+    trained_open: int = 0  # specifications that name one left open
     spared: int = 0  # texts settled before they were asked about
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
@@ -93,7 +90,7 @@ class LinkWriter:
                     if not due[entry.label_key]:
                         dropped["changed"] += 1
                     elif name.concept is not None:
-                        links += [self._by_label(each, name.concept) for each in due[entry.label_key]]
+                        links += [by_label(each, name.concept, self.run_id) for each in due[entry.label_key]]
                         counts["known"] += 1
                     elif name.rejected:
                         counts["rejected"] += 1
@@ -150,7 +147,9 @@ class LinkWriter:
                 ]
                 chosen = [(choice, name.concept) for choice, name in named if name.concept is not None]
                 links += [
-                    self._chosen(each, choice, concept) for choice, concept in chosen for each in holders
+                    chosen_link(each, choice, concept, self.run_id)
+                    for choice, concept in chosen
+                    for each in holders
                 ]
                 if not chosen:
                     nothing[entry] = {concept for _, name in named for concept in name.rejected}
@@ -240,22 +239,6 @@ class LinkWriter:
         broader = None if choice.broader is None else choice.broader.concept_id
         return await propose_content(connection, self.document_id, new, broader)
 
-    def _by_label(self, said: Unlinked, concept: UUID) -> NewLink:
-        return NewLink(
-            said.holder, "mentions", concept, said.text_hash, origin=RULE, rule_id=LABEL_RULE,
-            method=CV + "meth_lookup", mention_text=said.text, run_id=self.run_id,
-            confidence=link_confidence(1, 2),  # as sure as the search is of any
-        )  # fmt: skip
-
-    def _chosen(self, said: Unlinked, choice: Choice, concept: UUID) -> NewLink:
-        # another text of the entry may differ in its article or its case: then all of it
-        mention = choice.mention if folded(choice.mention) in folded(said.text) else said.text
-        return NewLink(
-            said.holder, "mentions", concept, said.text_hash, origin=MODEL, method=CV + "meth_llmChoice",
-            mention_text=mention, confidence=_confidence(choice.candidate), candidate_rank=choice.rank,
-            run_id=self.run_id,
-        )  # fmt: skip
-
     async def _link(self, connection: psycopg.AsyncConnection, links: Sequence[NewLink]) -> int:
         await drop_outdated(connection, self.document_id, {link.holder for link in links})
         return await add_links(connection, self.document_id, links)
@@ -298,10 +281,3 @@ class LinkWriter:
 
 def _by_kind(held: Sequence[tuple[Failure, LinkEntry]]) -> Counter[str]:
     return Counter(kind for kind, _ in held)
-
-
-def _confidence(candidate: Candidate | None) -> Decimal:
-    if candidate is None:
-        return link_confidence(None, 0)
-    ranks = list(candidate.ranks.values())
-    return link_confidence(min(ranks), ranks.count(min(ranks)))
