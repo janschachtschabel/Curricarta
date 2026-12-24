@@ -112,7 +112,7 @@ def test_a_confidence_is_one_of_the_steps_a_link_has() -> None:
     sure, likely = link_confidence(1, 2), link_confidence(1, 1)
 
     assert alignment_confidence("n2.item", item_confirmed=True) == sure == Decimal("0.9")
-    for rule in ("n2.title", "n2.item", "n2.name", "n2.skill"):
+    for rule in ("n2.title", "n2.item", "n2.name", "n2.skill", "n2.occupation"):
         assert alignment_confidence(rule) == likely == Decimal("0.7")
     # what a person confirmed makes a record sure, no name
     assert alignment_confidence("n2.title", item_confirmed=True) == likely

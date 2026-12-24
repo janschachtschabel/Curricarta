@@ -9,6 +9,8 @@ concept is the same as one entry of a system at most, and of that all that was m
 a second exact match is refused wherever in it the first one is, as it is read (app/db/alignments.py,
 alignments_of). Two that a merge brought together stay until one of them is decided on otherwise.
 
+An occupation with its IRI goes the same way (app/db/alignment_source.py): "concept" says either here.
+
 Whoever aligns a concept to an entry does it for the name they saw: they say at which revision of the concept,
 and a concept renamed since is told as stale. A rejection asks for none: it is easily taken back.
 
@@ -26,18 +28,16 @@ from psycopg import errors
 from psycopg.rows import dict_row
 
 from app.db.alignment_again import EXACT, alignments_in, look_up_again
+from app.db.alignment_source import AlignedSource, source_at, source_of
 from app.db.alignments import AlignmentRow
 from app.db.anchors import CV, new_entity
 from app.db.concept_standing import (
     CONFIRMED,
     MANUAL,
     StaleConcept,
-    Standing,
     kept_text,
-    standing,
-    standing_at,
 )
-from app.db.concepts import canonical, lock_concepts
+from app.db.concepts import lock_concepts
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.editing import StaleRevision
 from app.domain.alignment import System, source_hash, target_iri
@@ -78,12 +78,12 @@ UPDATE alignment SET review_status_iri = %(review_status)s, relation_iri = %(rel
     revision = revision + 1, updated_at = clock_timestamp()
 WHERE id = %(id)s RETURNING revision
 """
-# ESCO's release has occupations and ISCO groups, too: a competency is none of them
+# ESCO's release has skills, occupations and ISCO groups: a competency is a skill, an occupation one of those
 _TARGET = """
 SELECT e.label AS target_label, r.version AS target_version FROM authority_source s
     JOIN authority_release r ON r.id = s.active_release_id
     JOIN authority_entry e ON e.release_id = r.id
-WHERE s.source = %s AND e.id = %s AND (s.source <> 'esco' OR e.kind = 'skill')
+WHERE s.source = %s AND e.id = %s AND (s.source <> 'esco' OR e.kind = %s)
 """
 _SET = """
 INSERT INTO alignment (id, source_id, system, target_iri, target_label, target_version, relation_scheme,
@@ -164,8 +164,7 @@ async def review_alignment(
             raise NoAlignment(alignment_id)
         if row["revision"] != revision:
             raise StaleAlignment(alignment_id, row["revision"])
-        end = (await canonical(connection, [row["source_id"]]))[row["source_id"]]
-        shown = (await standing(connection, [end]))[end]
+        shown = await source_of(connection, row["source_id"])
         # by its id, too: what it was merged into since may have the same revision
         if verdict == "confirmed" and concept != (shown.id, shown.revision):
             raise StaleConcept(shown.id, shown.revision)
@@ -176,21 +175,22 @@ async def set_alignment(
     connection: psycopg.AsyncConnection, concept_id: UUID, system: System, entry_id: str, relation: str, *,
     concept_revision: int, role: str,
 ) -> AlignmentSet:  # fmt: skip
-    """Align the confirmed concept, seen at ``concept_revision``, to the entry a person chose from the
-    system's active release, confirmed; its alignment, whether that is a new one, and its revision. One
-    the concept has already is confirmed with ``relation`` as in a review, its label and version as they are
-    now, also where it was rejected: this overrides that, unasked. One of a concept merged into it is that
-    one's, and stays beside; two exact matches may stand at the concept once the decision that hides that
-    one's is taken back, as after a merge. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or
-    merged), UnknownTarget,
-    ExactMatchExists or FieldError - a concept of its class is not aligned to the system -, and then nothing
-    is changed."""
+    """Align the confirmed concept, or the occupation, seen at ``concept_revision``, to the entry a person
+    chose from the system's active release, confirmed; its alignment, whether that is a new one, and its
+    revision. One the concept has already is confirmed with ``relation`` as in a review, its label and version
+    as they are now, also where it was rejected: this overrides that, unasked. One of a concept merged
+    into it is that one's, and stays beside; two exact matches may stand at the concept once the
+    decision that hides that one's is taken back, as after a merge. NoConcept, StaleConcept, ConceptDecided
+    (it is not confirmed, or merged), UnknownTarget, ExactMatchExists or FieldError - a concept of its
+    class is not aligned to the system -, and then nothing is changed."""
     await _check_relation(connection, relation)
     async with connection.transaction():
         await lock_concepts(connection)
-        (concept,) = await standing_at(connection, {concept_id: concept_revision}, "confirmed")
+        concept = await source_at(connection, concept_id, concept_revision)
+        kind = "occupation" if concept.concept_class == "occupation" else "skill"
         # its texts are of one release, read in one statement: one that takes over meanwhile changes neither
-        entry = None if UNSTORABLE.search(entry_id) else await _one(connection, _TARGET, (system, entry_id))
+        wanted = (system, entry_id, kind)
+        entry = None if UNSTORABLE.search(entry_id) else await _one(connection, _TARGET, wanted)
         if entry is None:
             raise UnknownTarget(f"no such entry of {system}")
         target = target_iri(system, entry_id)
@@ -218,7 +218,7 @@ async def set_alignment(
 
 
 async def _decide(
-    connection: psycopg.AsyncConnection, concept: Standing, row: dict[str, Any], verdict: Verdict,
+    connection: psycopg.AsyncConnection, concept: AlignedSource, row: dict[str, Any], verdict: Verdict,
     relation: str, role: str, entry: dict[str, Any] | None = None,
 ) -> int:  # fmt: skip
     """Write the verdict to the alignment ``row``, shown at ``concept``, and the texts of its ``entry`` where

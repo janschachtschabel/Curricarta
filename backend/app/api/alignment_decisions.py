@@ -2,6 +2,8 @@
 waits for them page by page, a proposal confirmed, rejected or that taken back, an entry set by hand, and a
 case closed that no entry fits.
 
+An occupation with its IRI (app/db/alignment_source.py) is decided on under the same paths, by its own id.
+
 By the editors (Redaktion, Admin) alone: the role is asked before anything is read. A row is named with the
 revision it was seen at, and whoever aligns a concept names the concept's, too. A decision is all or nothing,
 with its entry in the audit log, which says ids and codes, never a label. What is refused has a code
@@ -42,7 +44,7 @@ from app.core.auth import Principal
 from app.db.alignment_cases import close_case
 from app.db.alignment_proposals import ReviewItem, alignments_to_review, read_key
 from app.db.alignment_review import Verdict, offered_relations, review_alignment, set_alignment
-from app.db.concepts import ConceptClass
+from app.db.alignment_source import SourceClass
 from app.domain.alignment import System
 from app.vocab.lookup import labels
 
@@ -52,11 +54,11 @@ MOST_ITEMS = 50
 
 
 class AlignedConceptOut(BaseModel):
-    """The concept as it is called now, at the revision a decision names."""
+    """The concept, or the occupation, as it is called now, at the revision a decision names."""
 
     id: UUID
     revision: int
-    concept_class: ConceptClass
+    concept_class: SourceClass
     label: str
     qualifier: str
     definition: str | None

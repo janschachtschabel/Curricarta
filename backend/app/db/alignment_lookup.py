@@ -1,5 +1,6 @@
-"""Which confirmed concepts are due to be looked up in a system (plan M3c C2, C3; migration alignment,
-alignment_lookup): those never looked up there, and those whose label, qualifier or release is another since.
+"""Which confirmed concepts and occupations (app/db/alignment_source.py) are due to be looked up in a system
+(plan M3c C2, C3, F1; migration alignment, alignment_lookup): those never looked up there, and those whose
+label, qualifier or release is another since.
 What a look-up came to is noted (``note_lookups``), also that it found nothing, and the GND's is taken back
 where what it went by is another (``gnd_due_again``).
 """
@@ -12,8 +13,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import class_row
 
+from app.db.alignment_source import ALIGNED, SOURCES
 from app.db.alignments import drop_unwanted
-from app.db.concepts import ConceptClass
 from app.domain.alignment import System
 
 Outcome = Literal["linked", "open", "none"]
@@ -21,10 +22,6 @@ Outcome = Literal["linked", "open", "none"]
 # app/domain/alignment.py, source_hash, of the concept c
 SOURCE_HASH: Final[LiteralString] = r"""encode(sha256(
     convert_to(c.pref_label, 'UTF8') || '\x00'::bytea || convert_to(c.qualifier, 'UTF8')), 'hex')"""
-# As the migration's alignment_fits has it
-_ALIGNED: Final[dict[System, ConceptClass]] = {
-    "wikidata": "content", "gnd": "content", "esco": "competency",
-}  # fmt: skip
 # A DueSource of the concept c. The entries' names are German: another language's word of the same letters, a
 # label or an alternative, would name another thing
 NAMES: Final[LiteralString] = f"""c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
@@ -33,8 +30,8 @@ NAMES: Final[LiteralString] = f"""c.id, c.concept_class, c.pref_label AS label, 
 ) AS alternatives, {SOURCE_HASH} AS source_hash"""  # noqa: S608 - fixed parts
 _DUE: Final[LiteralString] = f"""
 SELECT {NAMES}
-FROM concept c
-WHERE c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.concept_class = %(class)s
+FROM {SOURCES} c
+WHERE c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.concept_class = ANY(%(classes)s)
     AND c.language = 'de'
     AND NOT EXISTS (
         SELECT FROM alignment_lookup k WHERE k.source_id = c.id AND k.system = %(system)s
@@ -62,8 +59,8 @@ _GND_DUE = "DELETE FROM alignment_lookup WHERE system = 'gnd' AND source_id = AN
 
 @dataclass(frozen=True)
 class DueSource:
-    """A concept to look up: ``alternatives`` are its other German names, ``source_hash`` is of its label and
-    qualifier as they are here."""
+    """A concept or an occupation to look up: ``alternatives`` are its other German names, ``source_hash`` is
+    of its label and qualifier as they are here."""
 
     id: UUID
     concept_class: str
@@ -77,10 +74,11 @@ async def due_sources(
     connection: psycopg.AsyncConnection, system: System, release_id: UUID, *, after: UUID | None, limit: int
 ) -> list[DueSource]:
     """The first ``limit`` concepts past the id ``after`` that are due in ``system``, whose active release is
-    ``release_id``: confirmed, not merged, of the class the system is for and with a German label.
+    ``release_id``: confirmed, not merged, of a class the system is for and with a German label.
     An alternative added makes none due again: the hash is of label and qualifier alone."""
     values = {
-        "class": _ALIGNED[system], "system": system, "release": release_id, "after": after, "limit": limit,
+        "classes": list(ALIGNED[system]), "system": system, "release": release_id, "after": after,
+        "limit": limit,
     }  # fmt: skip
     return await _sources(connection, _PAGE, values)
 
@@ -90,13 +88,15 @@ async def still_due(
 ) -> set[DueSource]:
     """Those of ``ids`` that are due as ``due_sources`` says, as they are now: one read before that is not
     among them was renamed, merged or given another alternative since. Under ``lock_concepts`` it stays so."""
-    values = {"class": _ALIGNED[system], "system": system, "release": release_id, "ids": list(ids)}
+    values = {
+        "classes": list(ALIGNED[system]), "system": system, "release": release_id, "ids": list(ids),
+    }  # fmt: skip
     return set(await _sources(connection, _STILL, values))
 
 
 async def count_due(connection: psycopg.AsyncConnection, system: System, release_id: UUID) -> int:
     """How many concepts ``due_sources`` has in all."""
-    values = {"class": _ALIGNED[system], "system": system, "release": release_id}
+    values = {"classes": list(ALIGNED[system]), "system": system, "release": release_id}
     found = await (await connection.execute(_COUNT, values)).fetchone()
     assert found is not None  # noqa: S101 - an aggregate always has its row
     return int(found[0])

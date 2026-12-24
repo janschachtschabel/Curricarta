@@ -4,7 +4,8 @@ under a run of the stage N1, of ``part`` "link".
 
 Before any request, and without a model too, the rule ``n1.area``: the titles of areas that recur in the
 document, or that a confirmed area is called by, are areas, and their nodes linked to them
-(app/pipeline/n1_areas.py).
+(app/pipeline/n1_areas.py). Beside it the rule ``n1.occupation``: a specification of vocational education
+that names an occupation of the KldB is linked to it (app/pipeline/n1_occupation.py).
 
 What else is to be linked (app/db/link_work.py) is asked once a text (app/pipeline/n1_link_batches.py). First
 the rule ``n1.label``: a text that is the label of one concept, beyond doubt, is linked to it, and no model
@@ -34,7 +35,8 @@ linked are made.
 
 A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
 notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
-(links to them), ``areas`` (links to areas), ``dropped`` and of it ``reasons`` - those of
+(links to them), ``areas`` (links to areas), ``occupations`` (links to them) and
+``occupations_open`` (specifications that name two at once), ``dropped`` and of it ``reasons`` - those of
 app/pipeline/n1_link_read.py and app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and ``counts``,
 the texts by what became of them: ``known`` (linked by their label), ``linked`` (by the model), ``none`` (no
 concept), ``rejected``, ``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before), ``too_long``
@@ -74,6 +76,7 @@ from app.pipeline.n1_link_batches import (
 )
 from app.pipeline.n1_link_read import read_choices
 from app.pipeline.n1_link_write import LinkWriter
+from app.pipeline.n1_occupation import OccupationsDue, occupations_due
 from app.pipeline.n1_reckoned import link_requests, watch_requests
 from app.pipeline.n1_requests import Requests, asker_for
 from app.pipeline.prompts import n1_link
@@ -93,6 +96,7 @@ class LinkPlan:
     nameless: int
     competencies: bool  # whether some may be due already
     areas: AreasDue
+    occupations: OccupationsDue
 
     @property
     def entries(self) -> int:
@@ -111,7 +115,7 @@ async def link_document(context: JobContext, job: Job) -> None:
             raise PermanentError("document_gone", "the document to link is gone")
         if document.mem_iri is not None:
             raise PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
-        plan = await plan_of(connection, document.id, link_asker(context))
+        plan = await plan_of(connection, document, link_asker(context))
     if await _something_to_do(context, document.id, plan):
         await _link(context, job, document, plan)
     async with context.pool.connection() as connection:
@@ -123,7 +127,8 @@ def link_asker(context: JobContext) -> Asker | None:
     return None if context.llm is None else asker_for(context.llm, n1_link.PROMPT_VERSION)
 
 
-async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker | None) -> LinkPlan:
+async def plan_of(connection: psycopg.AsyncConnection, document: Document, asker: Asker | None) -> LinkPlan:
+    document_id = document.id
     entries, nameless = entries_of(await unlinked(connection, document_id))
     named = await named_by(connection, document_id, [entry.label_key for entry in entries])
     noted = set() if asker is None else await held_entries(connection, document_id, asker)
@@ -136,13 +141,14 @@ async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker:
         nameless=nameless,
         competencies=(await to_express(connection, document_id)).anything,
         areas=await areas_due(connection, document_id),
+        occupations=await occupations_due(connection, document),
     )
 
 
 async def _something_to_do(context: JobContext, document_id: UUID, plan: LinkPlan) -> bool:
     """Whether a run would do anything: not where every text left is too long to be asked - unless no run had
     an answer yet, and the window is set too small, as the run then tells."""
-    if plan.known or plan.competencies or plan.areas.anything:
+    if plan.known or plan.competencies or plan.areas.anything or plan.occupations.anything:
         return True
     asker = link_asker(context)
     if not plan.to_ask or context.llm is None or asker is None:
@@ -174,6 +180,7 @@ async def _link(context: JobContext, job: Job, document: Document, plan: LinkPla
 async def _run(document: Document, plan: LinkPlan, writer: LinkWriter) -> dict[str, object]:
     writer.skipped(rejected=plan.rejected, held=plan.held, nameless=plan.nameless)
     await writer.areas(plan.areas)
+    await writer.occupations(plan.occupations)
     to_ask = [*plan.to_ask, *await writer.known(plan.known)]
     requests, refused = None, None
     try:

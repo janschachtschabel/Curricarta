@@ -35,6 +35,7 @@ from app.pipeline.interpretation import report_step
 from app.pipeline.n1_areas import link_areas
 from app.pipeline.n1_link_batches import LinkEntry
 from app.pipeline.n1_link_read import Choice, ReadChoices
+from app.pipeline.n1_occupation import OccupationsDue, link_occupations
 from app.pipeline.prompts.n1_link import LinkItem
 from app.vocab.lookup import notations_of
 
@@ -57,6 +58,8 @@ class LinkWriter:
     made: int = 0  # links to contents
     expressed: int = 0  # links to competencies
     placed: int = 0  # links to areas
+    trained: int = 0  # links to occupations
+    trained_open: int = 0  # specifications that name two occupations
     spared: int = 0  # texts settled before they were asked about
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
@@ -69,6 +72,11 @@ class LinkWriter:
     async def areas(self, due: AreasDue) -> None:
         """Link the nodes whose title names an area."""
         self.placed = await link_areas(self._writing, self.document_id, self.run_id, due)
+
+    async def occupations(self, found: OccupationsDue) -> None:
+        """Link the specifications that name an occupation."""
+        self.trained_open = found.open
+        self.trained = await link_occupations(self._writing, self.document_id, self.run_id, found)
 
     async def known(self, entries: Sequence[LinkEntry]) -> list[LinkEntry]:
         """Link each entry to the concept its label names; those whose label names none, or no one alone, by
@@ -180,6 +188,8 @@ class LinkWriter:
             "made": self.made,
             "competencies": self.expressed,
             "areas": self.placed,
+            "occupations": self.trained,
+            "occupations_open": self.trained_open,
             "dropped": self.dropped.total(),
             "reasons": dict(self.dropped),
             "counts": {kind: self.counts[kind] for kind in _KINDS},

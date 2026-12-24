@@ -16,7 +16,7 @@ from tests.api.test_documents import client, rows, url
 from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.authority_rows import entry
 from tests.db.concept_rows import add_competency, add_concept, merge
-from tests.db.l1 import CV
+from tests.db.l1 import CV, add_entity
 from tests.db.test_authority_search import iri
 
 pytestmark = pytest.mark.pg
@@ -320,3 +320,33 @@ def test_a_reader_sees_confirmed_alignments_alone(
         "target": {"iri": ITEM, "label": "Erfundene Folge", "version": "2026-12-01"},
         "origin": CV + "orig_model", "confidence": "low", "review_status": CONFIRMED,
     }  # fmt: skip
+
+
+def test_an_occupation_is_decided_on_as_a_concept_is(
+    client: TestClient, url: str, editor: dict[str, str], db: psycopg.Connection
+) -> None:
+    occupation = add_entity(db, "occupation")
+    db.execute(
+        "INSERT INTO occupation (id, name, label_key, kldb_code, kldb_version, iri)"
+        " VALUES (%s, 'Glimmerfalter/in', 'glimmerfalter', '99998', '2020', 'https://example.org/o/1')",
+        (occupation,),
+    )
+    target = iri(1, "occupation")
+    load(
+        url, "esco", entry(target, "Glimmerfalter", kind="occupation"), entry(iri(2), "Falten", kind="skill")
+    )
+    looked_up(db, occupation, "esco")
+
+    [item] = client.get(REVIEW, headers=editor).json()["items"]
+    assert item["concept"] == {
+        "id": str(occupation), "revision": 1, "concept_class": "occupation", "label": "Glimmerfalter/in",
+        "qualifier": "", "definition": None,
+    }  # fmt: skip
+
+    skill = put(client, editor, occupation, system="esco", entry_id=iri(2))
+    assert refusal(skill)[:2] == (409, "no_such_target")
+    answer = put(client, editor, occupation, system="esco", entry_id=target)
+    assert answer.status_code == 201
+    taken_back = review(client, editor, UUID(answer.json()["id"]), "rejected")
+    assert (taken_back.status_code, taken_back.json()["revision"]) == (200, 2)
+    assert client.get(REVIEW, headers=editor).json()["items"] == []

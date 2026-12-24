@@ -71,3 +71,13 @@ def test_the_instructions_explain_every_field_and_prefer_none_to_a_wrong_one() -
     assert set(fields) <= named
     assert {value for field in fields.values() for value in field.get("enum", ()) if value} <= named
     assert (n2.PROMPT_VERSION, n2.SCHEMA_NAME, n2.MOST_CANDIDATES) == ("n2/1", "n2_normdatenwahl", 40)
+
+
+def test_occupations_are_told_as_such() -> None:
+    wart = found("http://data.europa.eu/esco/occupation/0", "Glimmerwart", "Wartet.", kind="occupation")
+    items = [ChoiceItem("e1", "Glimmerfalter/in", "", (), None, None, (wart,))]
+
+    task = choice_task("esco", items, occupations=True)
+
+    assert "Die Kandidaten sind Berufe aus ESCO. Wähle" in task
+    assert "  1: Glimmerwart — Wartet.\n" in task

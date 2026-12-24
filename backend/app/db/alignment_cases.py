@@ -7,7 +7,8 @@ from uuid import UUID
 import psycopg
 
 from app.db.alignment_again import alignments_in
-from app.db.concept_standing import CONFIRMED, standing_at
+from app.db.alignment_source import source_at
+from app.db.concept_standing import CONFIRMED
 from app.db.concepts import lock_concepts
 from app.db.decompositions import PROPOSED
 from app.domain.alignment import System
@@ -31,14 +32,15 @@ class ProposalWaiting(Exception):
 async def close_case(
     connection: psycopg.AsyncConnection, concept_id: UUID, system: System, *, concept_revision: int, role: str
 ) -> None:
-    """Say that no entry of the system fits the confirmed concept, as it was at ``concept_revision``. It holds
-    until the concept is looked up again, with another label or in another release: only the outcome of its
-    look-up changes. One closed already stays so. The table has no place for the ``role``: the caller's audit
-    entry tells it. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or merged), ProposalWaiting
-    or NoCase, and then nothing is changed. Holds ``lock_concepts``, as every decision on an alignment."""
+    """Say that no entry of the system fits the confirmed concept, or the occupation, as it was at
+    ``concept_revision``. It holds until the concept is looked up again, with another label or in
+    another release: only the outcome of its look-up changes. One closed already stays so.
+    The table has no place for the ``role``: the caller's audit entry tells it. NoConcept, StaleConcept,
+    ConceptDecided (it is not confirmed, or merged), ProposalWaiting or NoCase, and then nothing is
+    changed. Holds ``lock_concepts``, as every decision on an alignment."""
     async with connection.transaction():
         await lock_concepts(connection)
-        await standing_at(connection, {concept_id: concept_revision}, "confirmed")
+        await source_at(connection, concept_id, concept_revision)
         rows = await alignments_in(connection, concept_id, system)
         for row in rows:
             if row.review_status == PROPOSED:

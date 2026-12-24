@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 Source = Literal["wikidata", "gnd", "esco", "kldb"]
 Kind = Literal["item", "subject", "place", "skill", "occupation", "isco", "kldb"]
 Row = tuple[object, ...]
-# What a source's entries are; ESCO's skills alone are aligned to (app/db/alignment_review.py)
+# What a source's entries are; to ESCO's groups nothing is aligned (app/db/alignment_review.py)
 KINDS: Final[dict[Source, tuple[Kind, ...]]] = {
     "wikidata": ("item",), "gnd": ("subject", "place"), "esco": ("skill", "occupation", "isco"),
     "kldb": ("kldb",),

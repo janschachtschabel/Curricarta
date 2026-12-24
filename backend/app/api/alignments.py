@@ -103,7 +103,7 @@ class RunOut(BaseModel):
 
 class EntryOut(BaseModel):
     id: str  # what an alignment set by hand names
-    kind: str  # ESCO's skills alone are aligned to, not its occupations and groups
+    kind: str  # of ESCO a competency is aligned to a skill, an occupation to an occupation
     label: str
     description: str | None
     code: str | None

@@ -14,6 +14,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 
 from app.db.alignments import AlignmentRow, alignments_of
+from app.db.authority import Relation
 from app.domain.alignment import source_hash, target_iri
 from app.jobs.context import JobContext
 from app.jobs.handlers import make_handlers
@@ -26,6 +27,7 @@ from app.usage.admission import MODEL_JOB_KINDS
 from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.l1 import CV
+from tests.db.occupation_rows import FALTER, KNICKER, an_occupation, directory, of_esco
 from tests.db.test_authority_search import entry, iri, load, skill
 from tests.pipeline.n1_link_support import a_plan_of, sync
 from tests.pipeline.n1_support import n1_context
@@ -485,3 +487,32 @@ async def test_a_choice_the_model_made_before_stands_once(
     await chosen(db, context)
 
     assert await of(db, concept) == [before]
+
+
+async def test_the_model_chooses_among_the_occupations_of_the_groups(
+    db: psycopg.AsyncConnection, context_of: ContextOf, sync: psycopg.Connection
+) -> None:
+    await directory(db, FALTER, KNICKER, key=(Relation("99998", "9998", 1), Relation("99999", "9997", 1)))
+    falter, knicker = await an_occupation(db), await an_occupation(db, KNICKER)
+    competency = add_competency(sync, None, add_concept(sync, None, "Folge"), pref_label="Funkeln ordnen")
+    await load(
+        db, "esco", skill(1, "Funkeln erfinden"), of_esco(2, "Funkelwart"), of_esco(3, "Schimmerwart"),
+        of_esco(4, "Lampenwart", group="9997"),
+    )  # fmt: skip
+    # the one entry of the other's group is turned down: nothing to ask about
+    add_alignment(sync, knicker, system="esco", target_iri=iri(4, "occupation"), **REJECTED)
+    model = Chooser()
+    context = context_of(model)
+    await ruled(db, context)
+
+    ended, result = await chosen(db, context)
+
+    assert (ended, counted(result)) == ("done", {"chosen": 2, "no_candidate": 1})
+    # apart from the competencies, each told what its candidates are
+    assert model.labels == [["Funkeln ordnen"], ["Glimmerfalter/in"]]
+    assert ["Berufe aus ESCO" in prompt for prompt in model.prompts] == [False, True]
+    [asked] = model.asked[1]
+    assert set(asked.candidates) == {"Funkelwart", "Schimmerwart"}
+    [row] = await of(db, falter)
+    assert (row.target_label, row.origin, row.candidate_rank) == (asked.candidates[0], CV + "orig_model", 1)
+    assert await targets(db, competency) == [iri(1)]

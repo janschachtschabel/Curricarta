@@ -46,6 +46,7 @@ die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will
 
 Die Verknüpfungen selbst (`alignment`, mit `alignment_lookup` und `alignment_run`) gehören in **jede**
 Sicherung: In ihnen stehen die Entscheidungen der Redaktion, und kein Laden bringt sie zurück.
+Ebenso die Berufe (`occupation`) mit ihren IRIs und die Bezüge der Dokumente zu ihnen (`occupation_link`).
 
 Nicht zu sichern: das Volume mit den Modellen des Konverters und des Einbetters (ein Lauf von
 `app.conversion.fetch_models` und einer von `app.embedding.fetch_models` holen und prüfen sie neu) und `/tmp` der Container (ein `tmpfs`, das
@@ -123,6 +124,9 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   Was ein solches Image nach 0047 an Vektoren von `m2v` schreibt, bleibt stehen und stört nicht: Das neuere
   vergleicht sie nie, und kein Aufräumen nimmt sie. Läuft kein altes Image mehr, löscht sie
   `DELETE FROM embedding WHERE model = 'm2v'` in der Datenbank.
+- **Berufe (Migration 0048)** stören ein Image davor nicht: Es liest und schreibt ihre Tabellen nicht. Ihre
+  Verknüpfungen mit ESCO zählt es unter den Normdaten mit, zeigt sie aber nicht in der Liste; entscheiden lassen
+  sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine
@@ -266,7 +270,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Reservierungen: `usage_reservation` | sobald gebucht oder zurückgegeben | Worker | – |
 | Zähler: `rate_event`, `auth_failure` | beim Schreiben, was aus dem Zeitfenster gefallen ist | selbst | – |
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
-| Deutung eines Dokuments: `decomposition`, `concept_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
+| Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
 | Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
@@ -277,7 +281,8 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |
-| Verknüpfungen der Konzepte mit Normdaten: `alignment`, `alignment_lookup`, `alignment_run` | bleiben wie das bestätigte Konzept, auch abgelehnte: Sie werden nicht wieder vorgeschlagen. Ein neuer Lauf ersetzt nur Vorschläge, die niemand geprüft hat: zu einer früheren Bezeichnung, und wo Regel oder Modell inzwischen anders entscheiden | Worker | – |
+| Berufe: `occupation` | bleiben, auch ohne Dokument: Name und Code stammen aus dem öffentlichen Verzeichnis der KldB, und ein bestätigter behält seine IRI | – | – |
+| Verknüpfungen der Konzepte und Berufe mit Normdaten: `alignment`, `alignment_lookup`, `alignment_run` | bleiben wie das bestätigte Konzept oder der Beruf, auch abgelehnte: Sie werden nicht wieder vorgeschlagen. Ein neuer Lauf ersetzt nur Vorschläge, die niemand geprüft hat: zu einer früheren Bezeichnung, und wo Regel oder Modell inzwischen anders entscheiden | Worker | – |
 | Normdaten: `authority_release`, `authority_source`, `authority_entry`, `authority_label`, `authority_relation` | ein Stand, sobald ein neuer seinen Platz genommen hat; der jetzige bleibt. Jederzeit aus den Dateien neu zu laden | Laden | – |
 | `entity`, `work`, `job_lane` | bleiben: klein und Ziel fremder Schlüssel; eine gelöschte Spur ließe das Einreihen ihres nächsten Jobs scheitern | – | – |
 

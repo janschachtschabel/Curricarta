@@ -1,6 +1,7 @@
 """N2, the alignment of the confirmed concepts to authority data (plan M3c): its job kinds, and ``align.run``,
-which looks every concept that is due up by rule (app/pipeline/n2_rules.py) and writes proposals. No model is
-asked and no net: the data are the releases loaded into the database (app/db/authority.py).
+which looks every concept that is due up by rule (app/pipeline/n2_rules.py) and writes proposals; an
+occupation with its IRI (app/db/alignment_source.py) goes as a concept here. No model is asked and no net:
+the data are the releases loaded into the database (app/db/authority.py).
 
 Either kind is a run over the whole instance, in the lane of the account that starts it (``account_lane``),
 and both are made with the unique key ``ALIGNMENT_KEY``: rule and model never run side by side.
@@ -69,12 +70,21 @@ from app.db.authority_search import Found, of_items, skills_like, titled
 from app.db.concepts import lock_concepts
 from app.db.decompositions import PROPOSED
 from app.db.link_choice import RULE
+from app.db.occupation_search import esco_occupations
+from app.db.occupations import kldb_names
 from app.domain.alignment import PROPOSED_RELATION, System, target_iri
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
 from app.pipeline.interpretation import unlocked
-from app.pipeline.n2_rules import Decision, decide_record, decide_skill, decide_title, keys_of
+from app.pipeline.n2_rules import (
+    Decision,
+    decide_occupation,
+    decide_record,
+    decide_skill,
+    decide_title,
+    keys_of,
+)
 from app.pipeline.progress import report
 
 ALIGN_KIND: Final = "align.run"
@@ -221,15 +231,17 @@ class _Aligner:
 async def _read(connection: psycopg.AsyncConnection, system: System, due: Sequence[DueSource]) -> list[_Read]:
     """What the rules say of each concept, and what of Wikidata they went by."""
     items = await _items(connection, due, await alignments_of(connection, [each.id for each in due]))
+    occupations = [source for source in due if source.concept_class == "occupation"]
+    decided = await _occupations(connection, occupations)
+    order, due = due, [source for source in due if source.concept_class != "occupation"]
     keys = {source.id: keys_of(source) for source in due}
     found = await titled(connection, system, {key for some in keys.values() for key in some})
     mine = {source.id: {key: found[key] for key in keys[source.id]} for source in due}
-    decided: dict[UUID, Decision]
     if system == "wikidata":
-        decided = {source.id: decide_title(source, mine[source.id]) for source in due}
+        decided |= {source.id: decide_title(source, mine[source.id]) for source in due}
     elif system == "gnd":
         records = await of_items(connection, {qid for item in items.values() for qid in item.items})
-        decided = {
+        decided |= {
             source.id: decide_record(
                 source, item.items, _flat(records[qid] for qid in item.items),
                 _flat(mine[source.id].values()), refused=item.refused, has_title=item.has_title,
@@ -237,8 +249,14 @@ async def _read(connection: psycopg.AsyncConnection, system: System, due: Sequen
             for source in due for item in [items[source.id]]
         }  # fmt: skip
     else:
-        decided = await _skills(connection, due, {each: _flat(some.values()) for each, some in mine.items()})
-    return [_Read(source, items[source.id], decided[source.id]) for source in due]
+        decided |= await _skills(connection, due, {each: _flat(some.values()) for each, some in mine.items()})
+    return [_Read(source, items[source.id], decided[source.id]) for source in order]
+
+
+async def _occupations(connection: psycopg.AsyncConnection, due: Sequence[DueSource]) -> dict[UUID, Decision]:
+    names = await kldb_names(connection, [source.id for source in due])
+    found = await esco_occupations(connection, [names[source.id] for source in due])
+    return {source.id: decide_occupation(some) for source, some in zip(due, found, strict=True)}
 
 
 async def _skills(

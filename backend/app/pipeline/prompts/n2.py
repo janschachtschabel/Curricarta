@@ -3,8 +3,8 @@ any, each of some confirmed concepts is, chosen from the numbered candidates the
 (app/pipeline/n2_batches.py). A concept goes under a short key (e1 …) and a candidate under its number: no ID
 or IRI is told, and no word of a document.
 
-A concept shows what tells it from others of its label, a candidate its label, and a skill of ESCO the
-beginning of its description.
+A concept shows what tells it from others of its label, a candidate its label, and a skill or an
+occupation of ESCO the beginning of its description.
 """
 
 from collections.abc import Sequence
@@ -60,12 +60,14 @@ class ChoiceItem:
     candidates: tuple[Found, ...]
 
 
-def choice_task(system: System, items: Sequence[ChoiceItem]) -> str:
-    """The task for these ``items``, whose candidates are all of ``system``."""
+def choice_task(system: System, items: Sequence[ChoiceItem], *, occupations: bool = False) -> str:
+    """The task for these ``items``, whose candidates are all of ``system``, and there ``occupations`` or
+    none."""
+    candidates = "Berufe aus ESCO" if occupations else _SOURCES[system]
     return (
         "=== EINTRÄGE ===\n"
         + "\n".join(map(_entry, items))
-        + f"\n=== AUFTRAG ===\nDie Kandidaten sind {_SOURCES[system]}. Wähle für jeden der {len(items)}"
+        + f"\n=== AUFTRAG ===\nDie Kandidaten sind {candidates}. Wähle für jeden der {len(items)}"
         " Einträge höchstens einen, unter seiner Kennung als itemId. Antworte im vorgegebenen Schema.\n"
     )
 
@@ -85,7 +87,7 @@ def _entry(item: ChoiceItem) -> str:
 
 def _candidate(entry: Found) -> str:
     label, description = one_line(entry.label), one_line(entry.description or "")
-    if entry.kind != "skill" or not description:
+    if entry.kind not in ("skill", "occupation") or not description:
         return label
     if len(description) > DESCRIPTION_SIGNS:
         description = description[:DESCRIPTION_SIGNS].rstrip() + " …"

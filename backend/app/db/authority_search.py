@@ -1,6 +1,7 @@
 """The only way authority data is read (plan M3c C2; migration authority): by the key of a title (``titled``),
 by the item a GND record names (``of_items``), by words (``skills_like``), as the editors ask
-(``entries_like``), and by id (``of_ids``).
+(``entries_like``), and by id (``of_ids``). Occupations are searched in app/db/occupation_search.py, the same
+way.
 
 Each search is one statement and finds the active release by its pointer there (``authority_source``): a swap
 between two leaves each whole, and every entry says of which ``version`` it is. The pointer is joined, not
@@ -30,31 +31,31 @@ LIKENED: Final = 12
 # The names in the source's active release that fit, as ``match`` says it of the label l. Joined LATERAL, and
 # with OFFSET 0 a query of its own, so that each key and each word is looked up by itself: joined freely, the
 # planner read every label for a few hundred keys
-_NAMES = """(
+NAMES = """(
         SELECT l.release_id, l.entry_id, l.label, l.role, l.label_key
         FROM authority_source s JOIN authority_label l ON l.release_id = s.active_release_id
         WHERE s.source = %(source)s AND {match} OFFSET 0
     )"""
-_SHOWN = """e.id, e.kind, e.label, e.description, e.code, e.same_as, e.ambiguous, r.version"""
+SHOWN = """e.id, e.kind, e.label, e.description, e.code, e.same_as, e.ambiguous, r.version"""
 _ENTRY = """JOIN authority_entry e ON e.release_id = f.release_id AND e.id = f.entry_id
     JOIN authority_release r ON r.id = e.release_id"""
 
 # Those named so themselves before those of which it is a variant, then by the label: "Folge" is before
 # "Folge (Mathematik)". In an order no server's locale changes
 _BY_KEY = f"""
-SELECT f.key AS asked, {_SHOWN}, row_number() OVER (
+SELECT f.key AS asked, {SHOWN}, row_number() OVER (
     PARTITION BY f.key ORDER BY f.own DESC, e.label COLLATE "C", e.id COLLATE "C"
 ) AS rank
 FROM (
     SELECT k.key, l.release_id, l.entry_id, bool_or(l.role = 'pref') AS own
     FROM unnest(%(keys)s::text[]) AS k (key)
-        CROSS JOIN LATERAL {_NAMES.format(match="l.base_key = k.key")} AS l
+        CROSS JOIN LATERAL {NAMES.format(match="l.base_key = k.key")} AS l
     GROUP BY k.key, l.release_id, l.entry_id
 ) AS f {_ENTRY}
 ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
 _BY_ITEM = f"""
-SELECT f.same_as AS asked, {_SHOWN},
+SELECT f.same_as AS asked, {SHOWN},
     row_number() OVER (PARTITION BY f.same_as ORDER BY e.id COLLATE "C") AS rank
 FROM (
     SELECT g.release_id, g.id AS entry_id, g.same_as
@@ -67,7 +68,7 @@ FROM (
 ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
 _BY_ID = f"""
-SELECT f.entry_id AS asked, {_SHOWN}, 1 AS rank
+SELECT f.entry_id AS asked, {SHOWN}, 1 AS rank
 FROM (
     SELECT s.active_release_id AS release_id, i.id AS entry_id
     FROM authority_source s CROSS JOIN unnest(%(ids)s::text[]) AS i (id) WHERE s.source = %(source)s
@@ -75,7 +76,7 @@ FROM (
 """  # noqa: S608 - fixed parts
 # The entry whose id was typed, then the title typed whole, then the others of its key
 _BY_WORDING = f"""
-SELECT {_SHOWN}, row_number() OVER (ORDER BY f.place, e.label COLLATE "C", e.id COLLATE "C") AS rank
+SELECT {SHOWN}, row_number() OVER (ORDER BY f.place, e.label COLLATE "C", e.id COLLATE "C") AS rank
 FROM (
     SELECT release_id, entry_id, min(place) AS place FROM (
         SELECT s.active_release_id AS release_id, %(id)s::text AS entry_id, 0 AS place
@@ -83,7 +84,7 @@ FROM (
         UNION ALL
         SELECT l.release_id, l.entry_id,
             CASE WHEN l.label_key = %(whole)s THEN 1 WHEN l.role = 'pref' THEN 2 ELSE 3 END
-        FROM {_NAMES.format(match="l.base_key = %(key)s")} AS l
+        FROM {NAMES.format(match="l.base_key = %(key)s")} AS l
     ) AS named GROUP BY release_id, entry_id
 ) AS f {_ENTRY}
 WHERE %(kinds)s::text[] IS NULL OR e.kind = ANY(%(kinds)s)
@@ -91,7 +92,7 @@ ORDER BY rank LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 
 # The condition on the source is the indexes' own, to the letter
-_WORDED = _NAMES.replace("{match}", "l.source IN ('esco', 'kldb') AND {match}")
+_WORDED = NAMES.replace("{match}", "l.source IN ('esco', 'kldb') AND {match}")
 # Each entry by the name that fits best, weighed as concepts are for a text (app/db/candidate_words.py,
 # BY_TEXT): by the share of the name's words the text says, in any form; by the name's likeness to one word of
 # the text; or by the share of its words that a word of the text ends with, which counts a little less
@@ -128,7 +129,7 @@ WITH {SAID}, alike AS MATERIALIZED (
     FROM fitting GROUP BY n, release_id, entry_id
 )
 SELECT * FROM (
-    SELECT f.n AS asked, {_SHOWN},
+    SELECT f.n AS asked, {SHOWN},
         row_number() OVER (PARTITION BY f.n ORDER BY f.fit DESC, f.words DESC, e.id COLLATE "C") AS rank
     FROM best f {_ENTRY}
     WHERE %(kinds)s::text[] IS NULL OR e.kind = ANY(%(kinds)s)
@@ -136,7 +137,7 @@ SELECT * FROM (
 WHERE rank <= %(limit)s ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
 # Compiling a query of so many parts takes longer than running it
-_NO_JIT = "SET LOCAL jit = off"
+NO_JIT = "SET LOCAL jit = off"
 
 
 @dataclass(frozen=True)
@@ -160,13 +161,13 @@ async def titled(
 ) -> dict[str, list[Found]]:
     """The entries with a name of each key, whatever qualifier that has: ``keys`` as ``base_key``
     (app/domain/alignment.py) makes them, each of them in the answer."""
-    found = await _found(connection, keyed(source, keys))
+    found = await found_by(connection, keyed(source, keys))
     return {key: found.get(key, []) for key in keys}
 
 
 async def of_items(connection: psycopg.AsyncConnection, items: Collection[str]) -> dict[str, list[Found]]:
     """The GND's records that name each of these Wikidata items, by QID, each of them in the answer."""
-    found = await _found(connection, recorded(items))
+    found = await found_by(connection, recorded(items))
     return {item: found.get(item, []) for item in items}
 
 
@@ -175,7 +176,7 @@ async def of_ids(
 ) -> dict[str, Found]:
     """The entries with these ids; one the active release does not know is left out."""
     values = {"source": source, "ids": list(dict.fromkeys(ids))}
-    return {id: entry for id, [entry] in (await _found(connection, (_BY_ID, values))).items()}
+    return {id: entry for id, [entry] in (await found_by(connection, (_BY_ID, values))).items()}
 
 
 async def entries_like(
@@ -192,9 +193,9 @@ async def entries_like(
     and the one whose id it is."""
     kinds = None if kind is None else [kind]
     if source in ("esco", "kldb"):
-        found = await _found(connection, worded(source, [words], kinds, limit, longest=LIKENED))
+        found = await found_by(connection, worded(source, [words], kinds, limit, longest=LIKENED))
         return found.get(1, [])
-    return (await _found(connection, phrased(source, words, kinds, limit))).get(None, [])
+    return (await found_by(connection, phrased(source, words, kinds, limit))).get(None, [])
 
 
 async def skills_like(
@@ -204,7 +205,7 @@ async def skills_like(
     texts' order. No sign of a text is an operator."""
     if not texts:
         return []
-    found = await _found(connection, worded("esco", texts, ["skill"], limit))
+    found = await found_by(connection, worded("esco", texts, ["skill"], limit))
     return [found.get(n, []) for n in range(1, len(texts) + 1)]
 
 
@@ -240,13 +241,13 @@ def worded(
     }  # fmt: skip
 
 
-async def _found(connection: psycopg.AsyncConnection, query: Query) -> dict[Any, list[Found]]:
+async def found_by(connection: psycopg.AsyncConnection, query: Query) -> dict[Any, list[Found]]:
     """What the query finds, by what was ``asked``. Never prepared: after some uses the server keeps one plan
     for any number of keys and words. In a transaction of the caller's jit stays off to its end."""
     found: dict[Any, list[Found]] = {}
     text, values = query
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_NO_JIT)
+        await rows.execute(NO_JIT)
         await rows.execute(text.encode(), values, prepare=False)
         for row in await rows.fetchall():
             found.setdefault(row.pop("asked", None), []).append(Found(**row))

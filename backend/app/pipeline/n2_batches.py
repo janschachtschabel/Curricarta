@@ -1,8 +1,10 @@
 """The requests of N2's choice (plan M3c C4): the cases that go into one question (``batches_of``), what is
 offered for each (``offers_of``, ``candidates_of``), and the question's text (``question_of``).
 
-Wikidata's cases and ESCO's are asked apart: a relation is chosen for the second alone. The GND's are not
-asked: its record follows the item chosen here, by rule, at the next align.run (app/pipeline/alignment.py).
+Wikidata's cases and ESCO's are asked apart: a relation is chosen for the second alone. So are the occupations
+among ESCO's, whose candidates are occupations: those app/db/occupation_search.py has, in its order.
+The GND's are not asked: its record follows the item chosen here, by rule, at the next align.run
+(app/pipeline/alignment.py).
 
 Never a candidate is an entry a person rejected, nor one that is nothing a concept can be: a page of homonyms
 of Wikipedia, or an entry of ESCO that is no skill. Of what is left the first ``MOST_CANDIDATES`` are offered,
@@ -24,6 +26,8 @@ from app.db.alignment_open import OpenCase, open_cases
 from app.db.authority import active_release
 from app.db.authority_search import Found, skills_like, titled
 from app.db.decompose_notes import Asker
+from app.db.occupation_search import esco_occupations
+from app.db.occupations import kldb_names
 from app.domain.alignment import System, same_name, target_iri
 from app.jobs.outcome import PermanentError
 from app.llm.budget import count_tokens
@@ -62,12 +66,18 @@ async def startable(connection: psycopg.AsyncConnection, settings: Settings) -> 
 
 
 def batches_of(cases: Sequence[OpenCase], llm: LLMSettings) -> tuple[list[Sequence[OpenCase]], int]:
-    """The cases of each request, all of one system, in their order, and how many are too long for any."""
+    """The cases of each request, all of one system and all occupations or none, in their order, and how many
+    are too long for any."""
     batches: list[Sequence[OpenCase]] = []
     too_long = 0
-    for system in CHOSEN_IN:
-        said = ((case, _said(case)) for case in cases if case.system == system)
-        some, more = packed(said, room_beside(choice_task(system, []), llm), llm, CASES_PER_REQUEST)
+    for system, occupations in (*((each, False) for each in CHOSEN_IN), ("esco", True)):
+        said = (
+            (case, _said(case))
+            for case in cases
+            if case.system == system and _is_occupation(case.source) == occupations
+        )
+        room = room_beside(choice_task(system, [], occupations=occupations), llm)
+        some, more = packed(said, room, llm, CASES_PER_REQUEST)
         batches += some
         too_long += more
     return batches, too_long
@@ -87,14 +97,19 @@ def question_of(batch: Sequence[Offered], llm: LLMSettings) -> tuple[list[Choice
     """The batch's cases under their keys in the question, and its text: with as many candidates of each as
     the model's window holds, but one at least."""
     room, most = room_beside("", llm), MOST_CANDIDATES
+    first = batch[0].case
     while True:
         items = [
             _item(f"e{number}", each.case, each.candidates[:most]) for number, each in enumerate(batch, 1)
         ]
-        task = choice_task(batch[0].case.system, items)
+        task = choice_task(first.system, items, occupations=_is_occupation(first.source))
         if most == 1 or count_tokens(task) <= room:
             return items, task
         most //= 2
+
+
+def _is_occupation(source: DueSource) -> bool:
+    return source.concept_class == "occupation"
 
 
 def _said(case: OpenCase) -> str:
@@ -118,16 +133,32 @@ async def candidates_of(
     the entries ``refused`` for it, given as IRIs by its id. A question too long shows fewer of them, the
     first (``question_of``)."""
     without = refused or {}
+    occupations = await _occupations(connection, [each for each in sources if _is_occupation(each)], without)
+    everything, sources = sources, [each for each in sources if not _is_occupation(each)]
     keys = [keys_of(source) for source in sources]
     found = await titled(connection, system, {key for some in keys for key in some})
     alike: Sequence[Sequence[Found]] = [()] * len(sources)
     if system == "esco":
         most = MOST_CANDIDATES + max(map(len, without.values()), default=0)
         alike = await skills_like(connection, [source.label for source in sources], limit=most)
-    return [
-        _picked(system, source, [found[key] for key in some], like, without.get(source.id, ()))
+    picked = occupations | {
+        source.id: _picked(system, source, [found[key] for key in some], like, without.get(source.id, ()))
         for source, some, like in zip(sources, keys, alike, strict=True)
-    ]
+    }
+    return [picked[source.id] for source in everything]
+
+
+async def _occupations(
+    connection: psycopg.AsyncConnection, sources: Sequence[DueSource], refused: Mapping[UUID, Collection[str]]
+) -> dict[UUID, tuple[Found, ...]]:
+    names = await kldb_names(connection, [source.id for source in sources])
+    found = await esco_occupations(connection, [names[source.id] for source in sources])
+    return {
+        source.id: tuple(
+            each for each in some.candidates if target_iri("esco", each.id) not in refused.get(source.id, ())
+        )[:MOST_CANDIDATES]
+        for source, some in zip(sources, found, strict=True)
+    }
 
 
 def _picked(

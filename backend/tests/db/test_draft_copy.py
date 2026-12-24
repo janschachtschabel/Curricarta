@@ -53,7 +53,7 @@ LEFT_OUT = {
 # of its texts, reckoned anew
 NOT_COPIED = {
     "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
-    "concept_link", "embedding",
+    "concept_link", "occupation_link", "embedding",
 }  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"

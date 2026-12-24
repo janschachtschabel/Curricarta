@@ -10,11 +10,13 @@ import pytest
 
 from app.db.alignment_lookup import DueSource
 from app.db.authority_search import Found
+from app.db.occupation_search import EscoOccupations
 from app.domain.alignment import base_key
 from app.pipeline.n2_rules import (
     LOOKUP,
     RECONCILIATION,
     Decision,
+    decide_occupation,
     decide_record,
     decide_skill,
     decide_title,
@@ -258,3 +260,15 @@ def test_a_concept_is_looked_up_by_all_it_may_be_called() -> None:
     assert keys_of(concept("die Folge", "", "Reihe (Mathematik)", "Folge")) == ("folge", "reihe")
     # the title with the qualifier has a base of its own where the label has a parenthesis
     assert keys_of(concept("Folge (a)", "b")) == ("folge", "folge (a)")
+
+
+def test_an_occupation_is_linked_to_the_only_one_of_its_name() -> None:
+    first, second = (found(f"http://data.europa.eu/esco/occupation/{n}", "Glimmer") for n in "12")
+
+    def decided(*named: Found) -> Decision:
+        return decide_occupation(EscoOccupations((first, second), frozenset(each.id for each in named)))
+
+    assert decided(second) == Decision("linked", second, "n2.occupation", LOOKUP, MIDDLE)
+    assert decided(first, second) == OPEN  # two of the name
+    assert decided() == OPEN  # candidates alone propose nothing
+    assert decide_occupation(EscoOccupations((), frozenset())) == NONE

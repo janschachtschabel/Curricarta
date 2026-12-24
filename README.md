@@ -488,7 +488,8 @@ ungültig.
   nicht mehr im Abzug (`target_gone`) und das Modell noch zu fragen (`to_ask`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
   `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
   `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
-  mit `kind` nur eine Art, bei ESCO lassen sich nur `skill` verknüpfen).
+  mit `kind` nur eine Art; bei ESCO lassen sich Kompetenzen nur mit `skill` verknüpfen, Berufe nur mit
+  `occupation`).
   `POST /api/v1/alignments/{id}/review` bestätigt, verwirft oder nimmt zurück,
   `POST /api/v1/concepts/{id}/alignments` verknüpft von Hand (201; 200, wenn es die Verknüpfung schon gab),
   `POST /api/v1/concepts/{id}/alignments/close` schließt einen offenen Fall, zu dem kein Eintrag passt (204).
@@ -1146,6 +1147,12 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Ein Bereichsknoten, dessen Titel im Dokument mindestens zweimal steht oder einen bestätigten Bereich
     benennt, wird vorab und ohne Sprachmodell mit diesem Bereich verknüpft (`cur:inArea`); eine
     Abschnittsnummer vor dem Titel („2.1“) zählt nicht mit.
+  - **Berufe:** In Dokumenten der beruflichen Bildung liest `interpret.link` aus Fach und Titel jeder Spezifikation
+    den Beruf, ohne Sprachmodell und nur mit geladener KldB: die längste Berufsbenennung des Verzeichnisses, die
+    dort als ganze Wörter steht, gleich in welcher Form (männlich, weiblich oder beides wie „…er/-in“, „…frau/…mann“). Nennt die
+    Stelle zwei Berufe zugleich, bleibt sie offen (`occupations_open` im Ergebnis des Laufs). Der Bezug ist ein
+    Vorschlag; mit der ersten Bestätigung bekommt der Beruf seine IRI und wird dann wie ein Konzept mit ESCO
+    verknüpft: mit einem Beruf aus den ISCO-Gruppen, zu denen der Schlüssel der KldB führt.
   - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie
     abgelehnt haben, kommt nicht wieder. Ob ein Text noch derselbe ist, sagt ein Hash, der Schreibweisen
     zusammenfasst (Groß- und Kleinschreibung, Umbrüche, Nummern davor) und auch „Maße“ und „Masse“: Wer das eine

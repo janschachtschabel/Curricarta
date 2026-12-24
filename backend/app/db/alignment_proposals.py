@@ -11,8 +11,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.alignment_source import SOURCES, SourceClass
 from app.db.concept_standing import CONFIRMED
-from app.db.concepts import ConceptClass
 from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.domain.alignment import System, target_iri
 
@@ -55,7 +55,7 @@ WITH RECURSIVE up (id, reached) AS (
     WHERE a.review_status_iri = %(confirmed)s AND NOT EXISTS ({_ENTRY})
     UNION ALL
     SELECT 5, k.source_id, k.system, k.source_id, k.source_id
-    FROM alignment_lookup k JOIN concept c ON c.id = k.source_id
+    FROM alignment_lookup k JOIN {SOURCES} c ON c.id = k.source_id
     WHERE k.outcome <> 'none' AND c.merged_into_id IS NULL
         AND (%(system)s::text IS NULL OR k.system = %(system)s)
         AND NOT EXISTS (
@@ -78,7 +78,7 @@ SELECT p.place, p.item, p.system, p.source_id, c.id AS concept_id, c.revision AS
     a.review_status_iri, a.revision, entry.description,
     a.id IS NOT NULL AND n.release_id IS NOT NULL AND entry.found IS NULL AS target_gone
 FROM page p
-    JOIN concept c ON c.id = p.concept_id
+    JOIN {SOURCES} c ON c.id = p.concept_id
     LEFT JOIN alignment a ON a.id = p.item
     LEFT JOIN active n ON n.system = p.system
     LEFT JOIN LATERAL (SELECT true AS found, e.description FROM ({_ENTRY}) AS e) AS entry ON true
@@ -96,14 +96,14 @@ _NO_JIT = "SET LOCAL jit = off"
 
 @dataclass(frozen=True)
 class ReviewConcept:
-    """The concept as it is called now, at the ``revision`` a confirmation names."""
+    """The concept, or the occupation, as it is called now, at the ``revision`` a confirmation names."""
 
     id: UUID
     revision: int
     label: str
     qualifier: str
     definition: str | None
-    concept_class: ConceptClass
+    concept_class: SourceClass
 
 
 @dataclass(frozen=True)

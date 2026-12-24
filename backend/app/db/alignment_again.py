@@ -11,9 +11,10 @@ from uuid import UUID
 import psycopg
 
 from app.db.alignment_lookup import gnd_due_again
+from app.db.alignment_source import AlignedSource
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
-from app.db.concept_standing import CONFIRMED, Standing
+from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED, REJECTED
 from app.domain.alignment import PROPOSED_RELATION, System, source_hash, target_iri
 
@@ -38,7 +39,10 @@ async def alignments_in(
 
 
 async def look_up_again(
-    connection: psycopg.AsyncConnection, concept: Standing, system: System, before: Collection[AlignmentRow]
+    connection: psycopg.AsyncConnection,
+    concept: AlignedSource,
+    system: System,
+    before: Collection[AlignmentRow],
 ) -> None:
     """Have the system looked up again where an entry ``before`` was the concept and is no more, and the GND
     where the concept's items are others. The caller has held ``lock_concepts`` since it read those."""

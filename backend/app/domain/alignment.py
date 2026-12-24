@@ -28,7 +28,7 @@ _NAMESPACE: Final[dict[System, str]] = {
 # alike: assumed, not calibrated
 _SURE: Final = Decimal("0.9")
 _LIKELY: Final = Decimal("0.7")
-_RULES: Final = frozenset({"n2.title", "n2.item", "n2.name", "n2.skill"})
+_RULES: Final = frozenset({"n2.title", "n2.item", "n2.name", "n2.skill", "n2.occupation"})
 # After a space: "Schüler(innen)" has a part of the word in parentheses, not a qualifier. It may hold pairs of
 # its own, one deep
 _QUALIFIER = re.compile(r" \((?:[^()]|\([^()]*\))*\)\Z")

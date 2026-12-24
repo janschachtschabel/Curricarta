@@ -14,6 +14,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.db.alignment_lookup import NAMES, SOURCE_HASH, DueSource
+from app.db.alignment_source import SOURCES
 from app.db.alignments import SETTLED, AlignmentRow, alignments_of
 from app.db.concept_standing import CONFIRMED
 from app.db.decompose_notes import Asker
@@ -33,7 +34,7 @@ SELECT {NAMES}, c.definition, (
     WHERE b.home_document_id IS NULL AND b.merged_into_id IS NULL AND b.id <> c.id
     ORDER BY b.pref_label COLLATE "C", b.id LIMIT 1
 ) AS broader
-FROM alignment_lookup k JOIN concept c ON c.id = k.source_id
+FROM alignment_lookup k JOIN {SOURCES} c ON c.id = k.source_id
 WHERE k.system = %(system)s AND k.outcome = 'open' AND k.source_hash = {SOURCE_HASH}
     AND (k.asked_model IS DISTINCT FROM %(model)s OR k.asked_prompt IS DISTINCT FROM %(prompt)s)
     AND c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.language = 'de'
@@ -58,8 +59,8 @@ SELECT EXISTS (SELECT FROM alignment_lookup WHERE asked_model = %(model)s AND as
 
 @dataclass(frozen=True)
 class OpenCase:
-    """A concept with candidates in ``system`` of which no rule could tell which is meant. ``standing`` are
-    its alignments there, with those of what was merged into it, none of them confirmed."""
+    """A concept, or an occupation, with candidates in ``system`` of which no rule could tell which is meant.
+    ``standing`` are its alignments there, with those of what was merged into it, none of them confirmed."""
 
     system: System
     source: DueSource

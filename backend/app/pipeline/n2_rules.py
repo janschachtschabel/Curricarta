@@ -18,6 +18,7 @@ from typing import Final
 from app.db.alignment_lookup import DueSource, Outcome
 from app.db.anchors import CV
 from app.db.authority_search import Found
+from app.db.occupation_search import EscoOccupations
 from app.domain.alignment import alignment_confidence, base_key, same_name
 from app.domain.concepts import label_key
 
@@ -101,6 +102,16 @@ def decide_skill(source: DueSource, named: Sequence[Found], like: Sequence[Found
     if len(skills) == 1 and any(same_name(skills[0].label, name) for name in names):
         return _linked(skills[0], "n2.skill", RECONCILIATION)
     return _left([*skills, *like])
+
+
+def decide_occupation(found: EscoOccupations) -> Decision:
+    """``n2.occupation``: an occupation and ESCO's, ``found`` by the KldB's key and by words
+    (app/db/occupation_search.py). Linked is the only candidate named as it is, by its own name or an
+    alternative; the group alone says no more than what may be meant."""
+    named = [each for each in found.candidates if each.id in found.named]
+    if len(named) == 1:
+        return _linked(named[0], "n2.occupation", LOOKUP)
+    return _left(found.candidates)
 
 
 def _linked(target: Found, rule_id: str, method: str, *, item_confirmed: bool = False) -> Decision:
