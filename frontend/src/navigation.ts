@@ -17,6 +17,7 @@ export const DESTINATIONS: readonly Destination[] = [
   { name: "start", label: "app.nav.start", icon: "map" },
   { name: "sources", label: "app.nav.sources", icon: "document" },
   { name: "concepts", label: "app.nav.concepts", icon: "concepts", roles: ["redaktion", "admin"] },
+  { name: "alignments", label: "app.nav.alignments", icon: "alignments", roles: ["redaktion", "admin"] },
   { name: "lexicon", label: "app.nav.lexicon", icon: "lexicon", roles: ["redaktion", "admin"] },
 ];
 

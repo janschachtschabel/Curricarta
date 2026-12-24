@@ -2,6 +2,7 @@
 // (vi.spyOn), so the pages import from "@/api" and never from its files
 // (eslint.config.js enforces it).
 export * from "./account";
+export * from "./alignments";
 export * from "./assessments";
 export * from "./concepts";
 export * from "./conversions";

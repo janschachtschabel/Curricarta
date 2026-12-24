@@ -497,6 +497,9 @@ ungültig.
   (`details.alignment_id`) oder `exact_match_exists`: `details.alignment_id` ist die Verknüpfung, die schon als
   gleichwertig gilt, `details.concept_id` das Konzept, bei dem sie zu lesen ist, auch wenn sie nach einem
   Zusammenführen sonst verborgen ist.
+  In der Oberfläche startet die Redaktion den Lauf auf der Seite „Verknüpfungen prüfen“ (`/verknuepfungen`) und
+  entscheidet dort über Vorschläge und offene Fälle; zurücknehmen lässt sich das, bis die Seite verlassen wird,
+  nur das Schließen eines Falls nicht.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;

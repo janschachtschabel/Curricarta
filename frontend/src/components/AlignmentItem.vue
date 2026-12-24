@@ -1,0 +1,214 @@
+<script setup lang="ts">
+/**
+ * One proposal, or one case left open (plan M3c D4): the concept, the entry it may be linked to and what that is to it,
+ * and the decision - confirmed, rejected, another entry chosen by hand (AlignmentChoice), or said that none fits, after
+ * a question, as nothing takes that back. Refused, it says why and keeps what was chosen; where another entry is the
+ * same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
+ * since the present release does not know its entry any more: there is nothing to confirm in it.
+ */
+import { computed, nextTick, ref } from "vue";
+
+import type { Alignment, AlignmentReviewItem, AtRevision, AuthorityEntry } from "@/api";
+import type { AlignmentActs, AlignmentRefused } from "@/alignmentDecisions";
+import { headingId, keyOf, type RelationFacts } from "@/alignmentList";
+import { EXACT, alignmentMade } from "@/alignmentWords";
+import AlignmentChoice from "@/components/AlignmentChoice.vue";
+import AlignmentEntry from "@/components/AlignmentEntry.vue";
+import AlignmentRelation from "@/components/AlignmentRelation.vue";
+import AlignmentRival from "@/components/AlignmentRival.vue";
+import AppIcon from "@/components/AppIcon.vue";
+import ConceptRefusal from "@/components/ConceptRefusal.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { focusIsFree } from "@/focusRescue";
+import { t } from "@/i18n/de";
+import { byPerson, conceptName, quoted } from "@/interpretationWords";
+import { REVIEW_TONES, statusOf } from "@/reviewStatus";
+
+const props = defineProps<{
+  item: AlignmentReviewItem;
+  facts: RelationFacts;
+  acts: AlignmentActs;
+  /** Other entries of the system proposed or set as the same as this concept. */
+  twins: string[];
+  /** The account decides on nothing (any more). */
+  closed: boolean;
+}>();
+
+const heading = computed(() => headingId(keyOf(props.item)));
+const alignment = computed(() => props.item.alignment);
+const status = computed(() => (alignment.value ? (statusOf(alignment.value.review_status) ?? "proposed") : null));
+/** The relation chosen here; it stays when the list is read again. */
+const chosen = ref<string | null>(null);
+const relation = computed({
+  get: () => chosen.value ?? alignment.value?.relation ?? "",
+  set: (iri) => (chosen.value = iri),
+});
+const choosing = ref(false);
+const asking = ref(false);
+const busy = ref(false);
+const refused = ref<AlignmentRefused | null>(null);
+const attempt = ref(0);
+const submit = ref<HTMLElement | null>(null);
+const opener = ref<HTMLElement | null>(null);
+const choice = ref<InstanceType<typeof AlignmentChoice> | null>(null);
+
+const deciding = computed(() => !props.closed && !choosing.value);
+const linked = computed(() => status.value === "confirmed");
+const confirmable = computed(() => deciding.value && status.value === "proposed");
+const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
+const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
+
+/** Whether it went through. The keyboard, where what it rested on went, goes to the heading. */
+async function act(todo: () => Promise<AlignmentRefused | null>): Promise<boolean> {
+  if (busy.value) return false;
+  busy.value = true;
+  refused.value = await todo();
+  attempt.value += 1;
+  busy.value = false;
+  await nextTick();
+  if (focusIsFree()) document.getElementById(heading.value)?.focus();
+  return refused.value === null;
+}
+
+const confirm = (row: Alignment) => act(() => props.acts.confirm(props.item, row, relation.value));
+const reject = (row: Alignment) => act(() => props.acts.reject(props.item, row));
+
+async function link(entry: AuthorityEntry, as: string): Promise<void> {
+  await act(async () => {
+    const answer = await props.acts.set(props.item, entry, as);
+    if (!answer) choosing.value = false;
+    return answer;
+  });
+}
+
+async function close(): Promise<void> {
+  asking.value = false;
+  await nextTick();
+  await act(() => props.acts.close(props.item));
+}
+
+/** What stood in the way is gone: back to the button of the decision it stopped. */
+async function rejectRival(rival: Alignment, at: AtRevision): Promise<void> {
+  if (!(await act(() => props.acts.reject(props.item, rival, at)))) return;
+  if (choosing.value) choice.value?.focusSubmit();
+  else submit.value?.focus();
+}
+
+async function letGo(): Promise<void> {
+  choosing.value = false;
+  refused.value = null;
+  await nextTick();
+  opener.value?.focus();
+}
+</script>
+
+<template>
+  <article class="card alignment-item" :aria-labelledby="heading">
+    <!-- tabindex -1: where the keyboard goes once the row before is decided on -->
+    <h3 :id="heading" tabindex="-1">
+      <bdi>{{ conceptName(item.concept) }}</bdi>
+      <span class="alignment-item__kind">
+        {{ t(`interpretation.concepts.classes.${item.concept.concept_class}`) }} · {{ t(`alignments.systems.${item.system}`) }}
+      </span>
+    </h3>
+    <p v-if="item.concept.definition" class="alignment-item__text"><bdi>{{ item.concept.definition }}</bdi></p>
+    <template v-if="alignment && status">
+      <h4>{{ linked ? t("alignments.item.linked") : t("alignments.item.proposed") }}</h4>
+      <AlignmentEntry
+        :system="item.system"
+        :iri="alignment.target.iri"
+        :label="alignment.target.label"
+        :version="alignment.target.version"
+        :description="item.description"
+      />
+      <p class="alignment-item__marks">
+        <span class="status-badge alignment-item__badge" :class="REVIEW_TONES[status]">
+          <AppIcon v-if="!byPerson(alignment)" name="machine" /> {{ alignmentMade(alignment) }}
+        </span>
+        <span v-if="item.target_gone" class="status-badge warning alignment-item__badge">
+          <AppIcon name="warning" /> {{ t("alignments.item.gone") }}
+        </span>
+        <span v-if="alignment.confidence">
+          {{ t("interpretation.marks.confidence", { level: t(`interpretation.marks.levels.${alignment.confidence}`) }) }}
+        </span>
+      </p>
+      <p v-if="item.target_gone" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
+      <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" />
+      <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
+    </template>
+    <p v-else class="alignment-item__text">{{ t("alignments.item.open") }}</p>
+    <AlignmentChoice v-if="choosing && !closed" ref="choice" :system="item.system" :facts="facts" :busy="busy" @link="link" @cancel="letGo" />
+    <p v-if="!closed && twinNames" class="alignment-item__text">
+      <AppIcon name="warning" /> {{ t("alignments.item.twins", { names: twinNames }) }} {{ t("alignments.item.oneExact") }}
+    </p>
+    <div v-if="deciding" class="alignment-item__actions">
+      <template v-if="alignment">
+        <button v-if="confirmable" ref="submit" type="button" class="btn btn-sm primary" :aria-disabled="busy || undefined" @click="confirm(alignment)">
+          {{ t("alignments.item.confirm") }}
+        </button>
+        <button type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="reject(alignment)">
+          {{ t("alignments.item.reject") }}
+        </button>
+      </template>
+      <button ref="opener" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && (choosing = true)">
+        {{ alignment ? t("alignments.item.other") : t("alignments.item.choose") }}
+      </button>
+      <button v-if="!alignment" type="button" class="btn btn-sm secondary" :aria-disabled="busy || undefined" @click="!busy && (asking = true)">
+        {{ t("alignments.item.noneFits") }}
+      </button>
+    </div>
+    <template v-if="refused">
+      <ConceptRefusal :refused="refused" :attempt="attempt" :busy="busy" @again="act(async () => (await refused?.again?.()) ?? null)" />
+      <AlignmentRival v-if="refused.rival && !closed" :key="attempt" :rival="refused.rival" :system="item.system" :busy="busy" @reject="rejectRival" />
+    </template>
+    <ConfirmDialog
+      v-if="asking"
+      :title="t('alignments.close.title')"
+      :message="t('alignments.close.message', { name: conceptName(item.concept), system: t(`alignments.systems.${item.system}`) })"
+      :confirm-label="t('alignments.close.confirm')"
+      @confirm="close"
+      @cancel="asking = false"
+    />
+  </article>
+</template>
+
+<style scoped>
+.alignment-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.alignment-item h3,
+.alignment-item h4,
+.alignment-item p {
+  margin: 0;
+}
+
+.alignment-item__kind {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+.alignment-item__text {
+  max-inline-size: var(--reading-width);
+}
+
+.alignment-item__marks,
+.alignment-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A sentence, not a word: it wraps where the page is narrow. */
+.alignment-item__badge {
+  white-space: normal;
+}
+</style>

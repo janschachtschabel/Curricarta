@@ -14,6 +14,7 @@ export const messages = {
       start: "Start",
       sources: "Quellen",
       concepts: "Konzepte",
+      alignments: "Verknüpfungen",
       lexicon: "Lexikon",
     },
     // What each page is called in the browser's title bar, its tabs and
@@ -27,6 +28,7 @@ export const messages = {
       document: "Dokument",
       documentTree: "Baum des Dokuments",
       concepts: "Konzepte prüfen",
+      alignments: "Verknüpfungen prüfen",
       lexicon: "Lexikon prüfen",
     },
     roles: {
@@ -964,6 +966,142 @@ export const messages = {
       meanwhile:
         "Jemand hat das inzwischen geändert. Der neue Stand ist geladen, deine Eingaben stehen noch da. Sieh ihn dir an " +
         "und entscheide dann noch einmal.",
+    },
+  },
+  // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
+  alignments: {
+    heading: "Verknüpfungen prüfen",
+    intro:
+      "Bestätigte Konzepte lassen sich mit Einträgen aus Normdaten verknüpfen: Inhalte mit Wikidata und der GND, " +
+      "Kompetenzen mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
+    means: "Nur bestätigte Verknüpfungen gelten und stehen in Exporten.",
+    systems: { wikidata: "Wikidata", gnd: "GND", esco: "ESCO", kldb: "Klassifikation der Berufe (KldB)" },
+    // the dumps loaded, the start of a run and how far it is (AlignmentRun.vue)
+    run: {
+      heading: "Einträge suchen",
+      loading: "Der Stand der Normdaten wird geladen …",
+      loadFailed: "Der Stand der Normdaten wurde nicht geladen.",
+      releases: "Geladene Abzüge",
+      release: "Fassung {version} vom {day}, geladen am {moment}",
+      notLoaded: "nicht geladen",
+      kinds: { rule: "Verknüpfen nach Regeln", model: "Auswahl durch das Modell" },
+      ruleStart: "Nach Regeln verknüpfen",
+      ruleHint: "Schlägt Einträge vor, wo der Name eindeutig ist. Das fragt kein Sprachmodell und kostet nichts.",
+      due: "Zurzeit {count|steht|stehen} {count} {count|Abfrage|Abfragen} an.",
+      modelStart: "Offene Fälle dem Modell vorlegen",
+      modelHint:
+        "Das Sprachmodell wählt unter den gefundenen Einträgen, oder keinen davon. Das kostet Token deines Kontos.",
+      // the cases of all systems, more than the model is asked: which it is not asked is said beside the number
+      open:
+        "Zurzeit {count|ist|sind} {count} {count|Fall|Fälle} offen. Fälle der GND bekommt das Modell nicht, und keinen " +
+        "zweimal, solange sich Modell und Anweisung nicht ändern.",
+      countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
+      startFailed: "Der Lauf wurde nicht gestartet.",
+      started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },
+      // a start answered with the run that was open already
+      already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",
+      state: "{kind}: {status}",
+      last: "Zuletzt: {line}, {moment}",
+      following: "Der Lauf gehört einem anderen Konto. Sein Stand wird hier laufend nachgeladen.",
+    },
+    list: {
+      heading: "Zu entscheiden",
+      loading: "Die Vorschläge und offenen Fälle werden geladen …",
+      loadFailed: "Die Vorschläge und offenen Fälle wurden nicht geladen.",
+      reloadFailed: "Die Liste wurde nicht neu geladen und ist vielleicht veraltet.",
+      moreFailed: "Weitere Einträge der Liste wurden nicht geladen.",
+      noneTitle: "Nichts zu entscheiden",
+      noneBody: "Zurzeit wartet kein Vorschlag und kein offener Fall. Neue kommen dazu, wenn ein Lauf weitere Konzepte nachschlägt.",
+      shown: "{count} {count|Zeile|Zeilen} angezeigt.",
+      more: "Weitere laden",
+    },
+    // one proposal or open case (AlignmentItem.vue)
+    item: {
+      machine: "Maschinell vorgeschlagen",
+      proposed: "Vorgeschlagener Eintrag",
+      linked: "Verknüpfter Eintrag",
+      version: "{system}, Fassung {version}",
+      newTab: "(neuer Tab)",
+      open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde abgelehnt.",
+      gone: "Nicht mehr im Abzug",
+      goneHint: "Der geladene Abzug kennt diesen Eintrag nicht mehr. Eine bestätigte Verknüpfung gilt trotzdem weiter, bis du sie ablehnst.",
+      relation: "Beziehung zum Eintrag (Ziel)",
+      confirm: "Bestätigen",
+      reject: "Ablehnen",
+      other: "Anderen Eintrag wählen",
+      choose: "Eintrag wählen",
+      noneFits: "Kein Eintrag passt",
+      twins: "Als gleichwertig vorgesehen ist hier auch {names}.",
+      oneExact: "Nur einer kann gleichwertig sein.",
+    },
+    // asked before a case is closed: nothing takes that back
+    close: {
+      title: "Passt wirklich kein Eintrag?",
+      message:
+        "Der Fall „{name}“ ({system}) verschwindet dann aus der Liste, und du kannst das nicht zurücknehmen. Er kommt erst " +
+        "wieder, wenn das Konzept umbenannt oder ein neuer Abzug geladen wird.",
+      confirm: "Kein Eintrag passt",
+    },
+    // an entry looked up and linked by hand (AuthorityPicker.vue, AlignmentChoice.vue)
+    picker: {
+      label: "Eintrag in {system} suchen",
+      list: "Gefundene Einträge",
+      found: "{count} {count|Eintrag|Einträge} gefunden.",
+      foundMost: "Mindestens {count} {count|Eintrag|Einträge} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
+      foundNone: "Kein Eintrag gefunden. Versuch es mit einem anderen Wort.",
+      failed: "Die Suche hat nicht geklappt.",
+      ambiguous: "Begriffsklärung: Die Seite listet nur auf, was das Wort heißen kann.",
+      chosen: "Gewählter Eintrag",
+      submit: "Verknüpfen",
+      again: "Anderen suchen",
+      cancel: "Abbrechen",
+    },
+    // the other entry that is the same as the concept already (AlignmentRival.vue)
+    rival: {
+      loading: "Die andere Verknüpfung wird geladen …",
+      loadFailed: "Die andere Verknüpfung wurde nicht geladen.",
+      heading: "Schon gleichwertig verknüpft",
+      gone: "Die andere Verknüpfung besteht nicht mehr. Versuch es noch einmal.",
+      reject: "Diese Verknüpfung ablehnen",
+    },
+    // what was decided on this visit, each with the way back (AlignmentDecisions.vue)
+    decisions: {
+      heading: "Deine Entscheidungen",
+      intro: "Was du entschieden hast, seit du auf dieser Seite bist. Verlässt du sie, ist die Liste weg.",
+      confirmed: "verknüpft mit",
+      set: "verknüpft mit",
+      rejected: "abgelehnt:",
+      closed: "kein Eintrag passt",
+      undone: "zurückgenommen",
+      elsewhere: "inzwischen von jemand anderem geändert",
+      undo: "Zurücknehmen",
+      show: "Deine Entscheidungen ansehen",
+    },
+    said: {
+      linked: "„{name}“ ist mit „{target}“ verknüpft.",
+      linkedBeside: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ steht weiter zur Entscheidung.",
+      rejected: "„{target}“ ist für „{name}“ abgelehnt.",
+      closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
+      undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
+      gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
+    },
+    failed: {
+      confirm: "Die Verknüpfung wurde nicht bestätigt.",
+      reject: "Die Verknüpfung wurde nicht abgelehnt.",
+      set: "Der Eintrag wurde nicht verknüpft.",
+      close: "Der Fall wurde nicht geschlossen.",
+      // set and close, whose answer was lost: sent once more they do nothing twice
+      noAnswer: "Es kam keine Antwort. Ob das gespeichert wurde, ist nicht bekannt. Versuch es noch einmal: Doppelt gespeichert wird nichts.",
+      undo: "Das wurde nicht zurückgenommen.",
+    },
+    // where the data come from; ESCO asks for its sentence in just these words
+    sources: {
+      heading: "Quellen der Normdaten",
+      esco: "Dieser Dienst nutzt die Klassifikation ESCO der Europäischen Kommission. Im vorgeschriebenen Wortlaut:",
+      escoNotice: "This service uses the ESCO classification of the European Commission.",
+      gnd: "Gemeinsame Normdatei (GND) der Deutschen Nationalbibliothek, CC0 1.0.",
+      wikidata: "Wikidata, CC0 1.0.",
+      kldb: "Klassifikation der Berufe (KldB): © Statistik der Bundesagentur für Arbeit.",
     },
   },
   refusals: {
@@ -2985,6 +3123,9 @@ type Messages = typeof messages;
 
 /** The locale the UI formats its numbers, plural forms and dates in. */
 export const LOCALE = "de-DE";
+
+/** A day the server names without a time ("01.12.2026"): the same day in every time zone. */
+export const dayFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeZone: "UTC" });
 
 /** A moment as the pages show it, date and time ("22.10.2026, 23:07"): one format wherever it shows. */
 export const momentFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });

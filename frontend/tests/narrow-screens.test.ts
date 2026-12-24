@@ -153,6 +153,30 @@ describe("an entry of a row's values on a narrow screen", () => {
     expect(of("components/ConceptGroupFacts.vue", ".proposal-facts__heading")).toMatch(/overflow-wrap:\s*anywhere/);
   });
 
+  it("keeps the review of alignments to the page's width, a long word breaking anywhere", () => {
+    const of = (file: string, selector: string) =>
+      cssRules(stylesOf(source(file)))
+        .filter(({ selectors }) => selectors.includes(selector))
+        .map(({ body }) => body)
+        .join(";");
+    expect(of("views/AlignmentReviewView.vue", ".alignment-review__list")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const [file, block, prose] of [
+      ["components/AlignmentRun.vue", ".alignment-run", ".alignment-run p"],
+      ["components/AlignmentItem.vue", ".alignment-item", ".alignment-item"],
+      ["components/AlignmentEntry.vue", ".alignment-entry", ".alignment-entry p"],
+      ["components/AlignmentDecisions.vue", ".alignment-decisions", ".alignment-decisions ol"],
+    ]) {
+      expect(of(file, block), file).toMatch(/min-inline-size:\s*0/);
+      expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);
+    }
+    for (const file of ["AlignmentItem.vue", "AlignmentChoice.vue"].map((name) => `components/${name}`)) {
+      expect(stylesOf(source(file)), file).toMatch(/__actions \{\s*display: flex;\s*flex-wrap: wrap/);
+    }
+    expect(of("components/AlignmentRelation.vue", ".alignment-relation select")).toMatch(/max-inline-size:\s*100%/);
+    // the line at the viewport's end covers nothing the keyboard goes to
+    expect(stylesOf(source("views/AlignmentReviewView.vue"))).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
+  });
+
   it("lets a value's words and a level's label break anywhere rather than widen the panel", () => {
     expect(cssRules(stylesOf(source("components/ValueList.vue"))).find(({ selectors }) => selectors.includes(".value-list__words"))?.body).toMatch(
       /overflow-wrap:\s*anywhere/,

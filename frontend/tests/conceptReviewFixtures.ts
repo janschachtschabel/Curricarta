@@ -59,6 +59,7 @@ export function conceptRead(id: string, label: string, changes: Partial<Concept>
     names: [],
     broader: [],
     merged_into: null,
+    alignments: [],
     labels: { ...LABELS },
     ...changes,
   };

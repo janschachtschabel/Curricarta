@@ -28,8 +28,8 @@ describe("the navigation", () => {
     expect(names(["admin"])).toContain("lexicon");
   });
 
-  it("leads the editors, and an admin, to the review of concepts, and no one else", () => {
-    const shown = (["nutzer", "redaktion", "admin"] as const).filter((role) => visibleDestinations([role]).some(({ name }) => name === "concepts"));
+  it.each(["concepts", "alignments"])("leads the editors, and an admin, to the review of %s, and no one else", (page) => {
+    const shown = (["nutzer", "redaktion", "admin"] as const).filter((role) => visibleDestinations([role]).some(({ name }) => name === page));
 
     expect(shown).toEqual(["redaktion", "admin"]);
   });
