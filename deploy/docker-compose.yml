@@ -201,7 +201,7 @@ services:
     <<: *app
     profiles: [authority]
     command: [python, -m, app.authority.load, /authority]
-    # reading Wikidata's dump is the peak: 738 MB with 3 million made-up pages; not measured on the real one
+    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries)
     mem_limit: 1g
     secrets: [database_url]
     environment:

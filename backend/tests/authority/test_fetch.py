@@ -373,7 +373,7 @@ def test_the_command_logs_no_address_it_asked(
 
 def test_the_command_needs_no_setting(tmp_path: Path) -> None:
     # the process that has the net holds no secret: Settings would not be made without its variables
-    ended = subprocess.run(  # noqa: S603 - this interpreter, a module of ours; no dump is pinned: no net
+    ended = subprocess.run(  # noqa: S603 - this interpreter, a module of ours; a call amiss: no net
         [sys.executable, "-m", "app.authority.fetch", str(tmp_path), "lexicon"],
         cwd=Path(__file__).parents[2],
         env=environment_without_settings(),

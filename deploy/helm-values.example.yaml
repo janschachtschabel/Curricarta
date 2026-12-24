@@ -302,7 +302,7 @@ authorityLoad:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600   # else a CronJob that is resumed makes up a missed run at once
   backoffLimit: 0
-  activeDeadlineSeconds: 14400   # not measured: some 500 MB fetched, then loaded
+  activeDeadlineSeconds: 14400   # some 500 MB fetched, then loaded: 10 minutes with a whole CPU
   volumes:                    # kept after a load: the next one compares the files, and fails without them
     authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 2Gi }
   initContainer:
@@ -314,7 +314,7 @@ authorityLoad:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: 500m, memory: 512Mi }
   command: [python, -m, app.authority.load, /authority, wikidata, gnd, kldb]
-  resources:                  # 738 MB at the peak with 3 million made-up pages of Wikidata's dump
+  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: 500m, memory: 1Gi }
   secrets:

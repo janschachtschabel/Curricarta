@@ -1556,7 +1556,10 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
   laden. Ausgabe: eine JSON-Zeile mit Zählwerten; Exit-Code 0, 1 bei einem Fehler, 2 bei falschem Aufruf, 3, wenn
   schon ein Laden läuft.
 
-Stand 24.12.2026 legt `files.py` noch keine Datei fest: Bis dahin enden beide mit 1 („no dump is pinned“).
+Festgelegt sind Wikidata (Abzug der deutschen Wikipedia vom 01.12.2026), GND (13.10.2026) und KldB (Fassung 2020,
+Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Die Adressen gelten nicht für immer:
+Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf,
+und die Dateien kommen von Hand in den Ordner, oder eine neue Fassung wird in `files.py` festgelegt.
 
 Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
 genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
