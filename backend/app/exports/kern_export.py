@@ -19,7 +19,8 @@ unnamed for good: a draft copy of it, frozen, is exported; a build past its time
 ``ExportUnavailable``. One build of a key at a time in a process, two children at most beside each other, a
 request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py) - which counts
 its own two apart, so a process may run four export children at once. Two replicas building the same key write
-the same bytes.
+the same bytes. The concepts export (app/exports/concepts_child.py) is built by one of the same two children
+and kept nowhere (``KernExporter.build``).
 """
 
 import asyncio
@@ -29,6 +30,7 @@ import pickle
 import shutil
 import tempfile
 import weakref
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 from uuid import UUID
@@ -101,8 +103,7 @@ class KernExporter:
             raise ExportUnnamed(f"a row of the document {document['id']} has no IRI")
         key = export_key(document["id"], document["revision"], fingerprint(rows))
         lock = self._making.get(key) or self._making.setdefault(key, asyncio.Lock())
-        # one deadline for both waits, for the key and for a child: the build's own time comes on top
-        deadline = asyncio.get_running_loop().time() + max(MIN_WAIT_S, REQUEST_S - self._timeout_s)
+        deadline = self._deadline()  # one for both waits, for the key and for a child
         try:
             async with asyncio.timeout_at(deadline):
                 await lock.acquire()
@@ -110,12 +111,23 @@ class KernExporter:
             raise ExportUnavailable("another export of the document took too long") from None
         try:
             if not await self._storage.exists(key):
-                await self._storage.put(key, await self._built(rows, deadline))
+                await self._storage.put(key, await self._built(build_child, rows, document["id"], deadline))
             return Exported(key)
         finally:
             lock.release()
 
-    async def _built(self, rows: KernRows, deadline: float) -> bytes:
+    async def build(self, target: Callable[..., None], rows: object, document_id: UUID) -> bytes:
+        """What ``target`` - as ``run_child`` (app/exports/kern_child.py) - makes of ``rows`` in one of the
+        process's children, in the time a Kern export has; kept nowhere. ExportUnavailable as there."""
+        return await self._built(target, rows, document_id, self._deadline())
+
+    def _deadline(self) -> float:
+        """Until when a request waits: the build's own time comes on top."""
+        return asyncio.get_running_loop().time() + max(MIN_WAIT_S, REQUEST_S - self._timeout_s)
+
+    async def _built(
+        self, target: Callable[..., None], rows: object, document_id: UUID, deadline: float
+    ) -> bytes:
         try:
             async with asyncio.timeout_at(deadline):
                 await self._children.acquire()
@@ -129,18 +141,16 @@ class KernExporter:
             await asyncio.to_thread(handed.write_bytes, pickle.dumps(rows, pickle.HIGHEST_PROTOCOL))
             async with asyncio.timeout(self._timeout_s):
                 return await run_in_child(
-                    build_child,
+                    target,
                     (str(handed), told),
                     prefix="kern-",
                     read=lambda code, out: _read(told, code, out),
                 )
         except TimeoutError:
-            log.warning(
-                "the Kern export of document %s took longer than %s s", rows.document["id"], self._timeout_s
-            )
+            log.warning("the export of document %s took longer than %s s", document_id, self._timeout_s)
             raise ExportUnavailable(f"the build took longer than {self._timeout_s} s") from None
         except _Crashed as crashed:
-            log.warning("the Kern export of document %s was not built: %s", rows.document["id"], crashed)
+            log.warning("the export of document %s was not built: %s", document_id, crashed)
             raise ExportUnavailable(str(crashed)) from crashed
         finally:
             self._children.release()

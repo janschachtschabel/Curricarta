@@ -295,6 +295,28 @@ ungültig.
     zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
   - **Oberfläche:** Die Dokumentseite bietet ihn nach dem Festschreiben unter „Export als Curriculum-Kern“
     an; ein Import hat beide Knöpfe.
+- Export der Konzepte: `GET /api/v1/documents/{id}/concepts.ttl` gibt neben dem Kern-Export, was in ein
+  festgeschriebenes Dokument gedeutet wurde (Turtle, als Download). Der Kern-Export bleibt davon unberührt;
+  diese Datei nennt seine Aussagen und Knoten nur mit ihrer IRI.
+  - **Zerlegungen** (`cur:Decomposition`, leere Knoten) stehen darin, geprüft oder nicht, jede mit Herkunft,
+    Prüfstatus und Konfidenz; verworfene fehlen, ebenso solche, zu denen der Wortlaut oder die Art der Aussage
+    nicht mehr passt.
+  - **Bezüge** (`cur:mentions`, `cur:expresses`) stehen darin nur, wenn der Bezug und sein Konzept bestätigt
+    sind, denn die Kante selbst kann keinen Prüfstatus tragen. Ein zusammengelegtes Konzept erscheint als das,
+    in dem es aufging.
+  - **Konzepte:** die verknüpften, dazu ihre Oberbegriffe und der Inhalt einer Kompetenz, mit Bezeichnung,
+    Alternativen (`skos:altLabel`), Körnung und dem Zusatz bei Homonymen (`skos:scopeNote`). Vorschläge und
+    verborgene Bezeichnungen (darunter die vor einer Umbenennung) gehen nicht hinaus.
+  - **Zählung:** Der Kopf `Curricarta-Generated` und die Kommentarzeilen der Datei nennen die erzeugten
+    Zerlegungen, die ungeprüften davon, die Bezüge und die als ungeprüft ausgelassenen
+    (`generated=3; unreviewed=2; links=1; unreviewed-links=4`). Ein nie gedeutetes Dokument gibt einen leeren
+    Graphen mit Nullen.
+  - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
+    Inhalt ändert; in denselben höchstens zwei Kindprozessen und derselben Zeit wie der Kern-Export. Auch mit
+    `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein Modell.
+  - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
+    `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei
+    Exporte zusammen). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
 - Register: `GET /api/v1/sources` nennt die Einträge, die das Konto sieht, die neuesten zuerst;
   `POST /api/v1/sources` lädt eine Datei hoch (`multipart/form-data`, bis `MAX_UPLOAD_MB`),
   `POST /api/v1/sources/import` holt sie von ihrer Adresse; `PATCH /api/v1/sources/{id}` ändert einen

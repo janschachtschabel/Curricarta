@@ -2,7 +2,7 @@
 
 The cluster scales by replicas, not by worker processes; heavy work runs in the job worker - but the
 exports: a MEM import's, which checks it in up to two child processes of the API (app/exports/mem_export.py),
-and a frozen document's Kern Turtle, built in up to two more (app/exports/kern_export.py).
+and a frozen document's Kern Turtle or its concepts', built in up to two more (app/exports/kern_export.py).
 One process keeps the Prometheus values in memory, without a multiprocess collector.
 
 uvicorn parses with h11: httptools bounds neither the URL nor the headers, and uvicorn put a
