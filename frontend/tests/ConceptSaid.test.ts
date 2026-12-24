@@ -42,14 +42,15 @@ describe("the line of what was done", () => {
     expect(text.classes()).not.toContain("concept-said__text--open");
   });
 
-  it("takes few lines, never the viewport, and none of it where that is narrow or low", () => {
+  it("takes few lines, never the viewport, and none of it where that is low; a narrow one shows it too", () => {
     const styles = stylesOf(readFileSync(join(SRC, "components", "ConceptSaid.vue"), "utf8"));
     const body = (selector: string) => cssRules(styles).find(({ selectors }) => selectors.includes(selector))?.body ?? "";
     expect(body(".concept-said__text")).toMatch(/-webkit-line-clamp:\s*2/);
     expect(body(".concept-said--shown")).toMatch(/max-block-size:\s*\d+vh/);
-    expect(/@media \(max-width: 40rem\), \(max-height: 30rem\) \{([\s\S]*?)\n\}/.exec(styles)?.[1]).toMatch(/position:\s*static/);
+    expect(/@media \(max-height: 479\.98px\) \{([\s\S]*?)\n\}/.exec(styles)?.[1]).toMatch(/position:\s*static/);
     const view = stylesOf(readFileSync(join(SRC, "views", "ConceptReviewView.vue"), "utf8"));
     expect(view).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
-    expect(view).not.toContain("7rem");
+    expect(view).toMatch(/@media \(max-height: 479\.98px\)/);
+    expect(styles + view).not.toContain("max-width: 40rem");
   });
 });

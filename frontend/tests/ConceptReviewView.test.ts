@@ -9,7 +9,7 @@ import { refusalText } from "@/refusals";
 
 import { describeViolations, violations } from "./axe";
 import { competencyOf, groupOf, proposalOf, serve, uuid } from "./conceptReviewFixtures";
-import { button, buttonNames, field, focused, items, leavePage, names, page, press, said, words } from "./conceptReviewPage";
+import { OPENER, button, buttonNames, field, focused, items, leavePage, names, page, press, said, type, words } from "./conceptReviewPage";
 import { conceptOf } from "./interpretationFixtures";
 import { deferred } from "./registerEntries";
 
@@ -47,6 +47,9 @@ describe("the editors' review of concepts", () => {
     ]);
     expect(words(item)).toContain("dort „spannung“");
     expect(item.text()).toContain("und 1 weitere Fundstelle");
+    // how sure the interpretation was tells an editor nothing here
+    expect(item.text()).not.toContain("Sicherheit");
+    await press(item, OPENER);
     expect([field(item, "Bezeichnung").element.value, field(item, "Zusatz").element.value]).toEqual(["Spannung", ""]);
     expect(field(item, "Granularität").findAll("option").map((one) => one.text())).toEqual(["nicht festgelegt", "Begriff", "Thema"]);
   });
@@ -73,7 +76,21 @@ describe("the editors' review of concepts", () => {
     expect([foreign.attributes("lang"), german.attributes("lang")]).toEqual(["en", undefined]);
     expect(foreign.text()).toBe("<b>voltage</b>");
     expect(wrapper.find("article b").exists()).toBe(false);
+    await press(items(wrapper)[0], OPENER);
     expect(field(items(wrapper)[0], "Bezeichnung").attributes("lang")).toBe("en");
+  });
+
+  it("says in its head line what it is, how fine and how often, and where beside each document's button", async () => {
+    serve([groupOf("Spannung", [1, 2])]);
+    const { wrapper } = await page();
+
+    const head = items(wrapper)[0].get(".proposal-facts__head");
+    expect(head.get("h3").text()).toContain("Spannung");
+    expect(head.text()).toContain("Inhalt");
+    expect(head.text()).toContain("Granularität: Begriff");
+    expect(head.text()).toContain("2 Vorschläge");
+    const [document] = items(wrapper)[0].findAll(".passages__documents > li");
+    expect(buttonNames(document)).toEqual(["Einzeln ändern"]);
   });
 
   it("shows a few documents first, and all on the reader's word", async () => {
@@ -198,7 +215,7 @@ describe("the list as it goes on", () => {
     serve(many(45));
     const { wrapper } = await page();
     await press(wrapper, "Weitere laden");
-    await field(items(wrapper)[30], "Zusatz").setValue("Elektrik");
+    await type(items(wrapper)[30], "Zusatz", "Elektrik");
 
     await press(items(wrapper)[0], "Verwerfen");
 
@@ -245,7 +262,7 @@ describe("the page left", () => {
   it("asks where something typed is not saved, and stays on the reader's word", async () => {
     serve(many(2));
     const { wrapper, router } = await page();
-    await field(items(wrapper)[0], "Zusatz").setValue("Elektrik");
+    await type(items(wrapper)[0], "Zusatz", "Elektrik");
 
     void router.push("/elsewhere");
     await flushPromises();
@@ -262,7 +279,7 @@ describe("the page left", () => {
   it("asks nothing once what was typed is decided on", async () => {
     serve(many(2));
     const { wrapper, router } = await page();
-    await field(items(wrapper)[0], "Zusatz").setValue("Elektrik");
+    await type(items(wrapper)[0], "Zusatz", "Elektrik");
     await press(items(wrapper)[0], "Bestätigen");
 
     await router.push("/elsewhere");

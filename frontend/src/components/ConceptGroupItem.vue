@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One concept proposed, by one document or by many (plan M3b H2): what it is and where, and the decision on it -
- * confirmed under the fields as they are, turned down, or merged into a confirmed one. Where the same is confirmed
+ * confirmed under the fields as they are - closed, until asked for or needed -, turned down, or merged into a confirmed one. Where the same is confirmed
  * already, merging into that comes first. A competency goes nowhere before its content is confirmed: the way there
  * stands in place of the button. Refused, it says why and where to go on (conceptRefusals.ts), and keeps what was
  * typed and the ways it opened until one led on. What others brought in since is shown before anything is decided.
@@ -35,6 +35,8 @@ const id = useId();
 const submit = ref<HTMLElement | null>(null);
 const toggle = ref<HTMLElement | null>(null);
 const merging = ref(false);
+/** Whether the fields show; what was typed stays without. */
+const open = ref(false);
 const busy = ref(false);
 /** The merge, while it goes on. */
 const run = ref<Run | null>(null);
@@ -52,6 +54,7 @@ const { draft, dirty, faults, status, ready, atField } = useConceptDraft(
   () => fieldsOf(group.value),
   submit,
   (now) => emit("dirty", "fields", now),
+  () => (open.value = true),
 );
 
 const contentOpen = computed(() => {
@@ -120,7 +123,9 @@ function toContent(): void {
   void act(async () => (contentRejected.value ? props.acts.reopen(content) : (await props.acts.find(content.id), null)));
 }
 
-function toQualifier(): void {
+async function toQualifier(): Promise<void> {
+  open.value = true;
+  await nextTick();
   document.getElementById(`${id}-qualifier`)?.focus();
 }
 
@@ -154,48 +159,63 @@ async function letGo(): Promise<void> {
         {{ t("conceptReview.item.mergeInto", { name: isolate(conceptName(group.confirmed)) }) }}
       </button>
     </div>
-    <!-- what was typed stays in sight where its button went meanwhile -->
-    <form v-if="confirmable || dirty" class="proposal__form" :aria-labelledby="heading" novalidate @submit.prevent="confirm">
-      <p v-if="group.confirmed && confirmable" class="field__hint">{{ t("conceptReview.item.existsOther") }}</p>
-      <ConceptFieldset v-model="draft" :prefix="id" :concept-class="group.concept_class" :language="first.language" :facts="facts" :faults="faults" />
-      <button
-        v-if="confirmable"
-        :id="`${id}-confirm`"
-        ref="submit"
-        type="submit"
-        class="btn"
-        :class="group.confirmed ? 'secondary' : 'primary'"
-        :aria-disabled="busy || undefined"
-        :aria-labelledby="`${id}-confirm ${heading}`"
-      >
-        {{ group.confirmed ? t("conceptReview.item.confirmApart") : t("conceptReview.item.confirm") }}
-      </button>
+    <form class="proposal__form" :aria-labelledby="heading" novalidate @submit.prevent="confirmable && confirm()">
+      <!-- each named with the concept: a long list holds many buttons that say the same -->
+      <div class="proposal__actions">
+        <button
+          v-if="confirmable"
+          :id="`${id}-confirm`"
+          ref="submit"
+          type="submit"
+          class="btn"
+          :class="group.confirmed ? 'secondary' : 'primary'"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${id}-confirm ${heading}`"
+        >
+          {{ group.confirmed ? t("conceptReview.item.confirmApart") : t("conceptReview.item.confirm") }}
+        </button>
+        <button
+          :id="`${id}-reject`"
+          type="button"
+          class="btn secondary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${id}-reject ${heading}`"
+          @click="reject"
+        >
+          {{ t("conceptReview.item.reject") }}
+        </button>
+        <button
+          v-if="group.concept_class !== 'area'"
+          :id="`${id}-merge`"
+          ref="toggle"
+          type="button"
+          class="btn secondary"
+          :aria-expanded="merging"
+          :aria-labelledby="`${id}-merge ${heading}`"
+          @click="merging = !merging"
+        >
+          {{ group.confirmed ? t("conceptReview.item.mergeOther") : t("conceptReview.item.merge") }}
+        </button>
+        <!-- what was typed stays within reach where confirming went meanwhile -->
+        <button
+          v-if="confirmable || dirty"
+          :id="`${id}-open`"
+          type="button"
+          class="btn secondary"
+          :aria-expanded="open"
+          :aria-labelledby="`${id}-open ${heading}`"
+          :aria-describedby="dirty && !open ? `${id}-typed` : undefined"
+          @click="open = !open"
+        >
+          {{ t("conceptReview.fields.open") }}
+        </button>
+        <span v-if="dirty && !open" :id="`${id}-typed`" class="status-badge info">{{ t("conceptReview.fields.typed") }}</span>
+      </div>
+      <div v-if="open && (confirmable || dirty)" class="proposal__fields">
+        <p v-if="group.confirmed && confirmable" class="field__hint">{{ t("conceptReview.item.existsOther") }}</p>
+        <ConceptFieldset v-model="draft" :prefix="id" :concept-class="group.concept_class" :language="first.language" :facts="facts" :faults="faults" />
+      </div>
     </form>
-    <div class="proposal__actions">
-      <!-- named with the concept: a long list holds many buttons that say the same -->
-      <button
-        :id="`${id}-reject`"
-        type="button"
-        class="btn secondary"
-        :aria-disabled="busy || undefined"
-        :aria-labelledby="`${id}-reject ${heading}`"
-        @click="reject"
-      >
-        {{ t("conceptReview.item.reject") }}
-      </button>
-      <button
-        v-if="group.concept_class !== 'area'"
-        :id="`${id}-merge`"
-        ref="toggle"
-        type="button"
-        class="btn secondary"
-        :aria-expanded="merging"
-        :aria-labelledby="`${id}-merge ${heading}`"
-        @click="merging = !merging"
-      >
-        {{ group.confirmed ? t("conceptReview.item.mergeOther") : t("conceptReview.item.merge") }}
-      </button>
-    </div>
     <ConceptMergeForm v-if="merging && group.concept_class !== 'area'" ref="mergeForm" :concept-class="group.concept_class" :busy="busy" @merge="merge" @cancel="cancel" />
     <ConceptProgress :run="run" />
     <!-- merged without the form, whose own button would stop it -->
@@ -209,10 +229,10 @@ async function letGo(): Promise<void> {
 <style scoped>
 .proposal {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-1);
   justify-items: start;
   min-inline-size: 0;
-  padding-block: var(--space-3);
+  padding-block: var(--space-2);
   border-block-start: 1px solid var(--border);
 }
 
@@ -224,12 +244,17 @@ async function letGo(): Promise<void> {
 .proposal__form {
   justify-self: stretch;
   min-inline-size: 0;
+}
+
+.proposal__fields {
   max-inline-size: var(--reading-width);
+  margin-block-start: var(--space-2);
 }
 
 .proposal__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
 }
 </style>

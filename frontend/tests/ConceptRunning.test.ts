@@ -9,7 +9,7 @@ import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
 import { TERM, TOPIC, competencyOf, conceptRead, groupOf, proposalOf, serve, uuid } from "./conceptReviewFixtures";
-import { button, buttonNames, decisions, field, focused, items, leavePage, page, press, said, words } from "./conceptReviewPage";
+import { button, buttonNames, decisions, field, focused, items, leavePage, page, press, said, type, words } from "./conceptReviewPage";
 import { conceptOf, hitOf } from "./interpretationFixtures";
 import { deferred } from "./registerEntries";
 
@@ -90,7 +90,7 @@ describe("leaving while something runs", () => {
   it("asks during an undo, stops that too, and names what was typed beside it", async () => {
     const { wrapper, router } = await twinPage(3);
     await press(items(wrapper)[0], intoTwin(wrapper));
-    await field(items(wrapper)[0], "Zusatz").setValue("Physik");
+    await type(items(wrapper)[0], "Zusatz", "Physik");
     const first = deferred<{ concept: api.Concept; keeping: api.ConceptBrief[] }>();
     vi.mocked(api.undoMerge).mockReturnValueOnce(first.promise);
     await press(decisions(wrapper), "Zurücknehmen");
@@ -152,7 +152,7 @@ describe("the ways a refusal opened", () => {
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Einzeln ändern");
     const editor = items(wrapper)[0].get("[data-test=concept-editor]");
-    await field(editor, "Bezeichnung").setValue("Strom");
+    await type(editor, "Bezeichnung", "Strom");
     await press(editor, "Speichern");
     vi.mocked(api.mergeConcept).mockRejectedValue(lost());
     vi.mocked(api.getConcept).mockRejectedValue(lost());
@@ -315,7 +315,7 @@ describe("proposals that differ in how fine they are", () => {
     expect(api.confirmProposals).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(field(item, "Granularität").element);
     expect(field(item, "Granularität").attributes("aria-invalid")).toBe("true");
-    await field(item, "Granularität").setValue(TERM);
+    await type(item, "Granularität", TERM);
     await press(item, "Bestätigen");
 
     expect(vi.mocked(api.confirmProposals).mock.calls[0][1].granularity).toBe(TERM);

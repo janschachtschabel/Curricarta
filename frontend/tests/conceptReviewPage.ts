@@ -57,6 +57,15 @@ export function field(part: Part, label: string): DOMWrapper<HTMLInputElement> {
   return new DOMWrapper(document.getElementById(found?.attributes("for") ?? "") as HTMLInputElement);
 }
 
+export const OPENER = "Vor dem Bestätigen ändern";
+
+/** Types into the control labelled `label`, an entry's closed fields opened first. */
+export async function type(part: Part, label: string, value: string): Promise<void> {
+  const opener = part.findAll("button").find((one) => one.text() === OPENER && one.attributes("aria-expanded") === "false");
+  if (opener) await opener.trigger("click");
+  await field(part, label).setValue(value);
+}
+
 export const said = (wrapper: VueWrapper) => wrapper.get("[data-test=said]").text().replace(/[\u2068\u2069]/g, "");
 /** The words of a part without the isolates around a reader's text. */
 export const words = (part: Part) => part.text().replace(/[\u2068\u2069]/g, "");

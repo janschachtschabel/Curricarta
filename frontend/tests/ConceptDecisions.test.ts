@@ -8,7 +8,7 @@ import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
 import { TERM, conceptRead, groupOf, serve, uuid } from "./conceptReviewFixtures";
-import { buttonNames, decisions, field, focused, items, leavePage, names, page, press, said, words } from "./conceptReviewPage";
+import { button, buttonNames, decisions, field, focused, items, leavePage, names, page, press, said, type, words } from "./conceptReviewPage";
 import { conceptOf } from "./interpretationFixtures";
 
 const refused = (code: string, details: Record<string, unknown> = {}) => new ApiError("server", 409, code, "English.", details);
@@ -55,6 +55,7 @@ describe("a decision of this visit", () => {
   it("to merge is taken back, the last merged first, and tells what goes on naming the other", async () => {
     const { wrapper } = await merged();
     expect(words(decisions(wrapper))).toContain("bekommt es ihn dadurch nicht zurück");
+    expect(button(decisions(wrapper), "Zurücknehmen").element.closest(".decisions__row")?.textContent).toContain("zusammengeführt mit");
     vi.mocked(api.undoMerge).mockImplementation((seen) =>
       Promise.resolve({
         concept: conceptRead(seen.id, "Spannung", { state: "proposed" }),
@@ -68,7 +69,8 @@ describe("a decision of this visit", () => {
     expect(said(wrapper)).toBe("„Spannung“ und „Spannung (Elektrik)“ stehen wieder für sich.");
     expect(words(decisions(wrapper))).toContain("Diese bestätigten Kompetenzen gehören weiter zu „Spannung (Elektrik)“:");
     expect(decisions(wrapper).findAll("ul li").map((one) => one.text())).toEqual(["Spannung messen"]);
-    expect(words(decisions(wrapper))).toContain("bekommt es ihn dadurch nicht zurück");
+    // said before it was taken back, and no use after
+    expect(words(decisions(wrapper))).not.toContain("Nimmst du es zurück");
   });
 
   it("taken back in part keeps the way back for the rest", async () => {
@@ -94,7 +96,7 @@ describe("a decision of this visit", () => {
     await press(decisions(wrapper), "Zurücknehmen");
     expect(decisions(wrapper).text()).toContain(refusalText("name_taken"));
     await press(decisions(wrapper), "Ansehen und ändern");
-    await field(decisions(wrapper), "Zusatz").setValue("Mechanik");
+    await type(decisions(wrapper), "Zusatz", "Mechanik");
     await press(decisions(wrapper), "Speichern");
 
     expect(api.changeConcept).toHaveBeenCalledExactlyOnceWith("k8", 7, { qualifier: "Mechanik" });
@@ -177,7 +179,7 @@ describe("a concept changed", () => {
     // what cannot be changed here is not shown beside what can
     expect(facts.join()).not.toMatch(/voltage|Was Ladungen treibt/);
     expect(facts).toContain("Frühere Namenel. Spannung");
-    await field(decisions(wrapper), "Bezeichnung").setValue("elektrische Spannung");
+    await type(decisions(wrapper), "Bezeichnung", "elektrische Spannung");
     await press(decisions(wrapper), "Speichern");
 
     expect(api.changeConcept).toHaveBeenCalledExactlyOnceWith(uuid(1), 2, { label: "elektrische Spannung" });
@@ -196,12 +198,12 @@ describe("a concept changed", () => {
       return Promise.resolve(conceptRead(id, "Spannung", { ...fields, state: "proposed", revision: revision + 1 }));
     });
     const { wrapper } = await page();
-    await field(items(wrapper)[0], "Bezeichnung").setValue("elektrische Spannung");
+    await type(items(wrapper)[0], "Bezeichnung", "elektrische Spannung");
 
     await press(items(wrapper)[0], "Einzeln ändern");
     const editor = items(wrapper)[0].get("[data-test=concept-editor]");
     expect(editor.text()).toContain("nur für den Vorschlag aus diesem einen Dokument");
-    await field(editor, "Zusatz").setValue("Muskel");
+    await type(editor, "Zusatz", "Muskel");
     await press(editor, "Speichern");
 
     expect(api.changeConcept).toHaveBeenCalledExactlyOnceWith(uuid(1), 1, { qualifier: "Muskel" });
@@ -220,7 +222,7 @@ describe("a concept changed", () => {
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Einzeln ändern");
     const editor = items(wrapper)[0].get("[data-test=concept-editor]");
-    await field(editor, "Bezeichnung").setValue("Strom");
+    await type(editor, "Bezeichnung", "Strom");
 
     await press(editor, "Speichern");
 
@@ -241,7 +243,7 @@ describe("a concept changed", () => {
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Einzeln ändern");
     const editor = items(wrapper)[0].get("[data-test=concept-editor]");
-    await field(editor, "Zusatz").setValue("Elektrik");
+    await type(editor, "Zusatz", "Elektrik");
 
     await press(editor, "Speichern");
     expect(editor.get("[role=alert]").text()).toBe(t("conceptReview.failed.meanwhile"));

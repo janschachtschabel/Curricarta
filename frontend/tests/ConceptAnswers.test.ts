@@ -7,7 +7,7 @@ import { ApiError } from "@/api";
 import { t } from "@/i18n/de";
 
 import { TERM, conceptRead, groupOf, serve, uuid } from "./conceptReviewFixtures";
-import { buttonNames, decisions, field, focused, items, leavePage, names, page, press, said, words } from "./conceptReviewPage";
+import { buttonNames, decisions, focused, items, leavePage, names, page, press, said, type, words } from "./conceptReviewPage";
 import { conceptOf } from "./interpretationFixtures";
 
 const refused = (code: string, details: Record<string, unknown> = {}) => new ApiError("server", 409, code, "English.", details);
@@ -101,7 +101,7 @@ describe("an answer that stayed away", () => {
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Bestätigen");
     vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(conceptRead(id, "Spannung", { granularity: TERM, revision: 2 })));
-    await field(items(wrapper)[0], "Bezeichnung").setValue("elektrische Spannung");
+    await type(items(wrapper)[0], "Bezeichnung", "elektrische Spannung");
 
     await press(items(wrapper)[0], next);
 
@@ -141,11 +141,11 @@ describe("an answer that stayed away", () => {
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Einzeln ändern");
     const editor = items(wrapper)[0].get("[data-test=concept-editor]");
-    await field(editor, "Zusatz").setValue("Elektrik");
+    await type(editor, "Zusatz", "Elektrik");
     reachable = false;
     await press(editor, "Speichern");
     reachable = true;
-    await field(editor, "Zusatz").setValue("Physik");
+    await type(editor, "Zusatz", "Physik");
 
     await press(editor, "Speichern");
 
@@ -294,7 +294,7 @@ describe("an answer that stayed away", () => {
     });
     const { wrapper } = await page();
     await press(items(wrapper)[0], "Einzeln ändern");
-    await field(items(wrapper)[0].get("[data-test=concept-editor]"), "Zusatz").setValue("Elektrik");
+    await type(items(wrapper)[0].get("[data-test=concept-editor]"), "Zusatz", "Elektrik");
 
     await press(items(wrapper)[0], "Speichern");
 

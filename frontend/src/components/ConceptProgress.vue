@@ -25,14 +25,19 @@ const heard = computed(() => {
 </script>
 
 <template>
-  <div>
-    <p v-if="run && run.total > 1" class="concept-progress" data-test="progress" aria-hidden="true">{{ words(run.done) }}</p>
+  <div class="concept-progress">
+    <p v-if="run && run.total > 1" class="concept-progress__shown" data-test="progress" aria-hidden="true">{{ words(run.done) }}</p>
     <p class="visually-hidden" role="status" data-test="progress-said">{{ heard }}</p>
   </div>
 </template>
 
 <style scoped>
+/* no box of its own: at rest it takes no room, nor a gap, where it stands */
 .concept-progress {
+  display: contents;
+}
+
+.concept-progress__shown {
   margin: 0;
 }
 </style>

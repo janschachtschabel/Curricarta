@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Where a concept is proposed (plan M3b H2): by document, each place named - the action and object of a statement, or
- * a title - leading to its row in the document's tree. A few documents show at first. One document's proposal can be
+ * a title - leading to its row in the document's tree, in a line as far as they fit. A few documents show at first. One document's proposal can be
  * changed alone (ConceptEditor), as where its word means something else there.
  */
 import { computed, nextTick, ref, useId } from "vue";
@@ -62,30 +62,27 @@ async function close(): Promise<void> {
 
 <template>
   <div class="passages">
-    <h4>{{ t("conceptReview.passages.heading") }}</h4>
+    <h4 class="visually-hidden">{{ t("conceptReview.passages.heading") }}</h4>
     <ul class="passages__documents">
       <li v-for="one in shown" :key="one.id">
-        <p>
+        <div class="passages__where">
           <bdi class="passages__title">{{ titleOf(one) }}</bdi>
           <span v-if="newsOf(one)" class="status-badge info">{{ t(`conceptReview.passages.${newsOf(one)}`) }}</span>
           <span v-if="one.label !== label" class="passages__fact">
             {{ t("conceptReview.passages.spelled", { name: isolate(one.label) }) }}
           </span>
-          <span v-if="one.confidence" class="passages__fact">
-            {{ t("interpretation.marks.confidence", { level: t(`interpretation.marks.levels.${one.confidence}`) }) }}
-          </span>
-        </p>
-        <ul v-if="one.passages.length" class="passages__places">
-          <li v-for="(passage, at) in one.passages" :key="at">
-            <RouterLink :to="rowOf(one, passage)">
-              {{ t("conceptReview.passages.place", { place: at + 1, words: isolate(wordsOf(passage)) }) }}
-            </RouterLink>
-          </li>
-          <li v-if="one.links > one.passages.length">
-            {{ t("conceptReview.passages.further", { count: one.links - one.passages.length }) }}
-          </li>
-        </ul>
-        <p v-else class="passages__fact">{{ t("conceptReview.passages.none") }}</p>
+          <ul v-if="one.passages.length" class="passages__places">
+            <li v-for="(passage, at) in one.passages" :key="at">
+              <RouterLink :to="rowOf(one, passage)">
+                {{ t("conceptReview.passages.place", { place: at + 1, words: isolate(wordsOf(passage)) }) }}
+              </RouterLink>
+            </li>
+            <li v-if="one.links > one.passages.length">
+              {{ t("conceptReview.passages.further", { count: one.links - one.passages.length }) }}
+            </li>
+          </ul>
+          <span v-else class="passages__fact">{{ t("conceptReview.passages.none") }}</span>
+        </div>
         <button
           :id="`${id}-${one.id}`"
           type="button"
@@ -121,30 +118,47 @@ async function close(): Promise<void> {
   min-inline-size: 0;
 }
 
-.passages h4,
-.passages p {
-  margin: 0;
-}
-
-.passages__documents,
-.passages__places {
+.passages__documents {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-0);
+  justify-self: stretch;
   margin: 0;
   padding: 0;
   list-style: none;
   overflow-wrap: anywhere;
 }
 
+/* the button beside what it is of; below it where that leaves too little room */
 .passages__documents > li {
-  display: grid;
-  gap: var(--space-0);
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-inline-size: 0;
+}
+
+.passages__where {
+  flex: 1 1 14rem;
+}
+
+.passages__documents > li > :deep(.concept-editor) {
+  flex: 1 0 100%;
+}
+
+.passages__where,
+.passages__places {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
   min-inline-size: 0;
 }
 
 .passages__places {
-  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
 }
 
 /* A target of 24 px of its own (WCAG 2.5.8). */
@@ -154,12 +168,10 @@ async function close(): Promise<void> {
 }
 
 .passages__title {
-  margin-inline-end: var(--space-1);
   font-weight: 600;
 }
 
 .passages__fact {
-  margin-inline-end: var(--space-1);
   color: var(--text-muted);
   font-size: var(--step--1);
 }

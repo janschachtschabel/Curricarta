@@ -55,16 +55,40 @@ async function close(decision: Decision): Promise<void> {
     <p>{{ t("conceptReview.decisions.intro") }}</p>
     <ol class="decisions__list">
       <li v-for="decision in decisions" :key="decision.id">
-        <p :id="entryId(decision)" tabindex="-1">
-          <bdi class="decisions__name" :lang="foreign(decision.name)">{{ conceptName(decision.name) }}</bdi>
-          {{ t(`conceptReview.decisions.${decision.kind}`) }}
-          <bdi v-if="decision.target" class="decisions__name" :lang="foreign(decision.target)">{{ conceptName(decision.target) }}</bdi>
-          <template v-if="decision.undone"> – {{ t(`conceptReview.decisions.${decision.undone}`) }}</template>
-        </p>
+        <div class="decisions__row">
+          <p :id="entryId(decision)" tabindex="-1">
+            <bdi class="decisions__name" :lang="foreign(decision.name)">{{ conceptName(decision.name) }}</bdi>
+            {{ t(`conceptReview.decisions.${decision.kind}`) }}
+            <bdi v-if="decision.target" class="decisions__name" :lang="foreign(decision.target)">{{ conceptName(decision.target) }}</bdi>
+            <template v-if="decision.undone"> – {{ t(`conceptReview.decisions.${decision.undone}`) }}</template>
+          </p>
+          <button
+            v-if="decision.open.length"
+            type="button"
+            class="btn btn-sm secondary"
+            data-test="decision-undo"
+            :aria-disabled="decision.run !== null || undefined"
+            :aria-describedby="entryId(decision)"
+            @click="undo(decision, () => acts.undo(decision))"
+          >
+            {{ t("conceptReview.decisions.undo") }}
+          </button>
+          <button
+            v-if="decision.concept"
+            type="button"
+            class="btn btn-sm secondary"
+            data-test="decision-edit"
+            :aria-describedby="entryId(decision)"
+            :aria-expanded="open?.decision === decision.id"
+            @click="toggle(decision, decision.concept)"
+          >
+            {{ t("conceptReview.decisions.edit") }}
+          </button>
+        </div>
         <p v-if="decision.elsewhere && decision.elsewhere < decision.total">
           {{ t("conceptReview.decisions.elsewherePart", { count: decision.elsewhere, total: decision.total }) }}
         </p>
-        <p v-if="decision.target" class="field__hint">{{ t("conceptReview.decisions.mergeHint") }}</p>
+        <p v-if="decision.target && !decision.undone" class="field__hint">{{ t("conceptReview.decisions.mergeHint") }}</p>
         <template v-if="decision.target && decision.keeping.length">
           <p>{{ t("conceptReview.decisions.keeping", { name: isolate(conceptName(decision.target)) }) }}</p>
           <ul>
@@ -87,28 +111,6 @@ async function close(decision: Decision): Promise<void> {
           />
         </template>
         <ConceptProgress :run="decision.run" />
-        <button
-          v-if="decision.open.length"
-          type="button"
-          class="btn btn-sm secondary"
-          data-test="decision-undo"
-          :aria-disabled="decision.run !== null || undefined"
-          :aria-describedby="entryId(decision)"
-          @click="undo(decision, () => acts.undo(decision))"
-        >
-          {{ t("conceptReview.decisions.undo") }}
-        </button>
-        <button
-          v-if="decision.concept"
-          type="button"
-          class="btn btn-sm secondary"
-          data-test="decision-edit"
-          :aria-describedby="entryId(decision)"
-          :aria-expanded="open?.decision === decision.id"
-          @click="toggle(decision, decision.concept)"
-        >
-          {{ t("conceptReview.decisions.edit") }}
-        </button>
         <ConceptEditor
           v-if="open?.decision === decision.id"
           :key="open.concept"
@@ -130,6 +132,15 @@ async function close(decision: Decision): Promise<void> {
   display: grid;
   gap: var(--space-1);
   justify-items: start;
+  min-inline-size: 0;
+}
+
+/* a decision and what takes it back, side by side */
+.decisions__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-0) var(--space-2);
   min-inline-size: 0;
 }
 
