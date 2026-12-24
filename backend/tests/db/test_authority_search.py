@@ -11,7 +11,7 @@ import pytest
 
 from app.db import authority_search
 from app.db.authority import Entry, Source, replace_release
-from app.db.authority_search import Found, entries_like, of_items, skills_like, titled
+from app.db.authority_search import LIKENED, Found, entries_like, of_items, skills_like, titled
 from app.db.migrate import migrate
 from tests.db.test_candidate_indexes import scans
 
@@ -151,6 +151,37 @@ async def test_an_editor_finds_esco_and_kldb_by_words(connection: psycopg.AsyncC
     assert ids(await entries_like(connection, "esco", "Reihe")) == [iri(1)]
     assert ids(await entries_like(connection, "kldb", "erfundener Beruf")) == ["99999"]
     assert await entries_like(connection, "kldb", "Magnet") == []
+
+
+async def test_an_editor_asks_for_entries_of_a_kind(connection: psycopg.AsyncConnection) -> None:
+    groups = (entry(f"isco/{n}", "Folgen erfinden", kind="isco") for n in range(3))
+    await load(connection, "esco", *groups, skill(1, "neue Folgen erfinden und ordnen"))
+    await load(
+        connection,
+        "gnd",
+        entry("900000001", "Folge", kind="place"),
+        entry("900000002", "Folge", kind="subject"),
+    )
+
+    # the best fitting are groups, which leave the skill no place
+    assert iri(1) not in ids(await entries_like(connection, "esco", "Folgen erfinden", limit=3))
+    skills = await entries_like(connection, "esco", "Folgen erfinden", kind="skill", limit=3)
+    assert ids(skills) == [iri(1)]
+    assert ids(await entries_like(connection, "gnd", "Folge", kind="subject")) == ["900000002"]
+
+
+async def test_of_an_editor_s_long_text_the_longest_words_are_compared(
+    connection: psycopg.AsyncConnection,
+) -> None:
+    await load(connection, "esco", skill(1, "Magnetisieren"), skill(2, "Zahl"), skill(3, "Kette"))
+    # a name written wrong, as only its likeness tells, among words more than are compared
+    beside = " ".join(f"unbekanntes{number}" for number in range(LIKENED))
+    long, short = f"{beside} Magnetisirren", f"{beside} Zahk Kette"
+
+    assert ids(await entries_like(connection, "esco", long)) == [iri(1)]
+    # a short word is found as it is, not by its likeness; the jobs' search compares it still
+    assert ids(await entries_like(connection, "esco", short)) == [iri(3)]
+    assert set(ids((await skills_like(connection, [short]))[0])) == {iri(2), iri(3)}
 
 
 async def test_a_skill_is_found_by_an_inflected_word(connection: psycopg.AsyncConnection) -> None:

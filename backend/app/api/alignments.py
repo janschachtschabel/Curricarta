@@ -9,9 +9,10 @@ it. It starts where INTERPRETATION_ENABLED is set (409 ``interpretation_locked``
 three systems is loaded (``authority_not_loaded``), in one transaction with its entry in the audit log. The
 rules ask no model, so their run takes no admission as a model job; the model's is charged to who starts it.
 
-A run's job is followed and cancelled at /api/v1/jobs by who started it and the admins: in the status it is
-named only to them, while every editor sees how far it has come. The entries are read in the database alone,
-no net is asked, and neither the words asked nor an entry's go into a log.
+A run's job is followed and cancelled at /api/v1/jobs by who started it and the admins: only to them it is
+named, while every editor sees in the status how far it has come. The status is asked again and again while a
+run goes on, so it reads no alignment; what there is to do is counted by a route of its own. The entries
+are read in the database alone, no net is asked, and neither the words asked nor an entry's go into a log.
 """
 
 from datetime import date, datetime
@@ -23,15 +24,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from app.api.concept_answers import NOT_EDITOR, editors_only
+from app.api.concept_decisions import INVALID
 from app.api.deps import require_account
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.jobs import JobOut, Progress, job_out
+from app.api.jobs import Progress
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.alignment_lookup import count_due
 from app.db.alignment_proposals import review_counts
-from app.db.authority import Release, Source, active_release
+from app.db.authority import KINDS, Kind, Release, Source, active_release
 from app.db.authority_search import entries_like
 from app.db.candidates import SEARCHED_SIGNS
 from app.domain.alignment import System
@@ -86,7 +88,6 @@ class RunOut(BaseModel):
     closed: Closed | None  # why nobody may start a run now, the code a start is refused with
     job: RunJobOut | None  # none before the first start
     sources: list[SourceOut]  # each there may be, loaded or not
-    counts: list[CountsOut]  # of each system concepts are aligned to
 
 
 class EntryOut(BaseModel):
@@ -104,7 +105,10 @@ class EntryOut(BaseModel):
     summary="Start a run that aligns the concepts, or follow the one waiting or running - the editors alone",
     status_code=202,
     responses={
-        200: {"model": JobOut, "description": "The run waiting or running, by rule or model: none is made"},
+        200: {
+            "model": RunJobOut,
+            "description": "The run waiting or running, by rule or model; none is new",
+        },
         403: {"model": ErrorBody, "description": "not_editor; with the model no_budget: no tokens left"},
         409: {
             "model": ErrorBody,
@@ -117,7 +121,7 @@ class EntryOut(BaseModel):
         },
     },
 )
-async def start_run(body: RunIn, request: Request, response: Response, who: Account) -> JobOut:
+async def start_run(body: RunIn, request: Request, response: Response, who: Account) -> RunJobOut:
     editors_only(who)
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     async with request.app.state.pool.connection() as connection:
@@ -141,14 +145,12 @@ async def start_run(body: RunIn, request: Request, response: Response, who: Acco
         except OpenJob as open_one:
             response.status_code = 200
             job_id = open_one.job_id
-        state = await job_state(connection, job_id, None)  # maybe another editor's
-    assert state is not None  # noqa: S101 - jobs are not deleted
-    return job_out(state)
+        return await _job(connection, who, job_id)
 
 
 @router.get(
     "/alignments/run",
-    summary="How far the last run has come, the releases it reads, and what there is to do",
+    summary="How far the last run has come, and the releases it reads",
     responses=NOT_EDITOR,
 )
 async def read_run(request: Request, who: Account) -> RunOut:
@@ -157,25 +159,38 @@ async def read_run(request: Request, who: Account) -> RunOut:
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
         releases = await _releases(connection)
-        waiting = await review_counts(connection)
-        counts = []
-        for system in SYSTEMS:
-            release = releases[system]
-            due = 0 if release is None else await count_due(connection, system, release.id)
-            counts.append(CountsOut(system=system, due=due, **vars(waiting[system])))
+        last = (await last_jobs(connection, [ALIGNMENT_KEY])).get(ALIGNMENT_KEY)
         return RunOut(
             enabled=settings.interpretation_enabled,
             closed=_closed(settings, releases),
-            job=await _last_job(connection, who),
+            job=None if last is None else await _job(connection, who, last.id),
             sources=[_source(source, release) for source, release in releases.items()],
-            counts=counts,
         )
+
+
+@router.get(
+    "/alignments/counts",
+    summary="What there is to do in each system concepts are aligned to - the editors alone",
+    responses=NOT_EDITOR,
+)
+async def read_counts(request: Request, who: Account) -> list[CountsOut]:
+    """Every alignment is read for it: to be asked once a run has ended, not while it goes on."""
+    editors_only(who)
+    async with request.app.state.pool.connection() as connection, connection.transaction():
+        await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
+        waiting = await review_counts(connection)
+        counts = []
+        for system in SYSTEMS:
+            release = await active_release(connection, system)
+            due = 0 if release is None else await count_due(connection, system, release.id)
+            counts.append(CountsOut(system=system, due=due, **vars(waiting[system])))
+        return counts
 
 
 @router.get(
     "/authority/{system}",
     summary="The entries of a source that fit the words asked - the editors alone",
-    responses=NOT_EDITOR,
+    responses=NOT_EDITOR | INVALID,
 )
 async def find_entries(
     system: Source,
@@ -190,11 +205,15 @@ async def find_entries(
         ),
         AfterValidator(storable),
     ],
+    kind: Annotated[Kind | None, Query(description="Those of this kind only, one the source has")] = None,
 ) -> list[EntryOut]:
     """None where the source is not loaded: the run's status says which are."""
     editors_only(who)
+    if kind is not None and kind not in KINDS[system]:
+        details = {"field": "kind", "problem": "not_offered"}
+        raise Refusal(422, "invalid_field", "The source has no entries of that kind.", details=details)
     async with request.app.state.pool.connection() as connection:
-        found = await entries_like(connection, system, q, limit=MOST_ENTRIES)
+        found = await entries_like(connection, system, q, kind=kind, limit=MOST_ENTRIES)
     return [EntryOut.model_validate(vars(entry)) for entry in found]
 
 
@@ -211,17 +230,15 @@ def _closed(settings: Settings, releases: Releases) -> Closed | None:
     return None
 
 
-async def _last_job(connection: psycopg.AsyncConnection, who: Principal) -> RunJobOut | None:
+async def _job(connection: psycopg.AsyncConnection, who: Principal, job_id: UUID) -> RunJobOut:
+    """The run's job, maybe another editor's: named to who may follow it alone."""
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    last = (await last_jobs(connection, [ALIGNMENT_KEY])).get(ALIGNMENT_KEY)
-    if last is None:
-        return None
-    state = await job_state(connection, last.id, None)
+    state = await job_state(connection, job_id, None)
     assert state is not None  # noqa: S101 - jobs are not deleted
     follows = (
-        "admin" in who.roles or await job_state(connection, last.id, account_lane(who.account_id)) is not None
+        "admin" in who.roles or await job_state(connection, job_id, account_lane(who.account_id)) is not None
     )
-    return RunJobOut.model_validate(vars(state) | {"job_id": last.id if follows else None})
+    return RunJobOut.model_validate(vars(state) | {"job_id": job_id if follows else None})
 
 
 def _source(source: Source, release: Release | None) -> SourceOut:

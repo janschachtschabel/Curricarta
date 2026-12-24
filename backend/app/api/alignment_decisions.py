@@ -95,10 +95,6 @@ class AlignmentIn(BaseModel):
     revision: int = Field(ge=1)  # the concept's
 
 
-class AlignmentSetOut(BaseModel):
-    id: UUID  # the alignment's: a new one, or the one there was to the entry
-
-
 class CaseIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     system: System
@@ -180,11 +176,12 @@ async def review_one(
     )
     | NO_CONCEPT
     | INVALID
-    | {200: {"model": AlignmentSetOut, "description": "The concept had the entry: confirmed as asked"}},
+    | {200: {"model": RevisionOut, "description": "The concept had the entry: confirmed as asked"}},
 )
 async def align_by_hand(
     concept_id: UUID, body: AlignmentIn, request: Request, response: Response, who: Account
-) -> AlignmentSetOut:
+) -> RevisionOut:
+    """The answer names the alignment: a new one, or the one there was to the entry."""
     async with _deciding(request, who) as connection:
         done = await set_alignment(
             connection,
@@ -199,7 +196,7 @@ async def align_by_hand(
         await audit(connection, who, "alignment.set", f"concept:{concept_id}", details)
     if not done.new:
         response.status_code = 200
-    return AlignmentSetOut(id=done.id)
+    return RevisionOut(id=done.id, revision=done.revision)
 
 
 @router.post(

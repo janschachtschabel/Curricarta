@@ -27,7 +27,13 @@ from app.domain.text import storable
 log = logging.getLogger(__name__)
 
 Source = Literal["wikidata", "gnd", "esco", "kldb"]
+Kind = Literal["item", "subject", "place", "skill", "occupation", "isco", "kldb"]
 Row = tuple[object, ...]
+# What a source's entries are; ESCO's skills alone are aligned to (app/db/alignment_review.py)
+KINDS: Final[dict[Source, tuple[Kind, ...]]] = {
+    "wikidata": ("item",), "gnd": ("subject", "place"), "esco": ("skill", "occupation", "isco"),
+    "kldb": ("kldb",),
+}  # fmt: skip
 BATCH: Final = 10_000  # entries held at a time: a connection copies into one table after the other
 
 _ENTRIES: Final = "authority_entry (release_id, id, kind, label, description, code, same_as, ambiguous)"

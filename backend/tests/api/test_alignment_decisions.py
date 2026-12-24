@@ -212,9 +212,10 @@ def test_an_entry_is_set_by_hand(
 
     made = put(client, editor, concept, relation=EXACT)
     assert made.status_code == 201, made.text
-    again = put(client, editor, concept)
-    assert (again.status_code, again.json()) == (200, made.json())  # the one there was, confirmed otherwise
     alignment = made.json()["id"]
+    assert made.json() == {"id": alignment, "revision": 1}
+    again = put(client, editor, concept)  # the one there was, confirmed otherwise
+    assert (again.status_code, again.json()) == (200, {"id": alignment, "revision": 2})
     assert rows(url, "SELECT id::text, relation_iri, review_status_iri, reviewed_by_role FROM alignment") == [
         (alignment, CLOSE, CONFIRMED, "redaktion")
     ]

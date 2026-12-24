@@ -130,6 +130,7 @@ class UnknownTarget(Exception):
 class AlignmentSet(NamedTuple):
     id: UUID
     new: bool  # not where the concept had the entry already, whatever had been decided on it
+    revision: int  # as it stands now
 
 
 async def offered_relations(connection: psycopg.AsyncConnection) -> list[str]:
@@ -176,11 +177,12 @@ async def set_alignment(
     concept_revision: int, role: str,
 ) -> AlignmentSet:  # fmt: skip
     """Align the confirmed concept, seen at ``concept_revision``, to the entry a person chose from the
-    system's active release, confirmed; its alignment, and whether that is a new one. One the concept has
-    already is confirmed with ``relation`` as in a review, its label and version as they are now, also where
-    it was rejected: this overrides that, unasked. One of a concept merged into it is that one's, and stays
-    beside; two exact matches may stand at the concept once the decision that hides that one's is taken back,
-    as after a merge. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or merged), UnknownTarget,
+    system's active release, confirmed; its alignment, whether that is a new one, and its revision. One
+    the concept has already is confirmed with ``relation`` as in a review, its label and version as they are
+    now, also where it was rejected: this overrides that, unasked. One of a concept merged into it is that
+    one's, and stays beside; two exact matches may stand at the concept once the decision that hides that
+    one's is taken back, as after a merge. NoConcept, StaleConcept, ConceptDecided (it is not confirmed, or
+    merged), UnknownTarget,
     ExactMatchExists or FieldError - a concept of its class is not aligned to the system -, and then nothing
     is changed."""
     await _check_relation(connection, relation)
@@ -194,8 +196,8 @@ async def set_alignment(
         target = target_iri(system, entry_id)
         row = await _one(connection, _BY_TARGET, (concept_id, system, target))
         if row is not None:
-            await _decide(connection, concept, row, "confirmed", relation, role, entry)
-            return AlignmentSet(row["id"], False)
+            revision = await _decide(connection, concept, row, "confirmed", relation, role, entry)
+            return AlignmentSet(row["id"], False, revision)
         before = await alignments_in(connection, concept_id, system)
         await _check_exact(connection, before, concept_id, system, target, relation)
         made = await new_entity(connection, "alignment")
@@ -212,7 +214,7 @@ async def set_alignment(
                 raise
             raise FieldError("system", "not_offered") from error
         await look_up_again(connection, concept, system, before)
-        return AlignmentSet(made, True)
+        return AlignmentSet(made, True, 1)
 
 
 async def _decide(

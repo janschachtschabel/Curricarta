@@ -586,15 +586,15 @@ async def test_a_new_row_is_told_from_one_that_was_there(
     there = item(sync, concept, review_status_iri=REJECTED)
     await release(connection, "wikidata", entry(FIRST, "Folge"), entry(SECOND, "Reihe"))
 
-    async def told(entry_id: str) -> tuple[uuid.UUID, bool]:
+    async def told(entry_id: str) -> tuple[uuid.UUID, bool, int]:
         return await set_alignment(
             connection, concept, "wikidata", entry_id, CLOSE, concept_revision=1, role="admin"
         )
 
-    assert await told(FIRST) == (there, False)
-    made, new = await told(SECOND)
-    assert new
-    assert await told(SECOND) == (made, False)
+    assert await told(FIRST) == (there, False, 2)
+    made, new, revision = await told(SECOND)
+    assert (new, revision) == (True, 1)
+    assert await told(SECOND) == (made, False, 1)
 
 
 async def test_a_target_set_again_is_of_the_newer_release(

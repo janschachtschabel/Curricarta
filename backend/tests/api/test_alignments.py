@@ -33,6 +33,7 @@ pytestmark = pytest.mark.pg
 __all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
 
 RUN = "/api/v1/alignments/run"
+COUNTS = "/api/v1/alignments/counts"
 FIRST, SECOND = "Q900000001", "Q900000002"
 
 
@@ -62,6 +63,7 @@ def every_way(client: TestClient, header: dict[str, str], concept: UUID, alignme
         start(client, header),
         start(client, header, True),
         client.get(RUN, headers=header),
+        client.get(COUNTS, headers=header),
         client.get("/api/v1/alignments/review", headers=header),
         client.get("/api/v1/authority/wikidata", headers=header, params={"q": "Folge"}),
         client.post(
@@ -100,7 +102,7 @@ def test_the_editors_start_a_run_by_rule(
     started = start(interpreting, editor)
 
     assert started.status_code == 202, started.text
-    job = started.json()["id"]
+    job = started.json()["job_id"]
     assert (started.json()["kind"], started.json()["status"]) == (ALIGN_KIND, "queued")
     assert rows(url, "SELECT j.unique_key FROM job j JOIN account a ON a.id::text = j.lane") == [
         (ALIGNMENT_KEY,)
@@ -109,9 +111,10 @@ def test_the_editors_start_a_run_by_rule(
     assert rows(url, audited) == [("alignments", {"job": job, "kind": ALIGN_KIND})]
 
     # of the whole service: whoever starts another is led to it
-    for header in (editor, admin):
+    other = an_account(url, "Zweite", ("redaktion",))[1]
+    for header, named in ((editor, job), (admin, job), (other, None)):  # by its id where /jobs tells it, too
         again = start(interpreting, header)
-        assert (again.status_code, again.json()["id"]) == (200, job)
+        assert (again.status_code, again.json()["job_id"], again.json()["kind"]) == (200, named, ALIGN_KIND)
     end_job(url, job, "done")
     assert start(interpreting, admin).status_code == 202
     assert len(rows(url, audited)) == 2
@@ -193,7 +196,7 @@ def test_two_starts_at_once_make_one_job(interpreting: TestClient, url: str, edi
         each.join(30)
 
     assert sorted(answer.status_code for answer in answers) == [200, 202]
-    assert len({answer.json()["id"] for answer in answers}) == 1
+    assert {answer.json()["job_id"] for answer in answers if answer.status_code == 200} == {None}
     assert rows(url, "SELECT count(*) FROM job") == [(1,)]
     assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(1,)]
 
@@ -217,10 +220,8 @@ def test_a_start_by_rule_beside_the_model_s_makes_one_job(
     starting.join(30)
 
     (followed,) = answers
-    assert (followed.status_code, followed.json()["id"], followed.json()["kind"]) == (
-        200, str(job), CHOOSE_KIND,
-    )  # fmt: skip
-    assert rows(url, "SELECT count(*) FROM job") == [(1,)]
+    assert (followed.status_code, followed.json()["kind"]) == (200, CHOOSE_KIND)
+    assert rows(url, "SELECT id FROM job") == [(job,)]
 
 
 def test_a_start_with_the_model_follows_the_open_run_and_asks_for_nothing(
@@ -233,9 +234,8 @@ def test_a_start_with_the_model_follows_the_open_run_and_asks_for_nothing(
 
     followed = start(interpreting, header, True)
 
-    assert (followed.status_code, followed.json()["id"], followed.json()["kind"]) == (
-        200, str(job), ALIGN_KIND,
-    )  # fmt: skip
+    assert (followed.status_code, followed.json()["kind"]) == (200, ALIGN_KIND)
+    assert rows(url, "SELECT id FROM job") == [(job,)]
 
 
 def test_the_status_tells_the_job_to_every_editor(
@@ -244,7 +244,7 @@ def test_the_status_tells_the_job_to_every_editor(
     other = an_account(url, "Zweite", ("redaktion",))[1]
     load(url, "wikidata", entry(FIRST, "Folge"))
     assert interpreting.get(RUN, headers=editor).json()["job"] is None
-    job = start(interpreting, editor).json()["id"]
+    job = start(interpreting, editor).json()["job_id"]
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute(
             """UPDATE job SET progress = '{"code": "align_concepts", "params": {"done": 3}}' WHERE id = %s""",
@@ -263,13 +263,13 @@ def test_the_status_tells_the_job_to_every_editor(
     assert (ended["status"], ended["finished_at"] is not None) == ("failed", True)
 
 
-def test_the_status_tells_the_releases_and_what_there_is_to_do(
+def test_the_releases_and_what_there_is_to_do_are_told(
     interpreting: TestClient, url: str, editor: dict[str, str]
 ) -> None:
     present = load(url, "wikidata", entry(FIRST, "Folge"))
     load(url, "esco", entry(iri(1), "Folgen erfinden", kind="skill"), version="9")
     with psycopg.connect(url, autocommit=True) as connection:
-        known, due, english, left = (
+        known, due, _, left = (
             add_concept(connection, None, label, **more)
             for label, more in (("Folge", {}), ("Reihe", {}), ("Row", {"language": "en"}), ("Kette", {}))
         )
@@ -295,12 +295,28 @@ def test_the_status_tells_the_releases_and_what_there_is_to_do(
     ]  # fmt: skip
     assert told["sources"][0]["loaded_at"] and told["sources"][1]["loaded_at"] is None
     # nothing is due in a system that is not loaded; the job passes it by
-    assert told["counts"] == [
+    assert interpreting.get(COUNTS, headers=editor).json() == [
         {"system": "wikidata", "due": 1, "open": 1, "unreviewed": 1, "target_gone": 1},
         {"system": "gnd", "due": 0, "open": 0, "unreviewed": 0, "target_gone": 0},
         {"system": "esco", "due": 1, "open": 0, "unreviewed": 0, "target_gone": 0},
     ]
-    assert str(english) not in str(told)
+
+
+def test_a_run_is_followed_without_counting(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    waiting(url)
+    answers: list[Any] = []
+    asking = threading.Thread(target=lambda: answers.append(interpreting.get(RUN, headers=editor)))
+
+    with lock_held(url, "LOCK TABLE alignment, alignment_lookup IN ACCESS EXCLUSIVE MODE", at_most_s=30):
+        asking.start()
+        asking.join(10)
+        told = list(answers)  # while whoever reads either table waits
+    asking.join(30)
+
+    assert [answer.json()["job"]["status"] for answer in told] == ["queued"]
 
 
 def test_the_entries_of_every_source_are_looked_up(
@@ -311,8 +327,9 @@ def test_the_entries_of_every_source_are_looked_up(
     load(url, "esco", *(entry(iri(n), f"Folgen erfinden {n}", kind="skill") for n in range(25)))
     load(url, "kldb", entry("99999", "Erfinderei", kind="kldb", code="99999"))
 
-    def found(source: str, q: str) -> list[dict[str, Any]]:
-        answer = interpreting.get(f"/api/v1/authority/{source}", headers=editor, params={"q": q})
+    def found(source: str, q: str, **more: str) -> list[dict[str, Any]]:
+        params = {"q": q} | more
+        answer = interpreting.get(f"/api/v1/authority/{source}", headers=editor, params=params)
         assert answer.status_code == 200, answer.text
         return list(answer.json())
 
@@ -326,6 +343,13 @@ def test_the_entries_of_every_source_are_looked_up(
     assert len(found("esco", "Folgen erfinden")) == 20
     assert [each["code"] for each in found("kldb", "Erfinderei")] == ["99999"]
     assert found("wikidata", "%") == []
+    assert len(found("esco", "Folgen erfinden", kind="skill")) == 20
+    assert found("esco", "Folgen erfinden", kind="isco") == []
+    of_another = {"q": "Folge", "kind": "skill"}
+    refused = interpreting.get("/api/v1/authority/gnd", headers=editor, params=of_another)
+    assert refusal(refused) == (422, "invalid_field", {"field": "kind", "problem": "not_offered"})
+    refused = interpreting.get("/api/v1/authority/gnd", headers=editor, params={"q": "Folge", "kind": "x"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
 
 
 def test_a_search_is_bounded_and_not_logged(
@@ -362,8 +386,8 @@ def test_reading_asks_no_net(
     monkeypatch.setattr(socket.socket, "connect_ex", barred)
 
     for path in (
-        RUN, "/api/v1/alignments/review", "/api/v1/authority/wikidata?q=Folge", "/api/v1/authority/esco?q=a",
-        f"/api/v1/concepts/{concept}",
+        RUN, COUNTS, "/api/v1/alignments/review", "/api/v1/authority/wikidata?q=Folge",
+        "/api/v1/authority/esco?q=a", f"/api/v1/concepts/{concept}",
     ):  # fmt: skip
         assert interpreting.get(path, headers=editor).status_code == 200, path
     assert asked == []

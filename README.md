@@ -478,11 +478,13 @@ ungültig.
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
   Konzepte (202), ohne Budget oder Zulassung eines Modells; wartet oder läuft schon einer, gleich wessen, kommt
   dieser zurück (200). Abgelehnt wird mit 409 `interpretation_locked` oder `authority_not_loaded`.
-  `GET /api/v1/alignments/run` nennt Schalter, offenen oder letzten Lauf, jede Quelle mit Fassung und Stand und je
-  System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`) und nicht mehr im Abzug (`target_gone`) ist;
-  die Nummer des Auftrags steht nur für den darin, der ihn gestartet hat, und für Admins.
+  `GET /api/v1/alignments/run` nennt Schalter, offenen oder letzten Lauf und jede Quelle mit Fassung und Stand; die
+  Nummer des Auftrags (`job_id`, auch in der Antwort auf den Start) erfährt nur, wer ihn gestartet hat, und Admins.
+  `GET /api/v1/alignments/counts` zählt je System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`) und
+  nicht mehr im Abzug (`target_gone`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
   `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
-  `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20).
+  `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
+  mit `kind` nur eine Art, bei ESCO lassen sich nur `skill` verknüpfen).
   `POST /api/v1/alignments/{id}/review` bestätigt, verwirft oder nimmt zurück,
   `POST /api/v1/concepts/{id}/alignments` verknüpft von Hand (201; 200, wenn es die Verknüpfung schon gab),
   `POST /api/v1/concepts/{id}/alignments/close` schließt einen offenen Fall, zu dem kein Eintrag passt (204).

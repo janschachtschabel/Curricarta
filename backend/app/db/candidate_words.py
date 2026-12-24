@@ -178,15 +178,19 @@ def beginning(typed: str) -> str | None:
     return r"\m" + _OPERATOR.sub(r"\\\g<0>", words)
 
 
-def words_of(texts: Sequence[str]) -> dict[str, Any]:
+def words_of(texts: Sequence[str], *, longest: int | None = None) -> dict[str, Any]:
     """The values ``BY_TEXT`` reads of the texts: their wordings, their different words, and which text says
     which, both by their places from 1. A sign written in parts ("u" and its dots) is made one, as the
-    labels have it; else it parts the word."""
+    labels have it; else it parts the word. Of a text's different words these are the first MOST_WORDS, or
+    its ``longest`` ones: a short word is like many labels, and says little of what is meant."""
     wordings = [unicodedata.normalize("NFC", text) for text in texts]
     places: dict[str, int] = {}
     said: list[tuple[int, int]] = []
     for n, wording in enumerate(wordings, 1):
-        for word in list(dict.fromkeys(_WORD.findall(wording.lower())))[:MOST_WORDS]:
+        words = list(dict.fromkeys(_WORD.findall(wording.lower())))
+        if longest is not None:
+            words = sorted(words, key=len, reverse=True)[:longest]
+        for word in words[:MOST_WORDS]:
             said.append((n, places.setdefault(word, len(places) + 1)))
     return {
         "wordings": wordings, "words": list(places),

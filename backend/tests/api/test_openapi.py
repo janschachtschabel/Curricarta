@@ -220,5 +220,10 @@ def test_the_routes_of_alignments_name_the_refusals_they_give(spec: dict[str, An
         for status, codes in answers.items():
             for code in codes:
                 assert code in paths[path]["post"]["responses"][status]["description"], (path, code)
-    for path in ("/api/v1/alignments/run", "/api/v1/alignments/review", "/api/v1/authority/{system}"):
+    for path in (
+        "/api/v1/alignments/run",
+        "/api/v1/alignments/counts",
+        "/api/v1/alignments/review",
+        "/api/v1/authority/{system}",
+    ):
         assert "not_editor" in paths[path]["get"]["responses"]["403"]["description"]

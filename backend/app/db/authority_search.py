@@ -12,17 +12,20 @@ question has one answer.
 from collections.abc import Collection, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.authority import Source
+from app.db.authority import Kind, Source
 from app.db.candidate_words import SAID, words_of
 from app.domain.alignment import base_key
 from app.domain.concepts import label_key
 
 Query = tuple[str, dict[str, Any]]
+# The words of what an editor asks that are compared by their likeness, the longest: each is a search of its
+# own, and somebody waits for the answer. The others are found as they are
+LIKENED: Final = 12
 
 # The names in the source's active release that fit, as ``match`` says it of the label l. Joined LATERAL, and
 # with OFFSET 0 a query of its own, so that each key and each word is looked up by itself: joined freely, the
@@ -76,6 +79,7 @@ FROM (
         FROM {_NAMES.format(match="l.base_key = %(key)s")} AS l
     ) AS named GROUP BY release_id, entry_id
 ) AS f {_ENTRY}
+WHERE %(kinds)s::text[] IS NULL OR e.kind = ANY(%(kinds)s)
 ORDER BY rank LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 
@@ -160,15 +164,22 @@ async def of_items(connection: psycopg.AsyncConnection, items: Collection[str]) 
 
 
 async def entries_like(
-    connection: psycopg.AsyncConnection, source: Source, words: str, *, limit: int = 20
+    connection: psycopg.AsyncConnection,
+    source: Source,
+    words: str,
+    *,
+    kind: Kind | None = None,
+    limit: int = 20,
 ) -> list[Found]:
-    """The entries an editor may mean, of any kind: of ESCO and the KldB by ``words``, as ``skills_like``; of
+    """The entries an editor may mean, of ``kind`` or any: of ESCO and the KldB by ``words``, as
+    ``skills_like``, but only the LIKENED longest of them by a part or a word alike; of
     Wikidata and the GND, whose words no index has, those called so to the letter but for case and qualifier,
     and the one whose id it is."""
+    kinds = None if kind is None else [kind]
     if source in ("esco", "kldb"):
-        found = await _found(connection, worded(source, [words], None, limit))
+        found = await _found(connection, worded(source, [words], kinds, limit, longest=LIKENED))
         return found.get(1, [])
-    return (await _found(connection, phrased(source, words, limit))).get(None, [])
+    return (await _found(connection, phrased(source, words, kinds, limit))).get(None, [])
 
 
 async def skills_like(
@@ -192,17 +203,24 @@ def recorded(items: Collection[str]) -> Query:
     return _BY_ITEM, {"items": list(dict.fromkeys(items))}
 
 
-def phrased(source: Source, words: str, limit: int) -> Query:
+def phrased(source: Source, words: str, kinds: Sequence[str] | None, limit: int) -> Query:
     """The query of ``entries_like`` by wording. The ids of both sources are written with capitals."""
-    values = {"source": source, "id": words.strip().upper(), "whole": None, "key": None, "limit": limit}
+    values: dict[str, Any] = {
+        "source": source, "id": words.strip().upper(), "whole": None, "key": None,
+        "kinds": None if kinds is None else list(kinds), "limit": limit,
+    }  # fmt: skip
     with suppress(ValueError):  # signs alone: no name
         values |= {"whole": label_key(words), "key": base_key(words)}
     return _BY_WORDING, values
 
 
-def worded(source: Source, texts: Sequence[str], kinds: Sequence[str] | None, limit: int) -> Query:
-    """The query of ``skills_like``, for entries of ``kinds``, or of all."""
-    return _BY_WORDS, words_of(texts) | {
+def worded(
+    source: Source, texts: Sequence[str], kinds: Sequence[str] | None, limit: int, *,
+    longest: int | None = None,
+) -> Query:  # fmt: skip
+    """The query of ``skills_like``, for entries of ``kinds``, or of all, by the ``longest`` words
+    alone (app/db/candidate_words.py, words_of)."""
+    return _BY_WORDS, words_of(texts, longest=longest) | {
         "source": source, "kinds": None if kinds is None else list(kinds), "limit": limit,
     }  # fmt: skip
 
