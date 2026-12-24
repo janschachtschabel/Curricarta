@@ -104,7 +104,7 @@ async def check_empty(connection: psycopg.AsyncConnection, name: str) -> None:
 
 async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, seed: int) -> Filled:
     """Write it all - ``others`` vectors of each model for the texts of other documents -, then VACUUM
-    ANALYZE: the indexes of words keep what is new in a list they read through until then."""
+    ANALYZE: the planner knows the tables from then on, and an index is read without the table beside it."""
     chance = random.Random(seed)  # noqa: S311 - to be drawn alike again, not to be secret
 
     def ids(count: int) -> list[uuid.UUID]:

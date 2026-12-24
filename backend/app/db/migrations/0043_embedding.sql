@@ -19,13 +19,15 @@ CREATE TABLE embedding (
     PRIMARY KEY (subject_id, model, model_version),
     CONSTRAINT embedding_has_its_dimensions CHECK (vector IS NULL OR vector_dims(vector) = dimensions),
     -- a zero vector's cosine distance is NaN, which sorts anywhere: what has no direction has no vector
-    CONSTRAINT embedding_has_a_direction CHECK (l2_norm(vector) > 0)
+    CONSTRAINT embedding_has_a_direction CHECK (l2_norm(vector) > 0),
+    -- of the model embedding_of_everyone holds: a longer one would be refused only as its proposal is confirmed
+    CONSTRAINT embedding_fits_the_index CHECK (model <> 'm2v' OR dimensions <= 1000)
 );
 CREATE INDEX embedding_of_document ON embedding (document_id) WHERE document_id IS NOT NULL;
 -- The confirmed concepts' of the model whose vectors a search compares one and all (app/db/candidates.py),
 -- themselves in the index: in the table they lie scattered among the other documents', which are many more. No
 -- index by nearness (plan M3b V5). Of that model alone, whose vectors are short: an index takes no row over
--- 2,704 bytes, some 1,300 dimensions
+-- 2,704 bytes, some 1,300 dimensions (embedding_fits_the_index)
 CREATE INDEX embedding_of_everyone ON embedding (model_version) INCLUDE (subject_id, vector)
     WHERE model = 'm2v' AND document_id IS NULL AND vector IS NOT NULL;
 
