@@ -241,6 +241,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |
+| Normdaten: `authority_release`, `authority_source`, `authority_entry`, `authority_label`, `authority_relation` | ein Stand, sobald ein neuer seinen Platz genommen hat; der jetzige bleibt. Jederzeit aus den Dateien neu zu laden | Laden | – |
 | `entity`, `work`, `job_lane` | bleiben: klein und Ziel fremder Schlüssel; eine gelöschte Spur ließe das Einreihen ihres nächsten Jobs scheitern | – | – |
 
 Der Lauf wird vom Zeitgeber des Betreibers gestartet, einmal am Tag: im Cluster als CronJob
