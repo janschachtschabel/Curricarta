@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
+from app.db.alignment_lookup import gnd_due_again
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.concepts import lock_concepts
 from app.domain.alignment import source_hash, target_iri
@@ -485,6 +486,64 @@ async def test_a_confirmed_item_s_record_is_sure_where_it_is_the_same_thing(
         for row in await of(db, concept)
         if row.system == "gnd"
     } == found
+    # beside a broader entry the concept's own is proposed, beside its own no other
+    assert (target_iri("wikidata", SECOND) in await linked(db, concept)) == (relation == "broadMatch")
+
+
+async def test_a_confirmed_item_counts_more_than_a_guess(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection
+) -> None:
+    concept = add_concept(sync, None, "Folge")
+    records = [
+        entry(RECORD, "Aufeinanderfolge", kind="subject", same_as=FIRST),
+        entry(OTHER, "Abfolge", kind="subject", same_as=SECOND),
+    ]
+    await load(db, "wikidata", entry(FIRST, "Folge"))
+    await load(db, "gnd", *records)
+    await aligned(db, context)
+    # an editor sets another item, and leaves the guess alone
+    add_alignment(sync, concept, target_iri=target_iri("wikidata", SECOND), **CONFIRMED)
+    async with db.transaction():
+        await lock_concepts(db)
+        await gnd_due_again(db, [concept])
+
+    assert await aligned(db, context) == counted(linked=1, not_loaded=1)
+    [record] = [row for row in await of(db, concept) if row.system == "gnd"]
+    assert (record.target_iri, float(record.confidence or 0)) == (target_iri("gnd", OTHER), 0.9)
+
+    await load(db, "wikidata", entry(FIRST, "Folge"), version="2")
+    assert await aligned(db, context) == counted(kept=1, not_loaded=1)
+    assert set(await linked(db, concept)) == {target_iri("wikidata", SECOND), target_iri("gnd", OTHER)}
+
+
+@pytest.mark.parametrize("change", ["renamed", "taken apart"])
+async def test_the_gnd_waits_for_wikidata_s_word_on_the_present_label(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:  # fmt: skip
+    """Changed between Wikidata's turn and the GND's: that a word is a homonym is not known yet."""
+    before, concept = sorted(add_concept(sync, None, f"Kette {number}") for number in range(2))
+    if change == "taken apart":  # merged so far, and behind the page Wikidata's turn has reached
+        rename(sync, before, "Reihe")
+    merge(sync, before, concept, uuid.uuid4())
+    await load(db, "wikidata", entry(FIRST, "Reihe"), entry(SECOND, "Reihe (Kunst)"))
+    await load(db, "gnd", entry(RECORD, "Reihe", kind="subject"))
+
+    async def between(*_: Any, **values: int) -> None:
+        if values["done"] == 1:  # Wikidata's only batch is written
+            if change == "renamed":
+                rename(sync, concept, "Reihe")
+            else:
+                merge(sync, before, None)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(alignment, "report", between)
+        first = await aligned(db, context)
+
+    assert first == counted(none=1 if change == "renamed" else 2, changed=1, not_loaded=1)
+    assert await rows(db, "SELECT FROM alignment") == []
+    assert await aligned(db, context) == counted(open=2, not_loaded=1)
+    assert await aligned(db, context) == counted(not_loaded=1)  # nothing stays due
 
 
 async def test_an_item_read_from_an_older_label_leads_to_no_record(
@@ -528,17 +587,20 @@ async def test_a_release_swapped_during_a_run_is_read_from_there_on(
         if not swapped:
             swapped.append(True)
             await load(db, "wikidata", *titles, version="2")
-            await load(db, "gnd", entry(RECORD, "Folge", kind="subject", same_as=FIRST))  # for the first time
+            # for the first time
+            records = ((RECORD, "Folge", FIRST), (OTHER, "Reihe", SECOND))
+            await load(db, "gnd", *(entry(r, name, kind="subject", same_as=q) for r, name, q in records))
 
     monkeypatch.setattr(alignment, "report", swap)
 
-    assert await aligned(db, context) == counted(linked=3, none=1, not_loaded=1)
+    assert await aligned(db, context) == counted(linked=3, changed=1, not_loaded=1)
     assert [(await of(db, each))[-1].target_version for each in (first, second)] == ["1", "2"]
 
     # the one looked up in the release before is due again, and keeps its proposal
-    proposed = await rows(db, "SELECT * FROM alignment ORDER BY id")
-    assert await aligned(db, context) == counted(linked=1, not_loaded=1)
-    assert await rows(db, "SELECT * FROM alignment ORDER BY id") == proposed
+    of_wikidata = "SELECT * FROM alignment WHERE system = 'wikidata' ORDER BY id"
+    proposed = await rows(db, of_wikidata)
+    assert await aligned(db, context) == counted(linked=2, not_loaded=1)  # and its record, which waited
+    assert await rows(db, of_wikidata) == proposed
     assert await aligned(db, context) == counted(not_loaded=1)
 
 

@@ -11,10 +11,17 @@ and never the job's row after that - progress is told behind it. Under the lock 
 
 - A concept renamed, merged or given another alternative since it was read gets nothing and stays due
   (``changed``), as does one whose item was decided on while its record was looked up.
-- What a person decided stays: a rejected entry is not proposed again, and beside one confirmed in the system
-  the rule proposes no other (``kept``).
-- What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing.
-- Where Wikidata's outcome or item is another than before, the GND is due again (``gnd_due_again``).
+- Where Wikidata is loaded, the GND waits for its word on the present label in the present release: a
+  concept that is due there gets no record (``changed``). The next run asks Wikidata first, so this ends.
+- What a person decided stays: a rejected entry is not proposed again, and beside one confirmed as the same
+  thing (``_SAME_THING``) the rule proposes no other (``kept``). It is noted as looked up all the same, and
+  this relies on whoever takes a confirmation away to delete the concept's look-up row of that system: else
+  nothing is proposed before the next label or release.
+- What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing, and
+  where another entry is confirmed as the same thing.
+- Where this look-up in Wikidata changes the outcome or the items, the GND is due again (``gnd_due_again``).
+  A merge brings items beside any look-up: neither it nor a new release of Wikidata that says the same makes
+  the target's GND due, but another label, a new release of the GND or a decision on an item does.
 
 Every other concept read is noted as looked up, with ``none`` too, or it were due for ever. So an attempt
 after one that broke, or a run after one cancelled, goes on behind the last batch written; its counts are its
@@ -167,18 +174,29 @@ class _Aligner:
             due = await still_due(connection, system, release_id, [each.source.id for each in read])
             standing = await alignments_of(connection, [source.id for source in due])
             items = await _items(connection, due, standing)
+            waiting = (
+                await _unsettled(connection, [source.id for source in due]) if system == "gnd" else set()
+            )
             looked: list[tuple[DueSource, Outcome]] = []
             wanted: dict[UUID, str | None] = {}
             new = []
             for each in read:
                 source, decision = each.source, each.decision
-                if source not in due or (system == "gnd" and items[source.id] != each.item):
+                if (
+                    source not in due
+                    or source in waiting
+                    or (system == "gnd" and items[source.id] != each.item)
+                ):
                     counts["changed"] += 1
                     continue
                 target = None if decision.target is None else target_iri(system, decision.target.id)
                 looked.append((source, decision.outcome))
-                wanted[source.id] = target
-                if _decided(system, target, standing[source.id]):
+                of_system = [row for row in standing[source.id] if row.system == system]
+                same = {row.target_iri for row in of_system if _confirmed_same(row)}
+                wanted[source.id] = None if same - {target} else target
+                if same or any(
+                    row.target_iri == target and row.review_status != PROPOSED for row in of_system
+                ):
                     counts["kept"] += 1
                     continue
                 counts[decision.outcome] += 1
@@ -242,8 +260,8 @@ async def _items(
     connection: psycopg.AsyncConnection, sources: Collection[DueSource],
     standing: Mapping[UUID, Sequence[AlignmentRow]],
 ) -> dict[UUID, _Item]:  # fmt: skip
-    """What Wikidata says of each source, by its alignments ``standing``: a proposed item counts only where it
-    was read from the label the source has."""
+    """What Wikidata says of each source, by its alignments ``standing``: the items confirmed, and only where
+    none is, those proposed that were read from the label the source has."""
     outcomes = await outcomes_of(connection, "wikidata", [source.id for source in sources])
     said = {}
     for source in sources:
@@ -254,21 +272,29 @@ async def _items(
             qid = row.target_iri.removeprefix(target_iri("wikidata", ""))
             if row.review_status == REJECTED:
                 refused.add(qid)
-            elif row.relation in _SAME_THING and (
-                row.review_status == CONFIRMED or row.source_hash == source.source_hash
+            elif _confirmed_same(row):
+                items[qid] = True
+            elif (
+                row.review_status == PROPOSED
+                and row.relation in _SAME_THING
+                and row.source_hash == source.source_hash
             ):
-                items[qid] = row.review_status == CONFIRMED
+                items[qid] = False
+        if any(items.values()):
+            items = {qid: True for qid, confirmed in items.items() if confirmed}
         said[source.id] = _Item(items, frozenset(refused), outcomes.get(source.id))
     return said
 
 
-def _decided(system: System, target: str | None, standing: Iterable[AlignmentRow]) -> bool:
-    """Whether a person decided on the ``target``, or confirmed any entry of the system."""
-    return any(
-        row.system == system
-        and (row.review_status == CONFIRMED or (row.target_iri == target and row.review_status != PROPOSED))
-        for row in standing
-    )
+async def _unsettled(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> set[DueSource]:
+    """Those of ``ids`` that are due in Wikidata; none where that is not loaded."""
+    release = await active_release(connection, "wikidata")
+    return set() if release is None else await still_due(connection, "wikidata", release.id, ids)
+
+
+def _confirmed_same(row: AlignmentRow) -> bool:
+    """Whether a person confirmed that the entry is the concept itself."""
+    return row.review_status == CONFIRMED and row.relation in _SAME_THING
 
 
 def _flat(found: Iterable[Sequence[Found]]) -> list[Found]:
