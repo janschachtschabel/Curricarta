@@ -1171,21 +1171,27 @@ Er liest nur und sucht jeden Text mit einem bestätigten oder von Hand gesetzten
 Suche nennt er Recall@40 und nDCG@10 mit Fallzahl; ohne Fall steht ein Strich. Aussagekräftig ist die Gruppe
 `free search` (von Hand gewählt): Einen bestätigten Vorschlag (`proposal confirmed`) hatte die Suche selbst
 gemacht, er schönt den Wert. Bezüge, deren Text wie das Konzept heißt (`same label`), stehen gesondert, denn
-für sie braucht es keine Suche. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
+für sie braucht es keine Suche. Die frei gewählten Konzepte hat jemand über die Wortsuche gefunden, sie
+begünstigen also die Variante `text`: Die Zahlen taugen nicht dazu, Wörter gegen Vektoren zu gewichten. Gleich
+lautende Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner Entwurfskopie weist der Bericht
+ab. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
 Häufigkeit; anderen Wortlaut gibt er nicht aus.
 
 Wie lange die Suche dauert, misst ein zweiter Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
 braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
-Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält. Er räumt
-nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`, `DATABASE_URL` auf diese Datenbank:
+Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält oder
+anders heißt als genannt. Er räumt nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`,
+`DATABASE_URL` auf diese Datenbank:
 
 ```sh
-python -m app.db.measure_candidates --concepts 50000
+python -m app.db.measure_candidates <Datenbank> --concepts 50000
 ```
 
-Ausgegeben werden p50 und p95 je Variante für einen Text und für zehn zugleich, mit der Zahl der Suchen
-(`--searches`, Standard 50, für zehn Texte ein Fünftel davon). `--hnsw` baut dort zusätzlich einen
-Näherungsindex und vergleicht ihn mit der exakten Suche; der Dienst selbst hat keinen.
+Ausgegeben werden p50 und p95 je Variante mit der Zahl der Suchen (`--searches`, Standard 20, für zehn Texte
+ein Fünftel davon): für einen kurzen Text, einen von rund 30 und einen von rund 100 Wörtern, für zehn kurze und
+zehn gemischte zugleich. Daneben liegen Vorschläge und Vektoren anderer Dokumente (`--proposals`, `--others`,
+Standard je das Doppelte der Konzepte). `--hnsw` baut dort danach einen Näherungsindex und vergleicht ihn mit
+der exakten Suche; der Dienst selbst hat keinen.
 
 ### Compose
 

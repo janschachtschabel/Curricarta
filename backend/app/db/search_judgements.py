@@ -40,10 +40,14 @@ WHERE c.id = ANY(%s) AND c.review_status_iri <> %s GROUP BY c.id
 
 @dataclass
 class Judged:
-    """A text and the concepts it was found to speak of, each what it was merged into at last."""
+    """A text of a document and the concepts it was found to speak of, each what it was merged into at last.
+    What reads alike there is one text, as the link stage asks for it once: people who chose differently for
+    two of its holders are both right."""
 
-    sought: Sought
+    sought: Sought  # of its first holder
+    holders: set[UUID] = field(default_factory=set)
     free: set[UUID] = field(default_factory=set)  # chosen by hand, proposed before or not
+    offered: set[UUID] = field(default_factory=set)  # of the free ones, those with a rank: proposed before
     confirmed: set[UUID] = field(default_factory=set)  # the others
     same_label: set[UUID] = field(default_factory=set)  # of either, those the text reads as
 
@@ -68,18 +72,22 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
     ends = await canonical(connection, {link.concept_id for link, _ in said})
     cursor = await connection.execute(_KEYS, (list(set(ends.values())), REJECTED))
     keys: dict[UUID, list[str]] = dict(await cursor.fetchall())
-    judged: dict[UUID, Judged] = {}
+    judged: dict[str, Judged] = {}
     left_out = 0
     for link, text in said:
         concept = ends[link.concept_id]
         if text is None or link.stale or not link.applies or concept not in keys:
             left_out += 1
             continue
-        of_text = judged.setdefault(link.holder.id, Judged(Sought(link.holder.id, text)))
+        key = _key(text)
+        of_text = judged.setdefault(key, Judged(Sought(link.holder.id, text)))
+        of_text.holders.add(link.holder.id)
         (of_text.free if link.method == MANUAL else of_text.confirmed).add(concept)
-        if _key(text) in keys[concept]:
+        if link.method == MANUAL and link.candidate_rank is not None:
+            of_text.offered.add(concept)
+        if key in keys[concept]:
             of_text.same_label.add(concept)
-    for each_text in judged.values():  # one concept by two links, since they were merged: chosen is chosen
+    for each_text in judged.values():  # one concept by two links: chosen is chosen
         each_text.confirmed -= each_text.free
     return Judgements(tuple(judged.values()), left_out)
 
@@ -105,8 +113,8 @@ def _positive(links: Iterable[LinkRow]) -> Collection[LinkRow]:
     return [link for link in links if link.relation == "mentions" and link.review_status == CONFIRMED]
 
 
-def _key(text: str) -> str | None:
+def _key(text: str) -> str:
     try:
         return label_key(text)
-    except ValueError:  # signs alone
-        return None
+    except ValueError:  # signs alone, and so no label's key
+        return text
