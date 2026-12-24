@@ -4,7 +4,7 @@ by side come in no set order."""
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,8 +20,10 @@ from app.db.decompositions import due_statements
 from app.db.documents import Document
 from app.db.nodes import write_subtree
 from app.jobs.context import JobContext
-from app.jobs.queue import Job, account_lane, claim, enqueue
+from app.jobs.outcome import PermanentError
+from app.jobs.queue import Job, account_lane, claim, complete, enqueue
 from app.pipeline.interpretation import RUN_KIND, interpretation_key
+from app.pipeline.n1_decompose import interpret_document
 from tests.db.test_editing import extracted
 from tests.db.test_freeze import checked
 from tests.db.test_nodes import node, statement
@@ -175,3 +177,38 @@ def cut(info: AgentInfo) -> ModelResponse:
 
 async def due(connection: Any, document: Any) -> list[str]:
     return [found.verbatim for found in await due_statements(connection, document.id)]
+
+
+Fails = Callable[[AgentInfo], ModelResponse]
+
+
+def unformed(info: AgentInfo) -> ModelResponse:
+    return answered({}, info)
+
+
+class Failing:
+    """``fails`` where a request asks for one of ``hard``, any where None; else decomposes. ``asked`` counts
+    the statements of each request, those asked again for their form with them."""
+
+    def __init__(self, fails: Fails, hard: list[str] | None) -> None:
+        self.fails, self.hard, self.model = fails, hard, Decomposer()
+        self.asked: list[int] = []
+
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        asked = asked_in(messages)
+        self.asked.append(len(asked))
+        if self.hard is None or any(wording in asked for wording in self.hard):
+            return self.fails(info)
+        return self.model(messages, info)
+
+
+async def started(connection: Any, document: Any, context: Any) -> str:
+    """How a start of the job ended; the job done with, for the next."""
+    job = await n1_job(connection, document)
+    try:
+        await interpret_document(context, job)
+    except PermanentError as ended:
+        return ended.code
+    finally:
+        await complete(connection, job, None)
+    return "done"

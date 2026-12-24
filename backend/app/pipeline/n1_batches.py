@@ -2,8 +2,8 @@
 
 A batch holds ``STATEMENTS_PER_REQUEST`` statements at most, and of long ones fewer: an answer quotes them,
 so together they come to no more than a quarter of its cap; one longer than that is asked alone. One the
-model's window does not hold beside the rest of the question and the answer's cap is asked not at all - the
-provider would refuse the request, and with it the run, at every start."""
+model's window does not hold beside the rest of the question and the answer's cap is not asked: the provider
+would refuse the request, and with it the run, at every start."""
 
 from collections.abc import Sequence
 from typing import Final
@@ -23,19 +23,19 @@ _BESIDE: Final = 20  # tokens a statement's lines hold beside its wording, kind 
 
 def batches_of(
     due: Sequence[DueStatement], choices: Choices, llm: LLMSettings
-) -> tuple[list[Sequence[DueStatement]], list[DueStatement]]:
-    """The statements of each request, in the document's order, and those too long for any."""
+) -> tuple[list[Sequence[DueStatement]], int]:
+    """The statements of each request, in the document's order, and how many are too long for any."""
     cap = llm.llm_max_output_tokens
     room = prefix_budget(context_tokens(llm), cap) - count_tokens(question_of([], choices)[1])
     share = min(room, cap // _SHARE_OF_CAP)
     batches: list[list[DueStatement]] = []
-    too_long = []
+    too_long = 0
     left = 0
     for statement in due:
         said = "\n".join((statement.verbatim, statement.kind, *statement.path))
         tokens = count_tokens(said) + _BESIDE
         if tokens > room:
-            too_long.append(statement)
+            too_long += 1
             continue
         if not batches or tokens > left or len(batches[-1]) == STATEMENTS_PER_REQUEST:
             batches.append([])

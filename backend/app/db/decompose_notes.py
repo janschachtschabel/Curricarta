@@ -1,10 +1,9 @@
 """What a run of N1's decomposition notes in its result as it goes (plan M3b E2), so that a run that failed,
 was cancelled or died with its worker tells it too - no other row does, and V16 allows no finding:
 
-- ``cap``, the cap on an answer it asks under, and ``answered``, whether any answer came in form;
+- ``answered``, whether any answer came in form;
 - ``empty``, the statements found to name no action (read by app/db/decompositions.py);
-- ``cut``, those whose answer was cut at the cap though they were asked alone, or that are too long to be
-  asked: each with the cap;
+- ``cut``, those whose answer was cut at the cap though they were asked alone, with the cap;
 - ``unformed``, those whose answer never took the form though they were asked alone.
 
 A statement noted as cut is held back - not due - while its wording is the same and the cap no higher than
@@ -53,7 +52,7 @@ _ANSWERED = """
 SELECT EXISTS (
     SELECT FROM extraction_run WHERE document_id = %(document)s AND stage_iri = %(stage)s
         AND result ->> 'part' = 'decompose' AND (result -> 'answered')::boolean
-        AND model = %(model)s AND prompt_version = %(prompt)s AND (result ->> 'cap')::int <= %(cap)s
+        AND model = %(model)s AND prompt_version = %(prompt)s
 )
 """
 
@@ -67,9 +66,9 @@ class Asker:
     cap: int
 
 
-async def begin_notes(connection: psycopg.AsyncConnection, run_id: UUID, cap: int) -> None:
+async def begin_notes(connection: psycopg.AsyncConnection, run_id: UUID) -> None:
     """Of a run just started: nothing noted yet."""
-    nothing = {"part": "decompose", "cap": cap, "answered": False, "empty": [], "cut": [], "unformed": []}
+    nothing = {"part": "decompose", "answered": False, "empty": [], "cut": [], "unformed": []}
     await connection.execute("UPDATE extraction_run SET result = %s WHERE id = %s", (Jsonb(nothing), run_id))
 
 
@@ -93,9 +92,9 @@ async def held_back(connection: psycopg.AsyncConnection, document_id: UUID, aske
     return {found for (found,) in await _rows(connection, _HELD, document_id, asker)}
 
 
-async def answered_before(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> bool:
-    """Whether a run on the document had an answer in form to the same question by the same model, under a
-    cap no higher: so the cap is not what cuts every answer."""
+async def was_answered(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> bool:
+    """Whether a run on the document, one going on too, had an answer in form to the same question by the
+    same model."""
     [(found,)] = await _rows(connection, _ANSWERED, document_id, asker)
     return bool(found)
 

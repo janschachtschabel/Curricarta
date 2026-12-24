@@ -14,12 +14,11 @@ is dropped, as is one for a statement a person decided on meanwhile; the batch's
 statement the answer leaves out stays due for the next run.
 
 A batch whose answer is cut at the output cap, or never takes the form, is asked in halves, down to the one
-statement it fails on. That one is noted in the run's result at once and held back from later runs
-(app/db/decompose_notes.py): one statement keeps neither the others nor the document's next step waiting, and
-the run ends done. But where no answer came in form at all - in this run, or for one statement alone in one
-before -, it is the model or its cap that fails, not the statement: then one batch is asked down to its
-statements, no further one begins, and the run ends as ``answer_cut`` or ``model_unanswered``, with nothing
-held back.
+statement it fails on. Is the fault the statement's and not the model's (app/pipeline/in_vain.py), it is noted
+in the run's result and held back from later runs (app/db/decompose_notes.py): one statement keeps neither the
+others nor the document's next step waiting, and the run ends done. Is it the model's, the run ends as
+``answer_cut`` or ``model_unanswered``. A statement too long for the model's window is counted, not asked and
+not held back; where no other is due, the run ends as ``prefix_too_long``.
 
 A budget spent and a provider's error end the run as they end X4's: the batches asking are written first, and
 the next job asks the rest alone. No finding is written (V16) and nothing of the document changes, so X5
@@ -28,16 +27,18 @@ owes it no check.
 The run's result: its notes, and of a run done ``asked`` (statements), ``made`` (decompositions), ``dropped``
 and of it ``reasons`` - those of app/pipeline/n1_read.py, ``changed`` and ``decided`` -, and ``counts``, the
 statements of this run by what became of them: ``decomposed``, ``empty``, ``cut``, ``unformed``,
-``unanswered`` (left out).
+``unanswered`` (left out), ``too_long``.
 """
 
 import asyncio
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final
 
-from app.db.decompose_notes import Asker, answered_before, begin_notes, note
+import psycopg
+
+from app.db.decompose_notes import Asker, begin_notes, note, was_answered
 from app.db.decompositions import DueStatement, due_statements, empty_answer, replace_decompositions
 from app.db.documents import Document, document_for_job
 from app.db.interpretation_copy import adopt_interpretation
@@ -50,6 +51,7 @@ from app.llm.metering import BudgetExhausted
 from app.llm.raw import RawResponses
 from app.pipeline.asking import AnswerCut, Asking, Unanswered, ended, model_of
 from app.pipeline.extraction import document_in
+from app.pipeline.in_vain import Failure, InVain, ask_in_halves
 from app.pipeline.interpretation import RUN_KIND, enqueue_next, next_made, report_step, unlocked
 from app.pipeline.n1_batches import batches_of, question_of
 from app.pipeline.n1_lists import Choices, choices_of
@@ -59,7 +61,6 @@ from app.pipeline.side_by_side import PROVIDER_ERRORS, ask_side_by_side, fail_by
 from app.vocab.lookup import current_release
 
 PURPOSE: Final = "n1.decompose"  # as the ledger books its requests
-Failure = Literal["cut", "unformed"]
 
 
 async def interpret_document(context: JobContext, job: Job) -> None:
@@ -102,8 +103,6 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
     async with context.pool.connection() as connection:
         choices = await choices_of(connection, document.id)
         release = await current_release(connection)
-        # of one statement alone, as after an edit, nothing in this run could tell it from the model
-        proven = len(due) == 1 and await answered_before(connection, document.id, asker)
     # the tokenizer over every wording: beside the event loop
     batches, too_long = await asyncio.to_thread(batches_of, due, choices, context.llm)
     async with context.pool.connection() as connection:
@@ -113,11 +112,11 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
                 document.id, job.id, job.attempts, "N1", model_name, asker.prompt_version, None, release
             )
             run_id = await start_run(connection, start)
-            await begin_notes(connection, run_id, asker.cap)
+            await begin_notes(connection, run_id)
         await report_step(connection, job, done=0, total=len(due))
     keeper = RawResponses(context.storage.sync, run_id, "n1")
     asking = Asking(context, job, document, run_id, model, model_name, keeper)
-    work = _Batches(asking, choices, len(due), asker.cap, proven)
+    work = _Batches(asking, choices, len(due), asker)
     await ended(context, run_id, "N1", work.run(batches, too_long))
 
 
@@ -128,65 +127,33 @@ class _Batches:
     asking: Asking
     choices: Choices
     total: int  # statements
-    cap: int
-    proven: bool  # an answer came in form (``answered_before``): a failure is the statement's own
+    asker: Asker
     done: int = 0  # statements
     made: int = 0  # decompositions
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
     spent: BudgetExhausted | None = None  # once set, no further batch begins
     broken: Exception | None = None  # the provider's first error (PROVIDER_ERRORS); as spent
-    failed: Unanswered | None = None  # a batch asked down to its statements, no answer yet at all; as spent
-    waiting: list[tuple[Failure, DueStatement]] = field(default_factory=list)  # to note once ``proven``
-    first: asyncio.Lock = field(default_factory=asyncio.Lock)  # held by the one batch that tries that
+    in_vain: InVain[DueStatement] = field(default_factory=InVain)
 
-    async def run(
-        self, batches: Sequence[Sequence[DueStatement]], too_long: Sequence[DueStatement]
-    ) -> dict[str, object]:
+    async def run(self, batches: Sequence[Sequence[DueStatement]], too_long: int) -> dict[str, object]:
+        if not batches:
+            raise PermanentError("prefix_too_long", f"none of {too_long} statements fits the model's window")
+        self.counts["too_long"] = too_long
         stage = self.asking.agent(n1.SCHEMA, n1.SCHEMA_NAME, n1.INSTRUCTIONS)
-        if too_long:  # by our own reckoning, whatever the model answers
-            await self._hold_back([("cut", statement) for statement in too_long])
-        await ask_side_by_side(self.asking.context.settings, batches, lambda batch: self._batch(batch, stage))
+
+        async def ask(batch: Sequence[DueStatement]) -> Failure | None:
+            return await self._ask(batch, stage)
+
+        await ask_side_by_side(
+            self.asking.context.settings, batches, lambda batch: ask_in_halves(batch, ask, self.in_vain)
+        )
         return await self._end()
-
-    async def _batch(self, batch: Sequence[DueStatement], stage: StageAgent) -> None:
-        if self._stopped() or (failure := await self._ask(batch, stage)) is None:
-            return
-        if self.proven:
-            await self._narrow(batch, stage, failure)
-            return
-        async with self.first:
-            if self._stopped():
-                return
-            await self._narrow(batch, stage, failure)
-            if self.waiting and not self.proven:
-                self.failed = (
-                    AnswerCut(f"every answer was cut at the output cap of {self.cap} tokens")
-                    if any(kind == "cut" for kind, _ in self.waiting)
-                    else Unanswered("no statement was answered in form")
-                )
-
-    def _stopped(self) -> bool:
-        return self.spent is not None or self.broken is not None or self.failed is not None
-
-    async def _narrow(self, batch: Sequence[DueStatement], stage: StageAgent, failure: Failure) -> None:
-        """Ask the halves of a batch that ``failure`` befell, one after the other in its place among those
-        side by side, down to the statements it is due to."""
-        if len(batch) == 1:
-            if self.proven:  # the request is booked: the note must not go with a cancel
-                await asyncio.shield(self._hold_back([(failure, batch[0])]))
-            else:
-                self.waiting.append((failure, batch[0]))
-            return
-        half = len(batch) // 2
-        for part in (batch[:half], batch[half:]):
-            if self.spent is not None or self.broken is not None:
-                return
-            if (found := await self._ask(part, stage)) is not None:
-                await self._narrow(part, stage, found)
 
     async def _ask(self, batch: Sequence[DueStatement], stage: StageAgent) -> Failure | None:
         """Ask for the batch and write what is answered; how it failed where asking for less may help."""
+        if self.spent is not None or self.broken is not None or self.in_vain.failed is not None:
+            return None
         asked, task = question_of(batch, self.choices)
         try:
             answer = await self.asking.answer(stage, PURPOSE, task)
@@ -199,18 +166,21 @@ class _Batches:
         except Unanswered:
             return "unformed"
         else:
-            self.proven = True
+            held = self.in_vain.answer()
             lists = self.choices
             read = read_decompositions(
                 answer, asked, lists.operator_iris, dimensions=lists.dimension_iris, codes=lists.codes
             )
-            await self._write(asked, read)
-            if self.waiting:
-                held, self.waiting = self.waiting, []
-                await asyncio.shield(self._hold_back(held))
+            await self._write(asked, read, held)
         return None
 
-    async def _write(self, asked: Sequence[n1.AskedStatement], read: ReadDecompositions) -> None:
+    async def _write(
+        self,
+        asked: Sequence[n1.AskedStatement],
+        read: ReadDecompositions,
+        held: Sequence[tuple[Failure, DueStatement]],
+    ) -> None:
+        """Write what was read, and note those ``held`` back."""
         context, job, document = self.asking.context, self.asking.job, self.asking.document
         made, dropped, empty = 0, Counter(read.dropped), []
         counts = Counter(unanswered=len(read.unanswered))
@@ -233,37 +203,54 @@ class _Batches:
                     else:
                         made += written
                         counts["decomposed"] += 1
-                await note(connection, self.asking.run_id, answered=True, empty=empty)
+                await self._note(connection, held, answered=True, empty=empty)
             self.made += made
             self.dropped += dropped
-            self.counts += counts + Counter(empty=len(empty))
-            self.done += len(asked)
+            self.counts += counts + Counter(empty=len(empty)) + Counter(kind for kind, _ in held)
+            self.done += len(asked) + len(held)
             await report_step(connection, job, done=self.done, total=self.total)
 
-    async def _hold_back(self, failures: Sequence[tuple[Failure, DueStatement]]) -> None:
-        """Note the statements asked alone in vain, at once and on their own: a run that ends before its end
-        must not leave them to be asked and paid for again."""
-        context, job = self.asking.context, self.asking.job
-        named: dict[Failure, list[dict[str, Any]]] = {"cut": [], "unformed": []}
-        for kind, due in failures:
-            said: dict[str, Any] = {"statement": str(due.statement_id), "text_hash": due.text_hash}
-            named[kind].append(said | {"cap": self.cap} if kind == "cut" else said)
-        async with context.pool.connection() as connection:
-            async with connection.transaction():
-                await hold_lease(connection, job)
-                await note(connection, self.asking.run_id, cut=named["cut"], unformed=named["unformed"])
-            self.counts.update(kind for kind, _ in failures)
-            self.done += len(failures)
-            await report_step(connection, job, done=self.done, total=self.total)
+    async def _note(
+        self,
+        connection: psycopg.AsyncConnection,
+        held: Sequence[tuple[Failure, DueStatement]],
+        *,
+        answered: bool = False,
+        empty: Sequence[dict[str, str]] = (),
+    ) -> None:
+        kinds: dict[Failure, list[dict[str, Any]]] = {"cut": [], "unformed": []}
+        for kind, due in held:
+            kinds[kind].append({"statement": str(due.statement_id), "text_hash": due.text_hash})
+        cut = [said | {"cap": self.asker.cap} for said in kinds["cut"]]
+        await note(
+            connection,
+            self.asking.run_id,
+            answered=answered,
+            empty=empty,
+            cut=cut,
+            unformed=kinds["unformed"],
+        )
+
+    async def _settle(self) -> None:
+        """Note what failed alone after the last answer, where the fault is the statements'."""
+        context, job, document = self.asking.context, self.asking.job, self.asking.document
+        async with context.pool.connection() as connection, connection.transaction():
+            await hold_lease(connection, job)
+            answered = await was_answered(connection, document.id, self.asker)
+            held = self.in_vain.end(answered=answered)
+            await self._note(connection, held)
+        self.counts.update(kind for kind, _ in held)
 
     async def _end(self) -> dict[str, object]:
+        if self.in_vain.waiting and self.in_vain.failed is None:
+            await self._settle()
         if self.spent is not None:
             raise self.spent
         if self.broken is not None:
             fail_by_provider(self.broken)
-        if self.failed is not None:
-            raise self.failed
-        kinds = ("decomposed", "empty", "cut", "unformed", "unanswered")
+        if self.in_vain.failed is not None:
+            raise self.in_vain.failed
+        kinds = ("decomposed", "empty", "cut", "unformed", "unanswered", "too_long")
         result: dict[str, object] = {
             "asked": self.total,
             "made": self.made,

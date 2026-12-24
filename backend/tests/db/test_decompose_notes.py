@@ -7,7 +7,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from app.db.decompose_notes import Asker, answered_before, begin_notes, held_back, note
+from app.db.decompose_notes import Asker, begin_notes, held_back, note, was_answered
 from app.db.decompositions import due_statements
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
@@ -27,7 +27,7 @@ ASKER = Asker("gpt-6-luna", "n1-decompose/1", 16_000)
 async def noted(connection: psycopg.AsyncConnection, document: Any, asker: Asker, **notes: Any) -> Any:
     start = RunStart(document.id, None, None, "N1", asker.model, asker.prompt_version, None, None)
     run = await start_run(connection, start)
-    await begin_notes(connection, run, asker.cap)
+    await begin_notes(connection, run)
     await note(connection, run, **notes)
     return run
 
@@ -83,7 +83,7 @@ async def test_notes_are_added_to_those_there_until_the_run_ends(
     cursor = await connection.execute("SELECT result FROM extraction_run WHERE id = %s", (run,))
     assert await cursor.fetchone() == (
         {
-            "part": "decompose", "cap": 16_000, "answered": True,
+            "part": "decompose", "answered": True,
             "empty": [{"statement": "a"}, {"statement": "b"}],
             "cut": [{"statement": "c", "cap": 1}], "unformed": [],
         },
@@ -91,18 +91,18 @@ async def test_notes_are_added_to_those_there_until_the_run_ends(
     assert await held_back(connection, document.id, ASKER) == set()
 
 
-async def test_an_answer_before_speaks_for_the_same_question_model_and_a_cap_no_lower(
+async def test_an_answer_before_speaks_for_the_same_question_and_model(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:
     await ready(connection, document)
     await noted(connection, document, ASKER)
-    assert await answered_before(connection, document.id, ASKER) is False
+    assert await was_answered(connection, document.id, ASKER) is False
     await noted(connection, document, ASKER, answered=True)
 
     askers = [
-        ASKER, replace(ASKER, cap=20_000), replace(ASKER, cap=8_000), replace(ASKER, model="other"),
+        ASKER, replace(ASKER, cap=8_000), replace(ASKER, model="other"),
         replace(ASKER, prompt_version="next"),
     ]  # fmt: skip
-    assert [await answered_before(connection, document.id, asker) for asker in askers] == [
-        True, True, False, False, False,
+    assert [await was_answered(connection, document.id, asker) for asker in askers] == [
+        True, True, False, False,
     ]  # fmt: skip
