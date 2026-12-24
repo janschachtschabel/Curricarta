@@ -1,0 +1,151 @@
+"""The KldB's occupations and its key to ISCO, out of three spreadsheets of the Bundesagentur (plan M3c B3),
+as entries and relations for app/db/authority.py: the codes of five digits from the systematic directory, the
+names of occupations from the directory of these, as alternatives of their code, and the ISCO groups a code
+leads to.
+
+A table is found by the words of its head, not by a row's number: the first sheet with such a row is read, all
+else around it passed by. What no release takes is left out and counted, in a line of the log at the end of
+each of the two readings; neither that nor a DumpUnreadable says what a cell holds.
+"""
+
+import logging
+import re
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Final
+
+from app.authority.files import Dump, DumpUnreadable
+from app.authority.sheet import rows, sheet_count
+from app.db.authority import Entry, Relation
+from app.db.concepts import LABEL_LIMIT
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Table:
+    """A file by its name, in whatever folder the list has it, and its columns, the code first: each is the
+    first cell of the head, not taken yet, that has one of its words in it, in small letters."""
+
+    file: str
+    columns: tuple[tuple[str, ...], ...]
+
+
+# The one place that says how the files are laid out. The key's words are those of its edition of August 2021;
+# the other two are a guess, to be matched with the files as they are pinned (plan M3c K1), under these names
+SYSTEMATIC: Final = Table("systematic.xlsx", (("kldb", "schlüssel"), ("bezeichnung", "titel", "benennung")))
+NAMES: Final = Table("names.xlsx", (("kldb", "schlüssel"), ("benennung", "bezeichnung", "tätigkeit")))
+KEY: Final = Table("key-isco08.xlsx", (("kldb",), ("isco",), ("schwerpunkt",)))
+
+_KLDB = re.compile(r"[0-9]{5}")
+_ISCO = re.compile(r"[0-9]{4}")
+
+
+def read_kldb(folder: Path, dump: Dump) -> tuple[Iterator[Entry], Iterator[Relation]]:
+    """The entries and the relations of the files ``dump`` lists, under ``folder``; each is read as it is
+    asked for, whichever comes first. The names and the key, some ten thousand rows, are held meanwhile."""
+    return _entries(folder, dump), _relations(folder, dump)
+
+
+def _entries(folder: Path, dump: Dump) -> Iterator[Entry]:
+    """One for each code; of two rows with one code the first counts."""
+    amiss: Counter[str] = Counter()
+    names: dict[str, dict[str, None]] = {}  # of each code, in the file's order
+    for code, name in _table(_path(folder, dump, NAMES), NAMES):
+        if _KLDB.fullmatch(code) is None:
+            amiss["uncoded"] += 1
+        elif not name:
+            amiss["unnamed"] += 1
+        else:
+            names.setdefault(code, {})[name] = None
+    if not names:
+        raise _no_code(NAMES)
+    read: set[str] = set()
+    for code, label in _table(_path(folder, dump, SYSTEMATIC), SYSTEMATIC):
+        if _KLDB.fullmatch(code) is None:
+            amiss["level"] += 1
+        elif code in read:
+            amiss["twice"] += 1
+        elif not label or len(label) > LABEL_LIMIT:
+            amiss["label"] += 1
+        else:
+            read.add(code)
+            yield Entry(
+                id=code, kind="kldb", label=label, description=None, code=code, same_as=None, ambiguous=False,
+                alternatives=tuple(name for name in names.get(code, ()) if name != label),
+            )  # fmt: skip
+    if not read:
+        raise _no_code(SYSTEMATIC)
+    log.info(
+        "kldb read: %d entries; %d rows of other levels, %d left out for their label, %d as named before; "
+        "%d names without a code, %d codes without a name, %d names of a code that is no entry",
+        len(read), amiss["level"], amiss["label"], amiss["twice"], amiss["uncoded"], amiss["unnamed"],
+        sum(len(of_code) for code, of_code in names.items() if code not in read),
+    )  # fmt: skip
+
+
+def _relations(folder: Path, dump: Dump) -> Iterator[Relation]:
+    """From each code to its groups: the main one first, the others as they come in the file."""
+    amiss: Counter[str] = Counter()
+    groups: dict[str, dict[str, bool]] = {}  # of each code, whether it is the main one
+    for kldb, isco, main in _table(_path(folder, dump, KEY), KEY):
+        if _KLDB.fullmatch(kldb) is None or _ISCO.fullmatch(isco) is None:
+            amiss["uncoded"] += 1
+            continue
+        of_code = groups.setdefault(kldb, {})
+        amiss["twice"] += isco in of_code
+        of_code[isco] = of_code.get(isco, False) or main == "1"
+    if not groups:
+        raise _no_code(KEY)
+    for kldb, of_code in groups.items():
+        amiss["mains"] += len(of_code) > 1 and sum(of_code.values()) != 1
+        for rank, isco in enumerate(sorted(of_code, key=of_code.__getitem__, reverse=True), start=1):
+            yield Relation(kldb, isco, rank)
+    log.info(
+        "the key of kldb to isco read: %d relations; %d rows left out without both codes, %d as named "
+        "before; %d codes of several groups without one main group",
+        sum(map(len, groups.values())), amiss["uncoded"], amiss["twice"], amiss["mains"],
+    )  # fmt: skip
+
+
+def _path(folder: Path, dump: Dump, table: Table) -> Path:
+    for file in dump.files:
+        if PurePosixPath(file.path).name == table.file:
+            return folder / file.path
+    raise DumpUnreadable(f"the dump of {dump.source} lists no file {table.file}")
+
+
+def _no_code(table: Table) -> DumpUnreadable:
+    return DumpUnreadable(f"{table.file} has no code of five digits, with what belongs to it, under its head")
+
+
+def _table(path: Path, table: Table) -> Iterator[tuple[str, ...]]:
+    """The cells of the table's columns in each row under its head, without the space around them; a row
+    empty in all of them is passed by."""
+    for sheet in range(sheet_count(path)):
+        read = rows(path, sheet=sheet)
+        for head in read:
+            if (places := _places(head, table)) is None:
+                continue
+            for row in read:
+                cells = tuple(row[place].strip() if place < len(row) else "" for place in places)
+                if any(cells):
+                    yield cells
+            return
+    wanted = ", ".join(" or ".join(words) for words in table.columns)
+    raise DumpUnreadable(f"{path.name} has no row that heads its columns: {wanted}")
+
+
+def _places(row: tuple[str, ...], table: Table) -> list[int] | None:
+    """Where the table's columns are, if ``row`` is its head."""
+    places: list[int] = []
+    for words in table.columns:
+        for place, cell in enumerate(row):
+            if place not in places and any(word in cell.casefold() for word in words):
+                places.append(place)
+                break
+        else:
+            return None
+    return places

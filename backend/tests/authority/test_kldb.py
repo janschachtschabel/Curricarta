@@ -1,0 +1,185 @@
+"""The KldB's codes, the names of occupations and the key to ISCO out of three spreadsheets (plan M3c B3).
+Every code and name is invented; the frames around the tables are, but for the key's, a guess."""
+
+import logging
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from app.authority.files import Dump, DumpFile, DumpUnreadable
+from app.authority.kldb import KEY, NAMES, SYSTEMATIC, Table, read_kldb
+from app.db.authority import Entry, Relation, replace_release
+from app.db.migrate import migrate
+from tests.authority.workbooks import Cell, workbook
+
+DUMP = Dump(
+    "kldb",
+    "0",
+    date(2026, 1, 2),
+    tuple(DumpFile(f"kldb/{table.file}", 1, "0" * 64, None) for table in (SYSTEMATIC, NAMES, KEY)),
+)
+Rows = Sequence[Sequence[Cell]]
+SYSTEMATIC_HEAD: Rows = [["Systematisches Verzeichnis"], [], ["Schlüssel\nKldB 2010", "Ebene", "Bezeichnung"]]
+NAMES_HEAD: Rows = [["Berufsbenennungen und ihre KldB 2010"], ["Berufsbenennungen", "KldB 2010\n(5-Steller)"]]
+KEY_HEAD: Rows = [
+    [None, None, None, None, None, None, None, "Klassifikation der Berufe 2010"],
+    ["Umsteigeschlüssel von der KldB 2010 zur ISCO-08"],
+    ["KldB 2010\n(5-Steller)", "Bezeichnungen", "Title", "ISCO-08\n(4-Steller)", "Bezeichnungen der ISCO-08",
+     "Unit Group", "Umstieg eindeutig (1)", "Schwerpunkt (1)"],
+]  # fmt: skip
+
+
+def _key(kldb: Cell, isco: Cell, main: Cell) -> Sequence[Cell]:
+    return [kldb, "Glimmer", "x", isco, "Glimmer", "x", 0, main]
+
+
+ONE_KEY: Rows = [_key("99998", "9998", 1)]
+
+
+def _folder(
+    folder: Path,
+    systematic: Rows = (["99998", 5, "Glimmerberufe"],),
+    names: Rows = (["Glimmerfalter/in", "99998"],),
+    key: Rows = ONE_KEY,
+) -> Path:
+    (folder / "kldb").mkdir(exist_ok=True)
+    cover: Rows = [["Hinweise"]]
+    workbook(folder / "kldb" / SYSTEMATIC.file, cover, [*SYSTEMATIC_HEAD, *systematic])
+    workbook(folder / "kldb" / NAMES.file, [*NAMES_HEAD, *names])
+    workbook(folder / "kldb" / KEY.file, cover, [*KEY_HEAD, *key, [*[None] * 7, "© Niemand"]])
+    return folder
+
+
+def test_a_code_has_the_names_of_the_directory(tmp_path: Path) -> None:
+    folder = _folder(
+        tmp_path,
+        [["9", 1, "Glimmer"], ["9999", 4, "Glimmer"], ["99998", 5, " Glimmerberufe "], ["99999", 5, "Sonst"]],
+        [["Glimmerfalter/in", "99998"], ["Glimmerknicker/in", "99998"], ["Glimmerberufe", "99998"],
+         ["Glimmerfalter/in", "99998"]],
+    )  # fmt: skip
+
+    entries, relations = read_kldb(folder, DUMP)
+
+    assert list(entries) == [
+        Entry("99998", "kldb", "Glimmerberufe", None, "99998", None, False,
+              ("Glimmerfalter/in", "Glimmerknicker/in")),
+        Entry("99999", "kldb", "Sonst", None, "99999", None, False, ()),
+    ]  # fmt: skip
+    assert list(relations) == [Relation("99998", "9998", 1)]
+
+
+def test_a_code_keeps_its_leading_zeros(tmp_path: Path) -> None:
+    folder = _folder(
+        tmp_path, [["09998", 5, "Glimmerwache"]], [["Glimmerwächter/in", "09998"]], [_key("09998", "0998", 1)]
+    )
+
+    entries, relations = read_kldb(folder, DUMP)
+
+    assert [(entry.id, entry.code, entry.alternatives) for entry in entries] == [
+        ("09998", "09998", ("Glimmerwächter/in",))
+    ]
+    assert list(relations) == [Relation("09998", "0998", 1)]
+
+
+def test_a_code_in_a_cell_of_a_number_is_text(tmp_path: Path) -> None:
+    folder = _folder(
+        tmp_path, [[99998, 5, "Glimmerberufe"]], [["Glimmerfalter/in", 99998]], [_key(99998, 9998, 1)]
+    )
+
+    entries, relations = read_kldb(folder, DUMP)
+
+    assert [(entry.id, entry.alternatives) for entry in entries] == [("99998", ("Glimmerfalter/in",))]
+    assert list(relations) == [Relation("99998", "9998", 1)]
+
+
+def test_the_main_group_of_a_code_comes_first(tmp_path: Path) -> None:
+    key = [
+        _key("99998", "9993", 2), _key("99998", "9992", 3), _key("99997", "9990", None),
+        _key("99998", "9991", "1"), _key("99997", "9989", None),
+    ]  # fmt: skip
+
+    relations = list(read_kldb(_folder(tmp_path, key=key), DUMP)[1])
+
+    assert relations == [
+        Relation("99998", "9991", 1), Relation("99998", "9993", 2), Relation("99998", "9992", 3),
+        Relation("99997", "9990", 1), Relation("99997", "9989", 2),
+    ]  # fmt: skip
+
+
+def test_a_name_of_two_codes_belongs_to_both(tmp_path: Path) -> None:
+    folder = _folder(
+        tmp_path,
+        [["99998", 5, "Glimmerberufe"], ["99997", 5, "Knickberufe"]],
+        [["Glimmerknicker/in", "99998"], ["Glimmerknicker/in", "99997"]],
+    )
+
+    entries = read_kldb(folder, DUMP)[0]
+
+    assert [entry.alternatives for entry in entries] == [("Glimmerknicker/in",)] * 2
+
+
+def _amiss(tmp_path: Path) -> Path:
+    """Entries no release takes, among some it does."""
+    return _folder(
+        tmp_path,
+        [["9", 1, "Glimmer"], ["99998", 5, "Glimmerberufe"], ["99998", 5, "Noch einmal"], ["99997", 5, None],
+         ["99996", 5, "g" * 501]],
+        [["Glimmerfalter/in", "99998"], ["Ohne", None], [None, "99998"], ["Fremd", "99990"], []],
+        [_key("99998", "9998", 1), _key("99998", "9998", 2), _key("99998", "998", 2),
+         _key("99997", "9998", 2), _key("99997", "9997", 2)],
+    )  # fmt: skip
+
+
+def test_what_is_left_out_is_counted_not_named(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    folder = _amiss(tmp_path)
+
+    with caplog.at_level(logging.INFO, logger="app.authority.kldb"):
+        entries, relations = read_kldb(folder, DUMP)
+        assert [entry.label for entry in entries] == ["Glimmerberufe"]
+        assert len(list(relations)) == 3
+
+    assert caplog.messages == [
+        "kldb read: 1 entries; 1 rows of other levels, 2 left out for their label, 1 as named before; "
+        "1 names without a code, 1 codes without a name, 1 names of a code that is no entry",
+        "the key of kldb to isco read: 3 relations; 2 rows left out without both codes, 1 as named before; "
+        "1 codes of several groups without one main group",
+    ]
+
+
+@pytest.mark.parametrize("table", [SYSTEMATIC, NAMES, KEY])
+def test_a_table_is_found_by_its_head_or_refused(tmp_path: Path, table: Table) -> None:
+    path = _folder(tmp_path) / "kldb" / table.file
+    headless: Rows = [["Geheimwort"], ["99998", 5, "Glimmer"]]
+    empty: Rows = [[words[0] for words in table.columns], ["Geheimwort"]]
+
+    for sheet, reason in ((headless, "no row that heads its columns"), (empty, "no code of five digits")):
+        workbook(path, sheet)
+        with pytest.raises(DumpUnreadable, match=reason) as refused:
+            for read in read_kldb(tmp_path, DUMP):
+                list(read)
+        assert table.file in str(refused.value)
+        assert "Geheimwort" not in str(refused.value)
+
+
+def test_a_file_the_list_lacks_is_named(tmp_path: Path) -> None:
+    dump = Dump("kldb", "0", date(2026, 1, 2), DUMP.files[:2])
+
+    with pytest.raises(DumpUnreadable, match=f"no file {KEY.file}"):
+        for read in read_kldb(_folder(tmp_path), dump):
+            list(read)
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_a_release_takes_all_that_is_read(tmp_path: Path, database_url: str) -> None:
+    migrate(database_url)
+    entries, relations = read_kldb(_amiss(tmp_path), DUMP)
+    async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as connection:
+        release = await replace_release(
+            connection, "kldb", DUMP.version, DUMP.released_on, "0" * 64, entries, relations
+        )
+
+    assert release.entries == 1
