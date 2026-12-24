@@ -31,7 +31,8 @@ WHERE home_document_id = %(document)s AND concept_class = 'competency' AND opera
 ORDER BY review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected', merged_into_id IS NULL, id
 """
 _LABELLED = """
-SELECT id FROM concept WHERE home_document_id = %(document)s AND concept_class = %(class)s
+SELECT id, review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected' AS stands FROM concept
+WHERE home_document_id = %(document)s AND concept_class = %(class)s
     AND language = %(language)s AND label_key = %(key)s AND qualifier = ''
 """
 _PROPOSE = """
@@ -52,7 +53,8 @@ WITH RECURSIVE up (id, reached) AS (
 )
 SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
 """
-# The confirmed concepts a label stands for, by itself or by a merge, and whether a merge led there
+# The confirmed concepts a label stands for, by itself or by a merge, and whether a merge led there. What the
+# editors rejected leads nowhere, merged or not
 _LED_TO = """
 WITH RECURSIVE up (reached, merged) AS (
     SELECT id, false FROM concept WHERE concept_class = %(class)s AND language = %(language)s
@@ -60,6 +62,7 @@ WITH RECURSIVE up (reached, merged) AS (
     UNION
     SELECT c.merged_into_id, true FROM up JOIN concept c ON c.id = up.reached
     WHERE c.merged_into_id IS NOT NULL
+        AND c.review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
 )
 SELECT c.id, bool_or(up.merged) FROM up JOIN concept c ON c.id = up.reached
 WHERE c.merged_into_id IS NULL AND c.home_document_id IS NULL GROUP BY c.id
@@ -73,8 +76,11 @@ WITH RECURSIVE named (key, id) AS (
 ), led (key, id) AS (  -- from what other documents proposed, never shown itself
     SELECT n.key, c.merged_into_id FROM named n JOIN concept c ON c.id = n.id
     WHERE c.home_document_id <> %(document)s AND c.merged_into_id IS NOT NULL
+        AND c.review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
     UNION
-    SELECT l.key, c.merged_into_id FROM led l JOIN concept c ON c.id = l.id WHERE c.merged_into_id IS NOT NULL
+    SELECT l.key, c.merged_into_id FROM led l JOIN concept c ON c.id = l.id
+    WHERE c.merged_into_id IS NOT NULL
+        AND c.review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
 ), found (key, id) AS (
     SELECT key, id FROM named
     UNION
@@ -169,7 +175,8 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
         else:
             cursor = await connection.execute(_LABELLED, values)
             if (found := await cursor.fetchone()) is not None:
-                standing = (await canonical(connection, found))[found[0]]
+                own, stands = found
+                standing = (await canonical(connection, [own]))[own] if stands else own
             else:
                 cursor = await connection.execute(_LED_TO, values)
                 ends: list[tuple[UUID, bool]] = await cursor.fetchall()

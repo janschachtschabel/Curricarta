@@ -11,6 +11,7 @@ from uuid import UUID
 from app.db.anchors import CV
 
 MOST_WORDS: Final = 100  # of a text compared by their likeness; its other words are searched as they are
+LONGEST_ENDING: Final = 30  # signs of a word's end looked up as a word of its own
 _WORD: Final = re.compile(r"[^\W_]+")
 # An ambiguous name too: whether its context holds is for whoever chooses among the candidates
 _ROLES: Final = ["alt", "hidden", "ambiguous"]
@@ -22,13 +23,16 @@ OFFERED = f"c.concept_class = ANY(%(classes)s) AND {SEEN}"
 # Whose labels are compared: a merged concept's too, which stand for what it was merged into
 _NAMING = f"(c.merged_into_id IS NOT NULL OR ({OFFERED}))"
 
-# Each concept by the label that fits best: by how much of it the text says - the share of its words, in any
-# form, or its likeness to one word of the text, which finds a compound by its part -, then by how many
-# words. Word by word, as a whole phrase is like none of its words, and each word once for all texts; a stop
-# word only of a text that says nothing else. The words are split before (``words_of``): split here, the
-# planner took them for a hundred times as many and read every label for each. The query is written of the
-# text's lexemes, quoted: no sign of the text is an operator. A merged concept's fit counts for the one at
-# its chain's end, if that is offered: nothing is copied at a merge, so taking one back needs nothing here
+# Each concept by the label that fits best, then by how many of its words the text says. A label fits by the
+# share of its words the text says, in any form; by its likeness to one word of the text; or by the share of
+# its words that a word of the text ends with, as "Primzahlen" is said of "Zahl", which it is too little
+# like. That counts nearly as much as the word itself, more where the end is longer: a compound is what its
+# end says, and is no kin to the many that begin as it does. Word by word, as a whole phrase is like none of
+# its words, and each word once for all texts; a stop word only of a text that says nothing else. The words
+# are split before (``words_of``): split here, the planner took them for a hundred times as many and read
+# every label for each. The queries are written of lexemes, quoted: no sign of the text is an operator. A
+# merged concept's fit counts for the one at its chain's end, if that is offered and none on the way was
+# rejected: nothing is copied at a merge, so taking one back needs nothing here
 BY_TEXT = rf"""
 asked AS MATERIALIZED (
     SELECT a.n, said.lexemes, said.query
@@ -39,8 +43,17 @@ asked AS MATERIALIZED (
         FROM unnest(to_tsvector('german', a.text))
     ) AS said
 ), word AS MATERIALIZED (
-    SELECT word, number, cardinality(ts_lexize('german_stem', word)) = 0 AS is_stop
-    FROM unnest(%(words)s::text[]) WITH ORDINALITY AS w (word, number)
+    SELECT w.word, w.number, cardinality(ts_lexize('german_stem', w.word)) = 0 AS is_stop, ending.*
+    FROM unnest(%(words)s::text[]) WITH ORDINALITY AS w (word, number) CROSS JOIN LATERAL (
+        SELECT array_agg(stem) AS stems, array_agg(signs) AS signs,
+            string_agg(quote_literal(stem), ' | ')::tsquery AS query
+        FROM (
+            SELECT stem, max(k) AS signs
+            FROM generate_series(4, least(length(w.word) - 3, %(longest_ending)s)) AS k,
+                unnest(ts_lexize('german_stem', right(w.word, k))) AS stem
+            GROUP BY stem
+        ) AS each
+    ) AS ending
 ), saying AS MATERIALIZED (
     SELECT n, number FROM (
         SELECT s.n, number, w.is_stop, bool_and(w.is_stop) OVER (PARTITION BY s.n) AS only_stops
@@ -55,6 +68,26 @@ asked AS MATERIALIZED (
     SELECT w.number, c.id, similarity(l.label, w.word)
     FROM word w JOIN concept_label l ON l.label %% w.word JOIN concept c ON c.id = l.concept_id
     WHERE w.number IN (SELECT number FROM saying) AND l.role = ANY(%(roles)s) AND {_NAMING}
+), ending AS (
+    SELECT w.number, c.id, c.pref_label AS label, w.word, w.stems, w.signs
+    FROM word w JOIN concept c ON to_tsvector('german', c.pref_label) @@ w.query
+    WHERE w.number IN (SELECT number FROM saying) AND {_NAMING}
+    UNION ALL
+    SELECT w.number, c.id, l.label, w.word, w.stems, w.signs
+    FROM word w JOIN concept_label l ON to_tsvector('german', l.label) @@ w.query
+        JOIN concept c ON c.id = l.concept_id
+    WHERE w.number IN (SELECT number FROM saying) AND l.role = ANY(%(roles)s) AND {_NAMING}
+), parted AS MATERIALIZED (
+    SELECT number, id, fit FROM alike
+    UNION ALL
+    SELECT e.number, e.id, said.share * (0.8 + 0.2 * said.signs / length(e.word))
+    FROM ending e CROSS JOIN LATERAL (
+        SELECT count(place)::real / count(*) AS share, max(e.signs[place]) AS signs
+        FROM (
+            SELECT array_position(e.stems, lexeme) AS place
+            FROM unnest(tsvector_to_array(to_tsvector('german', e.label))) AS lexeme
+        ) AS placed
+    ) AS said
 ), sharing AS (
     SELECT a.n, c.id, c.pref_label AS label, a.lexemes
     FROM asked a JOIN concept c ON to_tsvector('german', c.pref_label) @@ a.query
@@ -71,12 +104,12 @@ asked AS MATERIALIZED (
         FROM unnest(tsvector_to_array(to_tsvector('german', s.label))) AS lexeme
     ) AS said
     UNION ALL
-    SELECT s.n, a.id, a.fit, 0 FROM saying s JOIN alike a USING (number)
+    SELECT s.n, a.id, a.fit, 0 FROM saying s JOIN parted a USING (number)
 ), standing (id, reached) AS (
     SELECT DISTINCT id, id FROM fitting
     UNION ALL
     SELECT s.id, c.merged_into_id FROM standing s JOIN concept c ON c.id = s.reached
-    WHERE c.merged_into_id IS NOT NULL
+    WHERE c.merged_into_id IS NOT NULL AND c.review_status_iri <> %(rejected)s
 ), by_text AS (
     SELECT n, id, 'text' AS channel, rank FROM (
         SELECT f.n, c.id,
@@ -101,6 +134,7 @@ def words_of(texts: Sequence[str]) -> dict[str, Any]:
     return {
         "wordings": wordings, "words": list(places),
         "said_by": [n for n, _ in said], "said": [number for _, number in said],
+        "longest_ending": LONGEST_ENDING,
     }  # fmt: skip
 
 

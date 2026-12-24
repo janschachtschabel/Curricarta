@@ -373,6 +373,28 @@ async def test_a_label_merged_away_is_not_proposed_again(
     assert await propose(connection, document, area) != survivor
 
 
+@pytest.mark.parametrize("whose", ["own", "another's"])
+async def test_a_label_rejected_and_merged_leads_nowhere(
+    sync: psycopg.Connection,
+    connection: psycopg.AsyncConnection,
+    document: uuid.UUID,
+    other: uuid.UUID,
+    whose: str,
+) -> None:
+    survivor = add_concept(sync, None, "Resistanz")
+    home = document if whose == "own" else other
+    refused = add_concept(sync, home, "Widerstand", review_status_iri=CV + "rev_rejected")
+    merge(sync, refused, survivor, uuid.uuid4())
+
+    found = await by_label(connection, document, ["widerstand"])
+    made = await propose(connection, document, replace(CURRENT, label="Widerstand"))
+
+    # the document's own is told as it stands, another's not at all
+    assert [row.id for row in found["widerstand"]] == ([refused] if whose == "own" else [])
+    assert (made == refused) == (whose == "own")
+    assert made != survivor
+
+
 @pytest.mark.parametrize("why", ["its end is unconfirmed", "two ends", "a confirmed concept has the label"])
 async def test_a_label_merged_away_that_leads_to_no_one_concept_is_proposed(
     sync: psycopg.Connection,
