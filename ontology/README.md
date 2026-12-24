@@ -11,7 +11,7 @@ Ergebnis der Auswertung der Recherche-Ontologien in `docs/recherche/ontologien/`
 | `ontologie/` | `cur-kern.ttl` (Kern), `cur-vokabular.ttl` (Kernvokabular `cv:`), `cur-shapes.ttl` (SHACL), `cur-alignments.ttl` (CTDL-ASN, CASE, ELM, schema.org/AMB, ESCO, PROV, OA, FWU, OEH/KIM), `migration.ttl` (Vorentwürfe → Kern) |
 | `vokabulare/` | Länder, Niveausysteme, Kompetenzdimensionen, Querschnittsziele, Kontexte, Fächer (ISCED-F), Operatoren |
 | `profile/` | `schule`, `elementar`, `beruf`, `hochschule`, `erwachsenenbildung` (+ generierte Lexika `*-lexikon*.ttl`), `profil-shapes.ttl` |
-| `schemas/` | strikte JSON-Schemas der LLM-Stufen X1 (Dokumentprofil, Gerüst), X3, X4, N1, G1 – generiert |
+| `schemas/` | strikte JSON-Schemas der LLM-Stufen X1 (Dokumentprofil, Gerüst), X3, X4, N1, N2, G1 – generiert |
 | `beispiele/` | `ohm-kette` (Schule → Beruf → Hochschule), `elementar`, `erwachsenenbildung`, `kompetenzrahmen`; Negativsätze `fehlerhaft` (Violations) und `fehlerhaft-hinweise` (Warnungen). Alle Wortlaute fiktiv. |
 | `pruefung/` | `pruefe.py` und Anwendungsfall-Abfragen `abfragen/q1…q6.rq` |
 | `werkzeuge/` | Generatoren für Lexika und Schemas, Export der Vorlisten; `quellen/fwu-landesklassen.csv` (aus der FWU-Lehrplan-Ontologie abgeleitet) |
