@@ -28,13 +28,14 @@ _WANTED: Final[dict[NextKind, str]] = {
 }
 # Compiled, the query takes longer to prepare than to run: on 6,000 statements half its time
 _NO_JIT = "SET LOCAL jit = off"
-# Positions start at 1: the 0 sorts a node's statements before its children
+# Positions start at 1: the 0 sorts a node's statements before its children. A statement's document is its
+# node's (a foreign key) and not asked for: with statistics older than the document, its statements were all
+# gone through for each of its nodes
 _NEXT = """
 WITH RECURSIVE {place}, {wanted} UNION SELECT unnest(%(titles)s::uuid[])), line AS (
     SELECT 'node' AS kind, id, positions AS spot FROM place
     UNION ALL
     SELECT 'statement', s.id, p.positions || 0 || s.position FROM statement s JOIN place p ON p.id = s.node_id
-    WHERE s.document_id = %(document)s
 ), found AS (
     SELECT line.*, row_number() OVER (ORDER BY spot) AS position FROM line JOIN wanted USING (id)
 )
@@ -59,6 +60,11 @@ class NextRow:
     total: int
 
 
+def next_query(kind: NextKind, *, back: bool) -> str:
+    past, direction = ("<", "DESC") if back else (">", "ASC")
+    return _NEXT.format(place=PLACE, wanted=_WANTED[kind], past=past, direction=direction)
+
+
 async def next_row(
     connection: psycopg.AsyncConnection,
     document_id: UUID,
@@ -75,10 +81,8 @@ async def next_row(
     if kind != "held":
         linked = await linked_titles(connection, document_id)
         titles = linked.stale if kind == "stale" else linked.unreviewed
-    past, direction = ("<", "DESC") if back else (">", "ASC")
-    query = _NEXT.format(place=PLACE, wanted=_WANTED[kind], past=past, direction=direction)
     given = {"after": after, "titles": titles, "learners": LEARNERS, "stage": stage_iri("N1")}
-    cursor = await connection.execute(query, asking(document_id) | given)
+    cursor = await connection.execute(next_query(kind, back=back), asking(document_id) | given)
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101 - one row, whatever was found
     there, total, found, row_id, position = row

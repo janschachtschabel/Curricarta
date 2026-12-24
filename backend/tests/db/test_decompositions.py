@@ -8,13 +8,13 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 import psycopg
 import pytest
 from psycopg import sql
 
-from app.db.concept_links import Holder, NewLink, add_links
+from app.db.concept_links import LEARNERS, Holder, NewLink, add_links
 from app.db.decompositions import (
     _COUNT_DUE,
     _DUE,
@@ -25,6 +25,7 @@ from app.db.decompositions import (
     replace_decompositions,
 )
 from app.db.freezing import freeze
+from app.db.interpretation_next import NextKind, next_query
 from app.db.interpretation_status import _TITLES
 from app.db.interpretations import interpretation_of
 from app.db.nodes import write_subtree
@@ -381,6 +382,21 @@ async def test_the_notes_are_not_compared_with_each_statement(
     conditions = [line for line in plan if re.match(r".*(Filter|Cond):", line)]
     compared = {name for line in conditions for name in re.findall(r"(\w+)\W*text_hash", line)}
     assert compared == {"d", "s"}  # a decomposition's own with its statement's
+
+
+@pytest.mark.parametrize("kind", get_args(NextKind))
+async def test_the_way_finds_the_statements_by_their_node(
+    connection: psycopg.AsyncConnection, document: Any, kind: NextKind
+) -> None:
+    # found by the document, all its statements were gone through for each of its nodes, as the titles below
+    for way in ("hashjoin", "mergejoin", "seqscan"):
+        await connection.execute(sql.SQL("SET {} = off").format(sql.Identifier(f"enable_{way}")))
+    given: dict[str, Any] = {"after": None, "titles": [], "learners": LEARNERS, "stage": stage_iri("N1")}
+    query = next_query(kind, back=False)
+    cursor = await connection.execute(sql.SQL("EXPLAIN ") + sql.SQL(query), asking(document.id) | given)
+    plan = [str(line).strip() for (line,) in await cursor.fetchall()]
+
+    assert any(re.fullmatch(r"Index Cond: \(node_id = \w+\.id\)", line) for line in plan)
 
 
 async def test_the_links_of_a_title_are_found_by_its_node(
