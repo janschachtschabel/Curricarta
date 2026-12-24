@@ -41,6 +41,8 @@ export interface Linked {
 export interface RowActs {
   /** Sets the status of a decomposition or a link, named `what`; why it failed, or null. */
   review: (item: InterpretationItem, status: ReviewStatus, what: string) => Promise<Notice | null>;
+  /** Confirms all that is named, or none of it; why it failed, or null. */
+  confirmAll: (items: InterpretationItem[]) => Promise<Notice | null>;
   /** Links the holder to the concept, in place of `replaced`; `there`: its link to that concept already. */
   link: (holder: LinkHolder, hit: ConceptHit, links: { replaced?: ConceptLink; there?: ConceptLink }) => Promise<Linked>;
 }
@@ -54,10 +56,22 @@ export async function readRow(documentId: string, row: Row): Promise<RowReading>
   return { decompositions: [], links, labels: {} };
 }
 
-/** Whether something read of the row is proposed still, of the wording there is now. */
-export function hasOpen(read: RowReading | null): boolean {
-  const rows = read ? [...read.links, ...read.decompositions, ...read.decompositions.flatMap(({ links }) => links)] : [];
-  return rows.some((one) => one.applies && !one.stale && statusOf(one.review_status) === "proposed");
+/**
+ * What was read of the row and is proposed still, of the wording there is now, at the revisions shown; what an outdated
+ * or a rejected decomposition is linked to is not to review (backend app/db/interpretation_status.py).
+ */
+export function openItems(read: RowReading | null): InterpretationItem[] {
+  if (!read) return [];
+  const current = ({ applies, stale }: ConceptLink | Decomposition) => applies && !stale;
+  const open = (kind: InterpretationItem["kind"], rows: (ConceptLink | Decomposition)[]): InterpretationItem[] =>
+    rows
+      .filter((row) => current(row) && statusOf(row.review_status) === "proposed")
+      .map(({ id, revision }) => ({ kind, id, revision }));
+  const standing = read.decompositions.filter((one) => current(one) && statusOf(one.review_status) !== "rejected");
+  return [
+    ...standing.flatMap((one) => [...open("decomposition", [one]), ...open("concept_link", one.links)]),
+    ...open("concept_link", read.links),
+  ];
 }
 
 interface Section {
@@ -65,8 +79,11 @@ interface Section {
   load: () => Promise<void>;
   /** Tells how an act went once the page shows it. */
   say: (words: string) => void;
-  /** Takes the keyboard, where what it rested on went, to the section's heading, and tells whether it did. */
-  settle: () => Promise<boolean>;
+  /**
+   * Takes the keyboard, where what it rested on went, to the section's heading, or `onward`, to the way on, and tells
+   * whether it did.
+   */
+  settle: (onward?: boolean) => Promise<boolean>;
   /** Tells what went wrong with `what` where the section went meanwhile, and whether it did. */
   late: (what: string, problem: string) => boolean;
 }
@@ -89,22 +106,28 @@ export function rowActs(documentId: Ref<string>, { load, say, settle, late }: Se
     return reviewInterpretation(documentId.value, "rejected", [{ kind: "concept_link", ...seen(link) }]);
   }
 
-  return {
-    async review(item, status, what) {
-      try {
-        await reviewInterpretation(documentId.value, status, [item]);
-      } catch (error) {
-        const { changed, problem } = await failed(error, t("interpretation.row.reviewFailed"), what);
-        if (!changed) return problem;
-        say(problem.text);
-        await settle();
-        return null;
-      }
-      await load();
-      say(t("interpretation.row.reviewed", { what, status: statusWord(statusIri(status)) }));
+  /** Sets the status of `items`, all or none, then says `words`; what failed is told of `what`. */
+  async function set(items: InterpretationItem[], status: ReviewStatus, what: string, words: string, onward = false): Promise<Notice | null> {
+    try {
+      await reviewInterpretation(documentId.value, status, items);
+    } catch (error) {
+      const { changed, problem } = await failed(error, t("interpretation.row.reviewFailed"), what);
+      if (!changed) return problem;
+      say(problem.text);
       await settle();
       return null;
-    },
+    }
+    await load();
+    say(words);
+    await settle(onward);
+    return null;
+  }
+
+  return {
+    review: (item, status, what) =>
+      set([item], status, what, t("interpretation.row.reviewed", { what, status: statusWord(statusIri(status)) })),
+    confirmAll: (items) =>
+      set(items, "confirmed", t("interpretation.row.all"), t("interpretation.row.confirmedAll", { count: items.length }), true),
     async link(holder, hit, { replaced, there }) {
       const name = isolate(conceptName(hit));
       const was = replaced && replaced.id !== there?.id && isolate(conceptName(replaced.concept));

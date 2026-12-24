@@ -63,6 +63,106 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+describe("all of a row confirmed at once", () => {
+  const all = (wrapper: VueWrapper) => button(wrapper, t("interpretation.row.confirmAll"))[0];
+  const confirmed = { review_status: CV + "rev_confirmed" };
+  const rejected = { review_status: CV + "rev_rejected" };
+  /** One of each: what stands open, and what is outdated, decided on or beneath something that is. */
+  const mixed = () =>
+    readOf({
+      decompositions: [
+        decompositionOf("z1", {
+          revision: 3,
+          links: [linkOf("l1", conceptOf("k1", "Spannung")), linkOf("l2", conceptOf("k2", "Strom"), confirmed), linkOf("l3", conceptOf("k3", "Druck"), rejected)],
+        }),
+        decompositionOf("z2", { stale: true, links: [linkOf("l4", conceptOf("k1", "Spannung"))] }),
+        decompositionOf("z3", { ...rejected, links: [linkOf("l5", conceptOf("k1", "Spannung"))] }),
+        decompositionOf("z4", { ...confirmed, links: [linkOf("l6", conceptOf("k1", "Spannung"), { revision: 7 })] }),
+      ],
+      links: [linkOf("l7", conceptOf("k2", "Strom"), { applies: false }), linkOf("l8", conceptOf("k2", "Strom"), { stale: true })],
+    });
+  const done = () => readOf({ decompositions: [decompositionOf("z1", { ...confirmed, links: [linkOf("l1", conceptOf("k1", "Spannung"), confirmed)] })] });
+
+  it("sends what stands open in one request, as it was read, says how many, the keyboard on the way on", async () => {
+    vi.spyOn(api, "getNextInterpretation").mockResolvedValue({ kind: null, id: null, position: null, total: 5 });
+    const sent = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [] });
+    reading(mixed(), done());
+    const wrapper = await open();
+    expect(await violations(wrapper.html())).toEqual([]);
+
+    (all(wrapper)?.element as HTMLElement).focus();
+    await all(wrapper)?.trigger("click");
+    await flushPromises();
+
+    expect(sent.mock.calls).toEqual([
+      [
+        "d1",
+        "confirmed",
+        [
+          { kind: "decomposition", id: "z1", revision: 3 },
+          { kind: "concept_link", id: "l1", revision: 1 },
+          { kind: "concept_link", id: "l6", revision: 7 },
+        ],
+      ],
+    ]);
+    expect(status(wrapper)).toBe(t("interpretation.row.confirmedAll", { count: 3 }));
+    expect(all(wrapper)).toBeUndefined();
+    expect(document.activeElement).toBe(wrapper.get(".interpretation-next button").element);
+  });
+
+  it("is not offered for a single one: its own toggle does it", async () => {
+    reading(readOf({ decompositions: [decompositionOf("z1", { links: [] })] }));
+
+    expect(all(await open())).toBeUndefined();
+  });
+
+  it("reads the row again where one was changed meanwhile, and says that nothing was set", async () => {
+    vi.spyOn(api, "getNextInterpretation").mockResolvedValue({ kind: null, id: null, position: null, total: 5 });
+    vi.spyOn(api, "reviewInterpretation").mockRejectedValue(new ApiError("server", 409, "stale_revision"));
+    const read = reading(mixed());
+    const wrapper = await open();
+
+    await all(wrapper)?.trigger("click");
+    await flushPromises();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(status(wrapper)).toBe(t("interpretation.row.changed"));
+  });
+
+  it("says why it failed otherwise, is asked once however often it is pressed, and stays to press again", async () => {
+    const answer = deferred<{ revisions: [] }>();
+    const sent = vi.spyOn(api, "reviewInterpretation").mockReturnValue(answer.promise);
+    const read = reading(mixed());
+    const wrapper = await open();
+
+    (all(wrapper)?.element as HTMLElement).focus();
+    await all(wrapper)?.trigger("click");
+    await all(wrapper)?.trigger("click");
+    expect(sent).toHaveBeenCalledTimes(1);
+    answer.reject(new ApiError("network", 0));
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.row.reviewFailed"));
+    expect(document.activeElement).toBe(all(wrapper)?.element);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("is told in the panel's line where another row was chosen before it failed", async () => {
+    const answer = deferred<{ revisions: [] }>();
+    vi.spyOn(api, "reviewInterpretation").mockReturnValue(answer.promise);
+    reading(mixed());
+    const wrapper = await open();
+    await all(wrapper)?.trigger("click");
+    wrapper.unmount();
+    shown = null;
+
+    answer.reject(new ApiError("server", 409, "stale_revision"));
+    await flushPromises();
+
+    expect(late.mock.lastCall?.[0]).toContain(t("interpretation.row.all"));
+  });
+});
+
 describe("a statement's decompositions", () => {
   it("names what is generated in words, not by colour alone", async () => {
     reading(readOf());

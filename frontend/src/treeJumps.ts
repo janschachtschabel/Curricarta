@@ -2,16 +2,19 @@
 // long tree puts the panel and the source far from the row, narrow one under the other. The tree keeps its one tab
 // stop and its keys; these move the keyboard alone. A row the status filter hides is said, not reached; the words go
 // with the row chosen. A row arrived at on the way through the interpretation (interpretationWay.ts) is brought into
-// sight, its place said here and the keyboard taken to its panel, as it is there to be reviewed; one the tree does not
-// hold, added since it was read, has the tree read again first.
-import { onUnmounted, ref, watch, type Ref } from "vue";
+// sight, its place said here and the keyboard taken to what was read of it (RowInterpretation.vue), which stands far
+// below the row's form; one the tree does not hold, added since it was read, has the tree read again first.
+import { computed, nextTick, onUnmounted, ref, watch, type Ref } from "vue";
 
 import type { RowKey } from "@/documentTree";
-import { focusIsFree } from "@/focusRescue";
+import { focusById, focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
-import { arriveBy, wayStep } from "@/interpretationWay";
+import { arriveBy, hereBy, placeWords, wayStep } from "@/interpretationWay";
 import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
+
+/** The heading of what was read of the row chosen: one in the page. */
+export const INTERPRETATION_ID = "row-interpretation";
 
 interface Focusable {
   focus: () => void;
@@ -35,8 +38,8 @@ export interface TreeJumpTargets {
 
 export function useTreeJumps({ selected, treeView, panel, source, reading }: TreeJumpTargets) {
   const note = ref("");
-  /** The row last arrived at: the keyboard is its panel's. */
-  const arrived = ref<RowKey | null>(null);
+  /** The row arrived at: the keyboard is its panel's. */
+  const arrived = computed(() => hereBy.value?.key ?? null);
   let saying: ReturnType<typeof setTimeout> | undefined;
   onUnmounted(() => clearTimeout(saying));
   // after the render: the tree has drawn the row's path, and what the keyboard rested on in the panel is gone
@@ -47,16 +50,18 @@ export function useTreeJumps({ selected, treeView, panel, source, reading }: Tre
       if (key === was && !step) return;
       clearTimeout(saying);
       note.value = "";
-      arrived.value = step && key;
+      hereBy.value = step;
       if (!step) return;
-      const place = t(`interpretation.way.place.${step.kind}`, { position: step.position, total: step.total });
+      const place = placeWords(step);
       const inSight = treeView.value?.showRow(step.key) !== false;
       // a task later: the region may have come with the tree just now, and is read out only where it changes
       saying = setTimeout(() => {
         note.value = inSight ? place : `${place}. ${t("documents.tree.jump.rowFiltered")} ${t("interpretation.way.unfilter", { all: t("documents.tree.filter.all") })}`;
       });
       // left where the reader took it while the page was read
-      if (key === was || focusIsFree()) panel.value?.focus();
+      const wanted = key === was || focusIsFree();
+      // after the row came into sight, which in one column would scroll the section out of it again
+      if (wanted) void nextTick(() => focusById(INTERPRETATION_ID));
     },
     { flush: "post" },
   );

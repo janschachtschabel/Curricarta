@@ -69,6 +69,8 @@ async function settled(): Promise<void> {
 const next = (kind: "unreviewed" | "stale" | "held") => t(`interpretation.way.next.${kind}`);
 const zeile = () => router.currentRoute.value.query.zeile;
 const heading = () => document.querySelector(".row-panel h2");
+/** The heading of what was read of the row: where one arrives by the way. */
+const deutung = () => document.querySelector(".row-interpretation h3");
 const place = () => document.querySelector("[data-test=jump-status]")?.textContent;
 /** The place arrived at is said a task later than the row is shown (treeJumps.ts). */
 const placed = (words: string) => vi.waitFor(() => expect(place()).toBe(words));
@@ -108,9 +110,16 @@ describe("the way through an interpretation, in the row's panel", () => {
     const chosen = document.querySelector("[data-key='statement:s2']");
     expect(chosen?.getAttribute("aria-selected")).toBe("true");
     expect(scrolled.mock.contexts).toContain(chosen);
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
     await placed(t("interpretation.way.place.unreviewed", { position: 3, total: 41 }));
     expect(place()).toContain("3 von 41");
+    // the section comes last into sight, its place and the row's own words in it, as the form is far above
+    expect(scrolled.mock.contexts.at(-1)).toBe(deutung());
+    const section = document.querySelector(".row-interpretation");
+    expect(section?.querySelector("[data-test=row-interpretation-place]")?.textContent).toBe(place());
+    const words = section?.querySelector("[data-test=row-interpretation-row]");
+    expect(words?.textContent).toContain("Aussage s2");
+    expect(deutung()?.getAttribute("aria-describedby")).toBe(words?.id);
   });
 
   it("goes on from a title and to one, and lets the place go with a row chosen otherwise", async () => {
@@ -121,9 +130,12 @@ describe("the way through an interpretation, in the row's panel", () => {
     expect(asked.mock.calls).toEqual([["d1", "unreviewed", "a"]]);
     expect(zeile()).toBe("node:b");
     await placed(t("interpretation.way.place.unreviewed", { position: 1, total: 2 }));
+    expect(document.querySelector("[data-test=row-interpretation-row]")?.textContent).toContain("Linsen");
     document.querySelector<HTMLElement>("[data-key='node:a']")?.click();
     await flushPromises();
     expect(place()).toBe("");
+    expect(document.querySelector("[data-test=row-interpretation-place]")).toBeNull();
+    expect(document.activeElement).not.toBe(deutung());
   });
 
   it("does not start over at the end by itself, but offers it, and arrives at the row it stands at too", async () => {
@@ -142,7 +154,7 @@ describe("the way through an interpretation, in the row's panel", () => {
       ["d1", "unreviewed", null],
     ]);
     await placed(t("interpretation.way.place.unreviewed", { position: 1, total: 1 }));
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
   });
 
   it("says that all are reviewed once the last one is, the keyboard staying where it decided", async () => {
@@ -225,7 +237,7 @@ describe("the way through an interpretation, in the row's panel", () => {
     const where = t("interpretation.way.place.unreviewed", { position: 1, total: 2 });
     const show = t("interpretation.way.unfilter", { all: t("documents.tree.filter.all") });
     await placed(`${where}. ${t("documents.tree.jump.rowFiltered")} ${show}`);
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
   });
 });
 
@@ -256,7 +268,7 @@ describe("the way where others change the tree meanwhile", () => {
     await press(next("unreviewed"));
     expect(asked.mock.lastCall).toEqual(["d1", "unreviewed", null]);
     expect(zeile()).toBe("statement:s2");
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
   });
 
   it("reads the tree again for a row it does not hold yet, and arrives there", async () => {
@@ -270,7 +282,7 @@ describe("the way where others change the tree meanwhile", () => {
     expect(heading()?.textContent).toContain(t("documents.tree.detail.statement"));
     expect(document.querySelector("[data-key='statement:s3']")?.getAttribute("aria-selected")).toBe("true");
     await placed(t("interpretation.way.place.unreviewed", { position: 2, total: 2 }));
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
   });
 
   it("says that the next row is gone where the tree read again does not hold it either", async () => {
@@ -391,7 +403,7 @@ describe("the way there from the document's page", () => {
 
     expect(router.currentRoute.value.name).toBe("documentTree");
     expect(zeile()).toBe("statement:s2");
-    expect(document.activeElement).toBe(heading());
+    expect(document.activeElement).toBe(deutung());
     await placed(t("interpretation.way.place.stale", { position: 1, total: 1 }));
     expect(heard).toBe(""); // the region came empty, so that what it says after is read out
 
@@ -415,7 +427,8 @@ describe("the way there from the document's page", () => {
     await open("/dokumente/d1/baum?zeile=statement:s2");
 
     expect(place()).toBe("");
-    expect(document.activeElement).not.toBe(heading());
+    expect(document.activeElement).not.toBe(deutung());
+    expect(document.querySelector("[data-test=row-interpretation-place]")).toBeNull();
   });
 });
 

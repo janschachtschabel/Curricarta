@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
 import { ApiError, type Interpretation, type InterpretationStep, type Job } from "@/api";
 import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
-import { t } from "@/i18n/de";
+import { momentFormat, t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
 import { refusalText } from "@/refusals";
 
@@ -124,11 +124,10 @@ describe("a document's interpretation", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await flushPromises();
     expect(wrapper.find(".job").exists()).toBe(false);
-    expect(wrapper.text()).toContain(
-      t("interpretation.last", {
-        line: t("interpretation.stepState", { step: t("interpretation.steps.link"), status: t("jobs.status.done") }),
-      }),
-    );
+    // the chain is through: its last step's name would say nothing
+    expect(wrapper.text()).toContain(t("interpretation.finished"));
+    expect(wrapper.text()).not.toContain(t("interpretation.steps.link"));
+    expect(said(wrapper)).toBe(t("interpretation.finished"));
     expect(counted(wrapper)).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -290,6 +289,17 @@ describe("how the statements stand", () => {
     expect(start(wrapper).text()).toBe(t("interpretation.resume"));
   });
 
+  it("says of statements in a document never interpreted no more than that they are not decomposed", async () => {
+    reading({ statements: { due: 6 } });
+
+    expect(counted(await open())).toEqual(["6 Aussagen sind noch nicht zerlegt."]);
+  });
+
+  it("names what is outdated of a title or of several", () => {
+    expect(counts("titlesStale", 1)).toContain("die Zuordnung ist überholt");
+    expect(counts("titlesStale", 2)).toContain("die Zuordnungen sind überholt");
+  });
+
   it("names what the last runs left open, of a run that ended", async () => {
     const run = { started_at: "2026-12-24T10:00:00Z", finished_at: "2026-12-24T10:05:00Z", outcome: "done" };
     const runs: Interpretation["runs"] = [
@@ -317,6 +327,21 @@ describe("how the statements stand", () => {
     finished_at: "2026-12-24T10:09:00Z",
     counts: { linked: 4 },
     ...changes,
+  });
+
+  it("says when it was done, by the run that ended last", async () => {
+    const decompose = linkRun({ part: "decompose", finished_at: "2026-12-23T10:05:00Z" });
+    reading({ ...DONE, step: stepOf({ kind: "embed.run", status: "done" }), runs: [decompose, linkRun()] });
+    const text = (await open()).text();
+
+    expect(text).toContain(t("interpretation.finishedAt", { moment: momentFormat.format(new Date("2026-12-24T10:09:00Z")) }));
+    expect(text).not.toContain(t("interpretation.steps.embed"));
+  });
+
+  it.each(["failed", "cancelled"] as const)("names the step that ended the interpretation: %s", async (ended) => {
+    reading({ ...DONE, step: stepOf({ kind: "embed.run", status: ended, error_code: ended === "failed" ? "model_unanswered" : null }) });
+
+    expect((await open()).text()).toContain(t("interpretation.stepState", { step: t("interpretation.steps.embed"), status: t(`jobs.status.${ended}`) }));
   });
 
   // the status does not tell what waits at the links: the start is there whatever the last runs say

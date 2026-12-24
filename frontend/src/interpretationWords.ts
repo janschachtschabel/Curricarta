@@ -3,7 +3,7 @@
 // said, or left out where its code would say nothing to an editor.
 import type { BackCheck, ConceptBrief, Decomposition, Interpretation, NextKind } from "@/api";
 import { isolate } from "@/bidi";
-import { messages, t } from "@/i18n/de";
+import { messages, momentFormat, t } from "@/i18n/de";
 import { CV, statusOf } from "@/reviewStatus";
 
 const HUMAN = `${CV}orig_human`;
@@ -109,6 +109,12 @@ function endedCounts(found: Interpretation, part: "decompose" | "link"): Record<
   return found.runs.find((run) => run.part === part && run.finished_at)?.counts ?? {};
 }
 
+/** That the interpretation is through, with the moment its last run ended. */
+export function finishedWords({ runs }: Interpretation): string {
+  const ended = runs.flatMap((run) => (run.finished_at ? [Date.parse(run.finished_at)] : []));
+  return ended.length ? t("interpretation.finishedAt", { moment: momentFormat.format(Math.max(...ended)) }) : t("interpretation.finished");
+}
+
 /**
  * How the statements stand, each count that is not zero as a sentence with what to do about it. Where no run can start,
  * what only a run changes is left out. The last runs say what they left open, once they ended. Those of one kind stand
@@ -118,11 +124,13 @@ export function countLines(found: Interpretation): CountLine[] {
   const { statements, titles } = found;
   const [decompose, link] = [endedCounts(found, "decompose"), endedCounts(found, "link")];
   const startable = found.closed === null;
+  const ran = found.step !== null || found.runs.length > 0 || statements.decomposed > 0;
   const counts = {
     decomposed: statements.decomposed,
     unreviewed: statements.unreviewed,
     titlesUnreviewed: titles.unreviewed,
-    due: startable ? statements.due : 0,
+    due: startable && ran ? statements.due : 0,
+    dueFirst: startable && !ran ? statements.due : 0,
     unanswered: startable ? (decompose.unanswered ?? 0) : 0,
     stale: statements.stale,
     titlesStale: titles.stale,

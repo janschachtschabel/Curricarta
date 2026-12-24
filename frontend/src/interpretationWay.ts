@@ -6,6 +6,7 @@ import { shallowRef } from "vue";
 
 import type { NextKind, NextRow } from "@/api";
 import { nodeKey, statementKey, type RowKey } from "@/documentTree";
+import { t } from "@/i18n/de";
 
 export interface WayStep {
   documentId: string;
@@ -16,7 +17,9 @@ export interface WayStep {
 }
 
 export const wayStep = shallowRef<WayStep | null>(null);
-/** The step arrived by: its row opened again later is not arrived at once more. */
+/** The step the tree's page stands at: none once another row is chosen (treeJumps.ts). */
+export const hereBy = shallowRef<WayStep | null>(null);
+/** The step last arrived by: its row opened again later is not arrived at once more. */
 let arrived: WayStep | null = null;
 
 /** The step to the row found, or null where none is left. */
@@ -31,6 +34,11 @@ export function arriveBy(key: RowKey | null): WayStep | null {
   const step = wayStep.value;
   if (!step || step === arrived || step.key !== key) return null;
   return (arrived = step);
+}
+
+/** Which of how many the row is. */
+export function placeWords({ kind, position, total }: WayStep): string {
+  return t(`interpretation.way.place.${kind}`, { position, total });
 }
 
 /** What the document is gone through for: what the last step was, else what is to review. */
