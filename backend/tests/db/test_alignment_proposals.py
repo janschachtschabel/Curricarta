@@ -8,7 +8,7 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from app.db.alignment_proposals import ReviewItem, alignments_to_review
+from app.db.alignment_proposals import ReviewCounts, ReviewItem, alignments_to_review, review_counts
 from app.db.alignments import alignments_of
 from app.domain.alignment import System, target_iri
 from app.domain.interpretation import confidence_level
@@ -254,3 +254,28 @@ async def test_a_page_may_end_between_two_cases_of_one_concept(
 async def test_what_is_no_key_is_refused(connection: psycopg.AsyncConnection, key: str) -> None:
     with pytest.raises(ValueError):
         await waiting(connection, after=key)
+
+
+async def test_the_counts_are_the_list_s(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID
+) -> None:
+    nothing = ReviewCounts(0, 0, 0)
+    assert await review_counts(connection) == dict.fromkeys(("wikidata", "gnd", "esco"), nothing)
+    merged = add_concept(sync, None, "Strom")
+    merge(sync, merged, concept, uuid.uuid4())
+    for number, confidence in enumerate(("0.4", "0.7", "0.9")):
+        item(sync, concept, f"Q90000001{number}", confidence=confidence)
+    item(sync, merged, "Q900000010")  # the same target once more, listed once
+    item(sync, concept, FIRST, review_status_iri=CONFIRMED)
+    item(sync, concept, SECOND, review_status_iri=REJECTED)
+    await release(connection, "wikidata", entry(SECOND, "Folge"))
+    looked_up(sync, concept, "wikidata", "open")  # aligned: no case
+    looked_up(sync, concept, "gnd", "open")
+    looked_up(sync, merged, "gnd", "open")
+    looked_up(sync, add_concept(sync, None, "Kette"), "gnd", "none")
+
+    counts = await review_counts(connection)
+
+    assert counts == {"wikidata": ReviewCounts(3, 1, 0), "gnd": ReviewCounts(0, 0, 1), "esco": nothing}
+    listed = await waiting(connection)
+    assert len(listed) == sum(each.unreviewed + each.target_gone + each.open for each in counts.values())

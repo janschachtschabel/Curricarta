@@ -472,6 +472,25 @@ ungültig.
   `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das Audit-Protokoll hält IDs fest, keine Wortlaute.
   In der Oberfläche prüft die Redaktion die Vorschläge auf der Seite „Konzepte prüfen“ (`/konzepte`); zurücknehmen
   lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
+- Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
+  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge. Alles Weitere dürfen
+  nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
+  Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
+  Konzepte (202), ohne Budget oder Zulassung eines Modells; wartet oder läuft schon einer, gleich wessen, kommt
+  dieser zurück (200). Abgelehnt wird mit 409 `interpretation_locked` oder `authority_not_loaded`.
+  `GET /api/v1/alignments/run` nennt Schalter, offenen oder letzten Lauf, jede Quelle mit Fassung und Stand und je
+  System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`) und nicht mehr im Abzug (`target_gone`) ist;
+  die Nummer des Auftrags steht nur für den darin, der ihn gestartet hat, und für Admins.
+  `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
+  `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20).
+  `POST /api/v1/alignments/{id}/review` bestätigt, verwirft oder nimmt zurück,
+  `POST /api/v1/concepts/{id}/alignments` verknüpft von Hand (201; 200, wenn es die Verknüpfung schon gab),
+  `POST /api/v1/concepts/{id}/alignments/close` schließt einen offenen Fall, zu dem kein Eintrag passt (204).
+  Bestätigen, Verknüpfen und Schließen nennen auch die gelesene Revision des Konzepts. Abgelehnt wird mit 409
+  `stale_revision`, `concept_not_confirmed`, `no_such_target`, `no_open_case`, `proposal_waiting`
+  (`details.alignment_id`) oder `exact_match_exists`: `details.alignment_id` ist die Verknüpfung, die schon als
+  gleichwertig gilt, `details.concept_id` das Konzept, bei dem sie zu lesen ist, auch wenn sie nach einem
+  Zusammenführen sonst verborgen ist.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;

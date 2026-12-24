@@ -115,6 +115,14 @@ export const REFUSAL_CODES = [
   "merge_built_upon",
   "broader_ring",
   "broader_unfit",
+  // the alignments to authority data (alignments.py, alignment_decisions.py; their refusals in alignment_answers.py)
+  "authority_not_loaded",
+  "no_alignment",
+  "concept_not_confirmed",
+  "no_such_target",
+  "exact_match_exists",
+  "no_open_case",
+  "proposal_waiting",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];

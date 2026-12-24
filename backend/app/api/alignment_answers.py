@@ -1,0 +1,106 @@
+"""How the API tells an alignment of a concept to authority data, and its answers to what is refused of one
+(plan M3c D2; app/api/alignments.py, alignment_decisions.py, concepts.py).
+
+Each refusal has a code of its own; its details name rows by their ids and never by their words.
+"""
+
+from uuid import UUID
+
+import psycopg
+from pydantic import BaseModel
+
+from app.api.concept_answers import refusal, stale_rows
+from app.api.errors import Refusal
+from app.core.auth import Principal
+from app.db.alignment_cases import NoCase, ProposalWaiting
+from app.db.alignment_proposals import ReviewItem
+from app.db.alignment_review import ExactMatchExists, NoAlignment, StaleAlignment, UnknownTarget
+from app.db.alignments import AlignmentRow
+from app.db.concept_standing import ConceptDecided, NoConcept, StaleConcept
+from app.domain.alignment import System
+from app.domain.interpretation import ConfidenceLevel, confidence_level
+from app.vocab.form_values import FieldError
+
+# What a decision on an alignment may meet
+REFUSED = (
+    ConceptDecided, ExactMatchExists, FieldError, NoAlignment, NoCase, NoConcept, ProposalWaiting,
+    StaleAlignment, StaleConcept, UnknownTarget,
+)  # fmt: skip
+EXACT_MATCH = (
+    "exact_match_exists (details.alignment_id: the concept is the same as another entry by that one, "
+    "details.concept_id: where it is read)"
+)
+NOT_CONFIRMED = "concept_not_confirmed (details.concept_id, details.state: proposed, rejected or merged)"
+
+
+class TargetOut(BaseModel):
+    """The entry as it was called in the release the alignment was made from."""
+
+    iri: str
+    label: str
+    version: str
+
+
+class AlignmentOut(BaseModel):
+    id: UUID
+    revision: int
+    system: System
+    target: TargetOut
+    relation: str
+    origin: str
+    confidence: ConfidenceLevel | None  # none of a person's choice
+    review_status: str
+
+
+def alignment_out(row: AlignmentRow) -> AlignmentOut:
+    return AlignmentOut(
+        id=row.id,
+        revision=row.revision,
+        system=row.system,
+        target=TargetOut(iri=row.target_iri, label=row.target_label, version=row.target_version),
+        relation=row.relation,
+        origin=row.origin,
+        confidence=confidence_level(row.confidence),
+        review_status=row.review_status,
+    )
+
+
+def alignment_of(item: ReviewItem) -> AlignmentOut | None:
+    """The alignment there is to decide on; None of a case left open."""
+    if item.alignment_id is None:
+        return None
+    told = vars(item) | {"id": item.alignment_id, "confidence": confidence_level(item.confidence)}
+    return AlignmentOut.model_validate(told, from_attributes=True)
+
+
+async def alignment_refusal(connection: psycopg.AsyncConnection, who: Principal, error: Exception) -> Refusal:
+    """The answer to a decision refused by ``error``, one of REFUSED."""
+    match error:
+        case NoAlignment():
+            return Refusal(404, "no_alignment", "There is no such alignment (any more).")
+        case StaleAlignment():
+            return stale_rows({error.alignment_id: error.current}, {}, "alignment")
+        case ExactMatchExists():
+            # it may be hidden at the concept shown, and is read at its own alone
+            cursor = await connection.execute(
+                "SELECT source_id FROM alignment WHERE id = %s", (error.alignment_id,)
+            )
+            (source,) = await cursor.fetchone() or (None,)
+            details = {"alignment_id": str(error.alignment_id), "concept_id": source and str(source)}
+            return Refusal(
+                409, "exact_match_exists", "The concept is the same as another entry.", details=details
+            )
+        case UnknownTarget():
+            return Refusal(409, "no_such_target", "The system's release has no such entry to align to.")
+        case NoCase():
+            return Refusal(409, "no_open_case", "The concept has no open case in the system.")
+        case ProposalWaiting():
+            details = {"alignment_id": str(error.alignment_id)}
+            return Refusal(409, "proposal_waiting", "A proposal is to be judged first.", details=details)
+        case ConceptDecided():
+            details = {"concept_id": str(error.concept_id), "state": error.state}
+            return Refusal(
+                409, "concept_not_confirmed", "Confirmed concepts alone are aligned.", details=details
+            )
+        case _:  # the concept's, or a field's
+            return await refusal(connection, who, error)

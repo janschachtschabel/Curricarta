@@ -42,6 +42,7 @@ WHERE c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.concept_clas
 """  # noqa: S608 - fixed parts
 _PAGE = f"{_DUE} AND (%(after)s::uuid IS NULL OR c.id > %(after)s) ORDER BY c.id LIMIT %(limit)s"
 _STILL = f"{_DUE} AND c.id = ANY(%(ids)s)"
+_COUNT = f"SELECT count(*) FROM ({_DUE}) AS due"  # noqa: S608 - fixed parts
 # What the model was asked stays noted while the label is the same: a new release alone asks, and pays for,
 # nothing again
 _NOTE = """
@@ -90,6 +91,14 @@ async def still_due(
     among them was renamed, merged or given another alternative since. Under ``lock_concepts`` it stays so."""
     values = {"class": _ALIGNED[system], "system": system, "release": release_id, "ids": list(ids)}
     return set(await _sources(connection, _STILL, values))
+
+
+async def count_due(connection: psycopg.AsyncConnection, system: System, release_id: UUID) -> int:
+    """How many concepts ``due_sources`` has in all."""
+    values = {"class": _ALIGNED[system], "system": system, "release": release_id}
+    found = await (await connection.execute(_COUNT, values)).fetchone()
+    assert found is not None  # noqa: S101 - an aggregate always has its row
+    return int(found[0])
 
 
 async def note_lookups(

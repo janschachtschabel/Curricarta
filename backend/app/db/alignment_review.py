@@ -57,10 +57,11 @@ _BY_ID = _ROW + "WHERE id = %s"
 _BY_TARGET = _ROW + "WHERE source_id = %s AND system = %s AND target_iri = %s"
 # How a concept matches an entry: the relations that are SKOS's own. The others of the list tell how one
 # requirement stands to another, or are for an official list alone to say
-_RELATION = """
-SELECT FROM vocab_concept WHERE iri = %s AND scheme_iri = %s AND retired_in IS NULL
+_RELATIONS = """
+SELECT iri FROM vocab_concept WHERE scheme_iri = %s AND retired_in IS NULL
     AND starts_with(properties -> 'https://w3id.org/wlo/curriculum/core#shortcut' -> 0 ->> 'iri',
         'http://www.w3.org/2004/02/skos/core#')
+ORDER BY iri COLLATE "C"
 """
 # Of the row's own source, as the index alignment_one_confirmed has it
 _OWN_EXACT = """
@@ -129,6 +130,12 @@ class UnknownTarget(Exception):
 class AlignmentSet(NamedTuple):
     id: UUID
     new: bool  # not where the concept had the entry already, whatever had been decided on it
+
+
+async def offered_relations(connection: psycopg.AsyncConnection) -> list[str]:
+    """The relations (IRIs of cv:AlignmentRelations) an alignment may be given."""
+    cursor = await connection.execute(_RELATIONS, (CV + "AlignmentRelations",))
+    return [str(iri) for (iri,) in await cursor.fetchall()]
 
 
 async def review_alignment(
@@ -248,7 +255,7 @@ async def _check_exact(
 
 async def _check_relation(connection: psycopg.AsyncConnection, relation: str) -> None:
     kept_text("relation", relation, 2000)
-    if await _one(connection, _RELATION, (relation, CV + "AlignmentRelations")) is None:
+    if relation not in await offered_relations(connection):
         raise FieldError("relation", "not_offered")
 
 

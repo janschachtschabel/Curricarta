@@ -108,9 +108,9 @@ async def refusal(
         case NoLink():
             return Refusal(404, "no_link", "The link to replace is not there (any more).")
         case StaleConcept():
-            return _stale({error.concept_id: error.current}, {}, "concept")
+            return stale_rows({error.concept_id: error.current}, {}, "concept")
         case StaleInterpretation():
-            return _stale(error.current, kinds, "concept_link")
+            return stale_rows(error.current, kinds, "concept_link")
         case ConceptDecided():
             details: dict[str, Any] = {"concept_id": str(error.concept_id), "state": error.state}
             return Refusal(409, "concept_decided", "The concept was decided on already.", details=details)
@@ -170,7 +170,9 @@ def _exists(error: ConceptExists) -> Refusal:
             return Refusal(409, "name_taken", "Another concept is called so by now.", details=details)
 
 
-def _stale(current: Mapping[UUID, int | None], kinds: Mapping[UUID, str], kind: str) -> Refusal:
+def stale_rows(current: Mapping[UUID, int | None], kinds: Mapping[UUID, str], kind: str) -> Refusal:
+    """The answer to a change of rows on revisions they stand no more at; ``kind`` of those not in
+    ``kinds``."""
     stale = [{"kind": kinds.get(row, kind), "id": str(row), "current": now} for row, now in current.items()]
     return Refusal(
         409,

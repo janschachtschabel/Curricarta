@@ -9,6 +9,7 @@ import pytest
 
 from app.db.alignment_lookup import (
     DueSource,
+    count_due,
     due_sources,
     gnd_due_again,
     note_lookups,
@@ -94,6 +95,9 @@ async def test_only_confirmed_concepts_of_the_system_s_class_are_due(
     }
 
     assert found == {"wikidata": [content], "gnd": [content], "esco": [competency]}
+    look_up(sync, (await due(connection))[0])
+    counts = [await count_due(connection, system, RELEASE) for system in ("wikidata", "gnd", "esco")]
+    assert (counts, await count_due(connection, "wikidata", NEXT)) == ([0, 1, 1], 1)
 
 
 async def test_a_concept_looked_up_is_not_due_there(

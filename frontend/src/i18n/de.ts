@@ -1120,6 +1120,21 @@ export const messages = {
     broader_ring: "So stünde das Konzept über sich selbst. Wähle einen anderen Oberbegriff.",
     broader_unfit:
       "Ein Vorschlag kann nur unter einem bestätigten Konzept stehen oder unter einem aus demselben Dokument.",
+    // the alignments of concepts to authority data
+    authority_not_loaded:
+      "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO). Laden kann sie nur die " +
+      "Administration.",
+    no_alignment: "Diese Verknüpfung gibt es nicht mehr. Lade die Liste neu.",
+    concept_not_confirmed:
+      "Nur bestätigte Konzepte lassen sich mit Normdaten verknüpfen. Dieses ist noch offen, verworfen oder in " +
+      "einem anderen aufgegangen.",
+    no_such_target:
+      "Diesen Eintrag gibt es im geladenen Abzug nicht, oder er lässt sich nicht verknüpfen. Wähle einen anderen.",
+    exact_match_exists:
+      "Das Konzept ist schon mit einem anderen Eintrag als gleichwertig verknüpft, und nur einer kann gleichwertig " +
+      "sein. Wähle hier eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
+    no_open_case: "Hier ist kein Fall mehr offen. Lade die Liste neu.",
+    proposal_waiting: "Zu diesem Konzept wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
   },
   // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
   // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand

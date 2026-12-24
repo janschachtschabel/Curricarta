@@ -25,7 +25,7 @@ _PLACE: Final[LiteralString] = """CASE WHEN a.confidence >= %(sure)s THEN 1
         WHEN a.confidence >= %(likely)s THEN 0 WHEN a.confidence IS NOT NULL THEN 2 ELSE 3 END"""
 _ENTRY: Final[LiteralString] = """SELECT e.description FROM authority_entry e
         WHERE e.release_id = n.release_id AND e.id = substr(a.target_iri, length(n.namespace) + 1) OFFSET 0"""
-_TO_REVIEW = f"""
+_WAITING: Final[LiteralString] = f"""
 WITH RECURSIVE up (id, reached) AS (
     SELECT id, merged_into_id FROM concept WHERE merged_into_id IS NOT NULL AND home_document_id IS NULL
     UNION ALL
@@ -62,7 +62,10 @@ WITH RECURSIVE up (id, reached) AS (
             SELECT FROM shown a WHERE a.concept_id = k.source_id AND a.system = k.system
                 AND a.review_status_iri <> %(rejected)s
         )
-), page AS (
+)
+"""  # noqa: S608 - fixed parts
+_TO_REVIEW = f"""
+{_WAITING}, page AS (
     SELECT * FROM waiting
     WHERE %(place)s::integer IS NULL
         OR (place, item, system COLLATE "C")
@@ -80,6 +83,12 @@ FROM page p
     LEFT JOIN active n ON n.system = p.system
     LEFT JOIN LATERAL (SELECT true AS found, e.description FROM ({_ENTRY}) AS e) AS entry ON true
 ORDER BY p.place, p.item, p.system COLLATE "C"
+"""  # noqa: S608 - fixed parts
+_COUNTS = f"""
+{_WAITING}
+SELECT system, count(*) FILTER (WHERE place < 4), count(*) FILTER (WHERE place = 4),
+    count(*) FILTER (WHERE place = 5)
+FROM waiting GROUP BY system
 """  # noqa: S608 - fixed parts
 # Compiled, the query takes longer to prepare than to run
 _NO_JIT = "SET LOCAL jit = off"
@@ -129,6 +138,16 @@ class ReviewItem:
     target_gone: bool
 
 
+@dataclass(frozen=True)
+class ReviewCounts:
+    """What waits for the editors in a system: proposals, confirmed alignments whose target is gone, cases
+    left open."""
+
+    unreviewed: int
+    target_gone: int
+    open: int
+
+
 async def alignments_to_review(
     connection: psycopg.AsyncConnection, *, system: System | None, after: str | None, limit: int
 ) -> list[ReviewItem]:
@@ -141,23 +160,34 @@ async def alignments_to_review(
     else: an item keeps its place while nobody decides on it. A proposal whose target is gone comes again
     among the confirmed ones once it is confirmed, also in the pages still to come: ``alignment_id`` tells it
     is the same. ValueError where ``after`` is no key."""
-    place, item, past = (None, None, None) if after is None else _read_key(after)
-    systems = get_args(System)
+    place, item, past = (None, None, None) if after is None else read_key(after)
+    values = _values(system) | {"place": place, "item": item, "past": past, "limit": limit}
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_NO_JIT)
-        await rows.execute(
-            _TO_REVIEW,
-            {
-                "system": system, "place": place, "item": item, "past": past, "limit": limit,
-                "systems": list(systems), "namespaces": [target_iri(each, "") for each in systems],
-                "likely": _LIKELY, "sure": _SURE, "human": HUMAN, "proposed": PROPOSED,
-                "confirmed": CONFIRMED, "rejected": REJECTED,
-            },
-        )  # fmt: skip
+        await rows.execute(_TO_REVIEW, values)
         return [_item(row) for row in await rows.fetchall()]
 
 
-def _read_key(key: str) -> tuple[int, UUID, str]:
+async def review_counts(connection: psycopg.AsyncConnection) -> dict[System, ReviewCounts]:
+    """How much ``alignments_to_review`` has of each system in all, one with nothing too."""
+    async with connection.transaction():
+        await connection.execute(_NO_JIT)
+        cursor = await connection.execute(_COUNTS, _values(None))
+        found = {system: ReviewCounts(*counts) for system, *counts in await cursor.fetchall()}
+    return {system: found.get(system, ReviewCounts(0, 0, 0)) for system in get_args(System)}
+
+
+def _values(system: System | None) -> dict[str, Any]:
+    systems = get_args(System)
+    return {
+        "system": system, "systems": list(systems), "namespaces": [target_iri(each, "") for each in systems],
+        "likely": _LIKELY, "sure": _SURE, "human": HUMAN, "proposed": PROPOSED, "confirmed": CONFIRMED,
+        "rejected": REJECTED,
+    }  # fmt: skip
+
+
+def read_key(key: str) -> tuple[int, UUID, str]:
+    """The place, the id and the system a key is made of; ValueError where it is none."""
     place, item, system = key.split(".")
     if place not in _PLACES or system not in get_args(System):
         raise ValueError("no key of an item")

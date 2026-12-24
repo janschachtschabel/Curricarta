@@ -1,0 +1,369 @@
+"""The alignment of concepts to authority data through the API (app/api/alignments.py; plan M3c D2): the run
+by rule started by the editors, one at a time over the whole service, how far it has come, and the entries
+they look up. What they decide: test_alignment_decisions.py. Every entry is invented."""
+
+import asyncio
+import socket
+import threading
+from collections.abc import Coroutine
+from datetime import date
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db.authority import Entry, Source, replace_release
+from app.db.candidates import SEARCHED_SIGNS
+from app.domain.alignment import source_hash
+from app.jobs.queue import enqueue
+from app.pipeline.alignment import ALIGN_KIND, ALIGNMENT_KEY, CHOOSE_KIND
+from tests.api.interpreted import Interpreted, admin, editor, interpreting, made, refusal, stranger
+from tests.api.test_documents import an_account, client, end_job, rows, spend_all, url
+from tests.api.test_sources_edit import until_waiting
+from tests.db.alignment_rows import add_alignment
+from tests.db.authority_rows import entry
+from tests.db.concept_rows import add_competency, add_concept
+from tests.db.l1 import CV
+from tests.db.test_authority_search import iri
+from tests.support import lock_held
+
+pytestmark = pytest.mark.pg
+__all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
+
+RUN = "/api/v1/alignments/run"
+FIRST, SECOND = "Q900000001", "Q900000002"
+
+
+def in_a_loop(doing: Coroutine[Any, Any, UUID]) -> UUID:
+    return asyncio.run(doing, loop_factory=asyncio.SelectorEventLoop)
+
+
+def load(url: str, source: Source, *entries: Entry, version: str = "2026-12-01") -> UUID:
+    async def loaded() -> UUID:
+        async with await psycopg.AsyncConnection.connect(url, autocommit=True) as connection:
+            made = await replace_release(
+                connection, source, version, date(2026, 12, 1), "0" * 64, entries, ()
+            )
+            return made.id
+
+    return in_a_loop(loaded())
+
+
+def start(client: TestClient, header: dict[str, str], model: Any = False) -> Any:
+    return client.post(RUN, headers=header, json={"model": model})
+
+
+def every_way(client: TestClient, header: dict[str, str], concept: UUID, alignment: UUID) -> list[Any]:
+    at = f"/api/v1/concepts/{concept}/alignments"
+    chosen = {"system": "wikidata", "entry_id": FIRST, "relation": CV + "rel_closeMatch", "revision": 1}
+    return [
+        start(client, header),
+        start(client, header, True),
+        client.get(RUN, headers=header),
+        client.get("/api/v1/alignments/review", headers=header),
+        client.get("/api/v1/authority/wikidata", headers=header, params={"q": "Folge"}),
+        client.post(
+            f"/api/v1/alignments/{alignment}/review", headers=header,
+            json={"status": "rejected", "revision": 1},
+        ),
+        client.post(at, headers=header, json=chosen),
+        client.post(f"{at}/close", headers=header, json={"system": "wikidata", "revision": 1}),
+    ]  # fmt: skip
+
+
+def test_an_account_without_the_role_aligns_nothing(
+    interpreting: TestClient, url: str, made: Interpreted
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    with psycopg.connect(url, autocommit=True) as connection:
+        known, private = add_concept(connection, None), add_concept(connection, made.document, "Geheimes")
+        alignment = add_alignment(connection, known)
+
+    # one that is not there, one of theirs, a confirmed one: the same answer, before anything is read
+    for concept, row in ((known, alignment), (private, alignment), (uuid4(), uuid4())):
+        for answer in every_way(interpreting, made.header, concept, row):
+            assert refusal(answer) == (403, "not_editor", {})
+        for answer in every_way(interpreting, {}, concept, row):
+            assert answer.status_code == 401
+    assert rows(url, "SELECT count(*) FROM job") == [(0,)]
+    assert rows(url, "SELECT revision FROM alignment") == [(1,)]
+    assert rows(url, "SELECT count(*) FROM audit_log WHERE action LIKE 'alignment%%'") == [(0,)]
+
+
+def test_the_editors_start_a_run_by_rule(
+    interpreting: TestClient, url: str, editor: dict[str, str], admin: dict[str, str]
+) -> None:
+    load(url, "gnd", entry("900000001", "Folge", kind="subject"))
+
+    started = start(interpreting, editor)
+
+    assert started.status_code == 202, started.text
+    job = started.json()["id"]
+    assert (started.json()["kind"], started.json()["status"]) == (ALIGN_KIND, "queued")
+    assert rows(url, "SELECT j.unique_key FROM job j JOIN account a ON a.id::text = j.lane") == [
+        (ALIGNMENT_KEY,)
+    ]
+    audited = "SELECT subject, details FROM audit_log WHERE action = 'alignment.start'"
+    assert rows(url, audited) == [("alignments", {"job": job, "kind": ALIGN_KIND})]
+
+    # of the whole service: whoever starts another is led to it
+    for header in (editor, admin):
+        again = start(interpreting, header)
+        assert (again.status_code, again.json()["id"]) == (200, job)
+    end_job(url, job, "done")
+    assert start(interpreting, admin).status_code == 202
+    assert len(rows(url, audited)) == 2
+
+
+def test_the_request_says_whether_a_model_is_asked(interpreting: TestClient, editor: dict[str, str]) -> None:
+    for body in ({}, {"model": None}, {"model": False, "system": "gnd"}):
+        refused = interpreting.post(RUN, headers=editor, json=body)
+        assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+
+
+def test_the_model_s_run_is_not_started_yet(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    # until align.choose is joined (plan M3c C4) nothing is made that would pass for it
+    load(url, "wikidata", entry(FIRST, "Folge"))
+
+    assert start(interpreting, editor, True).status_code == 501
+    assert rows(url, "SELECT count(*) FROM job") == [(0,)]
+
+
+def test_a_start_by_rule_takes_no_model_admission(interpreting: TestClient, url: str) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    owner, header = an_account(url, "Redaktion", ("redaktion",))
+    spend_all(url, owner)
+
+    assert start(interpreting, header).status_code == 202
+
+    assert rows(url, "SELECT count(*) FROM rate_event") == [(0,)]
+
+
+def test_nothing_loaded_is_said_before_a_job_is_made(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    load(url, "kldb", entry("99999", "Erfinderei", kind="kldb"))  # no concept is aligned to it
+
+    for model in (False, True):
+        assert refusal(start(interpreting, editor, model)) == (409, "authority_not_loaded", {})
+
+    assert rows(url, "SELECT count(*) FROM job") == [(0,)]
+    assert interpreting.get(RUN, headers=editor).json()["closed"] == "authority_not_loaded"
+
+
+def test_a_locked_interpretation_aligns_nothing(client: TestClient, url: str, editor: dict[str, str]) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    waiting(url)  # nor is a run followed that waited as it was switched off
+
+    for model in (False, True):
+        assert refusal(start(client, editor, model)) == (409, "interpretation_locked", {})
+
+    assert rows(url, "SELECT count(*) FROM job") == [(1,)]
+    told = client.get(RUN, headers=editor).json()
+    assert (told["enabled"], told["closed"]) == (False, "interpretation_locked")
+
+
+def waiting(url: str, kind: str = ALIGN_KIND, lane: str = "another") -> UUID:
+    async def made() -> UUID:
+        async with await psycopg.AsyncConnection.connect(url, autocommit=True) as connection:
+            return await enqueue(connection, kind, lane, unique_key=ALIGNMENT_KEY)
+
+    return in_a_loop(made())
+
+
+def test_two_starts_at_once_make_one_job(interpreting: TestClient, url: str, editor: dict[str, str]) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    other = an_account(url, "Zweite", ("redaktion",))[1]
+    answers: list[Any] = []
+
+    def send(header: dict[str, str]) -> None:
+        answers.append(start(interpreting, header))
+
+    starting = [threading.Thread(target=send, args=(header,)) for header in (editor, other)]
+    # neither can commit: the one has made its job and waits to audit it, the other waits for that job's key
+    with lock_held(url, "LOCK TABLE audit_log IN SHARE ROW EXCLUSIVE MODE", at_most_s=30):
+        for each in starting:
+            each.start()
+        until_waiting(url, 2)
+    for each in starting:
+        each.join(30)
+
+    assert sorted(answer.status_code for answer in answers) == [200, 202]
+    assert len({answer.json()["id"] for answer in answers}) == 1
+    assert rows(url, "SELECT count(*) FROM job") == [(1,)]
+    assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(1,)]
+
+
+def test_a_start_by_rule_beside_the_model_s_makes_one_job(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    answers: list[Any] = []
+    starting = threading.Thread(target=lambda: answers.append(start(interpreting, editor)))
+
+    async def beside() -> UUID:
+        async with await psycopg.AsyncConnection.connect(url) as connection:
+            job = await enqueue(connection, CHOOSE_KIND, "another", unique_key=ALIGNMENT_KEY)
+            starting.start()
+            until_waiting(url, 1)  # the model's is made, and not yet to be seen
+            await connection.commit()
+            return job
+
+    job = in_a_loop(beside())
+    starting.join(30)
+
+    (followed,) = answers
+    assert (followed.status_code, followed.json()["id"], followed.json()["kind"]) == (
+        200, str(job), CHOOSE_KIND,
+    )  # fmt: skip
+    assert rows(url, "SELECT count(*) FROM job") == [(1,)]
+
+
+def test_a_start_with_the_model_follows_the_open_run_and_asks_for_nothing(
+    interpreting: TestClient, url: str
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    owner, header = an_account(url, "Redaktion", ("redaktion",))
+    spend_all(url, owner)
+    job = waiting(url)
+
+    followed = start(interpreting, header, True)
+
+    assert (followed.status_code, followed.json()["id"], followed.json()["kind"]) == (
+        200, str(job), ALIGN_KIND,
+    )  # fmt: skip
+
+
+def test_the_status_tells_the_job_to_every_editor(
+    interpreting: TestClient, url: str, editor: dict[str, str], admin: dict[str, str]
+) -> None:
+    other = an_account(url, "Zweite", ("redaktion",))[1]
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    assert interpreting.get(RUN, headers=editor).json()["job"] is None
+    job = start(interpreting, editor).json()["id"]
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(
+            """UPDATE job SET progress = '{"code": "align_concepts", "params": {"done": 3}}' WHERE id = %s""",
+            (job,),
+        )
+
+    # who may follow and cancel it at /jobs has its id
+    for header, named in ((editor, job), (admin, job), (other, None)):
+        told = interpreting.get(RUN, headers=header).json()["job"]
+        assert (told["kind"], told["status"], told["job_id"]) == (ALIGN_KIND, "queued", named)
+        assert told["progress"] == {"code": "align_concepts", "params": {"done": 3}}
+        assert interpreting.get(f"/api/v1/jobs/{job}", headers=header).status_code == (200 if named else 404)
+
+    end_job(url, job, "failed")
+    ended = interpreting.get(RUN, headers=other).json()["job"]
+    assert (ended["status"], ended["finished_at"] is not None) == ("failed", True)
+
+
+def test_the_status_tells_the_releases_and_what_there_is_to_do(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    present = load(url, "wikidata", entry(FIRST, "Folge"))
+    load(url, "esco", entry(iri(1), "Folgen erfinden", kind="skill"), version="9")
+    with psycopg.connect(url, autocommit=True) as connection:
+        known, due, english, left = (
+            add_concept(connection, None, label, **more)
+            for label, more in (("Folge", {}), ("Reihe", {}), ("Row", {"language": "en"}), ("Kette", {}))
+        )
+        add_competency(connection, None, known)
+        for concept, label in ((known, "Folge"), (left, "Kette")):
+            connection.execute(
+                "INSERT INTO alignment_lookup (source_id, system, source_hash, release_id, outcome)"
+                " VALUES (%s, 'wikidata', %s, %s, 'open')",
+                (concept, source_hash(label, ""), present),
+            )
+        add_alignment(connection, known)
+        add_alignment(
+            connection, due, target_iri=f"http://www.wikidata.org/entity/{SECOND}",
+            review_status_iri=CV + "rev_confirmed",
+        )  # fmt: skip
+
+    told = interpreting.get(RUN, headers=editor).json()
+
+    assert (told["enabled"], told["closed"]) == (True, None)
+    assert [(each["source"], each["version"], each["released_on"]) for each in told["sources"]] == [
+        ("wikidata", "2026-12-01", "2026-12-01"), ("gnd", None, None), ("esco", "9", "2026-12-01"),
+        ("kldb", None, None),
+    ]  # fmt: skip
+    assert told["sources"][0]["loaded_at"] and told["sources"][1]["loaded_at"] is None
+    # nothing is due in a system that is not loaded; the job passes it by
+    assert told["counts"] == [
+        {"system": "wikidata", "due": 1, "open": 1, "unreviewed": 1, "target_gone": 1},
+        {"system": "gnd", "due": 0, "open": 0, "unreviewed": 0, "target_gone": 0},
+        {"system": "esco", "due": 1, "open": 0, "unreviewed": 0, "target_gone": 0},
+    ]
+    assert str(english) not in str(told)
+
+
+def test_the_entries_of_every_source_are_looked_up(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge", description="Erfunden."), entry(SECOND, "Folge (Kunst)"))
+    load(url, "gnd", entry("900000001", "Folge", kind="subject"))
+    load(url, "esco", *(entry(iri(n), f"Folgen erfinden {n}", kind="skill") for n in range(25)))
+    load(url, "kldb", entry("99999", "Erfinderei", kind="kldb", code="99999"))
+
+    def found(source: str, q: str) -> list[dict[str, Any]]:
+        answer = interpreting.get(f"/api/v1/authority/{source}", headers=editor, params={"q": q})
+        assert answer.status_code == 200, answer.text
+        return list(answer.json())
+
+    assert found("wikidata", "folge")[0] == {
+        "id": FIRST, "kind": "item", "label": "Folge", "description": "Erfunden.", "code": None,
+        "ambiguous": False, "version": "2026-12-01",
+    }  # fmt: skip
+    assert [each["id"] for each in found("wikidata", "folge")] == [FIRST, SECOND]
+    assert [each["id"] for each in found("wikidata", SECOND)] == [SECOND]
+    assert [each["id"] for each in found("gnd", "Folge")] == ["900000001"]
+    assert len(found("esco", "Folgen erfinden")) == 20
+    assert [each["code"] for each in found("kldb", "Erfinderei")] == ["99999"]
+    assert found("wikidata", "%") == []
+
+
+def test_a_search_is_bounded_and_not_logged(
+    interpreting: TestClient, editor: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    at = "/api/v1/authority/wikidata"
+    for q in ("", "a" * (SEARCHED_SIGNS + 1), "a\x00"):
+        refused = interpreting.get(at, headers=editor, params={"q": q})
+        assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    assert interpreting.get("/api/v1/authority/other", headers=editor, params={"q": "a"}).status_code == 422
+    with caplog.at_level("DEBUG", logger="app"):
+        assert interpreting.get(at, headers=editor, params={"q": "a" * SEARCHED_SIGNS}).status_code == 200
+        assert interpreting.get(at, headers=editor, params={"q": "Geheimwort"}).json() == []
+    assert "authority" in caplog.text
+    assert "Geheimwort" not in caplog.text
+
+
+def test_reading_asks_no_net(
+    interpreting: TestClient, url: str, editor: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge"))
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None)
+        add_alignment(connection, concept)
+    interpreting.get("/api/v1/me", headers=editor)  # the pool's own connections stand
+    asked: list[Any] = []
+
+    def barred(*address: Any, **_: Any) -> Any:
+        asked.append(address)
+        raise OSError("no net in this test")
+
+    monkeypatch.setattr(socket, "getaddrinfo", barred)
+    monkeypatch.setattr(socket.socket, "connect", barred)
+    monkeypatch.setattr(socket.socket, "connect_ex", barred)
+
+    for path in (
+        RUN, "/api/v1/alignments/review", "/api/v1/authority/wikidata?q=Folge", "/api/v1/authority/esco?q=a",
+        f"/api/v1/concepts/{concept}",
+    ):  # fmt: skip
+        assert interpreting.get(path, headers=editor).status_code == 200, path
+    assert asked == []
