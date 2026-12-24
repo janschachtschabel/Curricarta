@@ -67,7 +67,7 @@ def test_the_status_counts_the_statements(interpreting: TestClient, url: str, ma
         return dict(interpreting.get(at(made), headers=made.header).json()["statements"])
 
     assert counts() == {
-        "decomposed": 1, "due": 0, "cut": 0, "unformed": 0, "stale": 0, "unreviewed": 1,
+        "decomposed": 1, "due": 0, "cut": 0, "unformed": 0, "too_long": 0, "stale": 0, "unreviewed": 1,
     }  # fmt: skip
     with psycopg.connect(url, autocommit=True) as connection:
         add_statement(connection, made.document, made.node, position=2, verbatim="Sie prüfen.")  # due
@@ -84,7 +84,7 @@ def test_the_status_counts_the_statements(interpreting: TestClient, url: str, ma
         add_link(connection, made.document, "statement_id", content, concept)
 
     assert counts() == {
-        "decomposed": 1, "due": 2, "cut": 0, "unformed": 0, "stale": 1, "unreviewed": 2,
+        "decomposed": 1, "due": 2, "cut": 0, "unformed": 0, "too_long": 0, "stale": 1, "unreviewed": 2,
     }  # fmt: skip
 
     with psycopg.connect(url, autocommit=True) as connection:
@@ -205,5 +205,5 @@ async def test_the_step_that_links_tells_its_texts_and_none_of_the_statements(
         "link", "done", NONE | {"linked": 1, "none": 1, "rejected": 1},
     )  # fmt: skip
     assert answer.json()["statements"] == {
-        "decomposed": 2, "due": 1, "cut": 0, "unformed": 0, "stale": 0, "unreviewed": 2,
+        "decomposed": 2, "due": 1, "cut": 0, "unformed": 0, "too_long": 0, "stale": 0, "unreviewed": 2,
     }  # fmt: skip

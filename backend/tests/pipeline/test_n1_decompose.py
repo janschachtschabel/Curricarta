@@ -69,7 +69,7 @@ async def test_a_checked_document_is_decomposed_and_booked(
                 "counts": {"decomposed": 1, "empty": 1, "cut": 0, "unformed": 0, "unanswered": 0,
                     "too_long": 0},
                 "answered": True,
-                "empty": [empty_answer(told[0], told[2])], "cut": [], "unformed": [],
+                "empty": [empty_answer(told[0], told[2])], "cut": [], "unformed": [], "too_long": [],
             },
         )
     ]  # fmt: skip

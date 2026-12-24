@@ -171,6 +171,7 @@ def every_way(client: TestClient, made: Interpreted, header: dict[str, str]) -> 
     return [
         client.post(at(made), headers=header),
         client.get(at(made), headers=header),
+        client.get(f"{at(made)}/next", headers=header, params={"kind": "unreviewed"}),
         client.get(f"{at(made)}/statements/{made.statement}", headers=header),
         client.get(f"{at(made)}/nodes/{made.node}", headers=header),
         client.post(f"{at(made)}/review", headers=header, json={"status": "confirmed", "items": [item]}),

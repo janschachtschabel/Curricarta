@@ -65,7 +65,8 @@ async def test_a_known_label_is_linked_without_a_model(
     assert (outcome, result) == (
         "done",
         {
-            "part": "link", "answered": False, "empty": [], "cut": [], "unformed": [], "asked": 0, "made": 3,
+            "part": "link", "answered": False, "empty": [], "cut": [], "unformed": [], "too_long": [],
+            "asked": 0, "made": 3,
             "competencies": 0, "dropped": 0, "reasons": {}, "counts": NONE | {"known": 2, "nameless": 1},
         },
     )  # fmt: skip

@@ -19,7 +19,7 @@ from app.db.decompositions import (
     _COUNT_DUE,
     _DUE,
     NewDecomposition,
-    _asking,
+    asking,
     due_statements,
     empty_answer,
     replace_decompositions,
@@ -361,7 +361,7 @@ async def test_what_the_runs_say_is_read_once_for_all_statements(
     # are a step of their own in the plan
     cursor = await connection.execute(
         sql.SQL("EXPLAIN ") + sql.SQL(_DUE),
-        _asking(document.id) | {"stage": stage_iri("N1")},
+        asking(document.id) | {"stage": stage_iri("N1")},
     )
 
     assert "CTE empty" in [str(line).strip() for (line,) in await cursor.fetchall()]
@@ -373,7 +373,7 @@ async def test_the_notes_are_not_compared_with_each_statement(
     # 1,500 notes took seconds of every look at the status, joined to the statements or looked into for each:
     # their wording is a key to group by, and no condition of a step of the plan
     cursor = await connection.execute(
-        sql.SQL("EXPLAIN ") + sql.SQL(_COUNT_DUE), _asking(document.id) | {"stage": stage_iri("N1")}
+        sql.SQL("EXPLAIN ") + sql.SQL(_COUNT_DUE), asking(document.id) | {"stage": stage_iri("N1")}
     )
     plan = [str(line).strip() for (line,) in await cursor.fetchall()]
 

@@ -4,7 +4,9 @@ was cancelled or died with its worker tells it too - no other row does, and V16 
 - ``answered``, whether any answer came in form;
 - ``empty``, the statements found to name no action (read by app/db/decompositions.py);
 - ``cut``, those whose answer was cut at the cap though they were asked alone, with the cap;
-- ``unformed``, those whose answer never took the form though they were asked alone.
+- ``unformed``, those whose answer never took the form though they were asked alone;
+- ``too_long``, those the model's window did not hold, which were not asked: noted for the status alone, as
+  the next run looks at each again.
 
 A statement noted as cut is held back - not due - while its wording is the same and the cap no higher than
 it was then; one noted as unformed while its wording, the model and the question's version are the same. As
@@ -34,7 +36,7 @@ _NOTE = """
 UPDATE extraction_run SET result = result || jsonb_build_object(
     'answered', (result -> 'answered')::boolean OR %(answered)s,
     'empty', (result -> 'empty') || %(empty)s, 'cut', (result -> 'cut') || %(cut)s,
-    'unformed', (result -> 'unformed') || %(unformed)s
+    'unformed', (result -> 'unformed') || %(unformed)s, 'too_long', (result -> 'too_long') || %(too_long)s
 ) WHERE id = %(run)s AND outcome IS NULL
 """
 _HELD = """
@@ -104,7 +106,8 @@ class Asker:
 
 async def begin_notes(connection: psycopg.AsyncConnection, run_id: UUID, *, part: Part = "decompose") -> None:
     """Of a run just started: nothing noted yet."""
-    nothing: dict[str, Any] = {"part": part, "answered": False, "empty": [], "cut": [], "unformed": []}
+    lists: dict[str, Any] = {"empty": [], "cut": [], "unformed": [], "too_long": []}
+    nothing = {"part": part, "answered": False} | lists
     await connection.execute("UPDATE extraction_run SET result = %s WHERE id = %s", (Jsonb(nothing), run_id))
 
 
@@ -116,9 +119,10 @@ async def note(
     empty: Sequence[dict[str, Any]] = (),
     cut: Sequence[dict[str, Any]] = (),
     unformed: Sequence[dict[str, Any]] = (),
+    too_long: Sequence[dict[str, Any]] = (),
 ) -> None:
     """Add these to the notes of a run not ended, in the caller's transaction."""
-    lists = {"empty": empty, "cut": cut, "unformed": unformed}
+    lists = {"empty": empty, "cut": cut, "unformed": unformed, "too_long": too_long}
     given = {name: Jsonb(list(items)) for name, items in lists.items()}
     await connection.execute(_NOTE, {"run": run_id, "answered": answered} | given)
 

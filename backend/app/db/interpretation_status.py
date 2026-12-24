@@ -15,21 +15,25 @@ from psycopg.rows import dict_row
 
 from app.db.concept_links import LEARNERS
 from app.db.decompose_notes import Part
-from app.db.decompositions import PROPOSED, REJECTED, count_due
+from app.db.decompositions import asking, count_due
+from app.db.interpretations import in_batches
 from app.db.runs import RunOutcome, stage_iri
-from app.domain.interpretation import DECOMPOSED_KINDS
+from app.domain.wording import text_hash
 
 NOTED: Final = ("empty", "cut", "unformed")  # the lists a run keeps as it goes
 
 # Of the statements not rejected, and as app/db/interpretations.py has it what applies: of a kind decomposed,
 # and a competency where learners are addressed. To review is what is proposed and reads as the text does now;
-# what an outdated or a rejected decomposition is linked to is not
-_COUNTS = """
-WITH said AS (
-    SELECT s.id, s.text_hash, k.notation = ANY(%(kinds)s) AS decomposed, EXISTS (
+# what an outdated or a rejected decomposition is linked to is not. Outdated is what was read of another
+# wording and not turned down: a decomposition, whose links were read of the same as it was, or a link of the
+# statement's own
+STANDING: Final = """said AS (
+    SELECT s.id, s.text_hash, s.statement_kind_iri IN (
+        SELECT iri FROM vocab_concept WHERE notation = ANY(%(kinds)s)
+    ) AS decomposed, EXISTS (
         SELECT FROM statement_addressee a WHERE a.statement_id = s.id AND a.addressee_iri = %(learners)s
     ) AS learners
-    FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri
+    FROM statement s
     WHERE s.document_id = %(document)s AND s.review_status_iri <> %(rejected)s
 ), made AS (
     SELECT d.id, d.statement_id, d.text_hash <> said.text_hash AS stale, d.review_status_iri AS status,
@@ -44,10 +48,26 @@ WITH said AS (
     UNION
     SELECT said.id FROM said JOIN concept_link l ON l.statement_id = said.id AND l.text_hash = said.text_hash
     WHERE l.review_status_iri = %(proposed)s
-)
+), outdated AS (
+    SELECT statement_id FROM made WHERE stale AND status <> %(rejected)s
+    UNION
+    SELECT said.id FROM said JOIN concept_link l ON l.statement_id = said.id AND l.text_hash <> said.text_hash
+    WHERE l.review_status_iri <> %(rejected)s
+)"""
+_COUNTS = f"""
+WITH {STANDING}
 SELECT (SELECT count(DISTINCT statement_id) FROM made WHERE NOT stale) AS decomposed,
-    (SELECT count(DISTINCT statement_id) FROM made WHERE stale) AS stale,
-    (SELECT count(*) FROM open) AS unreviewed
+    (SELECT count(*) FROM outdated) AS stale, (SELECT count(*) FROM open) AS unreviewed
+"""  # noqa: S608 - fixed parts
+# The titles linked, with what each link was read from and whether it is to review; a rejected node or a link
+# turned down says nothing
+_TITLES = """
+SELECT n.id, n.original_title, array_agg(l.text_hash) AS read_from,
+    array_agg(l.review_status_iri = %(proposed)s) AS proposed
+FROM node n JOIN concept_link l ON l.node_id = n.id
+WHERE n.document_id = %(document)s AND l.document_id = %(document)s
+    AND n.review_status_iri <> %(rejected)s AND l.review_status_iri <> %(rejected)s
+GROUP BY n.id
 """
 _RUNS = """
 SELECT DISTINCT ON (result ->> 'part') result ->> 'part' AS part, outcome, started_at, finished_at, result
@@ -60,15 +80,25 @@ ORDER BY result ->> 'part', started_at DESC, id DESC
 @dataclass(frozen=True)
 class StatementCounts:
     """Statements of the document: ``decomposed`` as they read now, ``due`` to be; ``cut`` and ``unformed``,
-    which the model failed on as they read now, whichever run it was, and are not due; ``stale`` where they
-    were read in another wording, ``unreviewed`` with something nobody decided on."""
+    which the model failed on as they read now, whichever run it was, and ``too_long``, which its window did
+    not hold in the last run, are not due; ``stale`` with something read in another wording and not rejected,
+    ``unreviewed`` with something nobody decided on."""
 
     decomposed: int
     due: int
     cut: int
     unformed: int
+    too_long: int
     stale: int
     unreviewed: int
+
+
+@dataclass(frozen=True)
+class LinkedTitles:
+    """The nodes whose title is linked: ``unreviewed`` and ``stale`` as statements are."""
+
+    unreviewed: list[UUID]
+    stale: list[UUID]
 
 
 @dataclass(frozen=True)
@@ -83,15 +113,28 @@ class PartRun:
 
 
 async def statement_counts(connection: psycopg.AsyncConnection, document_id: UUID) -> StatementCounts:
-    asked = {
-        "document": document_id, "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
-        "proposed": PROPOSED, "rejected": REJECTED,
-    }  # fmt: skip
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_COUNTS, asked)
+        await rows.execute(_COUNTS, asking(document_id) | {"learners": LEARNERS})
         found = await rows.fetchone()
     assert found is not None  # noqa: S101 - one row of counts
     return StatementCounts(**found, **await count_due(connection, document_id))
+
+
+async def linked_titles(connection: psycopg.AsyncConnection, document_id: UUID) -> LinkedTitles:
+    """Told apart here and not in SQL: a title's hash is kept nowhere (app/domain/wording.py)."""
+    found = LinkedTitles([], [])
+    async with connection.cursor() as rows:
+        await rows.execute(_TITLES, asking(document_id))
+        async for batch in in_batches(rows):
+            for node, title, read_from, proposed in batch:
+                now = None if title is None else text_hash(title)
+                if any(
+                    to_review and read == now for read, to_review in zip(read_from, proposed, strict=True)
+                ):
+                    found.unreviewed.append(node)
+                if any(read != now for read in read_from):
+                    found.stale.append(node)
+    return found
 
 
 async def last_runs(connection: psycopg.AsyncConnection, document_id: UUID) -> list[PartRun]:

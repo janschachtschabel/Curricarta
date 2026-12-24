@@ -426,8 +426,13 @@ ungültig.
   nennt jedem Leser des Inhalts den Schalter (`enabled`), warum ein Start gerade nicht geht (`closed`), den
   offenen, sonst den letzten Schritt (`step`; `job_id` nur für Eigentümer und Admin, abgebrochen wird über
   `POST /api/v1/jobs/{id}/cancel`), Aussagen nach ihrem Stand (`decomposed`, `due`, `stale`, `unreviewed`;
-  `cut` und `unformed`: woran das Modell scheiterte und was ein Start daher auslässt) und
+  `cut` und `unformed`: woran das Modell scheiterte und was ein Start daher auslässt; `too_long`: was im letzten
+  Lauf nicht in das Fenster des Modells passte), Titel mit Verknüpfungen ebenso (`titles`: `stale`, `unreviewed`) und
   je Teil den letzten Lauf mit seinen Zahlen (`runs`, darunter `cut`, `unformed`, `unanswered`, `too_long`).
+  `GET /api/v1/documents/{id}/interpretation/next?kind=…` nennt in der Reihenfolge des Baums die nächste Aussage
+  oder den nächsten Titel, der noch zu prüfen (`unreviewed`), überholt (`stale`) oder ausgelassen (`held`: `cut`,
+  `unformed`, `too_long`) ist, mit Platz und Gesamtzahl: nach `after`, der ID einer Aussage oder eines Knotens
+  (sonst 404 `no_statement`), mit `direction=back` davor; am Ende `null`, ohne von vorn zu beginnen.
   `GET /api/v1/documents/{id}/interpretation/statements/{statement_id}` liest die Zerlegungen einer Aussage
   mit ihren Verknüpfungen, Herkunft, Prüfstand, `stale`, `checks` und der Sicherheit als Stufe (`high`,
   `middle`, `low`); `GET /api/v1/documents/{id}/interpretation/nodes/{node_id}` liest die Verknüpfungen eines
