@@ -112,6 +112,11 @@ def test_a_concept_is_read_with_its_names_and_what_is_broader(
         merged = add_concept(connection, None, "Stromfluss")
         merge(connection, merged, concept, uuid4())
 
+    with psycopg.connect(url, autocommit=True) as connection:
+        own, below = (add_concept(connection, made.document, label) for label in ("Eigenes", "Unteres"))
+        connection.execute("INSERT INTO concept_broader VALUES (%s, %s)", (below, own))
+        connection.execute("INSERT INTO concept_broader VALUES (%s, %s)", (below, above))
+
     def read(which: UUID, header: dict[str, str]) -> dict[str, Any]:
         return dict(client.get(f"{CONCEPTS}/{which}", headers=header).json())
 
@@ -128,6 +133,9 @@ def test_a_concept_is_read_with_its_names_and_what_is_broader(
     # another document's proposal above it is told to the editors alone
     assert [each["label"] for each in told["broader"]] == ["Elektrizität"]
     assert {each["label"] for each in read(concept, editor)["broader"]} == {"Elektrizität", "Geheimes"}
+
+    of_own = read(below, made.header)["broader"]
+    assert [each["label"] for each in of_own] == ["Eigenes", "Elektrizität"]
 
     of_document = read(competency, made.header)
     assert (of_document["document_id"], of_document["content"], of_document["operator_iri"]) == (

@@ -878,8 +878,19 @@ export const messages = {
     no_link: "Diese Verknüpfung gibt es nicht mehr. Lade die Seite neu.",
     no_concept: "Dieses Konzept gibt es nicht, oder dein Konto sieht es nicht.",
     concept_exists:
-      "Dieses Konzept gibt es schon. Führe beide zusammen, oder unterscheide sie durch einen Zusatz zum Namen.",
-    concept_decided: "Über dieses Konzept wurde schon entschieden. Lade die Liste neu.",
+      "Ein bestätigtes Konzept heißt schon so. Führe beide zusammen, oder wähle einen anderen Namen oder Zusatz.",
+    competency_exists:
+      "Eine bestätigte Kompetenz mit diesem Operator und Inhalt gibt es schon. Verwende diese; einen Vorschlag " +
+      "führst du mit ihr zusammen.",
+    proposal_exists:
+      "Dieses Dokument hat schon einen Vorschlag mit diesem Namen, vielleicht einen verworfenen. Wähle einen " +
+      "anderen Namen oder Zusatz.",
+    name_taken:
+      "Ein anderes Konzept heißt inzwischen so. Benenne es um oder gib ihm einen Zusatz, dann lassen sich die " +
+      "beiden trennen.",
+    concept_decided:
+      "In seinem jetzigen Stand geht das mit diesem Konzept nicht. Lade die Ansicht neu und sieh nach, ob es " +
+      "offen, bestätigt, verworfen oder zusammengeführt ist.",
     content_not_confirmed: "Der Inhalt dieser Kompetenz ist noch nicht bestätigt. Bestätige zuerst ihn.",
     not_one_group: "Diese Vorschläge meinen nicht dasselbe Konzept. Bestätige sie einzeln.",
     merge_ring: "So würde das Konzept in sich selbst aufgehen. Wähle ein anderes Ziel.",

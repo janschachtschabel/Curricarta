@@ -59,7 +59,11 @@ class StepOut(BaseModel):
 
 class StatementCountsOut(BaseModel):
     decomposed: int  # as they read now
-    due: int  # to be decomposed, by the next start; what the model failed on is held back there
+    due: int  # to be decomposed: what a start asks for
+    # what the model failed on as it reads now, whichever run: its answer cut at the cap, or never in form. A
+    # start leaves it out, but for another model or a higher cap, which the API does not know
+    cut: int
+    unformed: int
     stale: int  # decomposed in another wording
     unreviewed: int  # with a decomposition or a link nobody decided on
 

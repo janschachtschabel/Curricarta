@@ -19,7 +19,7 @@ from typing import Final
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import class_row
+from psycopg.rows import class_row, dict_row
 
 from app.db.anchors import CV, new_entity
 from app.db.decompose_notes import Asker, held_back
@@ -65,22 +65,26 @@ PLACE: Final = """place (id, path, positions) AS (
     SELECT n.id, p.path || array_remove(ARRAY[n.original_title], NULL), p.positions || n.position
     FROM node n JOIN place p ON n.parent_id = p.id WHERE n.document_id = %(document)s
 )"""
-# In the tree's order, each with the titles above it. An answer that was empty counts for the wording it was
-# given for, and in every revision of the document: a statement's IRI names the same in each. MATERIALIZED:
-# the planner looks into the runs' results again for each statement otherwise
-_DUE = f"""
-WITH RECURSIVE {PLACE}, empty (id, iri, text_hash) AS MATERIALIZED (
+# A run r of the decomposition, of any revision of the document
+_OF_RUNS = """
+r.stage_iri = %(stage)s AND r.result ->> 'part' = 'decompose' AND r.document_id IN (
+    SELECT %(document)s UNION
+    SELECT o.id FROM document o JOIN document own ON own.iri = o.iri WHERE own.id = %(document)s
+)
+"""
+# An answer that was empty counts for the wording it was given for, and in every revision of the document: a
+# statement's IRI names the same in each. MATERIALIZED: the planner looks into the runs' results again for
+# each statement otherwise
+_EMPTY = f"""
+empty (id, iri, text_hash) AS MATERIALIZED (
     SELECT t.id, t.iri, told ->> 'text_hash'
     FROM extraction_run r CROSS JOIN LATERAL jsonb_path_query(r.result, '$.empty[*]') AS told
         JOIN statement t ON t.document_id = r.document_id AND t.id::text = told ->> 'statement'
-    WHERE r.stage_iri = %(stage)s AND r.result ->> 'part' = 'decompose' AND r.document_id IN (
-        SELECT %(document)s UNION
-        SELECT o.id FROM document o JOIN document own ON own.iri = o.iri WHERE own.id = %(document)s
-    )
+    WHERE {_OF_RUNS}
 )
-SELECT s.id AS statement_id, s.text_hash, s.verbatim, k.notation AS kind, p.path
-FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri JOIN place p ON p.id = s.node_id
-WHERE s.document_id = %(document)s AND {_TO_DECOMPOSE}
+"""  # noqa: S608 - fixed parts
+_IS_DUE = f"""
+s.document_id = %(document)s AND {_TO_DECOMPOSE}
     AND NOT EXISTS (
         SELECT FROM decomposition d
         WHERE d.statement_id = s.id AND (d.text_hash = s.text_hash OR {_DECIDED})
@@ -88,7 +92,34 @@ WHERE s.document_id = %(document)s AND {_TO_DECOMPOSE}
     AND NOT EXISTS (
         SELECT FROM empty e WHERE e.text_hash = s.text_hash AND (e.id = s.id OR e.iri = s.iri)
     )
+"""  # noqa: S608 - fixed parts
+# In the tree's order, each with the titles above it
+_DUE = f"""
+WITH RECURSIVE {PLACE}, {_EMPTY}
+SELECT s.id AS statement_id, s.text_hash, s.verbatim, k.notation AS kind, p.path
+FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri JOIN place p ON p.id = s.node_id
+WHERE {_IS_DUE}
 ORDER BY p.positions, s.position
+"""  # noqa: S608 - fixed parts
+# Those a run noted it failed on apart, once each: as cut where one did, else as unformed
+_COUNT_DUE = f"""
+WITH {_EMPTY}, noted (id, iri, text_hash, how) AS MATERIALIZED (
+    SELECT t.id, t.iri, told.item ->> 'text_hash', told.how
+    FROM extraction_run r CROSS JOIN LATERAL (
+            SELECT 'cut', jsonb_path_query(r.result, '$.cut[*]') UNION ALL
+            SELECT 'unformed', jsonb_path_query(r.result, '$.unformed[*]')
+        ) AS told (how, item)
+        JOIN statement t ON t.document_id = r.document_id AND t.id::text = told.item ->> 'statement'
+    WHERE {_OF_RUNS}
+), due AS (
+    SELECT (
+        SELECT min(n.how) FROM noted n WHERE n.text_hash = s.text_hash AND (n.id = s.id OR n.iri = s.iri)
+    ) AS how
+    FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri WHERE {_IS_DUE}
+)
+SELECT count(*) FILTER (WHERE how IS NULL) AS due, count(*) FILTER (WHERE how = 'cut') AS cut,
+    count(*) FILTER (WHERE how = 'unformed') AS unformed
+FROM due
 """  # noqa: S608 - fixed parts
 
 
@@ -157,6 +188,17 @@ async def due_statements(
         due = await rows.fetchall()
     held = set() if asker is None or not due else await held_back(connection, document_id, asker)
     return [statement for statement in due if statement.statement_id not in held]
+
+
+async def count_due(connection: psycopg.AsyncConnection, document_id: UUID) -> dict[str, int]:
+    """How many statements are ``due``, and apart from them how many would be but for what a run, any of them,
+    noted of their wording as it is: ``cut`` or ``unformed``. Without knowing who asks: another model, another
+    question or a higher cap takes some of these up again (``due_statements`` with an ``Asker``)."""
+    async with connection.cursor(row_factory=dict_row) as rows:
+        await rows.execute(_COUNT_DUE, _asking(document_id) | {"stage": stage_iri("N1")})
+        found = await rows.fetchone()
+    assert found is not None  # noqa: S101 - one row of counts
+    return found
 
 
 async def replace_decompositions(

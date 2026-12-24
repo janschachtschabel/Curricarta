@@ -69,6 +69,9 @@ def test_what_does_not_merge_is_refused_by_name(
         concept = seen(source, revision=revision)[0]
         return refusal(post(interpreting, editor, "merge", concept=concept, target=str(target)))
 
+    assert merge(contents[0], contents[1], revision=4) == (
+        409, "stale_revision", {"stale": [{"kind": "concept", "id": str(contents[0]), "current": 1}]},
+    )  # fmt: skip
     assert merge(known, known) == (409, "merge_ring", {})
     assert merge(known, area) == (409, "merge_unfit", {"reason": "class"})
     assert merge(known, proposal) == (409, "merge_unfit", {"reason": "home"})
@@ -82,6 +85,33 @@ def test_what_does_not_merge_is_refused_by_name(
     post(interpreting, editor, "merge", concept=seen(late)[0], target=str(competencies[1]))
     undone = post(interpreting, editor, "undo-merge", concept=seen(contents[0], revision=2)[0])
     assert refusal(undone) == (409, "merge_built_upon", {"concepts": [str(late)]})
+
+
+def test_a_name_taken_meanwhile_keeps_a_merge_together(
+    interpreting: TestClient, url: str, made: Interpreted, editor: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        source, target = add_concept(connection, None, "Strom"), add_concept(connection, None)
+    post(interpreting, editor, "merge", concept=seen(source)[0], target=str(target))
+    with psycopg.connect(url, autocommit=True) as connection:
+        taking = add_concept(connection, None, "Strom")
+
+    undone = post(interpreting, editor, "undo-merge", concept=seen(source, revision=2)[0])
+
+    assert refusal(undone) == (409, "name_taken", {"concept_id": str(taking)})
+
+
+def test_a_proposal_is_not_renamed_to_another_of_its_document(
+    interpreting: TestClient, url: str, made: Interpreted, editor: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        proposal = add_concept(connection, made.document)
+        down = add_concept(connection, made.document, "Strom", review_status_iri=CV + "rev_rejected")
+
+    body = {"revision": 1, "label": "Strom"}
+    refused = interpreting.patch(f"{CONCEPTS}/{proposal}", headers=editor, json=body)
+
+    assert refusal(refused) == (409, "proposal_exists", {"concept_id": str(down)})
 
 
 def test_a_concept_is_changed(

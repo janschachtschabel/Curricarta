@@ -113,7 +113,7 @@ async def confirm(
             if of[content].home_document_id is not None:
                 content, replaced = end, content
         if existing := (await confirmed_as(connection, {wanted})).get(wanted):
-            raise ConceptExists(existing)
+            raise ConceptExists(existing, "competency" if first.concept_class == "competency" else "name")
         await connection.execute(
             _CONFIRM,
             {

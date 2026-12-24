@@ -9,14 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.interpretation_rows import MOST_REVIEWED
-from tests.api.interpreted import Interpreted, a_document, editor, interpreting, made, stranger
+from app.domain.wording import text_hash
+from tests.api.interpreted import Interpreted, a_document, admin, editor, interpreting, made, stranger
 from tests.api.test_documents import client, rows, url
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_link
 from tests.db.l1 import CV, add_statement
 
 pytestmark = pytest.mark.pg
-__all__ = ["client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
+__all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
 
 
 def at(made: Interpreted) -> str:
@@ -149,6 +150,75 @@ def test_a_person_links_another_concept(client: TestClient, url: str, made: Inte
     again = linked(client, made, right, replaces={"id": str(link), "revision": 1})
     assert (again.status_code, again.json()["code"]) == (409, "stale_revision")
     assert again.json()["details"] == {"stale": [{"kind": "concept_link", "id": str(link), "current": 2}]}
+
+
+def test_the_editors_review_and_link_as_the_owner_does(
+    client: TestClient, url: str, made: Interpreted, editor: dict[str, str], admin: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        concepts = [add_concept(connection, None, label) for label in ("Arbeit", "Plan")]
+
+    for revision, (header, concept) in enumerate(zip((editor, admin), concepts, strict=True), 1):
+        item = {"kind": "decomposition", "id": str(made.decomposition), "revision": revision}
+        body = {"status": ("confirmed", "proposed")[revision - 1], "items": [item]}
+        reviewed = client.post(f"{at(made)}/review", headers=header, json=body)
+        assert reviewed.json() == {"revisions": [{"id": str(made.decomposition), "revision": revision + 1}]}
+        holder = {"kind": "decomposition", "id": str(made.decomposition)}
+        choice = {"holder": holder, "concept_id": str(concept)}
+        put = client.put(f"{at(made)}/links", headers=header, json=choice)
+        assert put.status_code == 200, put.text
+
+
+def test_a_node_s_links_are_read(client: TestClient, url: str, made: Interpreted) -> None:
+    other = a_document(url, "Andere", b"\x02" * 32)
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None)
+        link = add_link(connection, made.document, "node_id", made.node, concept, mention_text="Arbeit",
+                        text_hash=text_hash("Arbeit planen"))  # fmt: skip
+        add_link(connection, made.document, "decomposition_id", made.decomposition, concept)
+
+    def node(node_id: UUID) -> Any:
+        return client.get(f"{at(made)}/nodes/{node_id}", headers=made.header)
+
+    told = node(made.node)
+    assert told.status_code == 200, told.text
+    (row,) = told.json()["links"]
+    assert told.json()["node_id"] == str(made.node)
+    assert (row["id"], row["concept"]["id"], row["mention_text"], row["stale"], row["applies"]) == (
+        str(link), str(concept), "Arbeit", False, True,
+    )  # fmt: skip
+    # reviewed as any other, and out of date with its title
+    done = review(client, made, ("concept_link", link, 1), status="rejected")
+    assert done.status_code == 200, done.text
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("UPDATE node SET original_title = 'Anderes' WHERE id = %s", (made.node,))
+    (row,) = node(made.node).json()["links"]
+    assert (row["stale"], row["review_status"]) == (True, CV + "rev_rejected")
+    for none in (other.node, uuid4()):
+        assert (node(none).status_code, node(none).json()["code"]) == (404, "no_node")
+
+
+def test_a_link_decided_on_is_set_only_by_who_saw_it(client: TestClient, url: str, made: Interpreted) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None)
+        link = add_link(connection, made.document, "decomposition_id", made.decomposition, concept)
+    assert review(client, made, ("concept_link", link, 1), status="rejected").status_code == 200
+
+    unseen = linked(client, made, concept)
+
+    assert (unseen.status_code, unseen.json()["code"]) == (409, "stale_revision")
+    assert unseen.json()["details"] == {"stale": [{"kind": "concept_link", "id": str(link), "current": 2}]}
+    seen = linked(client, made, concept, replaces={"id": str(link), "revision": 2})
+    assert (seen.status_code, seen.json()) == (200, {"id": str(link)})
+
+
+def test_a_row_named_twice_is_named_at_one_revision(client: TestClient, url: str, made: Interpreted) -> None:
+    row = ("decomposition", made.decomposition)
+
+    refused = review(client, made, (*row, 1), (*row, 2), status="confirmed")
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    assert review(client, made, (*row, 1), (*row, 1), status="confirmed").status_code == 200
 
 
 def test_what_cannot_be_linked_is_refused_by_name(client: TestClient, url: str, made: Interpreted) -> None:

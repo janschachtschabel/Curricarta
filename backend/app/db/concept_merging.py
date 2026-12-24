@@ -232,4 +232,4 @@ async def _alone(connection: psycopg.AsyncConnection, rows: Collection[Standing]
     """ConceptExists where another confirmed concept is what one of the confirmed ``rows`` is."""
     for row, identity in (await identities(connection, rows)).items():
         if other := (await confirmed_as(connection, {identity}, but=row)).get(identity):
-            raise ConceptExists(other)
+            raise ConceptExists(other, "competency" if identity[0] == "competency" else "merged")

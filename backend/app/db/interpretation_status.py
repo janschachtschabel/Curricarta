@@ -15,7 +15,7 @@ from psycopg.rows import dict_row
 
 from app.db.concept_links import LEARNERS
 from app.db.decompose_notes import Part
-from app.db.decompositions import PROPOSED, REJECTED, due_statements
+from app.db.decompositions import PROPOSED, REJECTED, count_due
 from app.db.runs import RunOutcome, stage_iri
 from app.domain.interpretation import DECOMPOSED_KINDS
 
@@ -59,11 +59,14 @@ ORDER BY result ->> 'part', started_at DESC, id DESC
 
 @dataclass(frozen=True)
 class StatementCounts:
-    """Statements of the document: ``decomposed`` as they read now, ``due`` to be, ``stale`` where they were
-    read in another wording, ``unreviewed`` with something nobody decided on."""
+    """Statements of the document: ``decomposed`` as they read now, ``due`` to be; ``cut`` and ``unformed``,
+    which the model failed on as they read now, whichever run it was, and are not due; ``stale`` where they
+    were read in another wording, ``unreviewed`` with something nobody decided on."""
 
     decomposed: int
     due: int
+    cut: int
+    unformed: int
     stale: int
     unreviewed: int
 
@@ -80,18 +83,15 @@ class PartRun:
 
 
 async def statement_counts(connection: psycopg.AsyncConnection, document_id: UUID) -> StatementCounts:
-    """``due`` counts those too a run would hold back because the model failed on them alone: with which model
-    it would ask, the API does not know."""
     asked = {
         "document": document_id, "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS,
         "proposed": PROPOSED, "rejected": REJECTED,
     }  # fmt: skip
-    due = len(await due_statements(connection, document_id))
     async with connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_COUNTS, asked)
         found = await rows.fetchone()
     assert found is not None  # noqa: S101 - one row of counts
-    return StatementCounts(due=due, **found)
+    return StatementCounts(**found, **await count_due(connection, document_id))
 
 
 async def last_runs(connection: psycopg.AsyncConnection, document_id: UUID) -> list[PartRun]:

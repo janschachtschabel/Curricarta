@@ -18,7 +18,7 @@ from psycopg.rows import dict_row
 from app.db.concept_links import Holder, NewLink, Relation, add_links, holders_say
 from app.db.concept_standing import CONFIRMED, MANUAL, NoConcept, allow, standing
 from app.db.concepts import canonical, lock_concepts
-from app.db.decompositions import HUMAN, REJECTED
+from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.nodes import lock_tree
 from app.domain.l1 import REVIEW_STATUSES
 from app.vocab.form_values import FieldError
@@ -33,7 +33,7 @@ UPDATE {table} SET review_status_iri = %(status)s, revision = revision + 1, upda
 WHERE id = ANY(%(rows)s) AND review_status_iri <> %(status)s RETURNING id, revision
 """
 _OF_HOLDER = """
-SELECT id, concept_id, relation, revision FROM concept_link
+SELECT id, concept_id, relation, revision, text_hash, origin_iri, review_status_iri FROM concept_link
 WHERE document_id = %s AND coalesce(node_id, statement_id, decomposition_id) = %s ORDER BY id
 """
 # The words that name the concept are those of the text as it was read
@@ -122,8 +122,10 @@ async def set_link(
     link's id. It is that person's and confirmed. Where the holder has a link to the concept already, or to
     one that is the same since they were merged, whatever its status, it is that link: it keeps the rank the
     concept had among the candidates, and names the concept as chosen now. One not proposed before has no
-    rank. NoConcept - for another document's proposal too, which is not told -, ConceptDecided (rejected, or
-    merged meanwhile), HolderUnfit, LinkUnfit, NoLink or StaleInterpretation, and then nothing is changed."""
+    rank. One a person decided on already is set only as seen, named by ``replaces``; without, it stays, and
+    is StaleInterpretation unless it is the very link asked for. NoConcept - for another document's proposal
+    too, which is not told -, ConceptDecided (rejected, or merged meanwhile), HolderUnfit, LinkUnfit, NoLink
+    or StaleInterpretation, and then nothing is changed."""
     async with connection.transaction():
         await lock_tree(connection, document_id)
         await lock_concepts(connection)
@@ -141,6 +143,12 @@ async def set_link(
             raise LinkUnfit("addressee")
         there = await _links(connection, document_id, holder)
         link = await _to(connection, there, concept_id)
+        if replaces is None and link is not None and _decided(row := there[link]):
+            wanted = {"concept_id": concept_id, "text_hash": hashed, "origin_iri": HUMAN,
+                      "review_status_iri": CONFIRMED}  # fmt: skip
+            if wanted.items() <= row.items():
+                return link
+            raise StaleInterpretation({link: row["revision"]})
         if replaces is not None:
             replaced, revision = replaces
             if replaced not in there:
@@ -166,6 +174,10 @@ async def set_link(
         made = await _to(connection, await _links(connection, document_id, holder), concept_id)
         assert made is not None  # noqa: S101 - written under the locks its conditions were read under
         return made
+
+
+def _decided(link: dict[str, Any]) -> bool:
+    return bool(link["origin_iri"] == HUMAN or link["review_status_iri"] != PROPOSED)
 
 
 async def _links(

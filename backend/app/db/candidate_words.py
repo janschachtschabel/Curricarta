@@ -21,8 +21,14 @@ _ROLES: Final = ["alt", "hidden", "ambiguous"]
 SEEN = """c.merged_into_id IS NULL AND c.review_status_iri <> %(rejected)s
     AND (c.home_document_id IS NULL OR c.home_document_id = %(document)s)"""
 OFFERED = f"c.concept_class = ANY(%(classes)s) AND {SEEN}"
-# Whose labels are compared: a merged concept's too, which stand for what it was merged into
-_NAMING = f"(c.merged_into_id IS NOT NULL OR ({OFFERED}))"
+# Whose labels are compared: a merged concept's too, which stand for what it was merged into. Of names that
+# may come from a private document - a merged proposal's, and what a concept was called before (l) - without
+# ``former`` only those of the document that asks
+_NAMING = f"""((c.merged_into_id IS NOT NULL
+        AND (%(former)s OR c.home_document_id IS NULL OR c.home_document_id = %(document)s))
+    OR ({OFFERED}))"""
+_CALLED = f"""l.role = ANY(%(roles)s) AND (%(former)s OR l.role = 'alt' OR c.home_document_id = %(document)s)
+    AND {_NAMING}"""
 
 # Each concept by the label that fits best, then by how many of its words the text says. A label fits by the
 # share of its words the text says, in any form; by its likeness to one word of the text; or by the share of
@@ -68,7 +74,7 @@ asked AS MATERIALIZED (
     UNION ALL
     SELECT w.number, c.id, similarity(l.label, w.word)
     FROM word w JOIN concept_label l ON l.label %% w.word JOIN concept c ON c.id = l.concept_id
-    WHERE w.number IN (SELECT number FROM saying) AND l.role = ANY(%(roles)s) AND {_NAMING}
+    WHERE w.number IN (SELECT number FROM saying) AND {_CALLED}
 ), ending AS (
     SELECT w.number, c.id, c.pref_label AS label, w.word, w.stems, w.signs
     FROM word w JOIN concept c ON to_tsvector('german', c.pref_label) @@ w.query
@@ -77,7 +83,7 @@ asked AS MATERIALIZED (
     SELECT w.number, c.id, l.label, w.word, w.stems, w.signs
     FROM word w JOIN concept_label l ON to_tsvector('german', l.label) @@ w.query
         JOIN concept c ON c.id = l.concept_id
-    WHERE w.number IN (SELECT number FROM saying) AND l.role = ANY(%(roles)s) AND {_NAMING}
+    WHERE w.number IN (SELECT number FROM saying) AND {_CALLED}
 ), parted AS MATERIALIZED (
     SELECT number, id, fit FROM alike
     UNION ALL
@@ -97,7 +103,7 @@ asked AS MATERIALIZED (
     SELECT a.n, c.id, l.label, a.lexemes
     FROM asked a JOIN concept_label l ON to_tsvector('german', l.label) @@ a.query
         JOIN concept c ON c.id = l.concept_id
-    WHERE l.role = ANY(%(roles)s) AND {_NAMING}
+    WHERE {_CALLED}
 ), fitting AS MATERIALIZED (
     SELECT s.n, s.id, said.words::real / said.of_all AS fit, said.words
     FROM sharing s CROSS JOIN LATERAL (
@@ -129,7 +135,7 @@ WITH RECURSIVE begun (id, label) AS (
     SELECT c.id, c.pref_label FROM concept c WHERE c.pref_label ~* %(typed)s AND {_NAMING}
     UNION ALL
     SELECT c.id, l.label FROM concept_label l JOIN concept c ON c.id = l.concept_id
-    WHERE l.label ~* %(typed)s AND l.role = ANY(%(roles)s) AND {_NAMING}
+    WHERE l.label ~* %(typed)s AND {_CALLED}
 ), standing (id, reached) AS (
     SELECT DISTINCT id, id FROM begun
     UNION ALL
@@ -170,8 +176,11 @@ def words_of(texts: Sequence[str]) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def offered_to(document_id: UUID | None, classes: Sequence[str]) -> dict[str, Any]:
-    """The values ``OFFERED`` and ``BY_TEXT`` read beside the texts: the document that asks, if one does."""
+def offered_to(document_id: UUID | None, classes: Sequence[str], *, former: bool = True) -> dict[str, Any]:
+    """The values ``OFFERED`` and ``BY_TEXT`` read beside the texts: the document that asks, if one does, and
+    whether every concept is found by its former names too. The present label alone is shown, but whoever
+    types the words could guess a private document's from what they find: not for anybody's search."""
     return {
-        "document": document_id, "classes": list(classes), "roles": _ROLES, "rejected": CV + "rev_rejected",
+        "document": document_id, "classes": list(classes), "roles": _ROLES, "former": former,
+        "rejected": CV + "rev_rejected",
     }  # fmt: skip
