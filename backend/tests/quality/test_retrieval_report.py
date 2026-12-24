@@ -243,6 +243,17 @@ class TestJudgements:
         # both choices are right ones, and neither counts twice
         assert (await rates(connection, document))[FREE][:3] == (2, 0.5, 1)
 
+    async def test_a_concept_confirmed_at_one_place_and_chosen_at_another_was_offered(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        concept = add_concept(sync, None, "Hebel")
+        linked(sync, document, says(sync, document, holder, "am Hebel"), concept, candidate_rank=1)
+        linked(sync, document, says(sync, document, holder, "am Hebel"), concept, **BY_HAND)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.rates["text", FREE].judged, made.offered_before) == (1, 1)
+
     async def test_two_revisions_of_one_document_are_refused(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
     ) -> None:
