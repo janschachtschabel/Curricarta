@@ -133,100 +133,104 @@ def statements_of(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [found for node in nodes for found in [*node["statements"], *statements_of(node["children"])]]
 
 
+def an_editor(client: TestClient, settings: Settings) -> dict[str, str]:
+    """An admin makes an editor's account, its token and its budget; the editor's header."""
+    admin = seed_admin(settings.database_url.get_secret_value())
+    made = client.post("/api/v1/accounts", headers=admin, json={"name": "Redaktion", "roles": ["redaktion"]})
+    assert made.status_code == 201, made.text
+    account = made.json()["id"]
+    key = client.post(f"/api/v1/accounts/{account}/keys", headers=admin, json={"label": "chain"})
+    assert key.status_code == 201, key.text
+    quota = {"token_limit": None, "page_limit": None}
+    assert client.put(f"/api/v1/accounts/{account}/quota", headers=admin, json=quota).status_code == 200
+    return {"Authorization": f"Bearer {key.json()['token']}"}
+
+
+def extracted(client: TestClient, settings: Settings, editor: dict[str, str], model: Quoting) -> str:
+    """The PDF uploaded, converted and extracted, the model standing in; the document's id."""
+    uploaded = client.post("/api/v1/sources", headers=editor, files={"file": ("lehrplan.pdf", PDF)})
+    assert uploaded.status_code == 201, uploaded.text
+    source = uploaded.json()["id"]
+
+    # its conversion by pdfplumber, run by the worker
+    asked = client.post(f"/api/v1/sources/{source}/conversions", headers=editor)
+    assert asked.status_code == 202, asked.text
+    assert (asked.json()["status"], asked.json()["engine"]) == ("pending", "pdfplumber")
+    assert work_off(settings, model) == ["source.convert"]
+    converted = client.get(f"/api/v1/sources/{source}/conversion", headers=editor).json()
+    assert (converted["id"], converted["status"], converted["pages"]) == (asked.json()["id"], "done", 2)
+
+    # a document of it, its extraction run: X1 to X5
+    of = {"source_id": source, "conversion_id": converted["id"], "sector": "school", "regions": ["DE-NW"]}
+    started = client.post("/api/v1/documents", headers=editor, json=of)
+    assert started.status_code == 202, started.text
+    document, extraction = str(started.json()["document"]["id"]), started.json()["job"]["id"]
+    assert work_off(settings, model) == ["extract.run"]
+    assert job_of(client, editor, extraction)["status"] == "done"
+    runs = client.get(f"/api/v1/documents/{document}/runs", headers=editor).json()
+    assert {run["stage"] for run in runs if run["state"] == "done"} >= {"X1", "X2", "X3", "X4", "X5"}
+    assert model.asked == ["profile", "outline", "frame"] and model.quoted
+    return document
+
+
+def frozen_of(
+    client: TestClient, settings: Settings, editor: dict[str, str], model: Quoting, document: str
+) -> str:
+    """The document's work, issuer and edition set, checked again by X5 - no violation, nothing owed - and
+    frozen; its IRI."""
+    path = f"/api/v1/documents/{document}"
+    assert client.patch(f"{path}/work", headers=editor, json=WORK).status_code == 200
+    metadata = {"issuer": "Ministerium", "edition": "2024"}
+    assert client.patch(path, headers=editor, json=metadata).status_code == 200
+    checked = client.post(f"{path}/check", headers=editor)
+    assert checked.status_code == 202, checked.text
+    assert work_off(settings, model) == ["extract.check"]
+    assert job_of(client, editor, checked.json()["id"])["status"] == "done"
+    findings = client.get(f"{path}/findings", headers=editor).json()
+    assert findings["counts"]["violation"] == 0, findings["findings"]
+
+    frozen = client.post(f"{path}/freeze", headers=editor)
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()["frozen_at"] is not None and frozen.json()["iri"].startswith(BASE)
+    return str(frozen.json()["iri"])
+
+
 def test_a_pdf_goes_from_its_upload_to_a_frozen_document(chain_settings: Settings) -> None:
     settings, model = chain_settings, Quoting()
     with selector_client(create_app(settings), base_url=PUBLIC) as client:
-        # 0. an admin makes an editor's account, its token and its budget
-        admin = seed_admin(settings.database_url.get_secret_value())
-        made = client.post(
-            "/api/v1/accounts", headers=admin, json={"name": "Redaktion", "roles": ["redaktion"]}
-        )
-        assert made.status_code == 201, made.text
-        account = made.json()["id"]
-        key = client.post(f"/api/v1/accounts/{account}/keys", headers=admin, json={"label": "chain"})
-        assert key.status_code == 201, key.text
-        editor = {"Authorization": f"Bearer {key.json()['token']}"}
-        quota = {"token_limit": None, "page_limit": None}
-        assert client.put(f"/api/v1/accounts/{account}/quota", headers=admin, json=quota).status_code == 200
+        editor = an_editor(client, settings)
+        document = extracted(client, settings, editor, model)
 
-        # 1. the upload
-        uploaded = client.post("/api/v1/sources", headers=editor, files={"file": ("lehrplan.pdf", PDF)})
-        assert uploaded.status_code == 201, uploaded.text
-        source = uploaded.json()["id"]
-
-        # 2. its conversion by pdfplumber, run by the worker
-        asked = client.post(f"/api/v1/sources/{source}/conversions", headers=editor)
-        assert asked.status_code == 202, asked.text
-        assert (asked.json()["status"], asked.json()["engine"]) == ("pending", "pdfplumber")
-        assert work_off(settings, model) == ["source.convert"]
-        converted = client.get(f"/api/v1/sources/{source}/conversion", headers=editor).json()
-        assert (converted["id"], converted["status"], converted["pages"]) == (asked.json()["id"], "done", 2)
-
-        # 3. a document of it, its extraction run with the model standing in: X1 to X5
-        started = client.post(
-            "/api/v1/documents",
-            headers=editor,
-            json={
-                "source_id": source,
-                "conversion_id": converted["id"],
-                "sector": "school",
-                "regions": ["DE-NW"],
-            },
-        )
-        assert started.status_code == 202, started.text
-        document, extraction = started.json()["document"]["id"], started.json()["job"]["id"]
-        assert work_off(settings, model) == ["extract.run"]
-        assert job_of(client, editor, extraction)["status"] == "done"
-        runs = client.get(f"/api/v1/documents/{document}/runs", headers=editor).json()
-        assert {run["stage"] for run in runs if run["state"] == "done"} >= {"X1", "X2", "X3", "X4", "X5"}
-        assert model.asked == ["profile", "outline", "frame"] and model.quoted
-
-        # 4. the second layer set by the editor (plan M3a): a workload at a node and a level at a statement,
+        # the second layer set by the editor (plan M3a): a workload at a node and a level at a statement,
         # a rule on a block of the document, a graded exam of its specification, the node placed there
         edited = second_layer(client, editor, document, block=_BLOCK.findall(model.document)[0][0])
 
-        # 5. its work, issuer and edition set, X5 checks it again: no violation, nothing owed
-        assert (
-            client.patch(f"/api/v1/documents/{document}/work", headers=editor, json=WORK).status_code == 200
-        )
-        metadata = {"issuer": "Ministerium", "edition": "2024"}
-        assert client.patch(f"/api/v1/documents/{document}", headers=editor, json=metadata).status_code == 200
-        checked = client.post(f"/api/v1/documents/{document}/check", headers=editor)
-        assert checked.status_code == 202, checked.text
-        assert work_off(settings, model) == ["extract.check"]
-        assert job_of(client, editor, checked.json()["id"])["status"] == "done"
-        findings = client.get(f"/api/v1/documents/{document}/findings", headers=editor).json()
-        assert findings["counts"]["violation"] == 0, findings["findings"]
+        iri = frozen_of(client, settings, editor, model, document)
 
-        # 6. frozen
-        frozen = client.post(f"/api/v1/documents/{document}/freeze", headers=editor)
-        assert frozen.status_code == 200, frozen.text
-        assert frozen.json()["frozen_at"] is not None and frozen.json()["iri"].startswith(BASE)
-
-        # 7. what it says, as the frozen document reads: the statements the model answered, with their IRIs
+        # what it says, as the frozen document reads: the statements the model answered, with their IRIs
         tree = client.get(f"/api/v1/documents/{document}/tree", headers=editor).json()
         assert tree["closed"] == "frozen"
         said = statements_of(tree["nodes"])
         assert sorted(found["fields"]["verbatim"] for found in said) == sorted(model.quoted)
-        assert all(found["iri"].startswith(frozen.json()["iri"]) for found in said)
+        assert all(found["iri"].startswith(iri) for found in said)
 
-        # 8. exported: its Kern Turtle, every row under the IRI the document was frozen with, none by its id
+        # exported: its Kern Turtle, every row under the IRI the document was frozen with, none by its id
         exported = client.get(f"/api/v1/documents/{document}/kern.ttl", headers=editor)
         assert exported.status_code == 200, exported.text
         graph = Graph().parse(data=exported.content, format="turtle")
         named = {str(term) for triple in graph for term in (triple[0], triple[2]) if isinstance(term, URIRef)}
         assert not [term for term in named if term.startswith("urn:uuid:")]
         rows = {*graph.subjects(RDF.type, CUR.CurriculumNode), *graph.subjects(RDF.type, CUR.Statement)}
-        assert rows and all(str(row).startswith(frozen.json()["iri"] + "/") for row in rows)
+        assert rows and all(str(row).startswith(iri + "/") for row in rows)
         assert {found["iri"] for found in said} <= {str(row) for row in rows}
         holders = {found["id"]: found["iri"] for found in [*nodes_of(tree["nodes"]), *said]}
         specs = client.get(f"/api/v1/documents/{document}/specifications", headers=editor).json()
         holders |= {  # the frozen name of its key (app/domain/naming.py)
-            spec["id"]: f"{frozen.json()['iri']}/spec/{slug(spec['key'])}" for spec in specs["specifications"]
+            spec["id"]: f"{iri}/spec/{slug(spec['key'])}" for spec in specs["specifications"]
         }
-        second_layer_exported(graph, frozen.json()["iri"], holders, edited)
+        second_layer_exported(graph, iri, holders, edited)
 
-        # 9. MEM's own export is of an import from MEM-Schule alone: this document is none
+        # MEM's own export is of an import from MEM-Schule alone: this document is none
         mem = client.get(f"/api/v1/documents/{document}/export.ttl", headers=editor)
         assert (mem.status_code, mem.json()["code"]) == (409, "not_mem_import")
 
