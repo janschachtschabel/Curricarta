@@ -1,6 +1,7 @@
 """What the measure of the candidate search searches (plan M3b I1; app/db/measure_candidates.py): invented
 concepts (app/db/measure_words.py) with their labels and vectors, the texts of one document with theirs, and
-the vectors of other documents beside them, written into a database of its own in one transaction (``fill``).
+beside them the vectors and the proposals of other documents, which the search passes over only once an index
+has led to them; written into a database of its own in one transaction (``fill``).
 
 A vector is the mean of its words' vectors, as the small models reckon a text: what shares words lies near.
 The words' vectors are drawn of the seed, so two runs of one seed search the same.
@@ -18,13 +19,17 @@ import psycopg
 from app.db.anchors import CV
 from app.db.candidates import Sought
 from app.db.embeddings import halfvec_literal
-from app.db.measure_words import Words
+from app.db.measure_words import Label, Words
 from app.domain.concepts import label_key
 from app.embedding.base import EMBEDDERS
 
 VECTORS_A_DOCUMENT: Final = 1000  # of another document, of each model
-_NEEDED: Final = [CV + name for name in ("sec_school", "orig_human", "meth_manual", "rev_confirmed")]
+_NEEDED: Final = [
+    CV + name for name in ("sec_school", "orig_human", "meth_manual", "rev_proposed", "rev_confirmed")
+]
 _TABLES: Final = ("entity", "concept", "concept_label", "embedding")
+# A concept: its id, the document that proposes it - none of a confirmed one -, its label and its other name
+_Named = tuple[uuid.UUID, uuid.UUID | None, Label, Label | None]
 
 _SOURCE = """
 WITH owner AS (
@@ -66,15 +71,25 @@ class NotEmpty(Exception):
 
 
 @dataclass(frozen=True)
+class Target:
+    """A text of the document, and the concept it says."""
+
+    sought: Sought
+    concept_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class Filled:
     document_id: uuid.UUID
-    sought: Sequence[Sought]
-    concepts: Sequence[uuid.UUID]  # of the words' concepts, in their order
+    asked: Mapping[str, Sequence[Target]]  # by app/db/measure_words.py KINDS
 
 
-async def check_empty(connection: psycopg.AsyncConnection) -> None:
-    """NotEmpty where the database holds a document, a concept or an account - somebody's, or a former
-    measure's -, or lacks the tables or the vocabulary."""
+async def check_empty(connection: psycopg.AsyncConnection, name: str) -> None:
+    """NotEmpty where the database is another than the one named, holds a document, a concept or an account -
+    somebody's, or a former measure's -, or lacks the tables or the vocabulary."""
+    cursor = await connection.execute("SELECT current_database()")
+    if await cursor.fetchone() != (name,):
+        raise NotEmpty("DATABASE_URL leads to another database than the one named")
     cursor = await connection.execute("SELECT to_regclass('embedding') IS NOT NULL")
     if await cursor.fetchone() != (True,):
         raise NotEmpty("the database has not all tables: run python -m app.db.migrate on it")
@@ -88,34 +103,39 @@ async def check_empty(connection: psycopg.AsyncConnection) -> None:
 
 
 async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, seed: int) -> Filled:
-    """Write it all - ``others`` vectors of each model for other documents -, then VACUUM ANALYZE: the
-    indexes of words keep what is new in a list they read through until then."""
+    """Write it all - ``others`` vectors of each model for the texts of other documents -, then VACUUM
+    ANALYZE: the indexes of words keep what is new in a list they read through until then."""
     chance = random.Random(seed)  # noqa: S311 - to be drawn alike again, not to be secret
 
     def ids(count: int) -> list[uuid.UUID]:
         return [uuid.UUID(int=chance.getrandbits(128), version=4) for _ in range(count)]
 
-    concepts, subjects = ids(len(words.concepts)), ids(len(words.asked))
-    documents, strange = ids(1 + -(-others // VECTORS_A_DOCUMENT)), ids(others)
+    own, *foreign = ids(1 + max(-(-others // VECTORS_A_DOCUMENT), len(words.proposals)))
+    concepts, strange = ids(len(words.concepts)), ids(others)
+    named: list[_Named] = [
+        (id_, None, label, other)
+        for id_, label, other in zip(concepts, words.concepts, words.others, strict=True)
+    ]
+    for home, proposed in zip(foreign, words.proposals, strict=False):
+        named += [(id_, home, *names) for id_, names in zip(ids(len(proposed)), proposed, strict=True)]
+    texts = [(id_, kind, each) for kind, asked in words.asked.items()
+             for id_, each in zip(ids(len(asked)), asked, strict=True)]  # fmt: skip
     async with connection.transaction():
-        await _documents(connection, ids, documents)
+        await _documents(connection, ids, [own, *foreign])
         await _copy(connection, "entity (id, kind)", (
-            *((each, "concept") for each in concepts),
-            *((each, "decomposition") for each in (*subjects, *strange)),
+            *((id_, "concept") for id_, *_ in named),
+            *((id_, "decomposition") for id_ in (*(id_ for id_, *_ in texts), *strange)),
         ))  # fmt: skip
-        await _concepts(connection, words, concepts)
+        await _concepts(connection, named)
         await connection.execute(_KEPT_FOR_NOW)
         await _copy(connection, "word_vector (model, word, vector)", (
             (model, word, halfvec_literal([round(chance.gauss(), 4) for _ in range(known.dimensions)]))
             for model, known in EMBEDDERS.items() for word in range(len(words.words))
         ))  # fmt: skip
-        texts = [each.text for each in words.asked]
         await _copy(connection, "said (subject, home, text_hash, words)", (
-            *((id_, None, _hash(label.text), list(label.words))
-              for id_, label in zip(concepts, words.concepts, strict=True)),
-            *((id_, documents[0], _hash(text.text), list(text.words))
-              for id_, text in zip(subjects, texts, strict=True)),
-            *((id_, documents[1 + place // VECTORS_A_DOCUMENT], _hash(str(place)),
+            *((id_, home, _hash(label.text), list(label.words)) for id_, home, label, _ in named),
+            *((id_, own, _hash(each.text.text), list(each.text.words)) for id_, _, each in texts),
+            *((id_, foreign[place // VECTORS_A_DOCUMENT], _hash(str(place)),
                [chance.randrange(len(words.words)) for _ in range(3)]) for place, id_ in enumerate(strange)),
         ))  # fmt: skip
         await connection.execute("ANALYZE word_vector")
@@ -123,8 +143,10 @@ async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, s
             values = {"model": model, "version": known.version, "dimensions": known.dimensions}
             await connection.execute(_EMBED, values)
     await connection.execute(f"VACUUM ANALYZE {', '.join(_TABLES)}")
-    sought = [Sought(id_, text.text) for id_, text in zip(subjects, texts, strict=True)]
-    return Filled(documents[0], sought, concepts)
+    asked: dict[str, list[Target]] = {kind: [] for kind in words.asked}
+    for id_, kind, each in texts:
+        asked[kind].append(Target(Sought(id_, each.text.text), concepts[each.concept]))
+    return Filled(own, asked)
 
 
 async def _documents(connection: psycopg.AsyncConnection, ids: Any, documents: Sequence[uuid.UUID]) -> None:
@@ -138,27 +160,21 @@ async def _documents(connection: psycopg.AsyncConnection, ids: Any, documents: S
     )
 
 
-async def _concepts(connection: psycopg.AsyncConnection, words: Words, ids: Sequence[uuid.UUID]) -> None:
-    listed = (CV + "Origins", CV + "orig_human", CV + "Methods", CV + "meth_manual", CV + "ReviewStatuses",
-              CV + "rev_confirmed")  # fmt: skip
-    await _copy(
-        connection,
-        "concept (id, concept_class, pref_label, label_key, iri, origin_scheme, origin_iri, method_scheme,"
-        " method_iri, review_status_scheme, review_status_iri)",
-        (
-            (id_, "content", label.text, label_key(label.text), f"https://example.org/concept/{id_}", *listed)
-            for id_, label in zip(ids, words.concepts, strict=True)
-        ),
-    )
-    await _copy(
-        connection,
-        "concept_label (concept_id, label, label_key, role)",
-        (
-            (id_, other.text, label_key(other.text), "alt")
-            for id_, other in zip(ids, words.others, strict=True)
-            if other is not None
-        ),
-    )
+async def _concepts(connection: psycopg.AsyncConnection, named: Sequence[_Named]) -> None:
+    """The concepts: confirmed ones, and the proposals of the documents that have them."""
+    listed = (CV + "Origins", CV + "orig_human", CV + "Methods", CV + "meth_manual", CV + "ReviewStatuses")
+    await _copy(connection, (
+        "concept (id, concept_class, pref_label, label_key, home_document_id, iri, origin_scheme, origin_iri,"
+        " method_scheme, method_iri, review_status_scheme, review_status_iri)"
+    ), (
+        (id_, "content", label.text, label_key(label.text), home,
+         None if home else f"https://example.org/concept/{id_}", *listed,
+         CV + ("rev_proposed" if home else "rev_confirmed"))
+        for id_, home, label, _ in named
+    ))  # fmt: skip
+    await _copy(connection, "concept_label (concept_id, label, label_key, role)", (
+        (id_, other.text, label_key(other.text), "alt") for id_, _, _, other in named if other is not None
+    ))  # fmt: skip
 
 
 async def _copy(

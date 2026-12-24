@@ -15,7 +15,7 @@ from app.db.nodes import write_subtree
 from app.domain.concepts import label_key
 from app.domain.wording import text_hash
 from app.embedding.base import EMBEDDERS
-from app.quality.retrieval_report import main, ndcg_at, printed, recall_at, retrieval_report
+from app.quality.retrieval_report import Refused, main, ndcg_at, printed, recall_at, retrieval_report
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.db.l1 import CV, add_conversion, add_document, add_node, add_statement
@@ -108,6 +108,7 @@ class TestJudgements:
         linked(sync, document, both, sought, **BY_HAND, candidate_rank=2)
         linked(sync, document, says(sync, document, holder, "etwas anderes"), missed, **BY_HAND)
 
+        assert (await retrieval_report(connection, [document.id])).offered_before == 1
         assert await rates(connection, document) == {
             # of a text's concepts the other group's are left out: neither is the worse for the other
             FREE: (2, 0.5, 2, 0.5),
@@ -227,6 +228,32 @@ class TestJudgements:
         assert made.rates["m2v", FREE].recall == pytest.approx(1 / 3)
         # so that nobody takes a model that never ran for a bad one
         assert made.with_vector == {"m2v": 1, "moz": 0}
+        assert (made.concepts, made.concepts_with_vector) == (1, {"m2v": 1, "moz": 0})
+
+    async def test_what_reads_alike_is_one_text(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        one_choice, another = add_concept(sync, None, "Hebel"), add_concept(sync, None, "Unauffindbares")
+        for wording, concept in (("am Hebel", one_choice), ("Am  Hebel", one_choice), ("am Hebel", another)):
+            linked(sync, document, says(sync, document, holder, wording), concept, **BY_HAND)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.texts, made.holders) == (1, 3)
+        # both choices are right ones, and neither counts twice
+        assert (await rates(connection, document))[FREE][:3] == (2, 0.5, 1)
+
+    async def test_two_revisions_of_one_document_are_refused(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+    ) -> None:
+        other = add_document(sync, add_conversion(sync, b"\x05" * 32), revision=2)
+        sync.execute("UPDATE document SET iri = 'https://example.org/plan', frozen_at = now() WHERE id = %s",
+                     (document.id,))  # fmt: skip
+        sync.execute("UPDATE document SET iri = 'https://example.org/plan' WHERE id = %s", (other,))
+
+        with pytest.raises(Refused, match="same_document"):
+            await retrieval_report(connection, [document.id, other])
+        assert (await retrieval_report(connection, [other])).documents == 1
 
     async def test_the_verbs_without_a_lemma_are_counted(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID

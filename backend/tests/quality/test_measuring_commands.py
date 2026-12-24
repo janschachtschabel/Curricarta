@@ -13,6 +13,7 @@ from uuid import UUID
 
 import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from app.db import measure_candidates
 from app.db.migrate import migrate
@@ -119,7 +120,7 @@ def test_the_measuring_command_refuses_a_database_with_documents(
 
         with without_settings_variables(), kept_logging():
             monkeypatch.setenv("DATABASE_URL", database_url)
-            done = measure_candidates.main(["--concepts", "300"])
+            done = measure_candidates.main([database_of(database_url), "--concepts", "300"])
 
         assert connection.execute(counted).fetchone() == before
 
@@ -132,16 +133,24 @@ def test_the_measuring_command_refuses_a_database_with_documents(
 def test_the_measuring_command_names_what_a_new_database_lacks(
     empty_database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    name = database_of(empty_database_url)
     with without_settings_variables(), kept_logging():
         monkeypatch.setenv("DATABASE_URL", empty_database_url)
-        without_tables = measure_candidates.main(["--concepts", "300"])
+        another = measure_candidates.main(["measure", "--concepts", "300"])
+        without_tables = measure_candidates.main([name, "--concepts", "300"])
         migrate(empty_database_url)
-        without_vocabulary = measure_candidates.main(["--concepts", "300"])
+        without_vocabulary = measure_candidates.main([name, "--concepts", "300"])
 
     told = capsys.readouterr().err
-    assert (without_tables, without_vocabulary) == (1, 1)
+    assert (another, without_tables, without_vocabulary) == (1, 1, 1)
+    assert "another database than the one named" in told
+    assert name not in told
     assert "app.db.migrate" in told
     assert "app.vocab.load" in told
+
+
+def database_of(url: str) -> str:
+    return str(conninfo_to_dict(url)["dbname"])
 
 
 EMPTY: dict[str, Any] = {

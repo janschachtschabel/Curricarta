@@ -14,12 +14,18 @@ of it; the link stage knows these without a search, so they are left out of the 
 merged concept counts as the one it was merged into; of a text's concepts those of its other groups count
 neither for nor against. A rate of no case is a dash.
 
-Beside it: how many of the texts have a vector of each model as it stands - without them a variant is the
-words alone, or nothing -, how many links are left out, their text or concept gone since, and the verbs no
-operator lemma was found for, the most frequent first. Those verbs are the only words told.
+What reads alike in a document is one text, as the link stage asks for it once; ``holders`` says of how many
+places it was judged. A document and its draft copy hold the same judgements, so they are refused together.
+
+Beside it: how many of the texts, and of the concepts judged right, have a vector the search compares -
+without them a variant is the words alone, or nothing -, how many of the cases of ``free search`` had a
+candidate's rank, so were proposed before they were chosen, how many links are left out, their text or concept
+gone since, and the verbs no operator lemma was found for, the most frequent first. Those verbs are the only
+words told. Who chooses freely searches by words, so ``free search`` favours the variant ``text``: it does not
+tell what the words weigh against the vectors.
 
 Read in one snapshot that refuses every write (app/db/snapshot.py). Exit code 1 for a document that is not
-there, 2 for a call amiss."""
+there or given with another revision of it, 2 for a call amiss."""
 
 import argparse
 import asyncio
@@ -64,6 +70,12 @@ SELECT e.model, count(*) FROM embedding e JOIN unnest(%(ids)s::uuid[], %(texts)s
     ON e.subject_id = a.id AND e.text_hash = encode(sha256(convert_to(a.text, 'UTF8')), 'hex')
 WHERE %(versions)s::jsonb ->> e.model = e.model_version AND e.vector IS NOT NULL GROUP BY e.model
 """
+# A concept's counts although it was renamed since, as in the search
+_CONCEPTS_WITH_VECTOR = """
+SELECT model, count(*) FROM embedding WHERE subject_id = ANY(%(ids)s)
+    AND %(versions)s::jsonb ->> model = model_version AND vector IS NOT NULL GROUP BY model
+"""
+_REVISIONS = "SELECT count(iri) > count(DISTINCT iri) FROM document WHERE id = ANY(%s)"
 
 
 class Refused(Exception):
@@ -84,8 +96,12 @@ class Rate:
 class Report:
     documents: int
     texts: int
+    holders: int  # of the texts
+    concepts: int  # judged right, each once
     left_out: int
     with_vector: Mapping[str, int]  # of the texts, by model
+    concepts_with_vector: Mapping[str, int]
+    offered_before: int  # of the cases of a free search, those that had a rank
     rates: Mapping[tuple[Variant, str], Rate]  # by variant and group
     verbs: Mapping[str, int]  # the most frequent first
     other_actions: int
@@ -116,12 +132,16 @@ def _gain(hits: Sequence[bool]) -> float:
 
 
 async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Sequence[UUID]) -> Report:
-    """The report as the module says; each document once. Refused where one is not there."""
+    """The report as the module says; each document once. Refused where one is not there, or two are
+    revisions of one."""
     texts: list[Judged] = []
     lists: dict[Variant, list[list[UUID]]] = {variant: [] for variant in VARIANTS}
     verbs: Counter[str] = Counter()
     left_out = other_actions = 0
     documents = list(dict.fromkeys(document_ids))
+    cursor = await connection.execute(_REVISIONS, (documents,))
+    if await cursor.fetchone() == (True,):
+        raise Refused("same_document", "two of the documents are revisions of one: name one of them")
     for document_id in documents:
         if await document_for_job(connection, document_id) is None:
             raise Refused("unknown_document", f"no document {document_id}")
@@ -138,15 +158,21 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         unknown, others = await verbs_without_lemma(connection, document_id)
         verbs += unknown
         other_actions += others
-    cursor = await connection.execute(_WITH_VECTOR, {
+    concepts = {concept for each in texts for concept in each.free | each.confirmed}
+    versions = {"versions": Jsonb(VERSIONS)}
+    texts_with = await connection.execute(_WITH_VECTOR, versions | {
         "ids": [each.sought.subject_id for each in texts], "texts": [each.sought.text for each in texts],
-        "versions": Jsonb(VERSIONS),
     })  # fmt: skip
+    concepts_with = await connection.execute(_CONCEPTS_WITH_VECTOR, versions | {"ids": list(concepts)})
     return Report(
         documents=len(documents),
         texts=len(texts),
+        holders=sum(len(each.holders) for each in texts),
+        concepts=len(concepts),
         left_out=left_out,
-        with_vector=dict.fromkeys(VERSIONS, 0) | dict(await cursor.fetchall()),
+        with_vector=dict.fromkeys(VERSIONS, 0) | dict(await texts_with.fetchall()),
+        concepts_with_vector=dict.fromkeys(VERSIONS, 0) | dict(await concepts_with.fetchall()),
+        offered_before=sum(len(each.offered & _of_group(each, GROUPS[0])) for each in texts),
         rates={
             (variant, group): _rate(texts, lists[variant], group) for variant in VARIANTS for group in GROUPS
         },
@@ -177,8 +203,14 @@ def _rate(texts: Sequence[Judged], lists: Sequence[Sequence[UUID]], group: str) 
 def printed(made: Report) -> str:
     row = "{:<14}{:<34}{:>8}{:>11}{:>8}{:>10}\n".format
     told = [
-        f"documents: {made.documents}, texts judged: {made.texts}, links left out: {made.left_out}\n",
-        *(f"texts with a vector of {model}: {count}\n" for model, count in made.with_vector.items()),
+        f"documents: {made.documents}, texts judged: {made.texts}, their holders: {made.holders},"
+        f" links left out: {made.left_out}\n",
+        *(
+            f"with a vector of {model}: {count}/{made.texts} texts,"
+            f" {made.concepts_with_vector[model]}/{made.concepts} concepts\n"
+            for model, count in made.with_vector.items()
+        ),
+        f"{GROUPS[0]}, proposed before: {made.offered_before}/{made.rates['text', GROUPS[0]].judged}\n",
         "\n",
         row("variant", "group", "judged", f"recall@{FIRST}", "texts", f"nDCG@{TOP}"),
         *(
