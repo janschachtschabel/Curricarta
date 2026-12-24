@@ -357,6 +357,33 @@ def test_a_source_without_a_pinned_dump_is_not_told_as_done(
     assert "no dump is pinned" in ended.err
 
 
+def test_a_list_of_the_operator_s_own_is_loaded(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    built_in = subjects(tmp_path, "Alt") | items(tmp_path, "Glimmerstein")
+    ended = command(built_in)
+    assert (ended.code, names(db)) == (0, ["Alt", "Erfundenort", "Glimmerstein"])
+    (tmp_path / "new").mkdir()
+    newer = subjects(tmp_path / "new", "Neu")["gnd"]
+    pins = tmp_path / "pins.json"
+    listed = [{"path": f"new/{each.path}", "size": each.size, "sha256": each.sha256} for each in newer.files]
+    pinned_new = {"version": "2", "released_on": "2026-02-03", "files": listed}
+    pins.write_text(json.dumps({"gnd": pinned_new}), encoding="utf-8")
+
+    ended = command(built_in, "--pins", str(pins))
+
+    assert ended.code == 0, ended.err
+    assert {source: each["outcome"] for source, each in ended.counts.items()} == {
+        "wikidata": "unchanged", "gnd": "loaded"
+    }  # fmt: skip
+    assert names(db) == ["Erfundenort", "Glimmerstein", "Neu"]
+    found = db.execute(
+        "SELECT r.version, r.released_on FROM authority_source s"
+        " JOIN authority_release r ON r.id = s.active_release_id WHERE s.source = 'gnd'"
+    ).fetchone()
+    assert found == ("2", date(2026, 2, 3))
+
+
 def analyzed(db: psycopg.Connection) -> bool:
     """Whether the planner knows how many labels there are: a table never analyzed has -1."""
     found = db.execute("SELECT reltuples FROM pg_class WHERE relname = 'authority_label'").fetchone()
@@ -560,7 +587,7 @@ def test_a_call_amiss_ends_with_2(arguments: list[str], capsys: pytest.CaptureFi
     assert ended.value.code == 2
     assert (
         "usage: python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb]"
-        " [--accept-fewer] [--again]\n" in capsys.readouterr().err
+        " [--accept-fewer] [--again] [--pins <file.json>]\n" in capsys.readouterr().err
     )
 
 

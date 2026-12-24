@@ -1,15 +1,19 @@
-"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]``: the dumps of authority data
-(app/authority/files.py) fetched into ``<folder>`` and checked against their list, by size and SHA-256; every
-source of the list where none is named. Run by the operator, with the net and without the database or any
-setting: app/authority/load.py has it the other way round.
+"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [--pins <file.json>]``: the dumps
+of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list, by size
+and SHA-256; every source of the list where none is named. Run by the operator, with the net and without the
+database or any setting: app/authority/load.py has it the other way round.
 
 It asks the net only for a file that is not as pinned: run again, or after the files were copied into the
 folder by hand, it checks, offline. A file without an address (ESCO's) is never fetched: the log names it, to
 be copied. A fetch is written to ``<name>.part`` and takes the file's name once it is as pinned; until then,
 and where it fails, what was there stays. Exit code 0 when every file is as pinned, 1 when one is not (each
 named on stderr) or a source has none pinned, 2 for a call amiss.
+
+``--pins`` names the operator's own list, whose sources take the place of the pinned ones
+(app/authority/pins.py); one that is amiss is a call amiss.
 """
 
+import argparse
 import asyncio
 import contextlib
 import logging
@@ -21,6 +25,7 @@ from typing import Final, get_args
 import httpx2
 
 from app.authority.files import DUMPS, Dump, DumpFile
+from app.authority.pins import PinsRefused, with_pins
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
 from app.db.authority import Source
@@ -48,11 +53,25 @@ def main(
     dumps: Mapping[Source, Dump] = DUMPS,
     transport: httpx2.AsyncBaseTransport | None = None,
 ) -> int:
-    args = sys.argv[1:] if argv is None else list(argv)
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--pins")
+    try:
+        options, args = parser.parse_known_args(sys.argv[1:] if argv is None else list(argv))
+    except argparse.ArgumentError:  # --pins without its file
+        options, args = argparse.Namespace(pins=None), []
     # a source first: the folder was forgotten, and every source would go into one of that name
     if not args or args[0] in SOURCES or set(args[1:]) - set(SOURCES):
-        log.error("usage: python -m app.authority.fetch <folder> %s", " ".join(f"[{s}]" for s in SOURCES))
+        log.error(
+            "usage: python -m app.authority.fetch <folder> %s [--pins <file.json>]",
+            " ".join(f"[{source}]" for source in SOURCES),
+        )
         return 2
+    if options.pins is not None:
+        try:
+            dumps = with_pins(dumps, Path(options.pins))
+        except PinsRefused as refused:
+            log.error("--pins: %s", refused)
+            return 2
     folder = Path(args[0])
     wanted = [source for source in SOURCES if source in (args[1:] or dumps)]
     if not wanted:

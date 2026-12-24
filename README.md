@@ -1558,8 +1558,9 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
 
 Festgelegt sind Wikidata (Abzug der deutschen Wikipedia vom 01.12.2026), GND (13.10.2026) und KldB (Fassung 2020,
 Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Die Adressen gelten nicht für immer:
-Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf,
-und die Dateien kommen von Hand in den Ordner, oder eine neue Fassung wird in `files.py` festgelegt.
+Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf:
+Darum die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
+mehr hat, nennt in beiden Befehlen nur die übrigen Quellen oder legt eine neuere Fassung selbst fest (`--pins`, unten).
 
 Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
 genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
@@ -1583,6 +1584,50 @@ docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "
 ```
 
 Danach steht `esco` in beiden Befehlen mit. Ebenso kommen alle Dateien ohne Netz hinein.
+
+**Eine andere Fassung festlegen, ohne ein neues Release:** Beide Befehle nehmen `--pins <Datei.json>`. Eine Quelle darin
+ersetzt die aus `files.py` ganz, die übrigen bleiben. Das Beispiel ist erfunden:
+
+```json
+{
+  "gnd": {
+    "version": "20270105",
+    "released_on": "2027-01-05",
+    "files": [
+      {
+        "path": "gnd-20270105/sachbegriff.ttl.gz",
+        "size": 1234567,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "url": "https://dumps.example.org/sachbegriff_20270105.ttl.gz"
+      },
+      {
+        "path": "gnd-20270105/geografikum.ttl.gz",
+        "size": 2345678,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "url": "https://dumps.example.org/geografikum_20270105.ttl.gz"
+      }
+    ]
+  }
+}
+```
+
+- Alle Felder sind Pflicht, nur `url` nicht: Ohne sie kommt die Datei von Hand. Größe in Bytes, SHA-256 klein geschrieben,
+  Adresse mit `https://`. Stimmt etwas nicht, enden beide Befehle mit 2 und nennen das Feld, bevor etwas geholt oder gelesen
+  wird.
+- Am Dateinamen erkennt der Leser die Datei: Er enthält `-page_props.` und `-page.` (Wikidata), `sachbegriff` und
+  `geografikum` (GND), oder er lautet `systematic.xlsx`, `names.xlsx`, `key-isco08.xlsx` (KldB). Ein eigener Ordner je
+  Fassung lässt die alten Dateien stehen.
+- Die Liste bestimmt, was das Laden für echt hält. Sie liegt darum außerhalb des Volumes, in das der Abruf schreibt, und
+  wird nur lesend eingehängt. Beide Befehle bekommen dieselbe, auch bei jedem späteren Lauf, bis `files.py` eine
+  neuere Fassung nennt (unter Git Bash vorher `export MSYS_NO_PATHCONV=1`; in Helm: `deploy/helm-values.example.yaml`):
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Datei, absolut>:/pins.json:ro" authority-fetch python -m app.authority.fetch /authority wikidata gnd kldb --pins /pins.json
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Datei, absolut>:/pins.json:ro" authority-load python -m app.authority.load /authority wikidata gnd kldb --pins /pins.json
+```
+
+Woher Größe und Prüfsumme je Quelle kommen: `docs/uebergabe/anforderungen.md`, „Normdaten“. Nach dem Laden einer neuen KldB sagt
+das Log, wie viele Blätter jeder Datei gelesen wurden: Weniger als gedacht heißt, dass ein Blatt einen anderen Tabellenkopf hat.
 
 - **Zu ruhiger Zeit laden:** Je Quelle ist es eine lange Transaktion; bis sie endet, gibt VACUUM nichts frei,
   was inzwischen gelöscht oder überschrieben wurde. Es braucht eine direkte Verbindung zu PostgreSQL, keinen Pooler

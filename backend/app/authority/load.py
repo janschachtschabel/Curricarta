@@ -1,8 +1,8 @@
-"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer] [--again]``: the
-dumps of authority data (app/authority/files.py) read from ``<folder>`` into PostgreSQL, each source's
-release swapped for the one before (app/db/authority.py); every source of the list where none is named. Run
-by the operator with the database and without the net: app/authority/fetch.py has it the other way round, and
-nothing it found is relied on here.
+"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer] [--again] [--pins
+<file.json>]``: the dumps of authority data (app/authority/files.py) read from ``<folder>`` into PostgreSQL,
+each source's release swapped for the one before (app/db/authority.py); every source of the list where none
+is named. Run by the operator with the database and without the net: app/authority/fetch.py has it the other
+way round, and nothing it found is relied on here.
 
 One load at a time, under a session's advisory lock on its own direct connection, never a pooler's
 transaction mode: the lock and the settings of the session would stay behind on one that others get next. No
@@ -31,6 +31,10 @@ leaves the new one active and whole, with old statistics (before 3), or with rel
 or within 4); before 5 it leaves the outcome of the attempt before. The next run finds the files
 ``unchanged`` and does 3 to 5.
 
+``--pins`` names the operator's own list, whose sources take the place of the pinned ones
+(app/authority/pins.py): it is read before the settings and the database, and one that is amiss is a call
+amiss. A source loaded by it needs it again at the next load, or its files are not as pinned.
+
 Prints one line of JSON with counts alone: for each source its ``outcome`` (``loaded``, ``unchanged``,
 ``failed``), the ``entries`` of the release this run loaded or found (0 where it failed before), and
 ``dropped``, the rows of releases before. Neither it nor the log says what an entry is called: of an error of
@@ -57,6 +61,7 @@ from app.authority.esco import read_esco
 from app.authority.files import DUMPS, Dump, DumpUnreadable
 from app.authority.gnd import read_gnd
 from app.authority.kldb import read_kldb
+from app.authority.pins import PinsRefused, with_pins
 from app.authority.wikidata import read_wikidata
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
@@ -235,7 +240,10 @@ async def _run(
 def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DUMPS) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.authority.load",
-        usage=f"%(prog)s <folder> {' '.join(f'[{source}]' for source in SOURCES)} [--accept-fewer] [--again]",
+        usage=(
+            f"%(prog)s <folder> {' '.join(f'[{source}]' for source in SOURCES)}"
+            " [--accept-fewer] [--again] [--pins <file.json>]"
+        ),
         allow_abbrev=False,
     )
     parser.add_argument("folder")
@@ -247,6 +255,7 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
     parser.add_argument(
         "--again", action="store_true", help="load the sources named though their files are unchanged"
     )
+    parser.add_argument("--pins", help="a list of files whose sources take the place of the pinned ones")
     args = parser.parse_intermixed_args(sys.argv[1:] if argv is None else list(argv))
     if args.folder in SOURCES:
         parser.error("the folder is missing")
@@ -254,6 +263,11 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
         parser.error(f"no source: {', '.join(sorted(unknown))}")
     if args.again and not args.sources:
         parser.error("--again needs the sources to load again")
+    if args.pins is not None:
+        try:
+            dumps = with_pins(dumps, Path(args.pins))
+        except PinsRefused as refused:
+            parser.error(f"--pins: {refused}")
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
     wanted = [source for source in SOURCES if source in (args.sources or dumps)]

@@ -184,6 +184,8 @@ services:
   # The authority data (Wikidata, GND, ESCO, KldB), only when asked: first the files fetched into the volume
   # and checked, then loaded from it. README, "Normdaten", holds the two commands with the sources named; without
   # names all are asked for, and one whose files are missing makes them fail
+  # A list of the operator's own (--pins, README) is mounted read-only beside the volume, never in it: the fetch
+  # must not write what the load trusts
   # Never `up` with this profile: it would start both at once. The fetch asks the net and holds no secret:
   # the database's port is in its reach here, its password is not
   authority-fetch:
