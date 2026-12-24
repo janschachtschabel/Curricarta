@@ -312,8 +312,9 @@ ungültig.
     (`generated=3; unreviewed=2; links=1; unreviewed-links=4`). Ein nie gedeutetes Dokument gibt einen leeren
     Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
-    Inhalt ändert; in denselben höchstens zwei Kindprozessen und derselben Zeit wie der Kern-Export. Auch mit
-    `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein Modell.
+    Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
+    anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
+    Modell.
   - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
     `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei
     Exporte zusammen). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.

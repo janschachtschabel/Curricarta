@@ -1,14 +1,18 @@
 """What a frozen document's concepts export states (app/exports/concepts_rows.py, plan M3b G1): decompositions
 reviewed or not, but none rejected, out of date or no longer fitting; links confirmed alone, to confirmed
 concepts, followed through merges; with the concepts these need, no proposal of any document and no hidden
-label among them; all of one snapshot."""
+label among them; all of one snapshot, in batches between which the service answers others."""
 
+import asyncio
 import uuid
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import psycopg
 import pytest
 
+from app.db import interpretations
 from app.db.concept_editing import ConceptLabel, edit_concept
 from app.db.documents import DocumentError
 from app.db.freezing import freeze
@@ -17,7 +21,7 @@ from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports import concepts_rows
 from app.exports.concepts_rows import ConceptExportRows, read_concepts
-from tests.db.concept_rows import add_competency, add_concept, confirm, merge
+from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_link
 from tests.db.l1 import add_conversion, add_document
 from tests.db.test_decompositions import (
@@ -243,24 +247,80 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
     document: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # the concept is confirmed between two of the reading's queries: the editors go on beside it
+    # the link is confirmed between two of the reading's queries: the editors go on beside it
     top = await frozen(connection, document)
-    concept = add_concept(sync, document.id, "Licht")
-    linked(sync, document, "node_id", top, concept, "Optik")
-    original = concepts_rows.interpretation_of
+    concept = add_concept(sync, None, "Licht")
+    link = linked(sync, document, "node_id", top, concept, "Optik", review_status_iri=PROPOSED)
+    original = concepts_rows.interpreted
 
-    async def reviewed_meanwhile(*args: Any) -> Any:
-        read = await original(*args)
-        confirm(sync, concept)
-        return read
+    async def reviewed_meanwhile(*args: Any) -> AsyncIterator[Any]:
+        sync.execute("UPDATE concept_link SET review_status_iri = %s WHERE id = %s", (CONFIRMED, link))
+        async for row in original(*args):
+            yield row
 
     with monkeypatch.context() as patched:
-        patched.setattr(concepts_rows, "interpretation_of", reviewed_meanwhile)
+        patched.setattr(concepts_rows, "interpreted", reviewed_meanwhile)
         before = await read_concepts(connection, document.id)
     after = await read_concepts(connection, document.id)
 
     assert (before.links, before.concepts, before.unreviewed_links) == ((), (), 1)
     assert (len(after.links), labels(after), after.unreviewed_links) == (1, ["Licht"], 0)
+
+
+async def test_a_large_document_is_read_in_batches_between_which_the_loop_turns(
+    connection: psycopg.AsyncConnection,
+    sync: psycopg.Connection,
+    document: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # counted, not timed: what one turn of the loop fetches and makes, of each kind
+    await frozen(connection, document)
+    for n in range(4):
+        concept = add_concept(sync, None, f"Licht {n}")
+        for text in (WORDING, "Sie prüfen."):
+            linked(sync, document, "decomposition_id", None, concept, text)
+    monkeypatch.setattr(interpretations, "BATCH", 1)
+    turn, handled = 0, Counter[tuple[str, int]]()
+
+    async def turning() -> None:
+        nonlocal turn
+        while True:
+            turn += 1
+            await asyncio.sleep(0)
+
+    def counted(module: Any, name: str) -> None:
+        made: Callable[..., Any] = getattr(module, name)
+
+        def make(*args: Any, **kwargs: Any) -> Any:
+            handled[name, turn] += 1
+            return made(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, make)
+
+    counted(interpretations, "LinkRow")
+    counted(interpretations, "DecompositionRow")
+    counted(concepts_rows, "StatedDecomposition")
+    ticker = asyncio.create_task(turning())
+    try:
+        rows = await read_concepts(connection, document.id)
+    finally:
+        ticker.cancel()
+
+    assert [len(row.links) for row in rows.decompositions] == [4, 4]
+    kinds = Counter(name for name, _ in handled.elements())
+    assert kinds == {"LinkRow": 8, "DecompositionRow": 2, "StatedDecomposition": 2}
+    assert max(handled.values()) == 1, handled
+
+
+async def test_a_batch_is_of_the_rows_asked_for_at_most(
+    connection: psycopg.AsyncConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(interpretations, "BATCH", 3)
+    cursor = await connection.execute("SELECT generate_series(1, 7)")
+
+    read = [[number for (number,) in batch] async for batch in interpretations.in_batches(cursor)]
+
+    assert read == [[1, 2, 3], [4, 5, 6], [7]]
 
 
 async def test_a_draft_is_none_to_export(connection: psycopg.AsyncConnection, document: Any) -> None:

@@ -222,8 +222,8 @@ ein Test schlägt an, wenn sie veraltet.
   und 280 MiB. Den Bau begrenzt `KERN_EXPORT_TIMEOUT_S`
   (Standard 30 s, höchstens 45 s); das Warten davor teilt sich mit ihm dieselben 55 s wie beim MEM-Export.
   Die Datei bleibt unter `exports/<Dokument>/` wie dort. Den Export der Konzepte
-  (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben höchstens zwei Kindprozesse unter derselben
-  Frist; er wird nirgends abgelegt.
+  (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben Kindprozesse unter derselben Frist,
+  höchstens einer zur gleichen Zeit, damit der Kern-Export den anderen findet; er wird nirgends abgelegt.
 - Sitzungen der Datenbank: API und Worker öffnen ihre Verbindungen mit `options` (`-c …`); ein `options=`
   aus `DATABASE_URL` bleibt und steht davor (beim selben Parameter gilt der Wert des Dienstes). Eine
   Transaktion, die `DB_IDLE_IN_TRANSACTION_TIMEOUT_S` lang (Standard 300 s) nichts tut, beendet der
