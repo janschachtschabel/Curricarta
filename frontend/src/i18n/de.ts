@@ -662,7 +662,7 @@ export const messages = {
         "Das restliche Token-Budget des Kontos, dem das Dokument gehört, reicht voraussichtlich nicht für den " +
         "Rest des Auftrags. Er wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
         "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
-        "Bitte die Administration um mehr Budget.",
+        "Bitte die Administration um mehr Budget, oder warte, bis laufende Aufträge fertig sind.",
       model_unanswered:
         "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +
         "Auftrag später noch einmal; scheitert er wieder, melde es der Administration.",

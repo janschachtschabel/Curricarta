@@ -1,33 +1,33 @@
-"""What an interpretation will ask and cost, before it asks (app/pipeline/n1_estimate.py), and the watch
-before the first request of each of its jobs (app/pipeline/n1_reckoned.py; plan M3b E4). A model stands in
-(FunctionModel), never a provider."""
+"""What an interpretation will ask and cost, before it asks (app/pipeline/n1_estimate.py; plan M3b E4).
+The watch: test_n1_watch.py. A model stands in (FunctionModel), never a provider."""
 
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 import pytest
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 
+from app.db.candidates import Candidate
+from app.db.concept_links import Holder
 from app.db.documents import Document, document_for_job
 from app.db.snapshot import snapshot
 from app.jobs.context import JobContext
-from app.llm.metering import Weights
-from app.pipeline import n1_batches, n1_link_batches, n1_reckoned
-from app.pipeline.interpretation import LINK_KIND
+from app.llm.metering import Weights, estimate_input
+from app.pipeline import n1_batches, n1_link_batches
 from app.pipeline.n1_estimate import interpretation_estimate
-from app.pipeline.n1_reckoned import Reckoned
+from app.pipeline.n1_reckoned import EXPECTED_CANDIDATE_TOKENS, Reckoned, decompose_answer
+from app.pipeline.prompts.n1_link import LinkItem, link_task
 from app.pipeline.reckoned import Request
 from app.usage.ledger import usage_of
 from tests.db.concept_rows import add_concept
 from tests.pipeline.n1_link_support import (
-    MEASURE,
     Chooser,
     a_plan_of,
     choice,
-    labels_linked,
     linked,
-    links_of,
     sync,
 )
 from tests.pipeline.n1_support import (
@@ -35,8 +35,6 @@ from tests.pipeline.n1_support import (
     Failing,
     a_plan,
     cut,
-    decomposed,
-    jobs_made,
     n1_context,
     n1_runs,
     started,
@@ -132,7 +130,7 @@ async def test_the_reckoned_questions_for_concepts_are_the_ones_asked(
     assert found["charged_expected"] == found["input_tokens"] + 5 * 3 * 1_200
     # the questions after the first may show what the answers before proposed: up to 40 for each text
     shown = sum(len(entry.candidates) for request in model.asked[1:] for entry in request)
-    assert found["more_with_full_lists"] == (14 * 40 - shown) * 13
+    assert found["more_with_full_lists"] == (14 * 40 - shown) * 22
 
 
 async def test_statements_already_decomposed_cost_nothing(
@@ -148,7 +146,8 @@ async def test_statements_already_decomposed_cost_nothing(
     found = (await estimated(context, document, database_url))["decompose"]
 
     assert (found["statements"], found["held_back"], found["requests"]) == (0, 1, 0)
-    assert (found["charged_expected"], found["charged_at_most"], found["room"]) == (0, 0, 0)
+    assert (found["charged_expected"], found["charged_once_at_cap"], found["room"]) == (0, 0, 0)
+    assert found["one_always_cut_adds"] == {"requests": 0, "tokens": 0, "charged": 0}
 
 
 async def test_texts_already_answered_cost_nothing(setup: Any, tmp_path: Path, database_url: str) -> None:
@@ -183,14 +182,21 @@ async def test_before_the_decomposition_the_concepts_are_projected_from_the_stat
         "link_answer_tokens_per_request": 1_200,
         "link_input_tokens_per_request_projected": 6_900,
         "link_texts_per_statement_projected": 1.0,
-        "tokens_per_candidate_shown": 13,
+        "tokens_per_candidate_shown": 22,
+        "tokens_per_text_projected": 40,
     }
     assert after["link"]["basis"] == "reckoned"
     parts = (before["decompose"], before["link"])
     assert before["total"]["charged_expected"] == sum(part["charged_expected"] for part in parts)
-    assert before["total"]["left_needed"] == before["total"]["charged_expected"] + max(
+    total = before["total"]
+    assert (next(iter(before)), next(iter(total))) == ("total", "left_needed")
+    assert total["left_if_lists_stay_short"] == total["charged_expected"] + max(
         part["room"] for part in parts
     )
+    # ten texts of 40 candidates each, beside the question itself
+    more = before["link"]["more_with_full_lists"]
+    assert total["left_needed"] == total["left_if_lists_stay_short"] + more
+    assert before["link"]["input_tokens"] + more > 41 * 40 * 22
 
 
 async def test_titles_are_projected_beside_the_statements(
@@ -209,7 +215,7 @@ def test_the_room_is_what_the_requests_side_by_side_hold_beyond_their_expectatio
     requests = [Request("n1.decompose", 1_000, 0, 16_000)] * 3
     weights = Weights(Decimal("0.1"), Decimal(5))
 
-    two, four = (Reckoned(requests, [970, 5_050, 5_050], at_once) for at_once in (2, 4))
+    two, four = (Reckoned(requests, (1, 25, 25), decompose_answer, at_once) for at_once in (2, 4))
 
     assert two.expected(weights) == four.expected(weights) == 3_000 + 5 * (970 + 2 * 5_050)
     assert two.room(weights) == 2 * 5 * (16_000 - 970)  # the most any of them holds, for each
@@ -236,101 +242,52 @@ async def test_a_document_no_job_would_interpret_is_told_so(
     assert await started(connection, document, context) == code
 
 
-async def test_a_run_past_the_budget_ends_before_its_first_request(
-    setup: Any, tmp_path: Path, database_url: str, small_batches: None
-) -> None:
-    # a token below what the estimate says must be left; with it, the next start goes through
-    pool, connection = setup
-    said = wordings(6)
-    document = await a_plan(connection, *said)
-    model = Decomposer()
-    context = n1_context(pool, tmp_path, model, database_url)
-    found = (await estimated(context, document, database_url))["decompose"]
-    needed = found["charged_expected"] + found["room"]
-    await left(connection, document, needed - 1)
+def test_a_candidate_is_assumed_as_long_as_one_with_a_broader_concept() -> None:
+    labels = ("Reihenschaltung", "Ohmsches Gesetz", "Magnetisches Feld", "Brechung des Lichts")
+    above = ("Elektrizitätslehre", "Elektrischer Stromkreis", "Magnetismus", "Geometrische Optik")
+    offered = tuple(
+        Candidate(uuid4(), label, broader, {}, 1.0) for label, broader in zip(labels, above, strict=True)
+    )
 
-    assert await started(connection, document, context) == "run_over_budget"
+    def counted(candidates: tuple[Candidate, ...]) -> int:
+        item = LinkItem("e1", "Strom", (Holder("node", uuid4()),), candidates)
+        request = ModelRequest(parts=[UserPromptPart(link_task([item]))])
+        return estimate_input([], request, instructions=None, schema=None)
 
-    assert (model.asked, await n1_runs(connection, document)) == ([], [])
-    assert await rows(connection, "SELECT count(*) FROM llm_usage") == [(0,)]
-    assert await jobs_made(connection, LINK_KIND) == 0
-
-    await left(connection, document, needed)
-    assert await started(connection, document, context) == "done"
-    assert await decomposed(connection, document) == said
-    assert await jobs_made(connection, LINK_KIND) == 1
+    tokens = (counted(offered * 10) - counted(())) / 40
+    assert 0.9 * EXPECTED_CANDIDATE_TOKENS < tokens <= EXPECTED_CANDIDATE_TOKENS
 
 
-async def test_a_start_after_a_break_is_watched_for_the_rest_alone(
-    setup: Any, tmp_path: Path, database_url: str, small_batches: None
-) -> None:
-    pool, connection = setup
-    said = wordings(6)
-    document = await a_plan(connection, *said)
-    model = Decomposer()
-
-    def broken(messages: Any, info: Any) -> Any:
-        if model.asked:
-            raise RuntimeError("the worker breaks")
-        return model(messages, info)
-
-    context = n1_context(pool, tmp_path, model, database_url)
-    whole = (await estimated(context, document, database_url))["decompose"]
-    with pytest.raises(RuntimeError):
-        await started(connection, document, n1_context(pool, tmp_path, broken, database_url))
-    rest = (await estimated(context, document, database_url))["decompose"]
-    assert (whole["requests"], rest["requests"]) == (3, 2)
-    await left(connection, document, rest["charged_expected"] + rest["room"])
-
-    assert await started(connection, document, context) == "done"
-
-    assert await decomposed(connection, document) == said
-
-
-async def test_the_choice_of_concepts_past_the_budget_leaves_what_the_rules_link(
-    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, small_batches: None
-) -> None:
-    pool, connection = setup
-    add_concept(sync, None, "Strom")
-    document = await a_plan_of(connection, "Strom", "Licht", "Schall", "Druck", operator=MEASURE)
-    model = Chooser()
-    context = n1_context(pool, tmp_path, model, database_url)
-    found = (await estimated(context, document, database_url))["link"]
-    needed = found["charged_expected"] + found["room"]
-    await left(connection, document, needed - 1)
-
-    assert await linked(connection, document, context) == "run_over_budget"
-
-    assert model.asked == []
-    assert await labels_linked(connection, document) == {"Strom": ["Strom"]}
-    assert len(await links_of(connection, document, "expresses")) == 1
-    [(outcome, result)] = await n1_runs(connection, document)
-    assert (outcome, result["failure"]) == ("failed", "run_over_budget")
-
-    await left(connection, document, needed)
-    assert await linked(connection, document, context) == "done"
-    assert model.texts == [["Licht", "Schall"], ["Druck"]]
-    assert len(await links_of(connection, document, "expresses")) == 4
-
-
-async def test_the_watch_switched_off_lets_the_run_spend_until_the_budget_ends(
+async def test_what_one_statement_always_cut_adds_is_told(
     setup: Any, tmp_path: Path, database_url: str
 ) -> None:
     pool, connection = setup
-    document = await a_plan(connection, *wordings(2))
-    context = n1_context(pool, tmp_path, Decomposer(), database_url, extract_budget_watch=False)
-    await left(connection, document, 10)
+    said = wordings(25)
+    document = await a_plan(connection, *said)
+    model = Failing(cut, [said[24]])
+    context = n1_context(pool, tmp_path, model, database_url)
+    found = (await estimated(context, document, database_url))["decompose"]
 
-    assert await started(connection, document, context) == "budget_exhausted"
-    assert [outcome for outcome, _ in await n1_runs(connection, document)] == ["budget_exhausted"]
-
-
-async def test_an_account_without_a_limit_is_not_reckoned(
-    setup: Any, tmp_path: Path, database_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pool, connection = setup
-    document = await a_plan(connection, *wordings(2))
-    monkeypatch.setattr(n1_reckoned, "request_of", never)
-
-    context = n1_context(pool, tmp_path, Decomposer(), database_url)
     assert await started(connection, document, context) == "done"
+
+    adds = found["one_always_cut_adds"]
+    assert model.asked == [25, 12, 13, 6, 7, 3, 4, 2, 2, 1, 1]
+    assert adds["requests"] == len(model.asked) - 1
+    # six answers cut at the cap of 4,000; five others, one of which is the batch's own less the one cut
+    good = sum(min(4_000, count * 170 + 800) for count in (12, 6, 3, 2, 1))
+    output = 6 * 4_000 + good - 4_000
+    assert adds["tokens"] == 10 * found["input_tokens"] + output
+    assert adds["charged"] == 10 * found["input_tokens"] + 5 * output
+    usage = await usage_of(connection, document.owner_id)
+    assert found["charged_once_at_cap"] < usage.tokens_spent <= found["charged_expected"] + adds["charged"]
+
+
+async def test_what_one_text_always_cut_adds_is_told(setup: Any, tmp_path: Path, database_url: str) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, *(f"Klang {number}" for number in range(1, 11)))
+    context = n1_context(pool, tmp_path, never, database_url)
+
+    adds = (await estimated(context, document, database_url))["link"]["one_always_cut_adds"]
+
+    assert adds["requests"] == 8  # ten, five, three, two and one are cut; five, two, one and one answered
+    assert adds["charged"] >= 5 * 5 * 4_000
