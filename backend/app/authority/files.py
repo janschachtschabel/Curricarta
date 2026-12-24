@@ -39,3 +39,7 @@ class Dump:
 
 # Empty until the files are pinned as they were fetched (plan M3c K1): no checksum is made up
 DUMPS: Final[Mapping[Source, Dump]] = {}
+
+
+class DumpUnreadable(Exception):
+    """A dump that is not what its reader knows: cut short, of another form, or with too many bad records."""
