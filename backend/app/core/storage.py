@@ -15,6 +15,7 @@ development and a single node (a cluster uses S3).
 import os
 import re
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.core.settings import Settings
 MAX_KEY_CHARS = 512
 MAX_SEGMENT_CHARS = 255  # a file name's limit on the common file systems
 CHUNK_BYTES = 2**20  # the most a read in pieces hands out at a time
+REPLACE_WAIT_S = 2.0  # how long a rename Windows refuses is tried again
 _SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 # The names Windows takes for devices, with any extension, in any case
 _DEVICE = re.compile(r"(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?", re.IGNORECASE)
@@ -186,7 +188,7 @@ class FileSystemStorage:
                 fill(file)
                 file.flush()
                 os.fsync(file.fileno())
-            os.replace(temporary, path)
+            _put_in_place(temporary, path)
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
@@ -267,6 +269,20 @@ def _plain_form(path: Path) -> Path:
     """``path`` in its plain form on Windows, to compare: resolve keeps the long form of a root
     named in it, and may take it in a race (``without_long_prefix``)."""
     return Path(without_long_prefix(str(path))) if os.name == "nt" else path
+
+
+def _put_in_place(temporary: str, path: Path) -> None:
+    """A rename over the object, whole or not at all. Windows refuses it for the moment in which another
+    writer puts its file there or a reader has the object open: tried again for ``REPLACE_WAIT_S``."""
+    until = time.monotonic() + REPLACE_WAIT_S
+    while True:
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() > until:
+                raise
+            time.sleep(0.01)
 
 
 def _sync_folder(folder: Path) -> None:
