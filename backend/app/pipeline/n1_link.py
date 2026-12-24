@@ -1,0 +1,222 @@
+"""The job interpret.link (plan M3b E5), the third step of a document's interpretation
+(app/pipeline/interpretation.py): what its decompositions, titles and content speak of, linked to concepts
+under a run of the stage N1, of ``part`` "link".
+
+What is to be linked (app/db/link_work.py) is asked once a text (app/pipeline/n1_link_batches.py). First the
+rule ``n1.label``: a text that is the label of one concept, beyond doubt, is linked to it, and no model asked;
+a homonym is not guessed (app/db/link_choice.py). The others the model is asked about, ten at a time and one
+request after the other: each offers the candidates found just before it (app/db/candidates.py) - confirmed
+concepts and the document's own proposals, what the batch before proposed among them -, and the answer chooses
+some by their numbers or names a new label, which is proposed. Last, the rule ``n1.competency``: a
+decomposition of learners with a known operator expresses the competency of that and of its content.
+
+The document is not asked to stand checked, unlike in the first step: editors change it beside the chain, and
+the texts are read as they are now. Each answer is written as soon as it is there, in one transaction
+under the attempt's lease, the tree's lock and the concepts', in this order (app/pipeline/n1_link_write.py);
+no lock and no connection is held while the model is asked. For a text changed, gone or decided on by a person
+since it was read nothing is written, nor proposed. What the editors rejected is linked to nowhere and not
+made again.
+
+A text that names no concept, or only a rejected one, is noted in the run's result, and one the model fails on
+alone where the fault is the text's (app/pipeline/in_vain.py): by its hash, so that it is not paid for again
+while the model and the question are the same (app/db/decompose_notes.py). What an answer leaves out stays to
+be asked. A model silent, a budget spent and a provider's error end the run as they end interpret.run's, once
+the competencies of what is linked are made.
+
+A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
+notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
+(links to them), ``dropped`` and of it ``reasons`` - those of app/pipeline/n1_link_read.py and
+app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and ``counts``, the texts by what became of
+them: ``known`` (linked by their label), ``linked`` (by the model), ``none`` (no concept), ``rejected``,
+``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before), ``too_long`` and ``nameless`` (signs
+alone).
+"""
+
+import asyncio
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+from uuid import UUID
+
+import psycopg
+
+from app.db.candidates import Sought, candidates_for
+from app.db.decompose_notes import Asker, begin_notes, held_entries, was_answered
+from app.db.documents import Document, document_for_job
+from app.db.link_choice import named_by, some_to_express
+from app.db.link_work import expressible, unlinked
+from app.db.runs import RunStart, start_run
+from app.embedding.base import EMBEDDERS
+from app.jobs.context import JobContext
+from app.jobs.outcome import PermanentError
+from app.jobs.queue import Job, hold_lease
+from app.llm.calls import StageAgent
+from app.llm.raw import RawResponses
+from app.pipeline.asking import Asking, ended, model_of
+from app.pipeline.extraction import document_in
+from app.pipeline.in_vain import Failure, ask_in_halves
+from app.pipeline.interpretation import LINK_KIND, enqueue_next, next_made, report_step, unlocked
+from app.pipeline.n1_link_batches import LinkEntry, batches_of, entries_of, question_of
+from app.pipeline.n1_link_read import read_choices
+from app.pipeline.n1_link_write import LinkWriter
+from app.pipeline.n1_requests import Requests
+from app.pipeline.prompts import n1_link
+from app.vocab.lookup import current_release
+
+PURPOSE: Final = "n1.link"  # as the ledger books its requests
+
+
+@dataclass(frozen=True)
+class LinkPlan:
+    """The document's texts to link, by what is done with them."""
+
+    known: list[LinkEntry]  # by the rule
+    to_ask: list[LinkEntry]
+    rejected: int
+    held: int
+    nameless: int
+    competencies: bool  # whether some may be due already
+
+    @property
+    def entries(self) -> int:
+        return len(self.known) + len(self.to_ask) + self.rejected + self.held
+
+
+async def link_document(context: JobContext, job: Job) -> None:
+    """The handler of interpret.link."""
+    unlocked(context.settings)
+    document_id = document_in(job.payload)
+    async with context.pool.connection() as connection:
+        if await next_made(connection, job) is not None:
+            return
+        document = None if document_id is None else await document_for_job(connection, document_id)
+        if document is None:
+            raise PermanentError("document_gone", "the document to link is gone")
+        if document.mem_iri is not None:
+            raise PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
+        plan = await plan_of(connection, document.id, link_asker(context))
+    if await _something_to_do(context, document.id, plan):
+        await _link(context, job, document, plan)
+    async with context.pool.connection() as connection:
+        await enqueue_next(connection, context.settings, job, document.id, LINK_KIND)
+
+
+def link_asker(context: JobContext) -> Asker | None:
+    """What the worker would ask with; None where it has no language model - a run that needs one says so."""
+    if context.llm is None:
+        return None
+    return Asker(context.llm.openai_model, n1_link.PROMPT_VERSION, context.llm.llm_max_output_tokens)
+
+
+async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker | None) -> LinkPlan:
+    entries, nameless = entries_of(await unlinked(connection, document_id))
+    named = await named_by(connection, document_id, [entry.label_key for entry in entries])
+    noted = set() if asker is None else await held_entries(connection, document_id, asker)
+    open_ones = [entry for entry in entries if named[entry.label_key].open]
+    return LinkPlan(
+        known=[entry for entry in entries if named[entry.label_key].concept is not None],
+        to_ask=[entry for entry in open_ones if entry.hash not in noted],
+        rejected=sum(named[entry.label_key].rejected for entry in entries),
+        held=sum(entry.hash in noted for entry in open_ones),
+        nameless=nameless,
+        competencies=await some_to_express(
+            connection, document_id, await expressible(connection, document_id)
+        ),
+    )
+
+
+async def _something_to_do(context: JobContext, document_id: UUID, plan: LinkPlan) -> bool:
+    """Whether a run would do anything: not where every text left is too long to be asked - unless no run had
+    an answer yet, and the window is set too small, as the run then tells."""
+    if plan.known or plan.competencies:
+        return True
+    asker = link_asker(context)
+    if not plan.to_ask or context.llm is None or asker is None:
+        return bool(plan.to_ask)
+    batches, _ = await asyncio.to_thread(batches_of, plan.to_ask, context.llm)
+    if batches:
+        return True
+    async with context.pool.connection() as connection:
+        return not await was_answered(connection, document_id, asker, part="link")
+
+
+async def _link(context: JobContext, job: Job, document: Document, plan: LinkPlan) -> None:
+    asker = link_asker(context)
+    async with context.pool.connection() as connection:
+        release = await current_release(connection)
+        async with connection.transaction():
+            await hold_lease(connection, job)  # an attempt that lost it starts no run that would never end
+            model, prompt = (asker.model, asker.prompt_version) if asker is not None else (None, None)
+            run_id = await start_run(
+                connection,
+                RunStart(document.id, job.id, job.attempts, "N1", model, prompt, None, release),
+            )
+            await begin_notes(connection, run_id, part="link")
+        await report_step(connection, job, done=0, total=plan.entries)
+    writer = LinkWriter(context, job, document.id, run_id, asker, total=plan.entries)
+    await ended(context, run_id, "N1", _run(document, plan, writer))
+
+
+async def _run(document: Document, plan: LinkPlan, writer: LinkWriter) -> dict[str, object]:
+    writer.skipped(rejected=plan.rejected, held=plan.held, nameless=plan.nameless)
+    to_ask = [*plan.to_ask, *await writer.known(plan.known)]
+    requests = await _ask_all(document, to_ask, writer) if to_ask else None
+    await writer.competencies()
+    if requests is not None:
+        requests.end()
+    return await writer.finish(asked=len(to_ask))
+
+
+async def _ask_all(
+    document: Document, to_ask: Sequence[LinkEntry], writer: LinkWriter
+) -> Requests[LinkEntry]:
+    """Ask for the entries, batch after batch, and write what is answered; the requests, and what stopped
+    them."""
+    context = writer.context
+    model, model_name = model_of(context)
+    assert context.llm is not None  # noqa: S101 - it has its model (model_of)
+    keeper = RawResponses(context.storage.sync, writer.run_id, "n1")
+    asking = Asking(context, writer.job, document, writer.run_id, model, model_name, keeper)
+    requests: Requests[LinkEntry] = Requests(asking, PURPOSE)
+    # the tokenizer over every text: beside the event loop
+    batches, too_long = await asyncio.to_thread(batches_of, to_ask, context.llm)
+    writer.skipped(too_long=too_long)
+    if not batches and not await writer.answered_before():  # the window is set too small, it seems
+        requests.broken = PermanentError(
+            "prefix_too_long", f"none of {too_long} texts fits the model's window"
+        )
+        return requests
+    stage = asking.agent(n1_link.SCHEMA, n1_link.SCHEMA_NAME, n1_link.INSTRUCTIONS)
+
+    async def ask(batch: Sequence[LinkEntry]) -> Failure | None:
+        return await _ask(batch, requests, stage, writer)
+
+    for batch in batches:
+        await ask_in_halves(batch, ask, requests.in_vain)
+    if requests.to_settle:
+        await writer.settle(requests.in_vain)
+    return requests
+
+
+async def _ask(
+    batch: Sequence[LinkEntry], requests: Requests[LinkEntry], stage: StageAgent, writer: LinkWriter
+) -> Failure | None:
+    """Ask for the batch and write what is answered; how it failed where asking for less may help."""
+    context = writer.context
+    if requests.stopped or context.llm is None:
+        return None
+    async with context.pool.connection() as connection:
+        candidates = await candidates_for(
+            connection,
+            [Sought(entry.said_by[0].holder.id, entry.text) for entry in batch],
+            document_id=writer.document_id,
+            versions={name: EMBEDDERS[name].version for name in context.settings.embedding_model_list},
+            variant="text_m2v_moz",  # a model without a version is left out
+            limit=n1_link.MOST_CANDIDATES,
+        )
+    items, task = await asyncio.to_thread(question_of, batch, candidates, context.llm)
+    answer = await requests.answer(stage, task)
+    if answer is None or isinstance(answer, str):
+        return answer
+    await writer.answered(batch, items, read_choices(answer, items), requests.in_vain.answer())
+    return None

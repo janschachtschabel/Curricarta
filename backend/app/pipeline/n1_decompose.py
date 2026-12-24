@@ -47,17 +47,17 @@ from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
 from app.llm.calls import StageAgent
-from app.llm.metering import BudgetExhausted
 from app.llm.raw import RawResponses
-from app.pipeline.asking import AnswerCut, Asking, Unanswered, ended, model_of
+from app.pipeline.asking import Asking, ended, model_of
 from app.pipeline.extraction import document_in
-from app.pipeline.in_vain import Failure, InVain, ask_in_halves
+from app.pipeline.in_vain import Failure, ask_in_halves
 from app.pipeline.interpretation import RUN_KIND, enqueue_next, next_made, report_step, unlocked
 from app.pipeline.n1_batches import batches_of, question_of
 from app.pipeline.n1_lists import Choices, choices_of
 from app.pipeline.n1_read import ReadDecompositions, read_decompositions
+from app.pipeline.n1_requests import Requests
 from app.pipeline.prompts import n1
-from app.pipeline.side_by_side import PROVIDER_ERRORS, ask_side_by_side, fail_by_provider, first_of
+from app.pipeline.side_by_side import ask_side_by_side
 from app.vocab.lookup import current_release
 
 PURPOSE: Final = "n1.decompose"  # as the ledger books its requests
@@ -116,7 +116,7 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
         await report_step(connection, job, done=0, total=len(due))
     keeper = RawResponses(context.storage.sync, run_id, "n1")
     asking = Asking(context, job, document, run_id, model, model_name, keeper)
-    work = _Batches(asking, choices, len(due), asker)
+    work = _Batches(asking, choices, len(due), asker, Requests(asking, PURPOSE))
     await ended(context, run_id, "N1", work.run(batches, too_long))
 
 
@@ -128,13 +128,11 @@ class _Batches:
     choices: Choices
     total: int  # statements
     asker: Asker
+    requests: Requests[DueStatement]
     done: int = 0  # statements
     made: int = 0  # decompositions
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
-    spent: BudgetExhausted | None = None  # once set, no further batch begins
-    broken: Exception | None = None  # the provider's first error (PROVIDER_ERRORS); as spent
-    in_vain: InVain[DueStatement] = field(default_factory=InVain)
 
     async def run(self, batches: Sequence[Sequence[DueStatement]], too_long: int) -> dict[str, object]:
         if not batches and not await self._answered_before():  # the window is set too small, it seems
@@ -146,7 +144,9 @@ class _Batches:
             return await self._ask(batch, stage)
 
         await ask_side_by_side(
-            self.asking.context.settings, batches, lambda batch: ask_in_halves(batch, ask, self.in_vain)
+            self.asking.context.settings,
+            batches,
+            lambda batch: ask_in_halves(batch, ask, self.requests.in_vain),
         )
         return await self._end()
 
@@ -156,26 +156,16 @@ class _Batches:
 
     async def _ask(self, batch: Sequence[DueStatement], stage: StageAgent) -> Failure | None:
         """Ask for the batch and write what is answered; how it failed where asking for less may help."""
-        if self.spent is not None or self.broken is not None or self.in_vain.failed is not None:
-            return None
         asked, task = question_of(batch, self.choices)
-        try:
-            answer = await self.asking.answer(stage, PURPOSE, task)
-        except BudgetExhausted as spent:
-            self.spent = spent
-        except PROVIDER_ERRORS as error:
-            self.broken = first_of(self.broken, error)
-        except AnswerCut:
-            return "cut"
-        except Unanswered:
-            return "unformed"
-        else:
-            held = self.in_vain.answer()
-            lists = self.choices
-            read = read_decompositions(
-                answer, asked, lists.operator_iris, dimensions=lists.dimension_iris, codes=lists.codes
-            )
-            await self._write(asked, read, held)
+        answer = await self.requests.answer(stage, task)
+        if answer is None or isinstance(answer, str):
+            return answer
+        held = self.requests.in_vain.answer()
+        lists = self.choices
+        read = read_decompositions(
+            answer, asked, lists.operator_iris, dimensions=lists.dimension_iris, codes=lists.codes
+        )
+        await self._write(asked, read, held)
         return None
 
     async def _write(
@@ -241,21 +231,14 @@ class _Batches:
         async with context.pool.connection() as connection, connection.transaction():
             await hold_lease(connection, job)
             answered = await was_answered(connection, document.id, self.asker)
-            held = self.in_vain.end(answered=answered)
+            held = self.requests.in_vain.end(answered=answered)
             await self._note(connection, held)
         self.counts.update(kind for kind, _ in held)
 
     async def _end(self) -> dict[str, object]:
-        # not after a provider's error: one going down answers out of form first, and the job's attempts would
-        # hold back some more each
-        if self.in_vain.waiting and self.in_vain.failed is None and self.broken is None:
+        if self.requests.to_settle:
             await self._settle()
-        if self.spent is not None:
-            raise self.spent
-        if self.broken is not None:
-            fail_by_provider(self.broken)
-        if self.in_vain.failed is not None:
-            raise self.in_vain.failed
+        self.requests.end()
         kinds = ("decomposed", "empty", "cut", "unformed", "unanswered", "too_long")
         result: dict[str, object] = {
             "asked": self.total,

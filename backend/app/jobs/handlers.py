@@ -32,9 +32,9 @@ def make_handlers(context: JobContext) -> dict[str, Handler]:
     from app.conversion import job as convert_job
     from app.embedding import base as embedding
     from app.embedding import job as embed_job
-    from app.pipeline import n1_decompose, x5_check, x6_repair
+    from app.pipeline import n1_decompose, n1_link, x5_check, x6_repair
     from app.pipeline import run as extract_run
-    from app.pipeline.interpretation import RUN_KIND
+    from app.pipeline.interpretation import LINK_KIND, RUN_KIND
     from app.sources import check_job, fetch_job
     from app.sources.mem import catalog as mem_catalog
     from app.sources.mem import import_job as mem_import
@@ -49,6 +49,7 @@ def make_handlers(context: JobContext) -> dict[str, Handler]:
         x6_repair.REPAIR_KIND: partial(x6_repair.repair_document, context),
         x5_check.CHECK_KIND: partial(x5_check.check_document, context),
         RUN_KIND: partial(n1_decompose.interpret_document, context),
+        LINK_KIND: partial(n1_link.link_document, context),
     }
     if find_spec("docling") is not None:  # found, not imported: the child that converts imports it
         handlers[convert_job.DOCLING_KIND] = partial(convert_job.convert_source, context)

@@ -44,7 +44,7 @@ export const JOB_FAILURE_CODES = [
   "node_gone",
   // interpret.run, embed.run and interpret.link (backend app/pipeline/interpretation.py)
   "interpretation_locked",
-  // interpret.run (backend app/pipeline/n1_decompose.py)
+  // interpret.run and interpret.link (backend app/pipeline/n1_decompose.py, n1_link.py)
   "not_interpretable",
   // source.mem_catalog and extract.mem_import (backend app/sources/mem/catalog.py, import_job.py)
   "mem_refused",
