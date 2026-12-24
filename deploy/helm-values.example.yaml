@@ -294,7 +294,10 @@ retention:
 #   kubectl create configmap curricarta-authority-pins --from-file=pins.json
 # mounted read-only at /pins in both containers, and both commands end with: --pins, /pins/pins.json
 # Never in the claim: the fetch writes there, and the list says what the load trusts.
-# A run without the list keeps a newer release that is loaded, with a warning and exit 0
+# The list stays in the job as long as it is needed, until the pinned edition is a newer one. Without it the
+# load keeps a newer release that is loaded, with a warning and exit 0. That holds for the load alone: the
+# fetch before it ends with 1, and the job with it, where the pinned files are neither in the claim nor at
+# their address any more; then no source is loaded.
 # Where a timer is wanted, suspend goes to false: files that are unchanged are only checked. A direct
 # connection to PostgreSQL, never a pooler's transaction mode (it holds a session's lock).
 # The secret is the load's alone. The net is not: a pod's containers share it, and Kubernetes cannot part it

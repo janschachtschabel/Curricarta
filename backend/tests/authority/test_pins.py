@@ -4,6 +4,7 @@ single sources of the built-in one. What it says is invented."""
 import json
 import re
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import httpx2
 import pytest
 
 from app.authority import fetch, load
+from app.authority.pins import PinsRefused, with_pins
 from tests.authority.test_fetch import CONTENT, HOST, PINNED, Net, left_in, sending
 
 SHA256 = PINNED["gnd"].files[0].sha256
@@ -84,6 +86,7 @@ REFUSED: dict[str, tuple[Any, str]] = {
     "long version": (changed(version="1" * 201), "gnd.version"),
     "no day": (without("released_on"), "gnd.released_on"),
     "day amiss": (changed(released_on="3.2.2026"), "gnd.released_on"),
+    "day to come": (changed(released_on="9999-12-31"), "gnd.released_on"),  # whatever the clock says
     "no files": (changed(files=[]), "gnd.files"),
     "file no object": (changed(files=["x"]), "gnd.files[0]"),
     "unknown field of a file": (file_with(md5="x"), "gnd.files[0].md5"),
@@ -124,6 +127,15 @@ def test_a_list_amiss_is_refused_before_anything_is_done(
         load.main([str(tmp_path), "--pins", str(tmp_path / "pins.json")], dumps=PINNED)
     assert ended.value.code == 2
     assert f"--pins: {named}: " in capsys.readouterr().err
+
+
+def test_a_day_to_come_is_refused_but_for_the_next_one(tmp_path: Path) -> None:
+    path = Path(written(tmp_path, {"gnd": GND}))
+
+    # the clock is UTC's: elsewhere it may be the day after already
+    assert with_pins(PINNED, path, date(2026, 2, 2))["gnd"].released_on == date(2026, 2, 3)
+    with pytest.raises(PinsRefused, match=r"^gnd\.released_on: "):
+        with_pins(PINNED, path, date(2026, 2, 1))
 
 
 def test_a_list_that_is_not_there_is_said(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

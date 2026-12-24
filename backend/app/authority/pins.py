@@ -2,7 +2,7 @@
 files, for a source whose pinned edition is gone or older than what is wanted. A source it names takes the
 place of the one of app/authority/files.py, whole; the others stay as they are.
 
-    {"gnd": {"version": "...", "released_on": "2027-01-05", "files": [
+    {"gnd": {"version": "...", "released_on": "2026-11-17", "files": [
         {"path": "gnd/...", "size": 1, "sha256": "...", "url": "https://..."}]}}
 
 A file without ``url`` is copied by hand. The list says what the load trusts, so it lies where the fetch
@@ -13,7 +13,7 @@ loaded. A ``PinsRefused`` names the field and never says its value: an address m
 import json
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import Any, Final, TypeGuard, get_args
 from urllib.parse import urlsplit
@@ -31,8 +31,8 @@ class PinsRefused(Exception):
     """A list that is not taken: the field and what it needs."""
 
 
-def with_pins(dumps: Mapping[Source, Dump], path: Path) -> dict[Source, Dump]:
-    """``dumps`` with the sources of the list at ``path`` in place of their own."""
+def with_pins(dumps: Mapping[Source, Dump], path: Path, today: date) -> dict[Source, Dump]:
+    """``dumps`` with the sources of the list at ``path`` in place of their own. ``today`` is UTC's."""
     try:
         listed = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_once)
     except OSError as error:
@@ -46,7 +46,7 @@ def with_pins(dumps: Mapping[Source, Dump], path: Path) -> dict[Source, Dump]:
         source = next((each for each in get_args(Source) if each == name), None)
         if source is None:
             raise PinsRefused(f"{name}: no source; there are {', '.join(get_args(Source))}")
-        pins[source] = _dump(source, entry)
+        pins[source] = _dump(source, entry, today)
     merged = {**dumps, **pins}
     _refuse_shared_paths(merged, pins)
     return merged
@@ -62,7 +62,7 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return fields
 
 
-def _dump(source: Source, entry: object) -> Dump:
+def _dump(source: Source, entry: object, today: date) -> Dump:
     fields = _fields(source, entry, {"version", "released_on", "files"})
     version, day, files = fields.get("version"), fields.get("released_on"), fields.get("files")
     if not _text(version) or len(version) > VERSION_LIMIT:
@@ -72,7 +72,11 @@ def _dump(source: Source, entry: object) -> Dump:
             raise ValueError
         released_on = date.fromisoformat(day)
     except ValueError as error:
-        raise PinsRefused(f"{source}.released_on: a day as 2027-01-31 is needed") from error
+        raise PinsRefused(f"{source}.released_on: a day as 2026-01-31 is needed") from error
+    # A mistyped later year would keep every newer release out (app/authority/load.py, ``kept``). East of UTC
+    # it may be the next day already.
+    if released_on > today + timedelta(days=1):
+        raise PinsRefused(f"{source}.released_on: a day that has come is needed, not one in the future")
     if not isinstance(files, list) or not files:
         raise PinsRefused(f"{source}.files: a list of one file or more is needed")
     made = tuple(_file(f"{source}.files[{place}]", file) for place, file in enumerate(files))

@@ -1595,20 +1595,20 @@ ersetzt die aus `files.py` ganz, die übrigen bleiben. Das Beispiel ist erfunden
 ```json
 {
   "gnd": {
-    "version": "20270105",
-    "released_on": "2027-01-05",
+    "version": "20261117",
+    "released_on": "2026-11-17",
     "files": [
       {
-        "path": "gnd-20270105/sachbegriff.ttl.gz",
+        "path": "gnd-20261117/sachbegriff.ttl.gz",
         "size": 1234567,
         "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
-        "url": "https://dumps.example.org/sachbegriff_20270105.ttl.gz"
+        "url": "https://dumps.example.org/sachbegriff_20261117.ttl.gz"
       },
       {
-        "path": "gnd-20270105/geografikum.ttl.gz",
+        "path": "gnd-20261117/geografikum.ttl.gz",
         "size": 2345678,
         "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
-        "url": "https://dumps.example.org/geografikum_20270105.ttl.gz"
+        "url": "https://dumps.example.org/geografikum_20261117.ttl.gz"
       }
     ]
   }
@@ -1616,16 +1616,17 @@ ersetzt die aus `files.py` ganz, die übrigen bleiben. Das Beispiel ist erfunden
 ```
 
 - Alle Felder sind Pflicht, nur `url` nicht: Ohne sie kommt die Datei von Hand. Größe in Bytes, SHA-256 klein geschrieben,
-  Adresse mit `https://`. Stimmt etwas nicht, enden beide Befehle mit 2 und nennen das Feld, bevor etwas geholt oder gelesen
-  wird.
+  Adresse mit `https://`, `released_on` kein Tag in der Zukunft. Stimmt etwas nicht, enden beide Befehle
+  mit 2 und nennen das Feld, bevor etwas geholt oder gelesen wird.
 - Am Dateinamen erkennt der Leser die Datei: Er enthält `-page_props.` und `-page.` (Wikidata), `sachbegriff` und
   `geografikum` (GND), oder er lautet `systematic.xlsx`, `names.xlsx`, `key-isco08.xlsx` (KldB). Ein eigener Ordner je
   Fassung lässt die alten Dateien stehen.
 - Die Liste bestimmt, was das Laden für echt hält. Sie liegt darum außerhalb des Volumes, in das der Abruf schreibt, und
   wird nur lesend eingehängt. Beide Befehle bekommen dieselbe, auch bei jedem späteren Lauf, bis `files.py` eine
   neuere Fassung nennt. Fehlt sie dem Laden, bleibt der neuere Stand in der Datenbank: Warnung, Ausgang `kept`,
-  Exit-Code 0; zurück zum älteren führt nur `--again` mit dem Namen der Quelle. Der Abruf kennt die Datenbank nicht:
-  Er holt ohne die Liste die älteren Dateien, oder er endet mit 1, wenn es sie nicht mehr gibt. Unter Git Bash vorher
+  Exit-Code 0; zurück zum älteren führt nur `--again` mit dem Namen der Quelle. Einen anderen Stand mit
+  demselben Tag ersetzt das Laden ohne Warnung. Der Abruf kennt die Datenbank nicht: Er holt ohne die Liste die
+  älteren Dateien, oder er endet mit 1, wenn es sie nicht mehr gibt. Unter Git Bash vorher
   `export MSYS_NO_PATHCONV=1`; in Helm: `deploy/helm-values.example.yaml`:
 
 ```bash

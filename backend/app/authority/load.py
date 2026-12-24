@@ -57,6 +57,7 @@ import logging
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal, get_args
 
@@ -288,7 +289,7 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
         parser.error("--again needs the sources to load again")
     if args.pins is not None:
         try:
-            dumps = with_pins(dumps, Path(args.pins))
+            dumps = with_pins(dumps, Path(args.pins), datetime.now(UTC).date())
         except PinsRefused as refused:
             parser.error(f"--pins: {refused}")
     settings = Settings()

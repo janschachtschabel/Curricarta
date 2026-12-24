@@ -19,6 +19,7 @@ import contextlib
 import logging
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, get_args
 
@@ -71,7 +72,7 @@ def main(
         return 2
     if options.pins is not None:
         try:
-            dumps = with_pins(dumps, Path(options.pins))
+            dumps = with_pins(dumps, Path(options.pins), datetime.now(UTC).date())
         except PinsRefused as refused:
             log.error("--pins: %s", refused)
             return 2
