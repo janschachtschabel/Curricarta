@@ -3,6 +3,7 @@ app/db/interpretations.py; plan M3b B2): a new run replaces what nobody decided 
 decomposed, decided on or without anything to decompose is not asked again. Links: test_concept_links.py."""
 
 import asyncio
+import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from psycopg import sql
 
 from app.db.concept_links import Holder, NewLink, add_links
 from app.db.decompositions import (
+    _COUNT_DUE,
     _DUE,
     NewDecomposition,
     _asking,
@@ -363,3 +365,18 @@ async def test_what_the_runs_say_is_read_once_for_all_statements(
     )
 
     assert "CTE empty" in [str(line).strip() for (line,) in await cursor.fetchall()]
+
+
+async def test_the_notes_are_not_compared_with_each_statement(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    # 1,500 notes took seconds of every look at the status, joined to the statements or looked into for each:
+    # their wording is a key to group by, and no condition of a step of the plan
+    cursor = await connection.execute(
+        sql.SQL("EXPLAIN ") + sql.SQL(_COUNT_DUE), _asking(document.id) | {"stage": stage_iri("N1")}
+    )
+    plan = [str(line).strip() for (line,) in await cursor.fetchall()]
+
+    conditions = [line for line in plan if re.match(r".*(Filter|Cond):", line)]
+    compared = {name for line in conditions for name in re.findall(r"(\w+)\W*text_hash", line)}
+    assert compared == {"d", "s"}  # a decomposition's own with its statement's

@@ -159,7 +159,7 @@ async def test_a_link_set_by_hand_takes_the_place_of_the_model_s(
     wrong, right = add_concept(sync, None), add_concept(sync, None, "Strom")
     link = await linked(connection, document, wrong)
 
-    made = await set_link(connection, document.id, link.holder, right, replaces=(link.id, link.revision))
+    made, _ = await set_link(connection, document.id, link.holder, right, replaces=(link.id, link.revision))
 
     links = {each.id: each for each in (await measured(connection, document)).links}
     assert (links[link.id].review_status, links[link.id].origin, links[link.id].revision) == (
@@ -185,7 +185,8 @@ async def test_a_concept_proposed_there_keeps_its_rank(
     await review_interpretation(connection, document.id, [item], REJECTED)
     await merge(connection, concept, into, 1)
 
-    assert await set_link(connection, document.id, link.holder, into, replaces=(link.id, 2)) == link.id
+    made = await set_link(connection, document.id, link.holder, into, replaces=(link.id, 2))
+    assert made == (link.id, True)
 
     (now,) = (await measured(connection, document)).links
     assert (now.candidate_rank, now.concept_id, now.origin, now.rule_id, now.method, now.review_status) == (
@@ -224,7 +225,7 @@ async def test_a_competency_is_set_for_learners_alone(
     )  # fmt: skip
     await add_links(connection, document.id, [by_rule])
     (found,) = [each for each in (await measured(connection, document)).links if each.relation == "expresses"]
-    made = await set_link(connection, document.id, link.holder, second, replaces=(found.id, 1))
+    made, _ = await set_link(connection, document.id, link.holder, second, replaces=(found.id, 1))
     (relation,) = await one(connection, "SELECT relation FROM concept_link WHERE id = %s", made)
     assert relation == "expresses"
 
@@ -328,6 +329,46 @@ async def test_a_link_another_person_decided_on_meanwhile_is_not_replaced(
     assert [each.review_status for each in (await measured(connection, document)).links] == [CONFIRMED]
 
 
+@pytest.mark.parametrize("status", [CONFIRMED, REJECTED])
+async def test_a_link_decided_on_unseen_does_not_take_another_s_place(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, status: str
+) -> None:
+    chosen = add_concept(sync, None, "Strom")
+    decided = await linked(connection, document, chosen)
+    item = InterpretationItem("concept_link", decided.id, 1)
+    await review_interpretation(connection, document.id, [item], status)
+    wrong = add_concept(sync, None)
+    await add_links(connection, document.id, [mentions(decided.holder, wrong, WORDING)])
+    before = (await measured(connection, document)).links
+    (link,) = [each for each in before if each.concept_id == wrong]
+
+    with pytest.raises(StaleInterpretation) as stale:
+        await set_link(connection, document.id, link.holder, chosen, replaces=(link.id, 1))
+
+    assert stale.value.current == {decided.id: 2}
+    assert (await measured(connection, document)).links == before
+
+
+async def test_a_link_set_again_as_it_stands_is_not_changed(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    wrong, right = add_concept(sync, None), add_concept(sync, None, "Strom")
+    link = await linked(connection, document, wrong)
+    made, changed = await set_link(connection, document.id, link.holder, right, replaces=None)
+    assert changed
+    before = (await measured(connection, document)).links
+
+    for seen in (None, (made, 1)):
+        again = await set_link(connection, document.id, link.holder, right, replaces=seen)
+        assert again == (made, False)
+
+    assert (await measured(connection, document)).links == before
+    # in the place of another, it is that person's to see first
+    with pytest.raises(StaleInterpretation) as stale:
+        await set_link(connection, document.id, link.holder, right, replaces=(link.id, 1))
+    assert stale.value.current == {made: 1}
+
+
 async def test_two_links_set_at_once_are_one(
     url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
@@ -337,7 +378,7 @@ async def test_two_links_set_at_once_are_one(
         await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
     ):
         async with other.transaction():
-            made = await set_link(other, document.id, holder, concept, replaces=None)
+            made, _ = await set_link(other, document.id, holder, concept, replaces=None)
             waiting = asyncio.create_task(set_link(connection, document.id, holder, concept, replaces=None))
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
-        assert await waiting == made
+        assert await waiting == (made, False)

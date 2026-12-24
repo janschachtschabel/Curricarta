@@ -250,11 +250,14 @@ async def put_link(document_id: UUID, body: LinkIn, request: Request, who: Accou
             async with connection.transaction():
                 await readable_document(connection, who, request.app.state.settings, document_id)
                 holder = Holder(body.holder.kind, body.holder.id)
-                link = await set_link(connection, document_id, holder, body.concept_id, replaces=replaces)
-                details = {"link": str(link), "concept": str(body.concept_id)}
-                if replaces is not None:
-                    details["replaces"] = str(replaces[0])
-                await audit(connection, who, "interpretation.link", f"document:{document_id}", details)
+                link, changed = await set_link(
+                    connection, document_id, holder, body.concept_id, replaces=replaces
+                )
+                if changed:
+                    details = {"link": str(link), "concept": str(body.concept_id)}
+                    if replaces is not None:
+                        details["replaces"] = str(replaces[0])
+                    await audit(connection, who, "interpretation.link", f"document:{document_id}", details)
         except REFUSED as error:
             raise await refusal(connection, who, error) from error
     return LinkedOut(id=link)

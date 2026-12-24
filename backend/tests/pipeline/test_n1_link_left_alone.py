@@ -68,7 +68,7 @@ async def test_what_a_person_decided_on_is_left_alone(
     pool, connection = setup
     document = await a_plan_of(connection, "Spannung", "Licht", operator=MEASURE)
     voltage, wrong = add_concept(sync, None, "Spannung"), add_concept(sync, None, "Kraft")
-    by_hand = await set_link(
+    by_hand, _ = await set_link(
         connection, document.id, await holder_of(connection, document, "Spannung"), wrong, replaces=None
     )
     context = n1_context(pool, tmp_path, Chooser(), database_url)

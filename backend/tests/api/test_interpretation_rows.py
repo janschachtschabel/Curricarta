@@ -212,6 +212,19 @@ def test_a_link_decided_on_is_set_only_by_who_saw_it(client: TestClient, url: st
     assert (seen.status_code, seen.json()) == (200, {"id": str(link)})
 
 
+def test_a_link_set_again_is_answered_and_audited_once(
+    client: TestClient, url: str, made: Interpreted
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None)
+
+    first, again = linked(client, made, concept), linked(client, made, concept)
+
+    assert (first.status_code, again.status_code, again.json()) == (200, 200, first.json())
+    audited = "SELECT count(*) FROM audit_log WHERE action = 'interpretation.link'"
+    assert rows(url, audited) == [(1,)]
+
+
 def test_a_row_named_twice_is_named_at_one_revision(client: TestClient, url: str, made: Interpreted) -> None:
     row = ("decomposition", made.decomposition)
 

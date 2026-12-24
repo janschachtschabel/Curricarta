@@ -83,42 +83,48 @@ empty (id, iri, text_hash) AS MATERIALIZED (
     WHERE {_OF_RUNS}
 )
 """  # noqa: S608 - fixed parts
-_IS_DUE = f"""
+_OPEN = f"""
 s.document_id = %(document)s AND {_TO_DECOMPOSE}
     AND NOT EXISTS (
         SELECT FROM decomposition d
         WHERE d.statement_id = s.id AND (d.text_hash = s.text_hash OR {_DECIDED})
     )
-    AND NOT EXISTS (
-        SELECT FROM empty e WHERE e.text_hash = s.text_hash AND (e.id = s.id OR e.iri = s.iri)
-    )
-"""  # noqa: S608 - fixed parts
+"""
 # In the tree's order, each with the titles above it
 _DUE = f"""
 WITH RECURSIVE {PLACE}, {_EMPTY}
 SELECT s.id AS statement_id, s.text_hash, s.verbatim, k.notation AS kind, p.path
 FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri JOIN place p ON p.id = s.node_id
-WHERE {_IS_DUE}
+WHERE {_OPEN}
+    AND NOT EXISTS (
+        SELECT FROM empty e WHERE e.text_hash = s.text_hash AND (e.id = s.id OR e.iri = s.iri)
+    )
 ORDER BY p.positions, s.position
 """  # noqa: S608 - fixed parts
-# Those a run noted it failed on apart, once each: as cut where one did, else as unformed
+# Those a run noted it failed on apart, once each: as cut where one did, else as unformed; one it found empty
+# is not due. Statements and notes are laid together and grouped by what both name - the statement, by its
+# IRI in every revision or its id before it has one, and its wording -, not joined: where the planner thinks
+# the document small, it compares each statement with each note, seconds of every look at the status
 _COUNT_DUE = f"""
-WITH {_EMPTY}, noted (id, iri, text_hash, how) AS MATERIALIZED (
-    SELECT t.id, t.iri, told.item ->> 'text_hash', told.how
+WITH laid (said, text_hash, due, how) AS (
+    SELECT coalesce(s.iri, s.id::text), s.text_hash, 1, NULL
+    FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri WHERE {_OPEN}
+    UNION ALL
+    SELECT coalesce(t.iri, t.id::text), told.item ->> 'text_hash', 0, told.how
     FROM extraction_run r CROSS JOIN LATERAL (
+            SELECT 'empty', jsonb_path_query(r.result, '$.empty[*]') UNION ALL
             SELECT 'cut', jsonb_path_query(r.result, '$.cut[*]') UNION ALL
             SELECT 'unformed', jsonb_path_query(r.result, '$.unformed[*]')
         ) AS told (how, item)
-        JOIN statement t ON t.document_id = r.document_id AND t.id::text = told.item ->> 'statement'
+        JOIN statement t ON t.document_id = r.document_id AND t.id = (told.item ->> 'statement')::uuid
     WHERE {_OF_RUNS}
 ), due AS (
-    SELECT (
-        SELECT min(n.how) FROM noted n WHERE n.text_hash = s.text_hash AND (n.id = s.id OR n.iri = s.iri)
-    ) AS how
-    FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri WHERE {_IS_DUE}
+    SELECT sum(due) AS due, min(how) AS how FROM laid
+    GROUP BY said, text_hash HAVING sum(due) > 0 AND count(*) FILTER (WHERE how = 'empty') = 0
 )
-SELECT count(*) FILTER (WHERE how IS NULL) AS due, count(*) FILTER (WHERE how = 'cut') AS cut,
-    count(*) FILTER (WHERE how = 'unformed') AS unformed
+SELECT coalesce(sum(due) FILTER (WHERE how IS NULL), 0)::int AS due,
+    coalesce(sum(due) FILTER (WHERE how = 'cut'), 0)::int AS cut,
+    coalesce(sum(due) FILTER (WHERE how = 'unformed'), 0)::int AS unformed
 FROM due
 """  # noqa: S608 - fixed parts
 

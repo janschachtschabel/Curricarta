@@ -9,7 +9,7 @@ run would make it again. Who may do so is the caller's to ask.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 from uuid import UUID
 
 import psycopg
@@ -51,6 +51,11 @@ class InterpretationItem:
     kind: InterpretationKind
     id: UUID
     revision: int  # the row's, as it was read
+
+
+class LinkSet(NamedTuple):
+    id: UUID
+    changed: bool  # not where the very link stood already
 
 
 class StaleInterpretation(Exception):
@@ -116,14 +121,15 @@ async def set_link(
     concept_id: UUID,
     *,
     replaces: tuple[UUID, int] | None,
-) -> UUID:
+) -> LinkSet:
     """Link the holder to the concept a person chose - a content it mentions, a competency it expresses -, in
     place of the link ``replaces``, seen at that revision, of the same relation, which is rejected; the
     link's id. It is that person's and confirmed. Where the holder has a link to the concept already, or to
     one that is the same since they were merged, whatever its status, it is that link: it keeps the rank the
     concept had among the candidates, and names the concept as chosen now. One not proposed before has no
-    rank. One a person decided on already is set only as seen, named by ``replaces``; without, it stays, and
-    is StaleInterpretation unless it is the very link asked for. NoConcept - for another document's proposal
+    rank. One a person decided on already is set only as seen, named by ``replaces``: it is
+    StaleInterpretation where another is named, and where none is unless it is the very link asked for. That
+    one stays as it is, not ``changed``. NoConcept - for another document's proposal
     too, which is not told -, ConceptDecided (rejected, or merged meanwhile), HolderUnfit, LinkUnfit, NoLink
     or StaleInterpretation, and then nothing is changed."""
     async with connection.transaction():
@@ -143,12 +149,6 @@ async def set_link(
             raise LinkUnfit("addressee")
         there = await _links(connection, document_id, holder)
         link = await _to(connection, there, concept_id)
-        if replaces is None and link is not None and _decided(row := there[link]):
-            wanted = {"concept_id": concept_id, "text_hash": hashed, "origin_iri": HUMAN,
-                      "review_status_iri": CONFIRMED}  # fmt: skip
-            if wanted.items() <= row.items():
-                return link
-            raise StaleInterpretation({link: row["revision"]})
         if replaces is not None:
             replaced, revision = replaces
             if replaced not in there:
@@ -157,23 +157,31 @@ async def set_link(
                 raise StaleInterpretation({replaced: there[replaced]["revision"]})
             if there[replaced]["relation"] != relation:
                 raise LinkUnfit("class")
-            if replaced != link:
-                turned_down = {"status": REJECTED, "rows": [replaced]}
-                await connection.execute(_SET.format(table="concept_link"), turned_down)
+        named = None if replaces is None else replaces[0]
+        if link is not None and _decided(row := there[link]):
+            wanted = {"concept_id": concept_id, "text_hash": hashed, "origin_iri": HUMAN,
+                      "review_status_iri": CONFIRMED}  # fmt: skip
+            if named in (None, link) and wanted.items() <= row.items():
+                return LinkSet(link, False)
+            if named != link:
+                raise StaleInterpretation({link: row["revision"]})
+        if named not in (None, link):
+            turned_down = {"status": REJECTED, "rows": [named]}
+            await connection.execute(_SET.format(table="concept_link"), turned_down)
         if link is not None:
             values: dict[str, Any] = {
                 "link": link, "concept": concept_id, "hash": hashed, "human": HUMAN, "manual": MANUAL,
                 "confirmed": CONFIRMED,
             }  # fmt: skip
             await connection.execute(_BY_HAND, values)
-            return link
+            return LinkSet(link, True)
         new = NewLink(
             holder, relation, concept_id, hashed, origin=HUMAN, method=MANUAL, review_status=CONFIRMED
         )
         await add_links(connection, document_id, [new])
         made = await _to(connection, await _links(connection, document_id, holder), concept_id)
         assert made is not None  # noqa: S101 - written under the locks its conditions were read under
-        return made
+        return LinkSet(made, True)
 
 
 def _decided(link: dict[str, Any]) -> bool:

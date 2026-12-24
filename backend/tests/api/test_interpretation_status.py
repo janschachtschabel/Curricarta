@@ -1,6 +1,7 @@
 """How far a document's interpretation has come, as the API tells who reads the document's content
 (app/api/interpretation.py; plan M3b F2): its step, its statements counted, the last run of each part."""
 
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -15,9 +16,12 @@ from tests.api.test_documents import url
 from tests.db.concept_rows import add_competency, add_concept
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.db.l1 import CV, add_run, add_statement
+from tests.pipeline.n1_link_support import NONE, Asked, Chooser, a_plan_of, choice, linked, new_label
+from tests.pipeline.n1_support import n1_context
+from tests.pipeline.test_run import setup
 
 pytestmark = pytest.mark.pg
-__all__ = ["admin", "editor", "interpreting", "made", "url"]  # the fixtures, shared
+__all__ = ["admin", "editor", "interpreting", "made", "setup", "url"]  # the fixtures, shared
 
 
 def test_the_status_names_the_step_that_waits(
@@ -143,7 +147,6 @@ def test_the_last_run_of_each_part_says_what_it_left(
     assert interpreting.get(at(made), headers=made.header).json()["runs"] == []
     became = {"decomposed": 3, "empty": 1, "cut": 2, "unformed": 1, "unanswered": 1, "too_long": 1}
     done = {"part": "decompose", "asked": 9, "cut": [], "unformed": [], "counts": became}
-    link = {"part": "link", "counts": {"linked": 5, "cut": 1}}
     said = {"statement": str(made.statement), "text_hash": "0" * 64}
     broken = {"part": "decompose", "answered": True, "empty": [], "cut": [said | {"cap": 1}], "unformed": []}
     with psycopg.connect(url, autocommit=True) as connection:
@@ -158,16 +161,49 @@ def test_the_last_run_of_each_part_says_what_it_left(
 
         ran(broken, "failed")
         ran(done, "done")
-        ran(link, "done")
-        decomposed, linked = interpreting.get(at(made), headers=made.header).json()["runs"]
+        (decomposed,) = interpreting.get(at(made), headers=made.header).json()["runs"]
         assert (decomposed["part"], decomposed["outcome"], decomposed["counts"]) == (
             "decompose", "done", became,
         )  # fmt: skip
         assert decomposed["finished_at"] is not None
-        assert (linked["part"], linked["counts"]) == ("link", {"linked": 5, "cut": 1})
 
         ran(broken, "failed")  # its counts are not told, its notes are
-        (decomposed, _) = interpreting.get(at(made), headers=made.header).json()["runs"]
+        (decomposed,) = interpreting.get(at(made), headers=made.header).json()["runs"]
         assert (decomposed["outcome"], decomposed["counts"]) == (
             "failed", {"empty": 0, "cut": 1, "unformed": 0},
         )  # fmt: skip
+
+
+@pytest.mark.anyio
+async def test_the_step_that_links_tells_its_texts_and_none_of_the_statements(
+    setup: Any, interpreting: TestClient, admin: dict[str, str], url: str, tmp_path: Path
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Strom", "Licht", "Kraft", titles=["Aufgaben"])
+    await connection.execute("DELETE FROM decomposition WHERE object_text = 'Kraft'")  # due again
+    with psycopg.connect(url, autocommit=True) as sync:
+        down = add_concept(sync, document.id, "Schall", review_status_iri=CV + "rev_rejected")
+
+    def choose(entry: Asked) -> Any:
+        if entry.text == "Aufgaben":
+            return choice(entry)  # it names no concept
+        return (
+            choice(entry, newLabel="Schall", granularity="topic")
+            if entry.text == "Licht"
+            else (new_label(entry))
+        )
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, Chooser(choose), url)) == "done"
+
+    cursor = await connection.execute("SELECT result -> 'empty' FROM extraction_run")
+    ((noted,),) = await cursor.fetchall()
+    assert [each["rejected"] for each in noted if "rejected" in each] == [[str(down)]]
+    answer = interpreting.get(f"/api/v1/documents/{document.id}/interpretation", headers=admin)
+    assert answer.status_code == 200, answer.text
+    (run,) = answer.json()["runs"]
+    assert (run["part"], run["outcome"], run["counts"]) == (
+        "link", "done", NONE | {"linked": 1, "none": 1, "rejected": 1},
+    )  # fmt: skip
+    assert answer.json()["statements"] == {
+        "decomposed": 2, "due": 1, "cut": 0, "unformed": 0, "stale": 0, "unreviewed": 2,
+    }  # fmt: skip
