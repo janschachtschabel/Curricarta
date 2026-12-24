@@ -34,7 +34,7 @@ from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.decompose_notes import Part
 from app.db.documents import Document
-from app.db.interpretation_status import last_runs, statement_counts
+from app.db.interpretation_status import last_runs, linked_titles, statement_counts
 from app.db.nodes import lock_tree
 from app.db.runs import RunOutcome, done_stages, x5_owed
 from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue
@@ -64,8 +64,16 @@ class StatementCountsOut(BaseModel):
     # start leaves it out, but for another model or a higher cap, which the API does not know
     cut: int
     unformed: int
-    stale: int  # decomposed in another wording
+    too_long: int  # the model's window did not hold them in the last run, which left them out
+    stale: int  # with a decomposition or a link of another wording, not rejected
     unreviewed: int  # with a decomposition or a link nobody decided on
+
+
+class TitleCountsOut(BaseModel):
+    """The nodes by the links of their titles, as the statements by theirs."""
+
+    stale: int
+    unreviewed: int
 
 
 class PartRunOut(BaseModel):
@@ -85,6 +93,7 @@ class InterpretationOut(BaseModel):
     closed: Closed | None  # why nobody may start it now, the code a start is refused with
     step: StepOut | None  # none before the first start
     statements: StatementCountsOut
+    titles: TitleCountsOut
     runs: list[PartRunOut]  # in the chain's order; a part that never ran is not there
 
 
@@ -160,6 +169,7 @@ async def read_interpretation(document_id: UUID, request: Request, who: Account)
         document = await readable_document(connection, who, settings, document_id)
         step = await last_step(connection, document.id)
         counts = await statement_counts(connection, document.id)
+        titles = await linked_titles(connection, document.id)
         runs = await last_runs(connection, document.id)
         closed = await _closed(connection, settings, document)
     follows = "admin" in who.roles or document.owner_id == who.account_id
@@ -176,6 +186,7 @@ async def read_interpretation(document_id: UUID, request: Request, who: Account)
             created_at=step.created_at,
         ),
         statements=StatementCountsOut.model_validate(counts.__dict__),
+        titles=TitleCountsOut(stale=len(titles.stale), unreviewed=len(titles.unreviewed)),
         runs=[PartRunOut.model_validate(run.__dict__) for run in runs],
     )
 

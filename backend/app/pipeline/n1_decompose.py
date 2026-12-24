@@ -17,7 +17,7 @@ A batch whose answer is cut at the output cap, or never takes the form, is asked
 statement it fails on. Is the fault the statement's and not the model's (app/pipeline/in_vain.py), it is noted
 in the run's result and held back from later runs (app/db/decompose_notes.py): one statement keeps neither the
 others nor the document's next step waiting, and the run ends done. Is it the model's, the run ends as
-``answer_cut`` or ``model_unanswered``. A statement too long for the model's window is counted, not asked and
+``answer_cut`` or ``model_unanswered``. A statement too long for the model's window is noted, not asked and
 not held back; where no other is due in a document never answered, the run ends as ``prefix_too_long``.
 
 Before the first request the job is held against what the account has left (app/pipeline/n1_reckoned.py), and
@@ -113,7 +113,7 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
         choices = await choices_of(connection, document.id)
         release = await current_release(connection)
     # the tokenizer over every wording: beside the event loop
-    batches, too_long = await asyncio.to_thread(batches_of, due, choices, context.llm)
+    batches, _ = await asyncio.to_thread(batches_of, due, choices, context.llm)
     settings = context.settings
     # before the run begins: ended here, the job leaves none behind
     await watch_requests(
@@ -134,7 +134,9 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
     keeper = RawResponses(context.storage.sync, run_id, "n1")
     asking = Asking(context, job, document, run_id, model, model_name, keeper)
     work = _Batches(asking, choices, len(due), asker, Requests(asking, PURPOSE))
-    await ended(context, run_id, "N1", work.run(batches, too_long))
+    asked = {statement.statement_id for batch in batches for statement in batch}
+    left = [statement for statement in due if statement.statement_id not in asked]
+    await ended(context, run_id, "N1", work.run(batches, left))
 
 
 @dataclass
@@ -151,10 +153,15 @@ class _Batches:
     counts: Counter[str] = field(default_factory=Counter)
     dropped: Counter[str] = field(default_factory=Counter)
 
-    async def run(self, batches: Sequence[Sequence[DueStatement]], too_long: int) -> dict[str, object]:
+    async def run(
+        self, batches: Sequence[Sequence[DueStatement]], too_long: Sequence[DueStatement]
+    ) -> dict[str, object]:
         if not batches and not await self._answered_before():  # the window is set too small, it seems
-            raise PermanentError("prefix_too_long", f"none of {too_long} statements fits the model's window")
-        self.counts["too_long"] = too_long
+            message = f"none of {len(too_long)} statements fits the model's window"
+            raise PermanentError("prefix_too_long", message)
+        self.counts["too_long"] = len(too_long)
+        if too_long:
+            await self._note_too_long(too_long)
         stage = self.asking.agent(n1.SCHEMA, n1.SCHEMA_NAME, n1.INSTRUCTIONS)
 
         async def ask(batch: Sequence[DueStatement]) -> Failure | None:
@@ -170,6 +177,11 @@ class _Batches:
     async def _answered_before(self) -> bool:
         async with self.asking.context.pool.connection() as connection:
             return await was_answered(connection, self.asking.document.id, self.asker)
+
+    async def _note_too_long(self, too_long: Sequence[DueStatement]) -> None:
+        async with self.asking.context.pool.connection() as connection, connection.transaction():
+            await hold_lease(connection, self.asking.job)
+            await note(connection, self.asking.run_id, too_long=[_named(statement) for statement in too_long])
 
     async def _ask(self, batch: Sequence[DueStatement], stage: StageAgent) -> Failure | None:
         """Ask for the batch and write what is answered; how it failed where asking for less may help."""
@@ -231,7 +243,7 @@ class _Batches:
     ) -> None:
         kinds: dict[Failure, list[dict[str, Any]]] = {"cut": [], "unformed": []}
         for kind, due in held:
-            kinds[kind].append({"statement": str(due.statement_id), "text_hash": due.text_hash})
+            kinds[kind].append(_named(due))
         cut = [said | {"cap": self.asker.cap} for said in kinds["cut"]]
         await note(
             connection,
@@ -269,3 +281,7 @@ class _Batches:
             await hold_lease(connection, job)
             await finish_run(connection, run_id, "done", result)
         return result
+
+
+def _named(statement: DueStatement) -> dict[str, Any]:
+    return {"statement": str(statement.statement_id), "text_hash": statement.text_hash}

@@ -101,16 +101,16 @@ WHERE {_OPEN}
     )
 ORDER BY p.positions, s.position
 """  # noqa: S608 - fixed parts
-# Those a run noted it failed on apart, once each: as cut where one did, else as unformed; one it found empty
-# is not due. Statements and notes are laid together and grouped by what both name - the statement, by its
-# IRI in every revision or its id before it has one, and its wording -, not joined: where the planner thinks
-# the document small, it compares each statement with each note, seconds of every look at the status
-_COUNT_DUE = f"""
-WITH laid (said, text_hash, due, how) AS (
-    SELECT coalesce(s.iri, s.id::text), s.text_hash, 1, NULL
+# The statements due, and with how those that are held back: noted by any run as cut, else by the last one as
+# too long for the model's window, else by any as unformed; one found empty is not due.
+# Statements and notes are laid together and grouped by what both name - the statement, by its IRI in every
+# revision or its id before it has one, and its wording -, not joined: where the planner thinks the document
+# small, it compares each statement with each note, seconds of every look at the status
+DUE: Final = f"""laid (said, text_hash, id, how) AS (
+    SELECT coalesce(s.iri, s.id::text), s.text_hash, s.id, NULL
     FROM statement s JOIN vocab_concept k ON k.iri = s.statement_kind_iri WHERE {_OPEN}
     UNION ALL
-    SELECT coalesce(t.iri, t.id::text), told.item ->> 'text_hash', 0, told.how
+    SELECT coalesce(t.iri, t.id::text), told.item ->> 'text_hash', NULL, told.how
     FROM extraction_run r CROSS JOIN LATERAL (
             SELECT 'empty', jsonb_path_query(r.result, '$.empty[*]') UNION ALL
             SELECT 'cut', jsonb_path_query(r.result, '$.cut[*]') UNION ALL
@@ -118,13 +118,22 @@ WITH laid (said, text_hash, due, how) AS (
         ) AS told (how, item)
         JOIN statement t ON t.document_id = r.document_id AND t.id = (told.item ->> 'statement')::uuid
     WHERE {_OF_RUNS}
-), due AS (
-    SELECT sum(due) AS due, min(how) AS how FROM laid
-    GROUP BY said, text_hash HAVING sum(due) > 0 AND count(*) FILTER (WHERE how = 'empty') = 0
-)
-SELECT coalesce(sum(due) FILTER (WHERE how IS NULL), 0)::int AS due,
-    coalesce(sum(due) FILTER (WHERE how = 'cut'), 0)::int AS cut,
-    coalesce(sum(due) FILTER (WHERE how = 'unformed'), 0)::int AS unformed
+    UNION ALL
+    SELECT coalesce(t.iri, t.id::text), item ->> 'text_hash', NULL, 'too_long'
+    FROM (
+            SELECT result FROM extraction_run
+            WHERE document_id = %(document)s AND stage_iri = %(stage)s AND result ->> 'part' = 'decompose'
+            ORDER BY started_at DESC, id DESC LIMIT 1
+        ) AS last CROSS JOIN LATERAL jsonb_path_query(last.result, '$.too_long[*]') AS item
+        JOIN statement t ON t.document_id = %(document)s AND t.id = (item ->> 'statement')::uuid
+), due (statement_id, how) AS (
+    SELECT (array_agg(id) FILTER (WHERE id IS NOT NULL))[1], min(how) FROM laid
+    GROUP BY said, text_hash HAVING count(id) > 0 AND count(*) FILTER (WHERE how = 'empty') = 0
+)"""  # noqa: S608 - fixed parts
+_COUNT_DUE = f"""
+WITH {DUE}
+SELECT count(*) FILTER (WHERE how IS NULL) AS due, count(*) FILTER (WHERE how = 'cut') AS cut,
+    count(*) FILTER (WHERE how = 'unformed') AS unformed, count(*) FILTER (WHERE how = 'too_long') AS too_long
 FROM due
 """  # noqa: S608 - fixed parts
 
@@ -190,7 +199,7 @@ async def due_statements(
     decomposition of their wording as it is, none a person decided on, and no empty answer to it; without
     those ``asker`` would ask in vain, where one is given (app/db/decompose_notes.py)."""
     async with connection.cursor(row_factory=class_row(DueStatement)) as rows:
-        await rows.execute(_DUE, _asking(document_id) | {"stage": stage_iri("N1")})
+        await rows.execute(_DUE, asking(document_id) | {"stage": stage_iri("N1")})
         due = await rows.fetchall()
     held = set() if asker is None or not due else await held_back(connection, document_id, asker)
     return [statement for statement in due if statement.statement_id not in held]
@@ -198,10 +207,11 @@ async def due_statements(
 
 async def count_due(connection: psycopg.AsyncConnection, document_id: UUID) -> dict[str, int]:
     """How many statements are ``due``, and apart from them how many would be but for what a run, any of them,
-    noted of their wording as it is: ``cut`` or ``unformed``. Without knowing who asks: another model, another
-    question or a higher cap takes some of these up again (``due_statements`` with an ``Asker``)."""
+    noted of their wording as it is, ``cut`` or ``unformed``, or the last of them, ``too_long``. Without
+    knowing who asks: another model, another question or a higher cap takes some of these up again
+    (``due_statements`` with an ``Asker``)."""
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_COUNT_DUE, _asking(document_id) | {"stage": stage_iri("N1")})
+        await rows.execute(_COUNT_DUE, asking(document_id) | {"stage": stage_iri("N1")})
         found = await rows.fetchone()
     assert found is not None  # noqa: S101 - one row of counts
     return found
@@ -221,8 +231,8 @@ async def replace_decompositions(
     ``text_hash``, its kind changed, it was rejected. Under the tree's lock, as a statement's changes are."""
     async with connection.transaction():
         await lock_tree(connection, document_id)
-        asking = _asking(document_id) | {"statement": statement_id, "hash": text_hash}
-        cursor = await connection.execute(_STANDING, asking)
+        asked = asking(document_id) | {"statement": statement_id, "hash": text_hash}
+        cursor = await connection.execute(_STANDING, asked)
         found = await cursor.fetchone()
         if found is None:
             return None
@@ -240,11 +250,12 @@ async def replace_decompositions(
                 "checks": list(new.checks), "origins": CV + "Origins", "origin": new.origin,
                 "statuses": CV + "ReviewStatuses", "confidence": new.confidence,
             }  # fmt: skip
-            await connection.execute(_INSERT, asking | values)
+            await connection.execute(_INSERT, asked | values)
         return len(made)
 
 
-def _asking(document_id: UUID) -> dict[str, object]:
+def asking(document_id: UUID) -> dict[str, object]:
+    """What the queries here name of the vocabulary, for one document."""
     return {
         "document": document_id,
         "kinds": list(DECOMPOSED_KINDS),

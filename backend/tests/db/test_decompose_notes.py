@@ -71,12 +71,12 @@ async def test_a_note_holds_for_a_draft_copy_too(connection: psycopg.AsyncConnec
     copy = await copy_document(connection, document.id)
 
     assert await due(connection, copy, ASKER) == ["Sie prüfen."]
-    assert await count_due(connection, copy) == {"due": 1, "cut": 0, "unformed": 1}
+    assert await count_due(connection, copy) == {"due": 1, "cut": 0, "unformed": 1, "too_long": 0}
     # what was found empty is not due, whatever else was noted of it
     target, cut = await statement_id(connection, document.id, WORDING), await told(connection, document)
     empty = [empty_answer(target, text_hash(WORDING))]
     await noted(connection, document, ASKER, empty=empty, cut=[cut | {"cap": ASKER.cap}])
-    assert await count_due(connection, copy) == {"due": 1, "cut": 0, "unformed": 0}
+    assert await count_due(connection, copy) == {"due": 1, "cut": 0, "unformed": 0, "too_long": 0}
 
 
 async def test_notes_are_added_to_those_there_until_the_run_ends(
@@ -94,7 +94,7 @@ async def test_notes_are_added_to_those_there_until_the_run_ends(
         {
             "part": "decompose", "answered": True,
             "empty": [{"statement": "a"}, {"statement": "b"}],
-            "cut": [{"statement": "c", "cap": 1}], "unformed": [],
+            "cut": [{"statement": "c", "cap": 1}], "unformed": [], "too_long": [],
         },
     )  # fmt: skip
     assert await held_back(connection, document.id, ASKER) == set()

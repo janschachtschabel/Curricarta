@@ -27,6 +27,7 @@ from app.api import (
     freeze,
     internal,
     interpretation,
+    interpretation_next,
     interpretation_rows,
     jobs,
     kern_export,
@@ -175,6 +176,7 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
     app.include_router(freeze.router)
     app.include_router(deleting.router)
     app.include_router(interpretation.router)
+    app.include_router(interpretation_next.router)
     app.include_router(interpretation_rows.router)
     app.include_router(concept_proposals.router)  # before concepts: /concepts/review is no concept's id
     app.include_router(concept_decisions.router)

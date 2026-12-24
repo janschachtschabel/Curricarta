@@ -39,7 +39,7 @@ __all__ = ["provider_failed", "setup", "waited"]  # the fixtures, shared with te
 # what a run notes as it begins
 NOTHING = {
     "part": "decompose", "answered": False,
-    "empty": [], "cut": [], "unformed": [],
+    "empty": [], "cut": [], "unformed": [], "too_long": [],
 }  # fmt: skip
 
 
