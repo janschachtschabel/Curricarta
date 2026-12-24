@@ -1101,11 +1101,14 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Extraktion, unter den Zwecken `n1.decompose` und `n1.link`; ihre Rohantworten liegen unter
     `runs/<Lauf>/n1/`. `embed.run` rechnet auf der CPU und kostet keine Token.
     Vorher rechnet `docker compose -f deploy/docker-compose.yml exec -T worker python -m app.pipeline.estimate
-    <Dokument-ID> --interpretation`, was beide fragen werden, ohne zu fragen oder zu schreiben. Als Rest des
-    Budgets setzen: `total.left_needed`, mit vollen Kandidatenlisten. Vor der Zerlegung ist `link`
-    hochgerechnet; `assumptions` nennt, was noch nicht gemessen ist. Was eine einzige Aussage oder ein Text
-    mehr kostet, dessen Antwort immer an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, nennt
-    `one_always_cut_adds`. Beide Jobs enden vor ihrer ersten Anfrage mit `run_over_budget`, wo der Rest
+    <Dokument-ID> --interpretation`, was beide fragen werden, ohne zu fragen oder zu schreiben. Die Grenze
+    des Kontos (`token_limit`) gilt für alles, was es je verbraucht hat: Zu setzen ist sein `tokens_spent`
+    plus `total.left_needed`, beides gewichtete Token (oben, „Kosten des Modells“). Darin sind volle
+    Kandidatenlisten; vor der Zerlegung ist `link` hochgerechnet, und `assumptions` nennt, was noch nicht
+    gemessen ist. Nicht darin sind Antworten, die an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten oder wegen ihrer
+    Form wiederholt werden: Als Reserve `one_always_cut_adds.charged` beider Jobs dazurechnen, das deckt je
+    Job eine einzige Aussage oder einen einzigen Text, dessen Antwort immer abgeschnitten wird. Reicht auch
+    das nicht, hält die Grenze den Job an, und ein neuer Start macht weiter. Beide Jobs enden vor ihrer ersten Anfrage mit `run_over_budget`, wo der Rest
     voraussichtlich nicht reicht (`EXTRACT_BUDGET_WATCH`); volle Listen rechnet diese Wacht nicht ein.
   - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
