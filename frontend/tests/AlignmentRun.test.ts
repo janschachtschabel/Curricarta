@@ -145,6 +145,7 @@ describe("the start of a run", () => {
     await press(run(wrapper), MODEL);
 
     expect(run(wrapper).text()).toContain("Auswahl durch das Modell");
+    expect(said(wrapper)).toContain("es läuft ein Lauf (Auswahl durch das Modell)");
     expect(run(wrapper).find("[role=alert]").exists()).toBe(false);
     expect(document.activeElement?.id).toBe("alignment-run");
     server.run = runOf({ job: jobOf({ kind: "align.choose", status: "done", finished_at: "2026-12-24T09:10:00Z" }) });

@@ -543,8 +543,9 @@ describe("an entry chosen by hand", () => {
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
     expect(focused()).toContain("Kraft");
     expect(said(wrapper)).toBe("„Strom“ ist mit „Anderer Strom“ verknüpft, „Strom (Eintrag)“ ist verworfen.");
-    // one button beside two decisions would not say which it takes back
+    // one button beside two decisions would not say which it takes back: the link leads to both
     expect(buttonNames(wrapper.get(".concept-said"))).toEqual([]);
+    expect(wrapper.get(".concept-said a").text()).toBe("Ansehen oder zurücknehmen");
     const [rejected, linked] = decided(wrapper).findAll("ol > li");
     expect(rejected.text()).toContain("Strom (Eintrag)");
     expect(linked.text()).toContain("Anderer Strom");
@@ -573,6 +574,25 @@ describe("an entry chosen by hand", () => {
     expect(focused()).toContain("Strom");
     await press(wrapper.get(".concept-said"), UNDO);
     expect(vi.mocked(api.reviewAlignment).mock.calls[1]).toEqual(["new", { status: "proposed", revision: 1 }]);
+  });
+
+  it("stands where no answer tells whether the proposal was rejected, and says that this is not known", async () => {
+    const server = serve(three());
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Anderer Strom")]));
+    vi.spyOn(api, "getConcept").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await page();
+    vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+      server.items = server.items.slice(1);
+      return Promise.reject(new ApiError("network", 0));
+    });
+
+    await press(items(wrapper)[0], OTHER);
+    await pick(wrapper, "Strom");
+    await press(items(wrapper)[0], LINK);
+
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+    expect(said(wrapper)).toContain("„Strom“ ist mit „Anderer Strom“ verknüpft.");
+    expect(said(wrapper)).toContain("Ob „Strom (Eintrag)“ verworfen ist, ist nicht bekannt");
   });
 
   it("rejects nothing where it is the proposal's own", async () => {
@@ -651,6 +671,161 @@ describe("an entry chosen by hand", () => {
 
     expect(wrapper.find("[role=combobox]").exists()).toBe(false);
     expect(document.activeElement).toBe(button(items(wrapper)[0], OTHER).element);
+  });
+});
+
+describe("an exact link whose entry is gone, replaced by another exact one", () => {
+  const REPLACED = { system: "wikidata", entry_id: "Q900000001", relation: EXACT, revision: 3 };
+  const gone = (rel = EXACT) =>
+    proposalOf("1", "Strom", { alignment: alignmentOf("1", "Strom (alt)", { relation: rel, review_status: CONFIRMED, revision: 4 }), target_gone: true });
+
+  /** The page with the new entry chosen as the same, and the order in which the decisions are sent. */
+  async function chosen(rel = EXACT) {
+    const server = serve([gone(rel), proposalOf("2", "Kraft"), proposalOf("3", "Arbeit")]);
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000001", "Strom (neu)")]));
+    const wrapper = await page();
+    await press(items(wrapper)[0], OTHER);
+    await pick(wrapper, "Strom");
+    await relation(items(wrapper)[0]).setValue(EXACT);
+    const order = () =>
+      [
+        ...vi.mocked(api.reviewAlignment).mock.invocationCallOrder.map((at) => [at, "review"] as const),
+        ...vi.mocked(api.setAlignment).mock.invocationCallOrder.map((at) => [at, "set"] as const),
+      ]
+        .sort(([a], [b]) => a - b)
+        .map(([, what]) => what);
+    return { server, wrapper, order };
+  }
+
+  it("is rejected first, as it stands in the way", async () => {
+    const { wrapper, order } = await chosen();
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(order()).toEqual(["review", "set"]);
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "rejected", revision: 4 }]]);
+    expect(vi.mocked(api.setAlignment).mock.calls).toEqual([["k1", REPLACED]]);
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+    expect(focused()).toContain("Kraft");
+    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (neu)“ verknüpft, „Strom (alt)“ ist verworfen.");
+    expect(decided(wrapper).findAll("ol > li")).toHaveLength(2);
+  });
+
+  it("is rejected after where it stands in no way", async () => {
+    const { wrapper, order } = await chosen(CLOSE);
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(order()).toEqual(["set", "review"]);
+  });
+
+  it("leaves row and entry where the new one is refused, says what stands, and sets it alone the next time", async () => {
+    const { wrapper, order } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(names(wrapper)).toEqual(["Strom", "Kraft", "Arbeit"]);
+    const [item] = items(wrapper);
+    expect(item.text()).toContain("Strom (neu)");
+    expect(item.text()).toContain("Verworfener Eintrag");
+    expect(relation(item).element.value).toBe(EXACT);
+    expect(item.get("[role=alert]").text()).toContain(t("alignments.failed.set"));
+    expect(said(wrapper)).toBe("„Strom (alt)“ ist für „Strom“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.");
+    expect(buttonNames(wrapper.get(".concept-said"))).toEqual([UNDO]);
+    // a decision elsewhere reads the list again: the server names the row no more, the page keeps it
+    await press(items(wrapper)[1], CONFIRM);
+    expect(names(wrapper)).toEqual(["Strom", "Arbeit"]);
+    expect(items(wrapper)[0].text()).toContain("Strom (neu)");
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(order()).toEqual(["review", "set", "review", "set"]);
+    expect(names(wrapper)).toEqual(["Arbeit"]);
+    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (neu)“ verknüpft.");
+  });
+
+  it("comes back by the rejection's way back, where the new one was refused", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+    await press(items(wrapper)[0], LINK);
+    vi.mocked(api.reviewAlignment).mockClear();
+    vi.mocked(api.listAlignments).mockImplementation(() =>
+      Promise.resolve({ items: [gone()], next: null, relations: [EXACT, CLOSE], labels: {} }),
+    );
+
+    await press(wrapper.get(".concept-said"), UNDO);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "confirmed", revision: 5, concept: { id: "k1", revision: 3 } }]]);
+    expect(names(wrapper)).toEqual(["Strom"]);
+    expect(items(wrapper)[0].text()).toContain("Verknüpfter Eintrag");
+  });
+
+  it("offers no rejection a second time once the choice is let go", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+    await press(items(wrapper)[0], LINK);
+
+    await press(items(wrapper)[0], "Abbrechen");
+
+    expect(buttonNames(items(wrapper)[0])).toEqual([OTHER]);
+    expect(items(wrapper)[0].text()).not.toContain("gilt trotzdem weiter");
+  });
+
+  it("takes the concept's new revision where that changed between the two", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(stale("concept"));
+    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve({ ...conceptWith(id, "Stromstärke", []), revision: 8 }));
+
+    await press(items(wrapper)[0], LINK);
+    expect(items(wrapper)[0].get("h3").text()).toContain("Stromstärke");
+    expect(items(wrapper)[0].text()).toContain("Strom (neu)");
+    await press(items(wrapper)[0], LINK);
+
+    expect(vi.mocked(api.setAlignment).mock.calls[1]).toEqual(["k1", { ...REPLACED, revision: 8 }]);
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
+  });
+
+  it("sets nothing where the rejection did not go through", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(api.setAlignment).not.toHaveBeenCalled();
+    expect(items(wrapper)[0].text()).toContain("Verknüpfter Eintrag");
+    expect(items(wrapper)[0].text()).toContain("Strom (neu)");
+    expect(wrapper.find("section[aria-labelledby=alignment-decisions]").exists()).toBe(false);
+  });
+
+  it("does not call the new one not linked where only its answer was lost", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("network", 0));
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(items(wrapper)[0].get("[role=alert]").text()).toContain(t("alignments.failed.noAnswer"));
+    expect(said(wrapper)).toBe("„Strom (alt)“ ist für „Strom“ verworfen.");
+  });
+
+  it("is never offered as its own rival, where another made it exact meanwhile", async () => {
+    const { server, wrapper } = await chosen(CLOSE);
+    const looked = vi.spyOn(api, "getConcept");
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(
+      new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "1", concept_id: "k1" }),
+    );
+    const now = gone();
+    server.items = [{ ...now, alignment: { ...now.alignment!, revision: 5 } }, ...server.items.slice(1)];
+
+    await press(items(wrapper)[0], LINK);
+
+    expect(wrapper.find("[data-test=alignment-rival]").exists()).toBe(false);
+    expect(looked).not.toHaveBeenCalled();
+    expect(items(wrapper)[0].get("[role=alert]").text()).toContain("Jemand hat das inzwischen geändert");
+    // read again, it is replaced in the order that works
+    await press(items(wrapper)[0], LINK);
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "rejected", revision: 5 }]]);
+    expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
   });
 });
 

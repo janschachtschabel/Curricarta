@@ -4,13 +4,15 @@
  * and the decision - confirmed, rejected, another entry chosen by hand (AlignmentChoice), or said that none fits, after
  * a question, as nothing takes that back. Refused, it says why and keeps what was chosen; where another entry is the
  * same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
- * since the present release does not know its entry any more: there is nothing to confirm in it.
+ * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected stands
+ * here while the entry to take its place is not linked yet.
  */
 import { computed, nextTick, ref } from "vue";
 
 import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
-import type { AlignmentActs, AlignmentRefused } from "@/alignmentDecisions";
+import type { AlignmentActs } from "@/alignmentDecisions";
 import { headingId, keyOf, type RelationFacts } from "@/alignmentList";
+import type { AlignmentRefused } from "@/alignmentRefusals";
 import { EXACT, alignmentMade } from "@/alignmentWords";
 import AlignmentChoice from "@/components/AlignmentChoice.vue";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
@@ -53,7 +55,11 @@ const opener = ref<HTMLElement | null>(null);
 const choice = ref<InstanceType<typeof AlignmentChoice> | null>(null);
 
 const deciding = computed(() => !props.closed && !choosing.value);
-const linked = computed(() => status.value === "confirmed");
+const entryTitle = computed(() => {
+  if (status.value === "rejected") return t("alignments.item.rejected");
+  return status.value === "confirmed" ? t("alignments.item.linked") : t("alignments.item.proposed");
+});
+const rejected = computed(() => status.value === "rejected");
 const confirmable = computed(() => deciding.value && status.value === "proposed");
 const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
 const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
@@ -113,7 +119,7 @@ async function letGo(): Promise<void> {
     </h3>
     <p v-if="item.concept.definition" class="alignment-item__text"><bdi>{{ item.concept.definition }}</bdi></p>
     <template v-if="alignment && status">
-      <h4>{{ linked ? t("alignments.item.linked") : t("alignments.item.proposed") }}</h4>
+      <h4>{{ entryTitle }}</h4>
       <AlignmentEntry
         :system="item.system"
         :iri="alignment.target.iri"
@@ -132,7 +138,7 @@ async function letGo(): Promise<void> {
           {{ t("interpretation.marks.confidence", { level: t(`interpretation.marks.levels.${alignment.confidence}`) }) }}
         </span>
       </p>
-      <p v-if="item.target_gone" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
+      <p v-if="item.target_gone && !rejected" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
       <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" :heading="heading" />
       <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
     </template>
@@ -166,6 +172,7 @@ async function letGo(): Promise<void> {
           {{ t("alignments.item.confirm") }}
         </button>
         <button
+          v-if="!rejected"
           :id="`${heading}-reject`"
           type="button"
           class="btn btn-sm secondary"

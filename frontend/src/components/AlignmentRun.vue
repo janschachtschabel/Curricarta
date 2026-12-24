@@ -106,7 +106,8 @@ async function start(way: "rule" | "model"): Promise<void> {
     if (isLost(error)) {
       // it may be going, at the editor's cost: the state tells
       await load();
-      if (!open.value) refused.value = { way, notice: { ...notice, text: t("alignments.run.startUnknown") } };
+      if (open.value && job.value) emit("say", t("alignments.run.foundRunning", { kind: runWord(job.value.kind) }));
+      else refused.value = { way, notice: { ...notice, text: t("alignments.run.startUnknown") } };
       return;
     }
     refused.value = { way, notice };

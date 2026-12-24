@@ -999,6 +999,7 @@ export const messages = {
       nothingToAsk: "Zurzeit gibt es keinen Fall, den das Sprachmodell noch entscheiden könnte.",
       countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
       startFailed: "Der Lauf wurde nicht gestartet.",
+      foundRunning: "Auf den Start kam keine Antwort, aber es läuft ein Lauf ({kind}).",
       startUnknown: "Auf den Start kam keine Antwort. Wird hier kein laufender Lauf gezeigt, starte ihn einfach noch einmal.",
       started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },
       // a start answered with the run that was open already
@@ -1023,6 +1024,7 @@ export const messages = {
       machine: "Maschinell vorgeschlagen",
       proposed: "Vorgeschlagener Eintrag",
       linked: "Verknüpfter Eintrag",
+      rejected: "Verworfener Eintrag",
       version: "{system}, Fassung {version}",
       newTab: "(neuer Tab)",
       open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde verworfen.",
@@ -1079,6 +1081,7 @@ export const messages = {
       elsewhere: "inzwischen von jemand anderem geändert",
       undo: "Zurücknehmen",
       show: "Deine Entscheidungen ansehen",
+      showBoth: "Ansehen oder zurücknehmen",
     },
     said: {
       linked: "„{name}“ ist mit „{target}“ verknüpft.",
@@ -1086,7 +1089,12 @@ export const messages = {
       linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
       linkedBeside:
         "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      linkedUnsure:
+        "„{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort. Steht " +
+        "der Eintrag noch in der Liste, wartet er weiter auf deine Entscheidung.",
       rejected: "„{target}“ ist für „{name}“ verworfen.",
+      // the old link went first, as it stood in the way, and the new one was refused
+      rejectedAlone: "„{target}“ ist für „{name}“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.",
       closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
       undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
       // a link set by hand: the server keeps the entry, as a proposal

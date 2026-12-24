@@ -12,6 +12,7 @@ import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem } fr
 import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
 import { LIST_ID, keyOf, useAlignmentList } from "@/alignmentList";
 import { EXACT } from "@/alignmentWords";
+import { statusOf } from "@/reviewStatus";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
 import AlignmentItem from "@/components/AlignmentItem.vue";
 import AlignmentRun from "@/components/AlignmentRun.vue";
@@ -26,7 +27,7 @@ import { failureNotice, type Notice } from "@/notice";
 
 const list = useAlignmentList();
 const { items, facts, failure, partial, closed, loadingMore, further } = list;
-const { decisions, said, revocable, say, acts } = useAlignmentDecisions(list, () => void recount());
+const { decisions, said, revocable, paired, say, acts } = useAlignmentDecisions(list, () => void recount());
 const saidHeight = ref(0);
 const counts = shallowRef<AlignmentCounts[] | null>(null);
 const countsFailure = ref<Notice | null>(null);
@@ -60,11 +61,12 @@ async function undo(decision: AlignmentDecision): Promise<void> {
 
 /** The other entries of the system that are to be the same as the concept: only one can. */
 function twinsOf(item: AlignmentReviewItem): string[] {
-  return (items.value ?? []).flatMap((other) =>
-    other.alignment && keyOf(other) !== keyOf(item) && other.concept.id === item.concept.id && other.system === item.system && other.alignment.relation === EXACT
-      ? [other.alignment.target.label]
-      : [],
-  );
+  return (items.value ?? []).flatMap((other) => {
+    const { alignment, concept, system } = other;
+    const beside = keyOf(other) !== keyOf(item) && concept.id === item.concept.id && system === item.system;
+    const exact = alignment?.relation === EXACT && statusOf(alignment.review_status) !== "rejected";
+    return beside && exact ? [alignment.target.label] : [];
+  });
 }
 
 onMounted(readAgain);
@@ -128,7 +130,7 @@ onMounted(readAgain);
       >
         {{ t("alignments.decisions.undo") }}
       </button>
-      <a v-if="decisions.length" class="section-link" href="#alignment-decisions">{{ t("alignments.decisions.show") }}</a>
+      <a v-if="decisions.length" class="section-link" href="#alignment-decisions">{{ paired ? t("alignments.decisions.showBoth") : t("alignments.decisions.show") }}</a>
     </ConceptSaid>
   </div>
 </template>

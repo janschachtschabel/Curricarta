@@ -41,6 +41,8 @@ export function useAlignmentList() {
   /** The account is no editor's (any more): it reads on, and no retry changes it. */
   const closed = ref(false);
   const loadingMore = ref(false);
+  /** Rows the server names no more, kept for what is chosen in them; until it names them again or they go. */
+  const held = new Map<string, AlignmentReviewItem>();
   let asked = 0;
   let current = false;
   let queue: Promise<void> = Promise.resolve();
@@ -82,6 +84,14 @@ export function useAlignmentList() {
     return all;
   }
 
+  /** The rows read, those held each at its place. */
+  function withHeld(read: AlignmentReviewItem[]): AlignmentReviewItem[] {
+    const rows = [...read];
+    for (const row of read) held.delete(keyOf(row));
+    for (const [key, row] of held) rows.splice(Math.max(0, placeOf(key)), 0, row);
+    return rows;
+  }
+
   /** Reads the list again; whether it is as the server has it, once no reading is left to wait for. */
   async function reload(): Promise<boolean> {
     const mine = ++asked;
@@ -95,7 +105,7 @@ export function useAlignmentList() {
         failure.value = partial.value = null;
         facts.value = all;
         next.value = all.next;
-        await show(all.items);
+        await show(withHeld(all.items));
       } catch (error) {
         if (mine !== asked) return;
         current = false;
@@ -147,11 +157,19 @@ export function useAlignmentList() {
   /** The row goes, decided on; a reading under way still has it, and is dropped for the one that follows. */
   async function remove(key: string): Promise<void> {
     asked += 1;
+    held.delete(key);
     const at = placeOf(key);
     if (at < 0) return;
     // a press of the mouse leaves no keyboard on the button in some browsers
     const here = focusIsFree() || focusedAt() === at;
     await show((items.value ?? []).filter((item) => keyOf(item) !== key), here ? at : -1);
+  }
+
+  /** Shows `row` as it is now and keeps it; a reading under way has it as it was, and is dropped. */
+  function hold(row: AlignmentReviewItem): void {
+    asked += 1;
+    held.set(keyOf(row), row);
+    items.value = (items.value ?? []).map((item) => (keyOf(item) === keyOf(row) ? row : item));
   }
 
   return {
@@ -173,6 +191,7 @@ export function useAlignmentList() {
     retry,
     more,
     remove,
+    hold,
   };
 }
 

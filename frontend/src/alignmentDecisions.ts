@@ -5,7 +5,6 @@
 import { computed, reactive, ref } from "vue";
 
 import {
-  ApiError,
   closeAlignmentCase,
   getConcept,
   reviewAlignment,
@@ -19,8 +18,10 @@ import {
   type ReviewStatus,
 } from "@/api";
 import { keyOf, notEditor, type AlignmentList } from "@/alignmentList";
+import { isOutdated, isMeanwhile, NoAnswer, repeatable, rivalOf, type AlignmentRefused } from "@/alignmentRefusals";
+import { EXACT, entryAddress, entryIri } from "@/alignmentWords";
 import { isolate } from "@/bidi";
-import { UnknownOutcome, codeOf, isLost, refusedBy, seen, useSending, type Refused } from "@/conceptRefusals";
+import { UnknownOutcome, codeOf, refusedBy, seen, useSending, type Refused } from "@/conceptRefusals";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName } from "@/interpretationWords";
@@ -49,42 +50,14 @@ export interface AlignmentDecision {
   problem: Refused | null;
 }
 
-/** Why a decision was refused; `rival`: the entry that is the same as the concept already, and where it is read. */
-export interface AlignmentRefused extends Refused {
-  rival?: { alignment: string; concept: string };
-}
-
-/** Refused since something stands otherwise than shown: the list is read again. */
-const OUTDATED: ReadonlySet<string> = new Set([
-  "stale_revision",
-  "no_alignment",
-  "no_concept",
-  "concept_not_confirmed",
-  "no_open_case",
-  "proposal_waiting",
-]);
-/** Those whose own words say no more than that. */
-const MEANWHILE: ReadonlySet<string> = new Set(["stale_revision", "no_alignment", "no_open_case"]);
-
-function rivalOf(error: unknown): AlignmentRefused["rival"] {
-  if (!(error instanceof ApiError) || error.code !== "exact_match_exists") return undefined;
-  const { alignment_id: alignment, concept_id: concept } = error.details;
-  return typeof alignment === "string" && typeof concept === "string" ? { alignment, concept } : undefined;
-}
-
 /** Where the page tells of a decision; the keyboard goes there where its row is not shown. */
 export const decisionId = ({ id }: AlignmentDecision): string => `alignment-decision-${id}`;
 
-/** A request that does nothing twice: an answer lost, it is simply to be sent once more, and that is said. */
-async function repeatable<T>(request: Promise<T>): Promise<T> {
-  try {
-    return await request;
-  } catch (error) {
-    if (isLost(error)) throw new NoAnswer();
-    throw error;
-  }
+/** Whether a confirmed exact link stands in the way of `entry` as another one: the server takes one of a system. */
+function standsInWay({ system, target, relation, review_status }: Alignment, entry: AuthorityEntry): boolean {
+  const same = entryAddress(system, target.iri) === entryAddress(system, entryIri(system, entry.id));
+  return statusOf(review_status) === "confirmed" && relation === EXACT && !same;
 }
-class NoAnswer extends Error {}
 
 /** `recount`: what there is to do changed. */
 export function useAlignmentDecisions(list: AlignmentList, recount: () => void) {
@@ -92,19 +65,22 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
   /** What was done last, read out and shown, and the decision it is of. */
   const said = ref("");
   const saidOf = ref<number | null>(null);
+  /** It is of two decisions, each with its own way back. */
+  const paired = ref(false);
   const send = useSending();
   let serial = 0;
 
   function say(message: string, decision: number | null = null): void {
     said.value = sayAnew(said.value, message);
     saidOf.value = decision;
+    paired.value = false;
   }
 
   /** The decision last said, while it can be taken back. */
   const revocable = computed(() => decisions.value.find(({ id, back }) => id === saidOf.value && back) ?? null);
 
   function refuse(error: unknown, failed: string, act: (lookOnly: boolean) => Promise<void>, item: AlignmentReviewItem): AlignmentRefused {
-    const refused: AlignmentRefused = { ...refusedBy(error, failed), rival: rivalOf(error) };
+    const refused: AlignmentRefused = { ...refusedBy(error, failed), rival: rivalOf(error, item) };
     if (error instanceof NoAnswer) refused.notice = { text: t("alignments.failed.noAnswer"), failed: true };
     if (error instanceof UnknownOutcome) refused.again = () => attempt(failed, item, act, true);
     if (notEditor(error)) list.shut();
@@ -123,10 +99,10 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
       return null;
     } catch (error) {
       const refused = refuse(error, failed, act, item);
-      if (!OUTDATED.has(codeOf(error))) return refused;
+      if (!isOutdated(error, item)) return refused;
       recount();
       if (!(await list.reload())) return refused;
-      if (MEANWHILE.has(codeOf(error))) refused.notice = { text: t("conceptReview.failed.meanwhile"), failed: true };
+      if (isMeanwhile(error, item)) refused.notice = { text: t("conceptReview.failed.meanwhile"), failed: true };
       if (!list.has(keyOf(item))) say(t("alignments.said.gone", { name: nameOf(item) }));
       return refused;
     }
@@ -196,33 +172,77 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
     });
   }
 
+  /** The rows whose link was rejected for another that is not set yet: kept, though the server names them no more. */
+  const isEmptied = (item: AlignmentReviewItem) => item.alignment !== null && statusOf(item.alignment.review_status) === "rejected";
+
+  /**
+   * The row's own link, rejected as the first of two decisions: it stands in the way of another exact one. The row
+   * stays, with the entry chosen in it, until that is set or the link is back.
+   */
+  async function clearWay(item: AlignmentReviewItem, alignment: Alignment, lookOnly: boolean) {
+    const rejected = await turnDown(item, alignment, item.concept.id, lookOnly);
+    const row = { ...item, alignment: { ...alignment, review_status: statusIri("rejected") } };
+    list.hold(row);
+    return { rejected, row };
+  }
+
+  /** The new link was not set and the old one is gone: says so, and brings the row up to date where it was old. */
+  async function stillEmpty(row: AlignmentReviewItem, error: unknown, rejected: number | null): Promise<void> {
+    if (rejected !== null && row.alignment) {
+      const words = { name: nameOf(row), target: isolate(row.alignment.target.label) };
+      say(error instanceof NoAnswer ? t("alignments.said.rejected", words) : t("alignments.said.rejectedAlone", words), rejected);
+    }
+    if (isOutdated(error, row)) {
+      const now = await getConcept(row.concept.id).catch(() => null); // unread, the row stays as it is
+      if (now) {
+        const { id, revision, concept_class, label, qualifier, definition } = now;
+        list.hold({ ...row, concept: { id, revision, concept_class, label, qualifier, definition } });
+      }
+    } else if (rejected !== null) {
+      recount();
+      void list.reload();
+    }
+  }
+
   /**
    * Links an entry chosen by hand. The row's own, where that is another, is rejected with it: "this one, not that". The
-   * two are decisions of their own, each taken back by itself. Where the second does not go through, the link stands,
-   * and what waits on is said.
+   * two are decisions of their own, each taken back by itself. The link comes first, so that it stands where the
+   * rejection does not go through, and what waits on is said; only an exact link in the way of another goes before it.
    */
   function set(item: AlignmentReviewItem, entry: AuthorityEntry, relation: string): Promise<AlignmentRefused | null> {
     const { concept, system, alignment } = item;
-    return attempt(t("alignments.failed.set"), item, async () => {
-      const made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
+    return attempt(t("alignments.failed.set"), item, async (lookOnly) => {
+      let row = item;
+      let rejected: number | null = null;
+      if (alignment && relation === EXACT && standsInWay(alignment, entry)) ({ rejected, row } = await clearWay(item, alignment, lookOnly));
+      let made: AtRevision;
+      try {
+        made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
+      } catch (error) {
+        if (isEmptied(row)) await stillEmpty(row, error, rejected);
+        throw error;
+      }
       const id = keep("set", item, entry.label, { alignment: made, status: "proposed", concept: seen(concept) });
       const words = { name: nameOf(item), target: isolate(entry.label) };
-      if (alignment === null || alignment.id === made.id) {
+      if (!alignment || alignment.id === made.id || isEmptied(item)) {
         say(t("alignments.said.linked", words), id);
         return done(item, true);
       }
-      const other = isolate(alignment.target.label);
-      try {
-        await turnDown(item, alignment, concept.id, false);
-      } catch (error) {
-        if (notEditor(error)) list.shut();
-        recount();
-        await list.reload(); // decided on by another meanwhile, it is gone
-        const waits = list.has(keyOf(item));
-        return say(waits ? t("alignments.said.linkedBeside", { ...words, other }) : t("alignments.said.linked", words), id);
+      const both = { ...words, other: isolate(alignment.target.label) };
+      if (rejected === null) {
+        try {
+          await turnDown(item, alignment, concept.id, false);
+        } catch (error) {
+          if (notEditor(error)) list.shut();
+          recount();
+          await list.reload(); // decided on by another meanwhile, it is gone
+          if (error instanceof UnknownOutcome) return say(t("alignments.said.linkedUnsure", both), id);
+          return say(list.has(keyOf(item)) ? t("alignments.said.linkedBeside", both) : t("alignments.said.linked", words), id);
+        }
       }
       // of no single decision: one button would not say which of the two it takes back
-      say(t("alignments.said.linkedInstead", { ...words, other }));
+      say(t("alignments.said.linkedInstead", both));
+      paired.value = true;
       await done(item, true);
     });
   }
@@ -267,7 +287,7 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
     if (focusIsFree()) document.getElementById(decisionId(decision))?.focus();
   }
 
-  return { decisions, said, revocable, say, acts: { confirm, reject, set, close, undo } };
+  return { decisions, said, revocable, paired, say, acts: { confirm, reject, set, close, undo } };
 }
 
 export type AlignmentActs = ReturnType<typeof useAlignmentDecisions>["acts"];
