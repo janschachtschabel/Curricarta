@@ -29,6 +29,39 @@ _NAMING = f"""((c.merged_into_id IS NOT NULL
     OR ({OFFERED}))"""
 _CALLED = f"""l.role = ANY(%(roles)s) AND (%(former)s OR l.role = 'alt' OR c.home_document_id = %(document)s)
     AND {_NAMING}"""
+# The document's own proposals, by all their names: few, so read once and compared one by one. Of the others'
+# no index knows (migration concept): there may be far more of them than of what is anybody's to find
+_OWN = f"""own AS MATERIALIZED (
+    SELECT c.id, named.label, to_tsvector('german', named.label) AS words
+    FROM concept c CROSS JOIN LATERAL (
+        SELECT c.pref_label UNION ALL
+        SELECT l.label FROM concept_label l WHERE l.concept_id = c.id AND l.role = ANY(%(roles)s)
+    ) AS named (label)
+    WHERE c.home_document_id = %(document)s AND {OFFERED}
+)"""  # noqa: S608 - fixed parts
+
+
+def _named(match: str, own: str) -> str:
+    """The concepts (id) by those of their names (label) that ``match``, as ``own`` says it of the document's
+    own. The conditions beside _NAMING are the indexes' own, to the letter. To be joined LATERAL: each word
+    is looked up by itself then; joined freely, the planner read every label for each of a few words."""
+    return f"""(
+        SELECT c.id, c.pref_label AS label FROM concept c
+        WHERE {match.format("c.pref_label")} AND (c.home_document_id IS NULL OR c.merged_into_id IS NOT NULL)
+            AND {_NAMING}
+        UNION ALL
+        SELECT c.id, l.label FROM concept_label l JOIN concept c ON c.id = l.concept_id
+        WHERE {match.format("l.label")} AND l.widely
+            AND {_CALLED}
+        UNION ALL
+        SELECT o.id, o.label FROM own o WHERE {own}
+    )"""  # noqa: S608 - fixed parts
+
+
+_ALIKE = _named("{} %% w.word", "o.label %% w.word")
+_ENDING = _named("to_tsvector('german', {}) @@ w.query", "o.words @@ w.query")
+_SHARING = _named("to_tsvector('german', {}) @@ a.query", "o.words @@ a.query")
+_BEGUN = _named("{} ~* %(typed)s", "o.label ~* %(typed)s")
 
 # Each concept by the label that fits best, then by how many of its words the text says. A label fits by the
 # share of its words the text says, in any form; by its likeness to one word of the text; or by the share of
@@ -67,23 +100,14 @@ asked AS MATERIALIZED (
         FROM unnest(%(said_by)s::bigint[], %(said)s::bigint[]) AS s (n, number) JOIN word w USING (number)
     ) AS each
     WHERE only_stops OR NOT is_stop
-), alike AS MATERIALIZED (
-    SELECT w.number, c.id, similarity(c.pref_label, w.word) AS fit
-    FROM word w JOIN concept c ON c.pref_label %% w.word
-    WHERE w.number IN (SELECT number FROM saying) AND {_NAMING}
-    UNION ALL
-    SELECT w.number, c.id, similarity(l.label, w.word)
-    FROM word w JOIN concept_label l ON l.label %% w.word JOIN concept c ON c.id = l.concept_id
-    WHERE w.number IN (SELECT number FROM saying) AND {_CALLED}
+), {_OWN}, alike AS MATERIALIZED (
+    SELECT w.number, c.id, similarity(c.label, w.word) AS fit
+    FROM word w CROSS JOIN LATERAL {_ALIKE} AS c
+    WHERE w.number IN (SELECT number FROM saying)
 ), ending AS (
-    SELECT w.number, c.id, c.pref_label AS label, w.word, w.stems, w.signs
-    FROM word w JOIN concept c ON to_tsvector('german', c.pref_label) @@ w.query
-    WHERE w.number IN (SELECT number FROM saying) AND {_NAMING}
-    UNION ALL
-    SELECT w.number, c.id, l.label, w.word, w.stems, w.signs
-    FROM word w JOIN concept_label l ON to_tsvector('german', l.label) @@ w.query
-        JOIN concept c ON c.id = l.concept_id
-    WHERE w.number IN (SELECT number FROM saying) AND {_CALLED}
+    SELECT w.number, c.id, c.label, w.word, w.stems, w.signs
+    FROM word w CROSS JOIN LATERAL {_ENDING} AS c
+    WHERE w.number IN (SELECT number FROM saying)
 ), parted AS MATERIALIZED (
     SELECT number, id, fit FROM alike
     UNION ALL
@@ -96,14 +120,7 @@ asked AS MATERIALIZED (
         ) AS placed
     ) AS said
 ), sharing AS (
-    SELECT a.n, c.id, c.pref_label AS label, a.lexemes
-    FROM asked a JOIN concept c ON to_tsvector('german', c.pref_label) @@ a.query
-    WHERE {_NAMING}
-    UNION ALL
-    SELECT a.n, c.id, l.label, a.lexemes
-    FROM asked a JOIN concept_label l ON to_tsvector('german', l.label) @@ a.query
-        JOIN concept c ON c.id = l.concept_id
-    WHERE {_CALLED}
+    SELECT a.n, c.id, c.label, a.lexemes FROM asked a CROSS JOIN LATERAL {_SHARING} AS c
 ), fitting AS MATERIALIZED (
     SELECT s.n, s.id, said.words::real / said.of_all AS fit, said.words
     FROM sharing s CROSS JOIN LATERAL (
@@ -131,11 +148,8 @@ asked AS MATERIALIZED (
 # name that begins so itself goes first, then one that says the word whole, then the shorter. Followed through
 # merges as above
 BY_BEGINNING = rf"""
-WITH RECURSIVE begun (id, label) AS (
-    SELECT c.id, c.pref_label FROM concept c WHERE c.pref_label ~* %(typed)s AND {_NAMING}
-    UNION ALL
-    SELECT c.id, l.label FROM concept_label l JOIN concept c ON c.id = l.concept_id
-    WHERE l.label ~* %(typed)s AND {_CALLED}
+WITH RECURSIVE {_OWN}, begun AS (
+    SELECT c.id, c.label FROM {_BEGUN} AS c
 ), standing (id, reached) AS (
     SELECT DISTINCT id, id FROM begun
     UNION ALL

@@ -4,9 +4,9 @@ editors' search, by words alone (``search_concepts``).
 
 Found are the confirmed concepts and the proposals of the document that asks, neither rejected nor merged:
 another document's proposal would tell its words. Vectors are compared within one version of one model alone,
-and exactly, without an index (plan M3b V5). What has no vector is found by its words. Ties go by the id, so
-that one question has one answer. By a merged concept's names the one it was merged into is found, once, at
-its best rank; a merged concept's vector is compared with nothing.
+and exactly, without an index of vectors (plan M3b V5). What has no vector is found by its words. Ties go by
+the id, so that one question has one answer. By a merged concept's names the one it was merged into is found,
+once, at its best rank; a merged concept's vector leads to nothing.
 
 A text's vector counts only where it is of the text as asked (``embedding.text_hash``): after an edit it would
 find what the former wording spoke of. A concept's counts although the concept was renamed since, until it is
@@ -27,8 +27,7 @@ from app.db.concepts import ConceptClass
 Variant = Literal["text", "m2v", "text_m2v", "text_m2v_moz"]
 RRF_K: Final = 60  # Reciprocal Rank Fusion: each channel gives a concept 1 / (RRF_K + its rank there)
 SEARCHED_SIGNS: Final = 500  # of the words somebody searches: as many as a label has at most
-# The vectors' own filter leaves out other documents' many before the concepts are looked up, and is there for
-# an index to take
+# Which vectors the document may see, of those looked up by their subject
 _SEEN_VECTOR = "e.vector IS NOT NULL AND (e.document_id IS NULL OR e.document_id = %(document)s)"
 
 
@@ -44,18 +43,26 @@ def _asked_with(model: str) -> str:
 )"""  # noqa: S608 - fixed parts
 
 
-# The vectors to compare are chosen first, once for all texts: a distance between two versions may be an error
-_BY_M2V = f"""
-{_asked_with("m2v")}, offered_m2v AS MATERIALIZED (
-    SELECT c.id, e.vector
-    FROM embedding e JOIN concept c ON c.id = e.subject_id
-    WHERE e.model = 'm2v' AND e.model_version = %(m2v)s AND {_SEEN_VECTOR} AND {OFFERED}
-), by_m2v AS (
+# Every vector the document may see is compared, and the concepts are looked up in the order of the distance
+# until there are enough: joined first, all concepts were read for each search, and all vectors carried along.
+# The distance is reckoned of what the inner WHERE left alone: one between two versions may be an error. The
+# confirmed ones and the document's own apart, as only the first are in the index that holds the vectors
+_COMPARED = """SELECT e.subject_id, e.vector <=> a.vector AS distance FROM embedding e
+            WHERE e.model = 'm2v' AND e.model_version = %(m2v)s AND e.vector IS NOT NULL AND"""
+BY_M2V = f"""
+{_asked_with("m2v")}, by_m2v AS (
     SELECT a.n, near.id, 'm2v' AS channel,
         row_number() OVER (PARTITION BY a.n ORDER BY near.distance, near.id) AS rank
     FROM asked_m2v a CROSS JOIN LATERAL (
-        SELECT o.id, o.vector <=> a.vector AS distance FROM offered_m2v o
-        ORDER BY distance, o.id LIMIT %(pool)s
+        SELECT c.id, nearest.distance FROM (
+            {_COMPARED} e.document_id IS NULL
+            UNION ALL
+            {_COMPARED} e.document_id = %(document)s
+            ORDER BY distance, subject_id
+        ) AS nearest CROSS JOIN LATERAL (
+            SELECT c.id FROM concept c WHERE c.id = nearest.subject_id AND {OFFERED} OFFSET 0
+        ) AS c
+        ORDER BY nearest.distance, nearest.subject_id LIMIT %(pool)s
     ) AS near
     WHERE a.vector IS NOT NULL
 )"""  # noqa: S608 - fixed parts
@@ -171,7 +178,7 @@ async def candidates_for(
     channels = [name for name in asked_for if name == "text" or (name == "m2v" and name in versions)]
     if not channels:
         return [[] for _ in sought]
-    parts = [{"text": BY_TEXT, "m2v": _BY_M2V}[name] for name in channels]
+    parts = [{"text": BY_TEXT, "m2v": BY_M2V}[name] for name in channels]
     ranked = " UNION ALL ".join(f"SELECT * FROM by_{name}" for name in channels)  # noqa: S608 - fixed parts
     parts.append(_POOLED.format(channels=ranked))
     chosen = _AS_POOLED
