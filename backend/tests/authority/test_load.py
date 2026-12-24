@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,8 @@ from app.authority import files, load
 from app.authority.files import Dump, DumpFile
 from app.conversion.models import differing
 from app.db import authority
-from app.db.authority import Entry, Relation, Source
+from app.db.authority import Entry, Relation, Release, Source, active_release
+from app.db.pool import SERVER_KEEPALIVES
 from tests.authority.dumps import SUBJECTS, dump, gnd, item, page, preferred, record, wikidata
 from tests.authority.workbooks import workbook
 from tests.support import kept_logging, without_settings_variables
@@ -106,6 +108,14 @@ def releases(db: psycopg.Connection) -> int:
     found = db.execute("SELECT count(*) FROM authority_release").fetchone()
     assert found is not None
     return int(found[0])
+
+
+def cut(db: psycopg.Connection) -> None:
+    """End the load's session."""
+    db.execute(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND pid <> pg_backend_pid()"
+    )
 
 
 def reading(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None], source: Source = "gnd") -> None:
@@ -231,6 +241,35 @@ def test_the_same_files_load_nothing(
     assert outcomes(db) == {"gnd": "unchanged"}
     last = db.execute("SELECT last_attempt_at FROM authority_source").fetchone()
     assert first is not None and last is not None and last[0] > first[0]
+
+
+@pytest.mark.parametrize("corrected", [{"version": "2"}, {"released_on": date(2026, 1, 3)}])
+def test_a_corrected_version_or_day_is_loaded_from_the_same_files(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path, corrected: dict[str, Any]
+) -> None:
+    listed = subjects(tmp_path, "Wort")["gnd"]
+    assert command({"gnd": listed}).code == 0
+    mended = replace(listed, **corrected)
+
+    ended = command({"gnd": mended})
+
+    assert ended.counts == {"gnd": {"outcome": "loaded", "entries": 2, "dropped": 4}}
+    assert db.execute("SELECT version, released_on FROM authority_release").fetchall() == [
+        (mended.version, mended.released_on)
+    ]
+
+
+def test_an_unchanged_source_is_loaded_again_where_it_is_asked_for(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    dumps = items(tmp_path, "Titel") | subjects(tmp_path, "Wort")
+    assert command(dumps).code == 0
+
+    ended = command(dumps, "gnd", "--again")
+
+    assert ended.code == 0, ended.err
+    assert ended.counts == {"gnd": {"outcome": "loaded", "entries": 2, "dropped": 4}}
+    assert (releases(db), names(db)) == (2, ["Erfundenort", "Titel", "Wort"])
 
 
 def test_a_much_smaller_release_is_refused(
@@ -385,6 +424,41 @@ def test_a_load_outlasts_the_timeouts_of_its_role(
     assert ended.code == 0, ended.err
 
 
+def test_the_server_notices_a_load_whose_host_is_gone(
+    command: Callable[..., Ended], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept: dict[str, int] = {}
+
+    async def asking(connection: psycopg.AsyncConnection, source: Source) -> Release | None:
+        for name in SERVER_KEEPALIVES:
+            found = await (await connection.execute("SELECT current_setting(%s)", (name,))).fetchone()
+            assert found is not None
+            kept[name] = int(found[0])
+        return await active_release(connection, source)
+
+    monkeypatch.setattr("app.authority.load.active_release", asking)
+
+    assert command(subjects(tmp_path, "Wort")).code == 0
+    assert kept == SERVER_KEEPALIVES
+
+
+def test_a_load_cut_off_from_the_database_is_made_up_by_the_next(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert command(subjects(tmp_path, "Alt")).code == 0
+    dumps = subjects(tmp_path, "Neu")
+    with monkeypatch.context() as patched:
+        reading(patched, lambda: cut(db))
+        assert command(dumps).code == 1
+
+    assert (releases(db), names(db)) == (1, ["Alt", "Erfundenort"])
+
+    ended = command(dumps)  # the lock went with the session
+
+    assert ended.code == 0, ended.err
+    assert (releases(db), names(db)) == (1, ["Erfundenort", "Neu"])
+
+
 def test_a_load_asks_no_net(
     command: Callable[..., Ended], database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -437,20 +511,16 @@ def test_the_output_names_no_entry(
     def fail() -> None:
         raise ValueError(WORD)
 
-    def cut() -> None:
-        db.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
-            " WHERE datname = current_database() AND pid <> pg_backend_pid()"
-        )
-
     def both() -> None:  # the rollback fails too, of which psycopg warns
-        cut()
+        cut(db)
         fail()
 
     if fault == "a row refused":  # its message quotes the row
         db.execute(f"ALTER TABLE authority_entry ADD CONSTRAINT not_this CHECK (label <> '{WORD}')".encode())
     elif fault != "none":
-        reading(monkeypatch, {"the reader's": fail, "the connection cut": cut, "both": both}[fault])
+        reading(
+            monkeypatch, {"the reader's": fail, "the connection cut": lambda: cut(db), "both": both}[fault]
+        )
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
     ended = command(dumps)
@@ -467,7 +537,15 @@ def test_the_output_names_no_entry(
 
 
 @pytest.mark.parametrize(
-    "arguments", [[], ["folder", "lexicon"], ["gnd"], ["folder", "--accept-few"], ["folder", "--accept"]]
+    "arguments",
+    [
+        [],
+        ["folder", "lexicon"],
+        ["gnd"],
+        ["folder", "--accept-few"],
+        ["folder", "--accept"],
+        ["folder", "--again"],
+    ],
 )
 def test_a_call_amiss_ends_with_2(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as ended:
@@ -475,8 +553,8 @@ def test_a_call_amiss_ends_with_2(arguments: list[str], capsys: pytest.CaptureFi
 
     assert ended.value.code == 2
     assert (
-        "usage: python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer]"
-        in capsys.readouterr().err
+        "usage: python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb]"
+        " [--accept-fewer] [--again]\n" in capsys.readouterr().err
     )
 
 

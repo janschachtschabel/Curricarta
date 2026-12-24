@@ -1,15 +1,20 @@
-"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer]``: the dumps of
-authority data (app/authority/files.py) read from ``<folder>`` into PostgreSQL, each source's release swapped
-for the one before (app/db/authority.py); every source of the list where none is named. Run by the operator
-with the database and without the net: app/authority/fetch.py has it the other way round, and nothing it
-found is relied on here.
+"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer] [--again]``: the
+dumps of authority data (app/authority/files.py) read from ``<folder>`` into PostgreSQL, each source's
+release swapped for the one before (app/db/authority.py); every source of the list where none is named. Run
+by the operator with the database and without the net: app/authority/fetch.py has it the other way round, and
+nothing it found is relied on here.
 
-One load at a time, under a session's advisory lock on its own direct connection, which no timeout of its
-role ends: a release is one transaction, minutes long. A source that fails leaves the release before it
-active and the other sources to load. For each, in this order:
+One load at a time, under a session's advisory lock on its own direct connection, never a pooler's
+transaction mode: the lock and the settings of the session would stay behind on one that others get next. No
+timeout of its role ends it, as a release is one transaction, minutes long. Until that ends, VACUUM gives back
+no row deleted meanwhile, in any table of the database: a large load belongs in a quiet hour.
 
-1. its files are checked by size and SHA-256. The release that is active was made of the same ones:
-   ``unchanged``, on with 3;
+A source that fails leaves the release before it active and the other sources to load. For each, in this
+order:
+
+1. its files are checked by size and SHA-256. The release that is active was made of the same ones
+   and has the list's version and day: ``unchanged``, on with 3. ``--again`` loads it all the same, for the
+   sources named: after a reader was mended;
 2. they are read and the release is written, in ONE transaction. It is rolled back where a reader or a table
    refuses, where a file was written meanwhile, and where the release has fewer than 80 % of the entries of
    the active one (``fewer_entries``), unless ``--accept-fewer`` says that this is meant. The commit makes
@@ -54,7 +59,7 @@ from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.authority import Entry, Relation, Source, active_release, drop_inactive, replace_release
-from app.db.pool import CONNECTION_OPTIONS
+from app.db.pool import CONNECTION_OPTIONS, SERVER_KEEPALIVES
 
 log = logging.getLogger("app.authority.load")  # also when run as __main__
 
@@ -71,12 +76,15 @@ READERS: Final[dict[Source, Reader]] = {
     "kldb": read_kldb,
 }
 
-# A role may have them (docs/uebergabe/konfiguration.md, for sessions behind a pooler). The session idles
-# while files are checked, its transaction while they are read
-_NO_TIMEOUTS: Final = (
-    "SET statement_timeout = 0; SET transaction_timeout = 0;"
-    " SET idle_session_timeout = 0; SET idle_in_transaction_session_timeout = 0"
-)
+# No timeout, though its role may have some (docs/uebergabe/konfiguration.md): the session idles while files
+# are checked, its transaction while they are read. So the keepalives alone end a session whose host is gone
+_SESSION: Final = {
+    "statement_timeout": 0,
+    "transaction_timeout": 0,
+    "idle_session_timeout": 0,
+    "idle_in_transaction_session_timeout": 0,
+    **SERVER_KEEPALIVES,
+}
 _ANALYZE: Final = (
     "ANALYZE authority_release, authority_source, authority_entry, authority_label, authority_relation"
 )
@@ -105,7 +113,7 @@ class Loaded:
 
 async def load(
     connection: psycopg.AsyncConnection, folder: Path, dumps: Mapping[Source, Dump],
-    wanted: Sequence[Source], *, accept_fewer: bool,
+    wanted: Sequence[Source], *, accept_fewer: bool, again: bool,
 ) -> dict[Source, Loaded]:  # fmt: skip
     """What came of each of the ``wanted`` sources, as the module says, on ``connection`` in autocommit; its
     session holds the lock meanwhile. LoadBusy where another session holds it."""
@@ -114,7 +122,7 @@ async def load(
         raise LoadBusy
     try:
         return {
-            source: await _attempted(connection, folder, source, dumps.get(source), accept_fewer)
+            source: await _attempted(connection, folder, source, dumps.get(source), accept_fewer, again)
             for source in wanted
         }
     finally:
@@ -124,11 +132,12 @@ async def load(
 
 
 async def _attempted(
-    connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump | None, accept_fewer: bool
-) -> Loaded:
+    connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump | None,
+    accept_fewer: bool, again: bool,
+) -> Loaded:  # fmt: skip
     done = Loaded()
     try:
-        await _load(connection, folder, source, dump, accept_fewer, done)
+        await _load(connection, folder, source, dump, accept_fewer, again, done)
     except Exception as error:  # any: the next source is tried too
         done.outcome = "failed"
         log.error("%s: %s", source, _cause(error))
@@ -141,7 +150,7 @@ async def _attempted(
 
 async def _load(
     connection: psycopg.AsyncConnection, folder: Path, source: Source, dump: Dump | None,
-    accept_fewer: bool, done: Loaded,
+    accept_fewer: bool, again: bool, done: Loaded,
 ) -> None:  # fmt: skip
     """``done`` is filled step by step: what a later one meets does not undo the commit."""
     if dump is None:
@@ -152,7 +161,8 @@ async def _load(
         raise Refused(f"not as pinned: {', '.join(amiss)}")
     # in one order, whatever that of the list: the same files are the same release
     files_hash = hashlib.sha256("".join(sorted(file.sha256 for file in dump.files)).encode()).hexdigest()
-    if before is not None and before.files_hash == files_hash:
+    pinned = (files_hash, dump.version, dump.released_on)
+    if before and not again and (before.files_hash, before.version, before.released_on) == pinned:
         done.outcome, done.entries = "unchanged", before.entries
     else:
         async with connection.transaction():
@@ -207,19 +217,20 @@ def _cause(error: Exception) -> str:
 
 async def _run(
     settings: Settings, folder: Path, dumps: Mapping[Source, Dump], wanted: Sequence[Source],
-    *, accept_fewer: bool,
+    *, accept_fewer: bool, again: bool,
 ) -> dict[Source, Loaded]:  # fmt: skip
     url = settings.database_url.get_secret_value()
     options = {**CONNECTION_OPTIONS, "application_name": "curricarta-authority"}
     async with await psycopg.AsyncConnection.connect(url, autocommit=True, **options) as connection:
-        await connection.execute(_NO_TIMEOUTS)
-        return await load(connection, folder, dumps, wanted, accept_fewer=accept_fewer)
+        for name, value in _SESSION.items():
+            await connection.execute("SELECT set_config(%s, %s, false)", (name, str(value)))
+        return await load(connection, folder, dumps, wanted, accept_fewer=accept_fewer, again=again)
 
 
 def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DUMPS) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.authority.load",
-        usage=f"%(prog)s <folder> {' '.join(f'[{source}]' for source in SOURCES)} [--accept-fewer]",
+        usage=f"%(prog)s <folder> {' '.join(f'[{source}]' for source in SOURCES)} [--accept-fewer] [--again]",
         allow_abbrev=False,
     )
     parser.add_argument("folder")
@@ -228,11 +239,16 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
         "--accept-fewer", action="store_true",
         help=f"load a release with fewer than {ENOUGH_PERCENT} %% of the entries of the active one",
     )  # fmt: skip
+    parser.add_argument(
+        "--again", action="store_true", help="load the sources named though their files are unchanged"
+    )
     args = parser.parse_intermixed_args(sys.argv[1:] if argv is None else list(argv))
     if args.folder in SOURCES:
         parser.error("the folder is missing")
     if unknown := set(args.sources) - set(SOURCES):
         parser.error(f"no source: {', '.join(sorted(unknown))}")
+    if args.again and not args.sources:
+        parser.error("--again needs the sources to load again")
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
     wanted = [source for source in SOURCES if source in (args.sources or dumps)]
@@ -241,7 +257,9 @@ def main(argv: Sequence[str] | None = None, *, dumps: Mapping[Source, Dump] = DU
         return 1
     try:
         done = asyncio.run(
-            _run(settings, Path(args.folder), dumps, wanted, accept_fewer=args.accept_fewer),
+            _run(
+                settings, Path(args.folder), dumps, wanted, accept_fewer=args.accept_fewer, again=args.again
+            ),
             loop_factory=asyncio.SelectorEventLoop,
         )
     except LoadBusy:
