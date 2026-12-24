@@ -31,7 +31,7 @@ from pydantic_ai.models import Model
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.accounts import get_account
-from app.db.alignment_open import OpenCase, open_cases
+from app.db.alignment_open import OpenCase, open_cases, was_answered
 from app.db.decompose_notes import Asker
 from app.db.snapshot import snapshot
 from app.jobs.outcome import PermanentError
@@ -103,7 +103,7 @@ async def choice_estimate(
         "left_needed": reckoned.expected(weights) + reckoned.room(weights),
         "tokens_left": (await usage_of(connection, account_id)).tokens_left,
         "account_id": str(account_id),
-        "job_ends_as": await _ends_as(connection, settings),
+        "job_ends_as": await _ends_as(connection, settings, asker, all_too_long=0 < too_long == len(cases)),
         "cases": len(cases),
         "too_long": too_long,
         "no_candidate": len(cases) - too_long - sum(reckoned.items),
@@ -112,12 +112,15 @@ async def choice_estimate(
     } | await sums(reckoned, weights)
 
 
-async def _ends_as(connection: psycopg.AsyncConnection, settings: Settings) -> str | None:
+async def _ends_as(
+    connection: psycopg.AsyncConnection, settings: Settings, asker: Asker, *, all_too_long: bool
+) -> str | None:
     try:
         await startable(connection, settings)
     except PermanentError as refused:
         return refused.code
-    return None
+    # as the job tells a window set too small (app/pipeline/n2_choose.py)
+    return "prefix_too_long" if all_too_long and not await was_answered(connection, asker) else None
 
 
 async def _estimated(settings: Settings, llm: LLMSettings, account_id: UUID) -> dict[str, Any] | None:

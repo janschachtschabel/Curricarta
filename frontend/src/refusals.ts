@@ -123,6 +123,7 @@ export const REFUSAL_CODES = [
   "exact_match_exists",
   "no_open_case",
   "proposal_waiting",
+  "nothing_to_ask",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];

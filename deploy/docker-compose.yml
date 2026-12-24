@@ -42,6 +42,7 @@ x-app: &app
     S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
     LOG_FORMAT: json
     # for API and worker alike, here and never under one of them (both restarted after a change):
+    # OPENAI_MODEL: gpt-6-luna
     # LLM_MAX_OUTPUT_TOKENS: "16000"
     # The interpretation, off by default; its embedding models only with the embedder beside the service
     # (docker-compose.converter.yml, profile interpretation), which has the same two values:

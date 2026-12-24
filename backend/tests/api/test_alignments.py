@@ -7,6 +7,7 @@ import socket
 import threading
 from collections.abc import Coroutine
 from datetime import date
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,20 +15,22 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.app import DEFAULT_MODEL, create_app
 from app.db.authority import Entry, Source, replace_release
 from app.db.candidates import SEARCHED_SIGNS
 from app.domain.alignment import source_hash
 from app.jobs.queue import enqueue
 from app.pipeline.alignment import ALIGN_KIND, ALIGNMENT_KEY, CHOOSE_KIND
+from app.pipeline.prompts import n2
 from tests.api.interpreted import Interpreted, admin, editor, interpreting, made, refusal, stranger
-from tests.api.test_documents import an_account, client, end_job, rows, spend_all, url
+from tests.api.test_documents import PUBLIC, an_account, client, end_job, rows, spend_all, url
 from tests.api.test_sources_edit import until_waiting
 from tests.db.alignment_rows import add_alignment
 from tests.db.authority_rows import entry
 from tests.db.concept_rows import add_competency, add_concept
 from tests.db.l1 import CV
 from tests.db.test_authority_search import iri
-from tests.support import lock_held
+from tests.support import lock_held, make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 __all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
@@ -35,6 +38,7 @@ __all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url
 RUN = "/api/v1/alignments/run"
 COUNTS = "/api/v1/alignments/counts"
 FIRST, SECOND = "Q900000001", "Q900000002"
+MAX_IN_FLIGHT = make_settings().max_jobs_in_flight
 
 
 def in_a_loop(doing: Coroutine[Any, Any, UUID]) -> UUID:
@@ -126,14 +130,78 @@ def test_the_request_says_whether_a_model_is_asked(interpreting: TestClient, edi
         assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
 
 
-def test_the_model_s_run_is_not_started_yet(
-    interpreting: TestClient, url: str, editor: dict[str, str]
-) -> None:
-    # until align.choose is joined (plan M3c C4) nothing is made that would pass for it
-    load(url, "wikidata", entry(FIRST, "Folge"))
+def left_open(url: str, label: str, release: UUID, *, asked: str | None = None) -> UUID:
+    """A confirmed concept whose case the rules left open in Wikidata, ``asked`` the model that was asked."""
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None, label)
+        connection.execute(
+            "INSERT INTO alignment_lookup"
+            " (source_id, system, source_hash, release_id, outcome, asked_model, asked_prompt)"
+            " VALUES (%s, 'wikidata', %s, %s, 'open', %s, %s)",
+            (concept, source_hash(label, ""), release, asked, asked and n2.PROMPT_VERSION),
+        )
+    return concept
 
-    assert start(interpreting, editor, True).status_code == 501
+
+def test_the_editors_start_the_model_at_their_own_cost(interpreting: TestClient, url: str) -> None:
+    left_open(url, "Folge", load(url, "wikidata", entry(FIRST, "Folge")))
+    owner, header = an_account(url, "Redaktion", ("redaktion",))
+
+    started = start(interpreting, header, True)
+
+    assert (started.status_code, started.json()["kind"]) == (202, CHOOSE_KIND)
+    job = started.json()["job_id"]
+    assert rows(url, "SELECT id::text, kind, lane, unique_key FROM job") == [
+        (job, CHOOSE_KIND, str(owner), ALIGNMENT_KEY)
+    ]
+    audited = "SELECT subject, details FROM audit_log WHERE action = 'alignment.start'"
+    assert rows(url, audited) == [("alignments", {"job": job, "kind": CHOOSE_KIND})]
+    assert rows(url, "SELECT count(*) FROM rate_event") == [(1,)]
+
+
+def test_the_model_is_admitted_as_every_job_that_asks_it(interpreting: TestClient, url: str) -> None:
+    left_open(url, "Folge", load(url, "wikidata", entry(FIRST, "Folge")))
+    poor, without = an_account(url, "Redaktion", ("redaktion",))
+    spend_all(url, poor)
+    busy, beside = an_account(url, "Zweite", ("redaktion",))
+    for _ in range(MAX_IN_FLIGHT):
+        waiting(url, "extract.run", str(busy), unique_key=None)
+
+    assert refusal(start(interpreting, without, True)) == (403, "no_budget", {})
+    refused = start(interpreting, beside, True)
+
+    assert refusal(refused) == (429, "too_many_jobs", {})
+    assert int(refused.headers["Retry-After"]) > 0
+    assert rows(url, "SELECT count(*) FROM job WHERE kind = 'align.choose'") == [(0,)]
+    assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(0,)]
+
+
+def test_with_nothing_to_ask_the_model_no_job_is_made(interpreting: TestClient, url: str) -> None:
+    load(url, "gnd", entry("900000001", "Folge", kind="subject"))
+    owner, header = an_account(url, "Redaktion", ("redaktion",))
+    spend_all(url, owner)  # said before the budget is looked at
+    # the model is not asked about the GND
+    assert refusal(start(interpreting, header, True)) == (409, "authority_not_loaded", {})
+    release = load(url, "wikidata", entry(FIRST, "Folge"))
+    assert refusal(start(interpreting, header, True)) == (409, "nothing_to_ask", {})
+    left_open(url, "Folge", release, asked=DEFAULT_MODEL)
+
+    assert refusal(start(interpreting, header, True)) == (409, "nothing_to_ask", {})
+
     assert rows(url, "SELECT count(*) FROM job") == [(0,)]
+    left_open(url, "Reihe", release, asked="another-model")  # this one was never asked
+    assert refusal(start(interpreting, header, True)) == (403, "no_budget", {})
+
+
+def test_what_is_to_ask_goes_by_the_workers_model(url: str, tmp_path: Path, editor: dict[str, str]) -> None:
+    left_open(url, "Folge", load(url, "wikidata", entry(FIRST, "Folge")), asked=DEFAULT_MODEL)
+    settings = make_settings(database_url=url, storage_dir=tmp_path, interpretation_enabled=True)
+
+    with selector_client(create_app(settings, model="another-model"), base_url=PUBLIC) as other:
+        told = other.get(COUNTS, headers=editor).json()
+
+        assert [each["to_ask"] for each in told] == [1, 0, 0]
+        assert start(other, editor, True).status_code == 202
 
 
 def test_a_start_by_rule_takes_no_model_admission(interpreting: TestClient, url: str) -> None:
@@ -170,10 +238,12 @@ def test_a_locked_interpretation_aligns_nothing(client: TestClient, url: str, ed
     assert (told["enabled"], told["closed"]) == (False, "interpretation_locked")
 
 
-def waiting(url: str, kind: str = ALIGN_KIND, lane: str = "another") -> UUID:
+def waiting(
+    url: str, kind: str = ALIGN_KIND, lane: str = "another", unique_key: str | None = ALIGNMENT_KEY
+) -> UUID:
     async def made() -> UUID:
         async with await psycopg.AsyncConnection.connect(url, autocommit=True) as connection:
-            return await enqueue(connection, kind, lane, unique_key=ALIGNMENT_KEY)
+            return await enqueue(connection, kind, lane, unique_key=unique_key)
 
     return in_a_loop(made())
 
@@ -199,6 +269,37 @@ def test_two_starts_at_once_make_one_job(interpreting: TestClient, url: str, edi
     assert {answer.json()["job_id"] for answer in answers if answer.status_code == 200} == {None}
     assert rows(url, "SELECT count(*) FROM job") == [(1,)]
     assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(1,)]
+
+
+@pytest.mark.parametrize("model_first", [True, False])
+def test_a_start_by_rule_and_one_by_the_model_at_once_make_one_job(
+    interpreting: TestClient, url: str, editor: dict[str, str], model_first: bool
+) -> None:
+    left_open(url, "Folge", load(url, "wikidata", entry(FIRST, "Folge")))
+    other = an_account(url, "Zweite", ("redaktion",))[1]
+    answers: dict[bool, Any] = {}
+
+    def send(header: dict[str, str], model: bool) -> None:
+        answers[model] = start(interpreting, header, model)
+
+    # neither can commit: the first has made its job and waits to audit it, the second for that job's key
+    with lock_held(url, "LOCK TABLE audit_log IN SHARE ROW EXCLUSIVE MODE", at_most_s=30):
+        first = threading.Thread(target=send, args=(editor, model_first))
+        second = threading.Thread(target=send, args=(other, not model_first))
+        first.start()
+        until_waiting(url, 1)
+        second.start()
+        until_waiting(url, 2)
+    first.join(30)
+    second.join(30)
+
+    kind = CHOOSE_KIND if model_first else ALIGN_KIND
+    assert (answers[model_first].status_code, answers[model_first].json()["kind"]) == (202, kind)
+    assert (answers[not model_first].status_code, answers[not model_first].json()["kind"]) == (200, kind)
+    assert rows(url, "SELECT kind FROM job") == [(kind,)]
+    assert rows(url, "SELECT count(*) FROM audit_log WHERE action = 'alignment.start'") == [(1,)]
+    # what gave way was admitted for nothing
+    assert rows(url, "SELECT count(*) FROM rate_event") == [(int(model_first),)]
 
 
 def test_a_start_by_rule_beside_the_model_s_makes_one_job(
@@ -294,11 +395,12 @@ def test_the_releases_and_what_there_is_to_do_are_told(
         ("kldb", None, None),
     ]  # fmt: skip
     assert told["sources"][0]["loaded_at"] and told["sources"][1]["loaded_at"] is None
-    # nothing is due in a system that is not loaded; the job passes it by
+    # nothing is due in a system that is not loaded; the job passes it by. The model is asked beside a
+    # proposal that waits, too: only what is confirmed settles a case
     assert interpreting.get(COUNTS, headers=editor).json() == [
-        {"system": "wikidata", "due": 1, "open": 1, "unreviewed": 1, "target_gone": 1},
-        {"system": "gnd", "due": 0, "open": 0, "unreviewed": 0, "target_gone": 0},
-        {"system": "esco", "due": 1, "open": 0, "unreviewed": 0, "target_gone": 0},
+        {"system": "wikidata", "due": 1, "open": 1, "unreviewed": 1, "target_gone": 1, "to_ask": 2},
+        {"system": "gnd", "due": 0, "open": 0, "unreviewed": 0, "target_gone": 0, "to_ask": 0},
+        {"system": "esco", "due": 1, "open": 0, "unreviewed": 0, "target_gone": 0, "to_ask": 0},
     ]
 
 

@@ -200,7 +200,8 @@ def test_the_routes_of_alignments_name_the_refusals_they_give(spec: dict[str, An
     at = "/api/v1/concepts/{concept_id}/alignments"
     named: dict[str, dict[str, tuple[str, ...]]] = {
         "/api/v1/alignments/run": {
-            "403": ("not_editor", "no_budget"), "409": ("interpretation_locked", "authority_not_loaded"),
+            "403": ("not_editor", "no_budget"),
+            "409": ("interpretation_locked", "authority_not_loaded", "nothing_to_ask"),
             "429": ("too_many_jobs", "too_many_starts"),
         },
         "/api/v1/alignments/{alignment_id}/review": {

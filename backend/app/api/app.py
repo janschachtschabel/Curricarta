@@ -102,13 +102,17 @@ def job_kinds() -> frozenset[str]:
     return frozenset({*make_handlers(cast(JobContext, None)), DOCLING_KIND, EMBED_KIND})
 
 
-# the cap an unset LLM_MAX_OUTPUT_TOKENS gives
+# what an unset OPENAI_MODEL and LLM_MAX_OUTPUT_TOKENS give
+DEFAULT_MODEL: str = LLMSettings.model_fields["openai_model"].default
 DEFAULT_OUTPUT_CAP: int = LLMSettings.model_fields["llm_max_output_tokens"].default
 
 
-def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> FastAPI:
-    """The API; ``output_cap`` the cap on a model's answer the workers send (LLM_MAX_OUTPUT_TOKENS):
-    a repair's offer and start leave out what a repair under it would not ask."""
+def create_app(
+    settings: Settings, *, model: str = DEFAULT_MODEL, output_cap: int = DEFAULT_OUTPUT_CAP
+) -> FastAPI:
+    """The API; ``model`` the one the workers ask (OPENAI_MODEL), ``output_cap`` the cap on its answer they
+    send (LLM_MAX_OUTPUT_TOKENS): a repair's offer and start leave out what a repair under it would not ask,
+    those of the choice among authority entries the cases the model was asked about."""
     if settings.api_key_pepper is None:
         raise ValueError("API_KEY_PEPPER is required for the API: API keys are checked against it")
 
@@ -146,6 +150,7 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
         redoc_url=None,
     )
     app.state.settings = settings
+    app.state.model = model
     app.state.output_cap = output_cap
     app.state.expected_migrations = frozenset(migration.version for migration in load_migrations())
     app.state.job_kinds = job_kinds()

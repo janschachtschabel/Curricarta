@@ -294,8 +294,9 @@ ein Test schlägt an, wenn sie veraltet.
   „Normdaten“.
 - `JOB_SHUTDOWN_GRACE_S` mindestens 8 s unter `terminationGracePeriodSeconds` des Workers: 2 s zum
   Aufräumen des Handlers, bis zu 5 s für zurückgegebene Reservierungen, 1 s Reserve.
-- `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide neu starten:
-  Die API bietet eine Reparatur nur an, wo die Worker unter diesem Wert fragen würden.
+- `OPENAI_MODEL` und `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide
+  neu starten: Die API bietet eine Reparatur und die Auswahl unter Normdaten durch das Modell nur an, wo die
+  Worker mit diesen Werten fragen würden.
 - `IRI_BASE`: die Basis der IRIs, die ein Dokument beim Festschreiben bekommt (Werk, Dokument,
   Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen, Verwendungen; http(s), mit Schrägstrich
   am Ende; Werte, Geltungskontexte und Fundstellen bleiben leere Knoten). Ohne sie schreibt der

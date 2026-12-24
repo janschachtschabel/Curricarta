@@ -128,13 +128,14 @@ def test_the_api_alone_cancels_a_statement_past_a_minute() -> None:
     assert all("DB_STATEMENT_TIMEOUT_S" not in service.get("environment", {}) for service in others)
 
 
+@pytest.mark.parametrize("setting", ["OPENAI_MODEL", "LLM_MAX_OUTPUT_TOKENS"])
 @pytest.mark.parametrize("name", ["api", "worker"])
-def test_the_answer_limit_is_set_for_api_and_worker_alike(name: str) -> None:
-    # the API offers a repair only where the workers would ask under the same limit: a value for one
-    # of them alone leaves the page offering none, or one that asks nothing
+def test_the_model_and_its_limit_are_set_for_api_and_worker_alike(name: str, setting: str) -> None:
+    # the API offers a repair, or the model's choice among entries, only where the workers would ask: a value
+    # for one of them alone leaves the page offering none, or one that asks nothing
     shared = COMPOSE["x-app"]["environment"]
 
-    assert SERVICES[name]["environment"].get("LLM_MAX_OUTPUT_TOKENS") == shared.get("LLM_MAX_OUTPUT_TOKENS")
+    assert SERVICES[name]["environment"].get(setting) == shared.get(setting)
 
 
 def test_the_database_counts_as_healthy_once_it_listens_on_tcp() -> None:

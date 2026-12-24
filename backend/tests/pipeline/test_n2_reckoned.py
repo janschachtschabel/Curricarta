@@ -24,6 +24,7 @@ from tests.pipeline.n1_support import n1_context
 from tests.pipeline.n2_support import Chooser, chosen, homonyms, ruled
 from tests.pipeline.test_estimate import Reserved, reserved
 from tests.pipeline.test_n2_choose import CONFIRMED
+from tests.pipeline.test_n2_choose_beside import narrow
 from tests.pipeline.test_run import rows, setup
 from tests.support import without_settings_variables
 from tests.usage.test_admission import an_account
@@ -87,6 +88,26 @@ async def test_the_watch_lets_pass_what_the_estimate_says_is_needed(
     assert (ended, model.asked) == ("run_over_budget", [])
 
     assert (await chosen(db, context, await an_account(db, needed)))[0] == "done"
+
+
+async def test_a_window_too_small_for_any_case_is_named_until_the_model_has_answered(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, db = setup
+    context = n1_context(pool, tmp_path, Chooser(), database_url)
+    long, _ = await homonyms(db, sync, context, "Folge", "Reihe")
+    sync.execute("UPDATE concept SET definition = %s WHERE id = %s", ("lang " * 800, long))
+    account = await an_account(db)
+
+    async def ends_as(room: int) -> tuple[int, str | None, str]:
+        """How many requests the estimate counts and how it says the job ends, and how that then ends."""
+        small = narrow(context, room)
+        said = await estimated(small, account, database_url)
+        return said["requests"], said["job_ends_as"], (await chosen(db, small, account))[0]
+
+    assert await ends_as(0) == (0, "prefix_too_long", "prefix_too_long")
+    assert await ends_as(700) == (1, None, "done")  # the other has room
+    assert await ends_as(700) == (0, None, "done")  # which was answered: the window is not too small
 
 
 async def test_the_command_prints_the_estimate_without_the_model_s_key(

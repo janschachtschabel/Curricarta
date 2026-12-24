@@ -7,7 +7,9 @@ service, one at a time, by rule or by the model: a start while one waits or runs
 whoever's it is. Of two starts at once the second waits on the first's job (its unique key) and gives way to
 it. It starts where INTERPRETATION_ENABLED is set (409 ``interpretation_locked``) and a release of one of the
 three systems is loaded (``authority_not_loaded``), in one transaction with its entry in the audit log. The
-rules ask no model, so their run takes no admission as a model job; the model's is charged to who starts it.
+rules ask no model, so their run takes no admission as a model job. The model's is charged to who starts it
+and admitted as every such job; it needs Wikidata or ESCO, and a case the workers' model was not asked about
+(409 ``nothing_to_ask``; app/db/alignment_open.py), as ``to_ask`` of the counts has them.
 
 A run's job is followed and cancelled at /api/v1/jobs by who started it and the admins: only to them it is
 named, while every editor sees in the status how far it has come. The status is asked again and again while a
@@ -15,12 +17,13 @@ run goes on, so it reads no alignment; what there is to do is counted by a route
 are read in the database alone, no net is asked, and neither the words asked nor an entry's go into a log.
 """
 
+from collections.abc import Collection
 from datetime import date, datetime
 from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from app.api.concept_answers import NOT_EDITOR, editors_only
@@ -29,18 +32,23 @@ from app.api.deps import require_account
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import Progress
+from app.api.limits import admit_model_start
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.alignment_lookup import count_due
+from app.db.alignment_open import open_cases
 from app.db.alignment_proposals import review_counts
 from app.db.authority import KINDS, Kind, Release, Source, active_release
 from app.db.authority_search import entries_like
 from app.db.candidates import SEARCHED_SIGNS
+from app.db.decompose_notes import Asker
 from app.domain.alignment import System
 from app.domain.text import storable
 from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue, last_jobs, open_job
 from app.jobs.state import job_state
-from app.pipeline.alignment import ALIGN_KIND, ALIGNMENT_KEY, SYSTEMS
+from app.pipeline.alignment import ALIGN_KIND, ALIGNMENT_KEY, CHOOSE_KIND, SYSTEMS
+from app.pipeline.n2_batches import CHOSEN_IN
+from app.pipeline.prompts import n2
 
 router = APIRouter(prefix="/api/v1", tags=["alignments"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
@@ -81,6 +89,9 @@ class CountsOut(BaseModel):
     open: int
     unreviewed: int
     target_gone: int
+    # cases a run by the model would take up, as its estimate counts them: open, no entry confirmed, and this
+    # model not asked yet; one with a proposal that waits too. Those without a candidate stay among them
+    to_ask: int
 
 
 class RunOut(BaseModel):
@@ -113,7 +124,8 @@ class EntryOut(BaseModel):
         409: {
             "model": ErrorBody,
             "description": "interpretation_locked: switched off (INTERPRETATION_ENABLED); "
-            "authority_not_loaded: no release of Wikidata, the GND or ESCO",
+            "authority_not_loaded: no release of Wikidata, the GND or ESCO - with the model, of Wikidata or "
+            "ESCO; with the model nothing_to_ask: the rules left no case it was not asked about",
         },
         429: {
             "model": ErrorBody,
@@ -124,10 +136,12 @@ class EntryOut(BaseModel):
 async def start_run(body: RunIn, request: Request, response: Response, who: Account) -> RunJobOut:
     editors_only(who)
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
+    settings = request.app.state.settings
+    kind, systems = (CHOOSE_KIND, CHOSEN_IN) if body.model else (ALIGN_KIND, SYSTEMS)
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                closed = _closed(request.app.state.settings, await _releases(connection))
+                closed = _closed(settings, await _releases(connection), systems)
                 if closed == "interpretation_locked":
                     raise Refusal(409, "interpretation_locked", "The interpretation is switched off here.")
                 if (waiting := await open_job(connection, ALIGNMENT_KEY)) is not None:
@@ -135,12 +149,13 @@ async def start_run(body: RunIn, request: Request, response: Response, who: Acco
                 if closed == "authority_not_loaded":
                     raise Refusal(409, "authority_not_loaded", "No authority data are loaded here.")
                 if body.model:
-                    # C4 JOINS HERE: admit_model_start, then its kind in place of ALIGN_KIND below
-                    raise HTTPException(501, "The model's run cannot be started yet.")
+                    if not any([await _to_ask(connection, request, system) for system in systems]):
+                        raise Refusal(409, "nothing_to_ask", "There is no case to ask the model about.")
+                    await admit_model_start(connection, who.account_id, settings)
                 job_id = await enqueue(
-                    connection, ALIGN_KIND, account_lane(who.account_id), unique_key=ALIGNMENT_KEY
+                    connection, kind, account_lane(who.account_id), unique_key=ALIGNMENT_KEY
                 )
-                details = {"job": str(job_id), "kind": ALIGN_KIND}
+                details = {"job": str(job_id), "kind": kind}
                 await audit(connection, who, "alignment.start", "alignments", details)
         except OpenJob as open_one:
             response.status_code = 200
@@ -162,7 +177,7 @@ async def read_run(request: Request, who: Account) -> RunOut:
         last = (await last_jobs(connection, [ALIGNMENT_KEY])).get(ALIGNMENT_KEY)
         return RunOut(
             enabled=settings.interpretation_enabled,
-            closed=_closed(settings, releases),
+            closed=_closed(settings, releases, SYSTEMS),
             job=None if last is None else await _job(connection, who, last.id),
             sources=[_source(source, release) for source, release in releases.items()],
         )
@@ -183,7 +198,8 @@ async def read_counts(request: Request, who: Account) -> list[CountsOut]:
         for system in SYSTEMS:
             release = await active_release(connection, system)
             due = 0 if release is None else await count_due(connection, system, release.id)
-            counts.append(CountsOut(system=system, due=due, **vars(waiting[system])))
+            to_ask = await _to_ask(connection, request, system)
+            counts.append(CountsOut(system=system, due=due, to_ask=to_ask, **vars(waiting[system])))
         return counts
 
 
@@ -221,11 +237,19 @@ async def _releases(connection: psycopg.AsyncConnection) -> Releases:
     return {source: await active_release(connection, source) for source in get_args(Source)}
 
 
-def _closed(settings: Settings, releases: Releases) -> Closed | None:
+async def _to_ask(connection: psycopg.AsyncConnection, request: Request, system: System) -> int:
+    """The cases of ``system`` the workers' model would be asked about, as its job reads them."""
+    if system not in CHOSEN_IN:
+        return 0
+    asker = Asker(request.app.state.model, n2.PROMPT_VERSION, request.app.state.output_cap)
+    return len(await open_cases(connection, system, asker))
+
+
+def _closed(settings: Settings, releases: Releases, systems: Collection[System]) -> Closed | None:
     """Why no run is started now; the job asks the same once more."""
     if not settings.interpretation_enabled:
         return "interpretation_locked"
-    if all(releases[system] is None for system in SYSTEMS):
+    if all(releases[system] is None for system in systems):
         return "authority_not_loaded"
     return None
 

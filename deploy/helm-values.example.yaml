@@ -25,7 +25,8 @@ env:                          # for every container of the service
   PUBLIC_ACCESS: "off"
   IRI_BASE: <https base of the IRIs a frozen document gets, ending in />   # fixed before the first freeze
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
-  # LLM_MAX_OUTPUT_TOKENS: "16000"   # for API and worker alike, here and never under one of them
+  # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
+  # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
   # EMBEDDING_MODELS: m2v,moz        # alike; the models only with the embedder enabled and its models fetched
   # RETENTION_JOBS_DAYS: "90"        # here or under retention, never under the API or the worker alone:

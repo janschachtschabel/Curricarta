@@ -476,12 +476,16 @@ ungültig.
   eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge. Alles Weitere dürfen
   nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
-  Konzepte (202), ohne Budget oder Zulassung eines Modells; wartet oder läuft schon einer, gleich wessen, kommt
-  dieser zurück (200). Abgelehnt wird mit 409 `interpretation_locked` oder `authority_not_loaded`.
+  Konzepte (202), ohne Budget oder Zulassung eines Modells; mit `{"model": true}` wählt das Sprachmodell in den
+  Fällen, die die Regeln offen ließen, als Modelljob auf Kosten dessen, der ihn startet (403 `no_budget`, 429
+  `too_many_jobs`, `too_many_starts`). Wartet oder läuft schon ein Lauf der einen oder anderen Art, gleich
+  wessen, kommt dieser zurück (200). Abgelehnt wird mit 409 `interpretation_locked`, `authority_not_loaded` (für
+  das Modell zählen nur Wikidata und ESCO) oder, mit Modell, `nothing_to_ask`: Kein Fall ist offen, zu dem es
+  nicht schon gefragt wurde.
   `GET /api/v1/alignments/run` nennt Schalter, offenen oder letzten Lauf und jede Quelle mit Fassung und Stand; die
   Nummer des Auftrags (`job_id`, auch in der Antwort auf den Start) erfährt nur, wer ihn gestartet hat, und Admins.
-  `GET /api/v1/alignments/counts` zählt je System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`) und
-  nicht mehr im Abzug (`target_gone`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
+  `GET /api/v1/alignments/counts` zählt je System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`),
+  nicht mehr im Abzug (`target_gone`) und das Modell noch zu fragen (`to_ask`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
   `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
   `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
   mit `kind` nur eine Art, bei ESCO lassen sich nur `skill` verknüpfen).
@@ -981,7 +985,7 @@ ein Abbruch zurückgibt.
 Sprachmodell (OpenAI-kompatibel): `OPENAI_API_KEY` (auch `OPENAI_API_KEY_FILE`; nur sichtbare
 ASCII-Zeichen), `OPENAI_BASE_URL` (Standard `https://api.openai.com/v1`; `http(s)://Host[:Port][/Pfad]`
 ohne Nutzer, Query oder Fragment, `http` für ein Gateway im Cluster), `OPENAI_MODEL` (Standard
-`gpt-6-luna`), `LLM_PROVIDER` (`openai` spricht die Responses-API, `openai-compatible` Chat
+`gpt-6-luna`; für API und Worker derselbe Wert), `LLM_PROVIDER` (`openai` spricht die Responses-API, `openai-compatible` Chat
 Completions), `OPENAI_REASONING_EFFORT` und `OPENAI_TEXT_VERBOSITY` (Standard `low`). Nimmt das
 Modell den Aufwand laut seinem Profil nicht an (gpt-6-luna kein `minimal`), starten API und
 Worker nicht. Ohne Schlüssel starten beide, nur Aufrufe des Modells scheitern.

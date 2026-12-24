@@ -690,10 +690,11 @@ export const messages = {
         "aufgebrauchtes Guthaben beim Anbieter). Das kann nur die Administration beheben; ein neuer Start " +
         "hilft nicht.",
       // not even one section beside the title pages and the frame fits the model's context (extract.run), nor
-      // any statement or text due beside the question (interpret.run, interpret.link)
+      // any statement or text due beside the question (interpret.run, interpret.link), nor any concept
+      // (align.choose, a job without a document)
       prefix_too_long:
-        "Ein Abschnitt oder eine Aussage des Dokuments ist zu lang, als dass das Sprachmodell den Text zusammen " +
-        "mit dem Rest der Anfrage lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
+        "Ein Text ist zu lang, als dass ihn das Sprachmodell zusammen mit dem Rest der Anfrage lesen könnte. " +
+        "Melde es der Administration; geht es um ein Dokument, hilft es auch, das Dokument aufzuteilen.",
       document_gone: "Das Dokument gibt es nicht mehr; der Auftrag ist entfallen.",
       // a repair needs the extraction to have come to its check (X5), the interpretation a check of the
       // document as it stands
@@ -1141,6 +1142,8 @@ export const messages = {
       "sein. Wähle hier eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
     no_open_case: "Hier ist kein Fall mehr offen. Lade die Liste neu.",
     proposal_waiting: "Zu diesem Konzept wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
+    nothing_to_ask:
+      "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Abgleich nach Regeln, wenn Konzepte dazukommen.",
   },
   // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
   // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand
