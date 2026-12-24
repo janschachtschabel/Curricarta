@@ -6,7 +6,8 @@ open case.
 A concept's qualifier is compared as the parenthesis a title closes with: "Folge" of "Mathematik" is "Folge
 (Mathematik)" and no other. Its alternatives bring candidates and link nothing - but for a competency, whose
 label is put together of a content and an operator, stiffly. Entries are counted, not the names or keys they
-were found by.
+were found by. A key finds more than is linked: what differs by an article or in its case (``same_name``) is a
+candidate, and no more.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -17,7 +18,7 @@ from typing import Final, Literal
 from app.db.alignment_lookup import DueSource
 from app.db.anchors import CV
 from app.db.authority_search import Found
-from app.domain.alignment import alignment_confidence, base_key
+from app.domain.alignment import alignment_confidence, base_key, same_name
 from app.domain.concepts import label_key
 
 Outcome = Literal["linked", "open", "none"]  # as alignment_lookup has them
@@ -46,34 +47,47 @@ def keys_of(source: DueSource) -> tuple[str, ...]:
     ))  # fmt: skip
 
 
-def decide_title(source: DueSource, found: Sequence[Found]) -> Decision:
-    """``n2.title``: the concept and the Wikipedia titles ``found`` by its keys. With a qualifier its very
-    title is linked, without one the only title of its word, which has no qualifier either; never a
-    disambiguation page, nor one of several titles."""
-    entries = _distinct(found)
-    wanted = label_key(_qualified(source.label, source.qualifier))
-    key_of = _key if source.qualifier else _base
-    titles = [each for each in entries if key_of(each) == wanted]
-    if len(titles) == 1 and _key(titles[0]) == wanted and not titles[0].ambiguous:
+def decide_title(source: DueSource, found: Mapping[str, Sequence[Found]]) -> Decision:
+    """``n2.title``: the concept and Wikipedia's titles, ``found`` by its keys (``titled``, ``keys_of``). With
+    a qualifier its very title is linked, without one the only title of its word, which has no qualifier
+    either; never a disambiguation page, nor one of several titles. An entry the label's key found by a
+    variant holds the link back, one that only an alternative found does not."""
+    name = _qualified(source.label, source.qualifier)
+    key, wanted = base_key(name), label_key(name)
+    titles = _distinct(found[key])
+    if source.qualifier:  # other qualifiers' titles are of other things
+        titles = [each for each in titles if _base(each) != key or _key(each) == wanted]
+    elif wanted != key:  # a parenthesis in the label: no word alone
+        titles = []
+    if len(titles) == 1 and same_name(titles[0].label, name) and not titles[0].ambiguous:
         return _linked(titles[0], "n2.title", RECONCILIATION)
-    return _left(entries)
+    return _left(_distinct(each for entries in found.values() for each in entries))
 
 
 def decide_record(
-    source: DueSource, items: Mapping[str, bool], of_items: Sequence[Found], named: Sequence[Found]
-) -> Decision:
-    """The concept and the GND. ``items`` are the QIDs it is linked to, proposed or confirmed, each with
-    whether it is confirmed, ``of_items`` the records that name them, ``named`` those found by its keys.
+    source: DueSource, items: Mapping[str, bool], of_items: Sequence[Found], named: Sequence[Found],
+    *, refused: Collection[str], has_title: bool,
+) -> Decision:  # fmt: skip
+    """The concept and the GND. ``items`` are the QIDs it is linked to, each with whether that is confirmed; a
+    proposed one counts only where it was read from the present label (its ``source_hash``), which is for the
+    caller to see to. ``refused`` are the QIDs rejected for it: a record of one of these is never linked.
+    ``of_items`` are the records that name the items, ``named`` those found by the concept's keys.
+    ``has_title`` says that Wikidata's active release has a title for it, linked, open or rejected; not where
+    none is loaded.
 
-    ``n2.item``: the only record of the only item. ``n2.name``, where there is no item: the only record found
-    by any of the concept's names, if that is its preferred name. A second one leaves the case open whichever
-    name it was found by, as what was found does not say it: a variant of the label, or an alternative."""
+    ``n2.item``: the only record of the only item. ``n2.name``, where there is neither item nor title
+    (several titles are the proof of a homonym, and of one the item decides): the only record found by any of
+    the concept's names, if that is its preferred name. A second one leaves the case open whichever name it
+    was found by, as what was found does not say it: a variant of the label, or an alternative."""
     by_item, by_name = _distinct(of_items), _distinct(named)
     if items:
-        if len(items) == 1 and len(by_item) == 1:
+        if len(items) == 1 and len(by_item) == 1 and by_item[0].same_as not in refused:
             (confirmed,) = items.values()
             return _linked(by_item[0], "n2.item", LOOKUP, item_confirmed=confirmed)
-    elif len(by_name) == 1 and _key(by_name[0]) == label_key(_qualified(source.label, source.qualifier)):
+    elif (
+        not has_title and len(by_name) == 1 and by_name[0].same_as not in refused
+        and same_name(by_name[0].label, _qualified(source.label, source.qualifier))
+    ):  # fmt: skip
         return _linked(by_name[0], "n2.name", RECONCILIATION)
     return _left([*by_item, *by_name])
 
@@ -84,8 +98,8 @@ def decide_skill(source: DueSource, named: Sequence[Found], like: Sequence[Found
     alternative is its preferred name; one found by a variant leaves the case open. Entries of another kind,
     such as occupations, are none."""
     skills = [each for each in _distinct(named) if each.kind == "skill"]
-    wanted = {label_key(_qualified(name, source.qualifier)) for name in (source.label, *source.alternatives)}
-    if len(skills) == 1 and _key(skills[0]) in wanted:
+    names = [_qualified(name, source.qualifier) for name in (source.label, *source.alternatives)]
+    if len(skills) == 1 and any(same_name(skills[0].label, name) for name in names):
         return _linked(skills[0], "n2.skill", RECONCILIATION)
     return _left([*skills, *like])
 

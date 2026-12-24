@@ -78,6 +78,7 @@ async def test_only_confirmed_concepts_of_the_system_s_class_are_due(
     competency = add_competency(sync, None, content)
     add_concept(sync, None, "Analysis", concept_class="area")
     add_concept(sync, add_document(sync, add_conversion(sync)), "Reihe")
+    add_concept(sync, None, "sequence", language="en")  # the entries' names are German
     merge(sync, add_concept(sync, None, "Abfolge"), content, uuid.uuid4())
 
     found = {
@@ -127,6 +128,10 @@ async def test_the_due_are_read_in_pages(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection
 ) -> None:
     concepts = sorted(add_concept(sync, None, f"Folge {number}") for number in range(5))
+    # the first lies last in the table, and no plan gives the order by chance
+    sync.execute("UPDATE concept SET revision = 2 WHERE id = %s", (concepts[0],))
+    for way in ("indexscan", "bitmapscan", "mergejoin"):
+        await connection.execute(f"SET enable_{way} = off".encode())
 
     first = await due(connection, limit=2)
     rest = await due(connection, after=first[-1].id)

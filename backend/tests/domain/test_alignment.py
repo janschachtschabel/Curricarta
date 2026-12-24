@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.alignment import System, alignment_confidence, base_key, source_hash, target_iri
+from app.domain.alignment import System, alignment_confidence, base_key, same_name, source_hash, target_iri
 from app.domain.concepts import label_key
 from app.domain.interpretation import confidence_level, link_confidence
 
@@ -83,6 +83,29 @@ def test_a_label_without_a_letter_or_digit_has_no_base_key() -> None:
 )
 def test_an_entry_is_linked_to_by_its_system_s_own_iri(system: System, entry: str, iri: str) -> None:
     assert target_iri(system, entry) == iri
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        ("Folge", "Folge", True),
+        ("erfundene Folge", "Erfundene Folge", True),
+        ("Erfundene folge", "Erfundene Folge", False),
+        ("Folge (Mathematik)", "folge (Mathematik)", True),
+        ("Folge (Mathematik)", "Folge (mathematik)", False),
+        ("Elan", "ELAN", False),
+        ("Welle", "Die Welle", False),
+        ("die Welle", "Die Welle", True),
+        ("Maße", "Masse", False),
+        ("Ein\N{NO-BREAK SPACE}Wort", "Ein  Wo\N{SOFT HYPHEN}rt\N{ZERO WIDTH SPACE}", True),
+        ("Gro\N{COMBINING DIAERESIS}ße", "Größe", True),
+        ("A-B", "A\N{EN DASH}B", True),
+        ("A-B", "AB", False),
+        ("?!", "?!", True),
+    ],
+)
+def test_a_name_is_the_same_but_for_its_first_letter_s_case(one: str, other: str, same: bool) -> None:
+    assert same_name(one, other) is same_name(other, one) is same
 
 
 def test_a_confidence_is_one_of_the_steps_a_link_has() -> None:

@@ -19,7 +19,8 @@ SOURCE_HASH: Final[LiteralString] = r"""encode(sha256(
 _ALIGNED: Final[dict[System, ConceptClass]] = {
     "wikidata": "content", "gnd": "content", "esco": "competency",
 }  # fmt: skip
-# The entries' names are German: another language's word of the same letters would name another thing
+# The entries' names are German: another language's word of the same letters, a label or an alternative, would
+# name another thing
 _DUE = f"""
 SELECT c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
     SELECT l.label FROM concept_label l WHERE l.concept_id = c.id AND l.role = 'alt' AND l.language = 'de'
@@ -27,6 +28,7 @@ SELECT c.id, c.concept_class, c.pref_label AS label, c.qualifier, ARRAY(
 ) AS alternatives, {SOURCE_HASH} AS source_hash
 FROM concept c
 WHERE c.home_document_id IS NULL AND c.merged_into_id IS NULL AND c.concept_class = %(class)s
+    AND c.language = 'de'
     AND (%(after)s::uuid IS NULL OR c.id > %(after)s)
     AND NOT EXISTS (
         SELECT FROM alignment_lookup k WHERE k.source_id = c.id AND k.system = %(system)s
@@ -53,8 +55,8 @@ async def due_sources(
     connection: psycopg.AsyncConnection, system: System, release_id: UUID, *, after: UUID | None, limit: int
 ) -> list[DueSource]:
     """The first ``limit`` concepts past the id ``after`` that are due in ``system``, whose active release is
-    ``release_id``: confirmed, not merged, of the class the system is for. An alternative added makes none due
-    again: the hash is of label and qualifier alone."""
+    ``release_id``: confirmed, not merged, of the class the system is for and with a German label.
+    An alternative added makes none due again: the hash is of label and qualifier alone."""
     values = {
         "class": _ALIGNED[system], "system": system, "release": release_id, "after": after, "limit": limit,
     }  # fmt: skip

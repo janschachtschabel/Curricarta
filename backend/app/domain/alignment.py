@@ -7,6 +7,7 @@ several. Whoever looks for "Folge" has to see them all, or a word of two meaning
 
 import hashlib
 import re
+import unicodedata
 from decimal import Decimal
 from typing import Final, Literal
 
@@ -49,6 +50,17 @@ def base_key(label: str) -> str:
         return label_key(text[: qualifier.start()])
     except ValueError:
         return key
+
+
+def same_name(one: str, other: str) -> bool:
+    """Whether two names of one key are the same name: no article dropped, as "Die Welle" is not "Welle", and
+    upper and lower case the same but for the first letter, as "ELAN" is not "Elan"."""
+    return folded_label(one) == folded_label(other) and _letters(one)[1:] == _letters(other)[1:]
+
+
+def _letters(name: str) -> str:
+    """The letters and digits in their case, without what folding settles: spaces, dashes, format signs."""
+    return "".join(sign for sign in unicodedata.normalize("NFC", name) if sign.isalnum())
 
 
 def source_hash(label: str, qualifier: str) -> str:
