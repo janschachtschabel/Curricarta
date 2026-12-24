@@ -3,8 +3,9 @@
  * The editors' review of concepts (plan M3b H2; backend GET /api/v1/concepts/review): the open proposals of all
  * documents, each concept once (ConceptGroupItem), and below what was decided on this visit with the way back
  * (ConceptDecisions). The list goes on by pages and is read again after each decision (conceptProposals.ts); the
- * address holds where it begins (?ab=<key>), so a reload finds the place. Something typed and not saved is asked
- * about before the page is left, and so is a merge still under way. For the editors alone: the router keeps others off, and the server refuses them.
+ * address holds where it begins (?ab=<key>), so a reload finds the place. Before the page is left it is asked, once,
+ * about what is typed and not saved, a merge still under way and a decision that can still be taken back. For the
+ * editors alone: the router keeps others off, and the server refuses them.
  */
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -42,17 +43,22 @@ const saidHeight = ref(0);
 // the forms that hold what is not saved
 const unsaved = reactive(new Set<string>());
 const dirty = computed(() => unsaved.size > 0);
-// left, a merge or its undoing stops partway, and the way back goes with the page
-const { leaving, answer } = useLeaveGuard(() => dirty.value || running.value.length > 0);
+/** Whether a decision can still be taken back: the way back goes with the page. */
+const revocable = computed(() => decisions.value.some(({ open }) => open.length > 0));
+// left, a merge or its undoing stops partway
+const { leaving, answer } = useLeaveGuard(() => dirty.value || revocable.value || running.value.length > 0);
 /** Whether something ran as the question was asked; it may end while that is open. */
 const ran = ref(false);
 watch(leaving, () => (ran.value = running.value.length > 0));
 const question = computed(() => {
-  const { title, message, confirm } = messages.conceptReview.leave;
-  if (!ran.value) return { title, message, confirm };
+  const { title, message, decided, confirm, anyway } = messages.conceptReview.leave;
+  if (!ran.value) {
+    if (!revocable.value) return { title, message, confirm };
+    return dirty.value ? { title, message: `${message} ${decided}`, confirm } : { title, message: decided, confirm: anyway };
+  }
   const [run] = running.value;
   const words = run ? t(`conceptReview.leave.${run.kind}`, { done: run.done, total: run.total }) : t("conceptReview.leave.ended");
-  return { title, message: dirty.value ? `${words} ${message}` : words, confirm: t("conceptReview.leave.anyway") };
+  return { title, message: dirty.value ? `${words} ${message}` : words, confirm: anyway };
 });
 
 function holds(form: string, now: boolean): void {

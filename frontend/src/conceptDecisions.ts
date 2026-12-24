@@ -9,7 +9,7 @@ import type { ConceptProposals, Listed } from "@/conceptProposals";
 import { MEANWHILE, UnknownOutcome, isOfTarget, refusedBy, seen, tookEffect, useSending, type ConceptTarget, type Refused } from "@/conceptRefusals";
 import { useRuns, type Run } from "@/conceptRuns";
 import { undoOne, useConceptUndo, type Decision } from "@/conceptUndo";
-import { t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { spoken, type ConceptNamed } from "@/interpretationWords";
 import { sayAnew } from "@/liveRegion";
 
@@ -36,6 +36,8 @@ interface About {
   item?: Listed;
   /** What is merged into. */
   target?: ConceptTarget;
+  /** What a refusal's code means of it (refusedBy). */
+  words?: Partial<Record<string, string>>;
 }
 
 export function useConceptDecisions(list: ConceptProposals) {
@@ -57,7 +59,7 @@ export function useConceptDecisions(list: ConceptProposals) {
       return null;
     } catch (error) {
       if (about.item) list.hold(about.item.key, error instanceof UnknownOutcome);
-      const refused = refusedBy(error, failed);
+      const refused = refusedBy(error, failed, about.words);
       if (error instanceof UnknownOutcome) refused.again = () => attempt(failed, act, about, true);
       const { code = "" } = refused;
       if (runs.left() || (!MEANWHILE.has(code) && !REREAD.has(code))) return refused;
@@ -196,13 +198,14 @@ export function useConceptDecisions(list: ConceptProposals) {
 
   /** One merge taken back that was not made on this visit. */
   function split(concept: Concept): Promise<Refused | null> {
-    return attempt(t("conceptReview.failed.undo"), async (lookOnly) => {
+    const act = async (lookOnly: boolean) => {
       const undone = await undoOne(send, concept, lookOnly);
       list.mine([undone.concept]);
       const target = concept.merged_into ?? concept;
       say(t("conceptReview.said.split", { name: spoken(concept), target: spoken(target) }));
       await list.reload();
-    });
+    };
+    return attempt(t("conceptReview.failed.undo"), act, { words: messages.conceptReview.failed.undoRefused });
   }
 
   function change(concept: Concept, fields: Partial<ConceptFields>): Promise<Refused | null> {

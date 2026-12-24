@@ -107,6 +107,39 @@ describe("a document's interpretation", () => {
     expect(found, describeViolations(found)).toEqual([]);
   });
 
+  it("says of a step waiting long what it may be waiting for, until it runs", async () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const waits = t("interpretation.waitsLong");
+    reading({ step: stepOf({ kind: "embed.run", created_at: ago(10) }) });
+    const jobs = vi.spyOn(api, "getJob").mockImplementation(() => Promise.resolve({ ...job("queued"), kind: "embed.run", created_at: ago(10) }));
+    const wrapper = await open();
+    expect(wrapper.text()).toContain(waits);
+    jobs.mockImplementation(() => Promise.resolve({ ...job("running"), kind: "embed.run", created_at: ago(10) }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain(waits);
+    wrapper.unmount();
+
+    // another's, asked after: the page stands open while it goes on waiting
+    reading({ step: stepOf({ job_id: null, created_at: ago(1) }) }, { step: stepOf({ job_id: null, created_at: ago(6) }) });
+    const other = await open({ own: false });
+    expect(other.text()).not.toContain(waits);
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(other.text()).toContain(waits);
+  });
+
+  it("says nothing of a wait where a step waits for its next try", async () => {
+    const long = new Date(Date.now() - 3_600_000).toISOString();
+    reading({ step: stepOf({ created_at: long }) });
+    vi.spyOn(api, "getJob").mockImplementation(() => Promise.resolve({ ...job("queued"), attempts: 1, created_at: long }));
+    const wrapper = await open();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain(t("interpretation.waitsLong"));
+  });
+
   it("goes on to the next step as one ends, and stops asking once nothing is open", async () => {
     const read = reading(
       { step: stepOf() },

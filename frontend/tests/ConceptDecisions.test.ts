@@ -52,6 +52,19 @@ describe("a decision of this visit", () => {
     expect(focused()).toContain("zurückgenommen");
   });
 
+  it("to merge stays where the competency is there again, and says so in words of its own", async () => {
+    const { wrapper } = await merged();
+    vi.mocked(api.undoMerge).mockRejectedValueOnce(refused("competency_exists", { concept_id: "k8" }));
+
+    await press(decisions(wrapper), "Zurücknehmen");
+
+    const alert = words(decisions(wrapper).get("[role=alert]"));
+    expect(alert).toContain(t("conceptReview.failed.undo"));
+    expect(alert).toContain("Zusammenführung bleibt deshalb");
+    // that is of a proposal to confirm
+    expect(alert).not.toContain(refusalText("competency_exists"));
+  });
+
   it("to merge is taken back, the last merged first, and tells what goes on naming the other", async () => {
     const { wrapper } = await merged();
     expect(words(decisions(wrapper))).toContain("bekommt es ihn dadurch nicht zurück");

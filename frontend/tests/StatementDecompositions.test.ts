@@ -671,6 +671,36 @@ describe("another concept", () => {
   });
 });
 
+describe("a link to a concept the editors rejected", () => {
+  const dismissed = (id: string) => linkOf(id, conceptOf("k9", "Strom", { state: "rejected" }));
+
+  it("is not confirmed with the rest: another is to be chosen, and it says so", async () => {
+    const review = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [] });
+    reading(readOf({ decompositions: [decompositionOf("z1", { links: [linkOf("l1", conceptOf("k1", "Spannung")), dismissed("l2")] })] }));
+    const wrapper = await open();
+
+    const [kept, rejected] = wrapper.findAll(".concept-links__item");
+    expect(rejected.text()).toContain(t("interpretation.concepts.rejected"));
+    expect(kept.text()).not.toContain(t("interpretation.concepts.rejected"));
+    await button(wrapper, t("interpretation.row.confirmAll"))[0].trigger("click");
+    await flushPromises();
+    expect(review.mock.calls[0][2].map(({ id }) => id)).toEqual(["z1", "l1"]);
+    const found = await violations(wrapper.html());
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("is not told to fit still where it is outdated, nor what is turned down already", async () => {
+    const links = [{ ...dismissed("l1"), stale: true }, { ...dismissed("l2"), review_status: CV + "rev_rejected" }];
+    vi.spyOn(api, "getNodeInterpretation").mockImplementation(() => Promise.resolve({ node_id: "a", links }));
+    const wrapper = await open(NODE);
+
+    const [outdated, turnedDown] = wrapper.findAll(".concept-links__item");
+    expect(outdated.text()).toContain(t("interpretation.concepts.rejected"));
+    expect(outdated.text()).not.toContain(t("interpretation.row.staleLink"));
+    expect(turnedDown.text()).not.toContain(t("interpretation.concepts.rejected"));
+  });
+});
+
 describe("a node's concepts", () => {
   it("are read, reviewed and chosen as a statement's, by the node", async () => {
     const read = vi.spyOn(api, "getNodeInterpretation").mockImplementation(() =>

@@ -111,7 +111,8 @@ ein Test schlägt an, wenn sie veraltet.
   sobald `EMBEDDING_MODELS` Modelle nennt). Dort also immer die Art nennen.
 - `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` gelten für API, Worker und Einbetter gemeinsam und stehen
   für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
-  Dienst `embedder`). `EMBEDDING_MODELS` erst setzen, wenn der Einbetter läuft: Sonst wartet `embed.run`.
+  Dienst `embedder`). `EMBEDDING_MODELS` erst setzen, wenn die Modelle geladen sind, und zusammen mit dem
+  Einbetter: Er braucht den Wert selbst, und ohne ihn wartet `embed.run`.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in

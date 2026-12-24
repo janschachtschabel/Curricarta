@@ -748,12 +748,16 @@ export const messages = {
       "schlägt Konzepte vor; hier entscheidest du darüber.",
     means:
       "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
-      "Das bleibt; umbenennen kannst du es danach noch. Verwerfen und Zusammenführen kannst du zurücknehmen.",
+      "Das bleibt. Ein bestätigtes Konzept umbenennen, ein verworfenes wieder öffnen oder zusammengeführte trennen kannst " +
+      "du hier nur, bis du die Seite verlässt.",
     leave: {
       title: "Seite verlassen?",
       message: "Du hast etwas eingegeben, das noch nicht gespeichert ist. Gehst du weiter, geht es verloren.",
       confirm: "Ohne Speichern gehen",
       cancel: "Hier bleiben",
+      // something was rejected or merged, and could still be taken back
+      decided:
+        "Was du hier verworfen oder zusammengeführt hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
       merge:
         "Das Zusammenführen läuft noch: {done} von {total} {total|Vorschlag ist|Vorschlägen sind} fertig. Gehst du jetzt, hört es nach dem " +
         "nächsten auf. Was zusammengeführt ist, bleibt es, und zurücknehmen kannst du es dann hier nicht mehr.",
@@ -776,8 +780,8 @@ export const messages = {
       moreFailed: "Weitere Vorschläge wurden nicht geladen.",
       noneTitle: "Nichts zu prüfen",
       noneBody:
-        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, sobald ein Dokument gedeutet wird und seine Texte ein " +
-        "Konzept nennen, das es noch nicht gibt.",
+        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, sofern die Deutung eingeschaltet ist: sobald ein Dokument " +
+        "gedeutet wird und seine Texte ein Konzept nennen, das es noch nicht gibt.",
       // read from where the reader was, not from the start
       fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor können noch offene Vorschläge stehen.",
       noneFromPlace: "Ab hier ist kein Vorschlag mehr offen.",
@@ -833,6 +837,7 @@ export const messages = {
       heading: "Fundstellen",
       untitled: "Dokument ohne Titel",
       place: "Fundstelle {place}: {words}",
+      newTab: "(neuer Tab)",
       action: "{action} – {object}",
       node: "Titel eines Abschnitts",
       statement: "Aussage",
@@ -928,6 +933,12 @@ export const messages = {
       lookAgain: "Noch einmal nachsehen",
       mergePart: "Nur {done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt.",
       undo: "Das wurde nicht zurückgenommen.",
+      // what a refusal's code means of an undo, where it means another thing than elsewhere
+      undoRefused: {
+        competency_exists:
+          "Inzwischen gibt es eine andere bestätigte Kompetenz mit demselben Operator und Inhalt. Getrennt gäbe es sie zweimal; die " +
+          "Zusammenführung bleibt deshalb, solange es die andere gibt.",
+      },
       undoPart: "Nur ein Teil wurde zurückgenommen; {count} {count|Vorschlag steht|Vorschläge stehen} noch aus.",
       change: "Das Konzept wurde nicht geändert.",
       meanwhile:
@@ -1136,6 +1147,9 @@ export const messages = {
     last: "Zuletzt: {line}",
     finished: "Die Deutung ist fertig.",
     finishedAt: "Die Deutung ist fertig. Letzter Lauf: {moment}.",
+    waitsLong:
+      "Dieser Schritt wartet schon länger als üblich, vielleicht auf einen Dienst, der gerade nicht läuft. " +
+      "Bleibt es dabei, frag bei der Administration nach.",
     stepNext: "{ended}, es folgt: {step}.",
     // how the statements stand, each with what to do about it; one of none is not shown (InterpretationCounts.vue)
     counts: {
@@ -1169,8 +1183,9 @@ export const messages = {
       linkUnanswered:
         "Bei {count} {count|Text|Texten} gab das Sprachmodell zu den Konzepten keine Antwort. Der nächste Lauf fragt noch einmal.",
       linkHeld:
-        "Zu {count} {count|Text|Texten} hat das Sprachmodell kein Konzept genannt; neue Läufe lassen sie aus. " +
-        "Fehlt dort eines, wähle es im Baum selbst.",
+        "Zu {count} {count|Text|Texten} kam vom Sprachmodell kein Konzept: Es nannte keines, seine Antwort war unbrauchbar, " +
+        "oder der Text war zu lang. Neue Läufe lassen sie aus. Der Baum kennzeichnet sie nicht; fehlt dir an einer Zeile ein " +
+        "Konzept, wähle es dort selbst.",
     },
     // from one row of a kind to the next, from the counts and in the row's panel (InterpretationNext.vue)
     way: {
@@ -1184,7 +1199,7 @@ export const messages = {
       end: "Das Ende des Dokuments ist erreicht. Übrig {count|ist|sind} noch {count} {count|Stelle|Stellen}.",
       again: "Keine weitere. Von vorn beginnen?",
       done: {
-        unreviewed: "Nichts Ungeprüftes mehr.",
+        unreviewed: "Nichts Ungeprüftes.",
         stale: "Überholtes gibt es nicht mehr.",
         held: "Ausgelassenes gibt es nicht mehr.",
       },
@@ -1201,7 +1216,9 @@ export const messages = {
       // the tree closed to change, the interpretation not: it lies beside the document
       beside: "Die Deutung liegt neben dem Dokument: Prüfen kannst du sie auch jetzt.",
       none: {
-        statement: "Zu dieser Aussage gibt es noch keine Deutung.",
+        statement:
+          "Zu dieser Aussage gibt es noch keine Deutung. Ob Aussagen noch anstehen oder ausgelassen wurden, und warum, steht auf der " +
+          "Seite des Dokuments unter „Deutung“.",
         node: "Dem Titel ist noch kein Konzept zugeordnet.",
       },
       notApplies: "Das gilt hier nicht mehr: Die Zeile ist verworfen, oder ihre Art oder ihre Adressaten haben sich geändert.",
@@ -1278,6 +1295,8 @@ export const messages = {
         rejected: "als Konzept verworfen",
         merged: "mit einem anderen zusammengeführt",
       },
+      // at a link to one of these
+      rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Verknüpfung.",
       facts: "{kind}, {state}",
       named: "{label} ({qualifier})",
       mention: "Im Text: „{words}“",
@@ -1623,6 +1642,7 @@ export const messages = {
       X4: "Aussagen",
       X5: "Prüfung",
       X6: "Reparatur",
+      N1: "Deutung",
       IM: "Import",
     },
     runStates: {
