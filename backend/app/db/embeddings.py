@@ -25,6 +25,7 @@ from app.db.concepts import lock_concepts
 from app.domain.interpretation import DECOMPOSED_KINDS
 
 BATCH: Final = 1000
+IDLE_DAYS: Final = 7  # longer than embedders of two versions run beside each other in an update
 _LISTS: Final = {
     "rejected": CV + "rev_rejected",
     "kinds": list(DECOMPOSED_KINDS),
@@ -83,12 +84,24 @@ ON CONFLICT (subject_id, model, model_version) DO UPDATE SET dimensions = EXCLUD
     text_hash = EXCLUDED.text_hash, vector = EXCLUDED.vector, made_at = EXCLUDED.made_at
 WHERE embedding.text_hash <> EXCLUDED.text_hash
 """  # noqa: S608 - fixed parts
+# The versions another one has taken the place of: the current one of their model has embedded since they last
+# did, and that is some days ago
+_SUPERSEDED = """
+WITH written AS (
+    SELECT model, model_version, max(made_at) AS last FROM embedding GROUP BY model, model_version
+)
+SELECT former.model, former.model_version
+FROM written former JOIN written present
+    ON present.model = former.model AND present.model_version = %(current)s::jsonb ->> former.model
+WHERE former.last < present.last AND former.last < now() - make_interval(days => %(days)s)
+"""
 # A row another session holds is passed by, for the next sweep: a worker of another version writes it, or it
 # goes with its document
 _SWEEP = """
 WITH chosen AS (
     SELECT subject_id, model, model_version FROM embedding e
-    WHERE %(current)s::jsonb ->> e.model <> e.model_version OR NOT (
+    WHERE (e.model, e.model_version) IN (SELECT * FROM unnest(%(models)s::text[], %(versions)s::text[]))
+    OR NOT (
         EXISTS (SELECT FROM decomposition WHERE id = e.subject_id)
         OR EXISTS (SELECT FROM node WHERE id = e.subject_id)
         OR EXISTS (SELECT FROM statement WHERE id = e.subject_id)
@@ -165,13 +178,22 @@ async def store_vectors(
 async def sweep_vectors(
     connection: psycopg.AsyncConnection, current: Mapping[str, str], *, batch: int = BATCH
 ) -> int:
-    """Delete the vectors of other versions than a model's in ``current`` (its name to its version), and those
-    whose subject is gone, a batch a transaction; how many went. The versions of a model not named there stay:
-    a replica without that model does not know which is current."""
+    """Delete the vectors of versions a model's in ``current`` (its name to its version) has taken the place
+    of, and those whose subject is gone, a batch a transaction; how many went.
+
+    No table says which embedders run, so what they wrote does: a version stays while it wrote a vector in the
+    last ``IDLE_DAYS`` days, and until the current one has written after it. So nothing goes that an embedder
+    of the version before still works with, nor before one of the current version runs; and a caller of an
+    older image, to whom the newer version is the strange one, takes nothing of it. The versions of a model
+    not named in ``current`` stay: the caller does not know which is current."""
+    async with connection.transaction():
+        cursor = await connection.execute(_SUPERSEDED, {"current": Jsonb(dict(current)), "days": IDLE_DAYS})
+        superseded = await cursor.fetchall()
+    chosen = {"models": [row[0] for row in superseded], "versions": [row[1] for row in superseded]}
     swept = 0
     while True:
         async with connection.transaction():
-            cursor = await connection.execute(_SWEEP, {"current": Jsonb(dict(current)), "batch": batch})
+            cursor = await connection.execute(_SWEEP, chosen | {"batch": batch})
         swept += cursor.rowcount
         if cursor.rowcount < batch:
             return swept

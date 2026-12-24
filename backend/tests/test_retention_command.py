@@ -67,7 +67,7 @@ async def test_the_command_prints_counts_and_no_wording(
     lines = done.stdout.splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0]) == {
-        "jobs": 1, "audit_entries": 1, "runs": 1, "objects": 1, "refused": 0, "files": 0,
+        "jobs": 1, "audit_entries": 1, "runs": 1, "objects": 1, "refused": 0, "files": 0, "vectors": 0,
     }  # fmt: skip
     for told in (done.stdout, done.stderr):
         assert str(run) not in told and str(made["document"]) not in told
@@ -84,7 +84,7 @@ def test_a_place_the_store_refuses_ends_the_command_with_1_in_one_log_line(
 
     assert done.returncode == 1
     assert json.loads(done.stdout) == {
-        "jobs": 0, "audit_entries": 0, "runs": 0, "objects": 0, "refused": 1, "files": 0,
+        "jobs": 0, "audit_entries": 0, "runs": 0, "objects": 0, "refused": 1, "files": 0, "vectors": 0,
     }  # fmt: skip
     [line] = done.stderr.splitlines()
     assert "1 noted place(s) the store refuses" in json.loads(line)["message"]
