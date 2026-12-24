@@ -152,7 +152,7 @@ onUnmounted(() => asking?.stop());
       </template>
       <p v-else-if="stepLine" class="interpretation__note">{{ t("interpretation.last", { line: stepLine }) }}</p>
       <p v-else-if="!begun" class="interpretation__note">{{ t("interpretation.none") }}</p>
-      <InterpretationCounts :found="shown" :document-id="document.id" />
+      <InterpretationCounts :found="shown" :runs="runs" :document-id="document.id" />
       <InterpretationStart
         v-if="!hidden && !open && !followed"
         :document-id="document.id"

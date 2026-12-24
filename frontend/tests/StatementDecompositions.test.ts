@@ -392,6 +392,36 @@ describe("another concept", () => {
     expect(document.activeElement?.textContent).toContain("Strom");
   });
 
+  it.each([
+    ["rejected by hand", both({ review_status: CONFIRMED }, { review_status: REJECTED, revision: 2 })],
+    ["gone", readOf({ decompositions: [decompositionOf("z1", { links: [linkOf("l2", conceptOf("k2", "Strom"), { review_status: CONFIRMED })] })] })],
+  ])("says so no longer once the old one is %s", async (_, later) => {
+    reading(both({ review_status: REJECTED }), both({ review_status: CONFIRMED }), later);
+    strom();
+    vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    vi.spyOn(api, "reviewInterpretation").mockRejectedValueOnce(new ApiError("network", 0)).mockResolvedValue({ revisions: [] });
+    const wrapper = await open();
+    await choose(wrapper, t("interpretation.concepts.other"));
+    expect(wrapper.find("[role=alert]").exists()).toBe(true);
+
+    await toggles(wrapper, "Spannung", "messen")[2]?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("let go takes its refusal along", async () => {
+    reading(readOf());
+    strom();
+    vi.spyOn(api, "linkConcept").mockRejectedValue(new ApiError("server", 409, "concept_decided"));
+    const wrapper = await open();
+    await choose(wrapper, t("interpretation.concepts.other"));
+
+    await button(wrapper, t("interpretation.picker.cancel"))[0]?.trigger("click");
+
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
   it("leaves the keyboard at the button where the new link was not read", async () => {
     vi.spyOn(api, "getStatementInterpretation").mockResolvedValueOnce(readOf()).mockRejectedValue(new ApiError("network", 0));
     strom();

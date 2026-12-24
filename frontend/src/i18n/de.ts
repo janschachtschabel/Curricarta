@@ -921,11 +921,9 @@ export const messages = {
     started: "Die Deutung ist gestartet; ihr Stand steht hier.",
     notOwn: "Die Deutung startet nur, wer das Dokument angelegt hat. Prüfen kannst du sie im Baum.",
     // every statement decomposed: another run looks only for concepts still missing
-    nothingDue: "Zu zerlegen ist gerade nichts. Ein weiterer Lauf ordnet nur noch fehlende Konzepte zu.",
-    // nor does a text wait for a concept: no start is offered
-    nothingLeft:
-      "Zu deuten ist gerade nichts. Nach Änderungen an Aussagen oder Titeln kannst du die Deutung hier fortsetzen, " +
-      "sobald das Dokument neu geprüft ist.",
+    nothingDue:
+      "Zu zerlegen ist gerade nichts. Ein weiterer Lauf sucht noch nach fehlenden Konzepten; gibt es nichts zu tun, " +
+      "kostet er nichts.",
     // the chain's steps by their job's kind (interpretationWords.ts)
     steps: {
       run: "Deutung: Aussagen zerlegen",

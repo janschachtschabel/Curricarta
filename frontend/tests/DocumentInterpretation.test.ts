@@ -318,34 +318,34 @@ describe("how the statements stand", () => {
   });
   const check = (started_at: string): Run => ({ stage: "X5", attempt: 1, state: "done", started_at, finished_at: started_at, failure: null });
 
-  it("offers no start where nothing is left, and says so", async () => {
-    reading({ ...DONE, runs: [linkRun()] });
-    const wrapper = await open({}, [check("2026-12-24T09:00:00Z")]);
-
-    expect(start(wrapper).exists()).toBe(false);
-    expect(wrapper.text()).toContain(t("interpretation.nothingLeft"));
-  });
-
-  it("offers none for statements too long alone", async () => {
-    const decompose = { ...linkRun(), part: "decompose" as const, started_at: "2026-12-24T10:00:00Z", counts: { too_long: 2 } };
-    reading({ ...DONE, statements: { decomposed: 4, due: 2 }, runs: [decompose, linkRun()] });
-
-    expect(start(await open()).exists()).toBe(false);
-  });
-
-  it.each<[string, Partial<Interpretation>, Run[]]>([
-    ["never looked for", {}, []],
-    ["left unanswered", { runs: [linkRun({ counts: { unanswered: 1 } })] }, []],
-    ["left by a run that broke off", { runs: [linkRun({ outcome: "failed", counts: {} })] }, []],
-    ["of a chain that broke off", { step: stepOf({ kind: "embed.run", status: "failed" }), runs: [linkRun()] }, []],
-    ["of a document changed and checked since", { runs: [linkRun()] }, [check("2026-12-24T12:00:00Z")]],
-    ["cut, which a higher cap mends", { runs: [linkRun({ counts: { cut: 1 } })] }, []],
-  ])("keeps the start where concepts may still be missing: %s", async (_, changes, runs) => {
-    reading({ ...DONE, ...changes, statements: DONE.statements });
-    const wrapper = await open({}, runs);
+  // the status does not tell what waits at the links: the start is there whatever the last runs say
+  it.each<[string, Partial<Interpretation["statements"]>, Record<string, number>]>([
+    ["a person chose another content, whose competency is still to be made", {}, { linked: 4 }],
+    ["a decomposition or a concept was taken back", { unreviewed: 1 }, { linked: 4 }],
+    ["texts are held that another model may answer", {}, { linked: 3, held: 1 }],
+  ])("keeps the start though no statement is due, of a frozen document too: %s", async (_, statements, counts) => {
+    reading({ ...DONE, statements: { ...DONE.statements, ...statements }, runs: [linkRun({ counts })] });
+    const wrapper = await open({ frozen_at: "2026-12-23T10:00:00Z" }, [check("2026-12-23T09:00:00Z")]);
 
     expect(start(wrapper).exists()).toBe(true);
     expect(wrapper.text()).toContain(t("interpretation.nothingDue"));
+    expect(t("interpretation.nothingDue")).toContain("kostet er nichts");
+  });
+
+  it("counts statements too long as nothing to do, until the document was checked anew", async () => {
+    const decompose = { ...linkRun(), part: "decompose" as const, started_at: "2026-12-24T10:00:00Z", counts: { too_long: 2 } };
+    const state = { ...DONE, statements: { decomposed: 4, due: 2 }, runs: [decompose, linkRun()] };
+    reading(state);
+    const before = await open({}, [check("2026-12-24T09:00:00Z")]);
+    expect(counted(before)).toEqual([counts("decomposed", 4), counts("too_long", 2)]);
+    expect(before.text()).toContain(t("interpretation.nothingDue"));
+    before.unmount();
+
+    // shortened since: how many are too long now only the next run tells
+    reading(state);
+    const after = await open({}, [check("2026-12-24T12:00:00Z")]);
+    expect(counted(after)).toEqual([counts("decomposed", 4), counts("due", 2)]);
+    expect(after.text()).not.toContain(t("interpretation.nothingDue"));
   });
 
   it("does not send anybody to a place that is not there, nor promises a run on a locked server", async () => {
