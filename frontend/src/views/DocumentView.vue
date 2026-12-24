@@ -261,7 +261,7 @@ watch(
         :closed="document_.frozen_at !== null"
         @started="repairing()"
       />
-      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :runs="runs" :refresh="unitsRead" />
+      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead" />
       <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="frozen" @changed="load()" />
       <DocumentKernExport

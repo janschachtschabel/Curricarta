@@ -7,7 +7,8 @@
  * sentence (treeRowWords.ts); the row chosen alone says it is. At first the top nodes are open, and the path
  * to the row chosen; the filter by review status opens the way to the rows of those statuses, a status line
  * says how many there are, and turning the filter off gives back the nodes open before it, and the way to a
- * row chosen meanwhile. The page sends the keyboard to a row it names (`focusRow`), which comes into sight.
+ * row chosen meanwhile. The page sends the keyboard to a row it names (`focusRow`), which comes into sight, or
+ * brings the row into sight alone (`showRow`).
  */
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from "vue";
 
@@ -99,12 +100,16 @@ function remember(key: RowKey, element: Element | ComponentPublicInstance | null
 // screen's foot (DocumentTreeView): the row is scrolled into sight itself, its scroll margin keeping it above the bar.
 // A row under a node closed since is drawn first; one the status filter hides is not: false says so to the page.
 function focusRow(key: RowKey): boolean {
+  return showRow(key, true);
+}
+
+function showRow(key: RowKey, focused = false): boolean {
   if (kept.value && !kept.value.has(key)) return false;
   open(ancestors(props.rows, key));
   at.value = key;
   void nextTick(() => {
     const element = elements.get(key);
-    element?.focus({ preventScroll: true });
+    if (focused) element?.focus({ preventScroll: true });
     element?.scrollIntoView({ block: "nearest" });
   });
   return true;
@@ -139,7 +144,7 @@ function flip(key: RowKey, on: boolean): void {
   focusRow(key);
 }
 
-defineExpose({ focusRow });
+defineExpose({ focusRow, showRow });
 </script>
 
 <template>

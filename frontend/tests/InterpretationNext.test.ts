@@ -1,0 +1,274 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RouterView } from "vue-router";
+
+import * as api from "@/api";
+import { ApiError, type NextRow, type Tree } from "@/api";
+import { t } from "@/i18n/de";
+import { wayStep } from "@/interpretationWay";
+import { refusalText } from "@/refusals";
+import { router } from "@/router";
+import { statusIri, statusWord } from "@/reviewStatus";
+
+import { describeViolations, violations } from "./axe";
+import { documentOf } from "./documentFixtures";
+import { decompositionOf, interpretationOf, noInterpretation, readOf } from "./interpretationFixtures";
+import { deferred } from "./registerEntries";
+import { SRC, cssRules, stylesOf } from "./sources";
+import { form_, node_, statement_, tree_ } from "./treeFixtures";
+
+let shown: VueWrapper | null = null;
+
+// b lies two levels down, closed at first: the way there opens it
+const NODES = [
+  node_("a", {
+    fields: { original_title: "Optik" },
+    statements: [statement_("s1")],
+    children: [node_("b", { fields: { original_title: "Linsen" }, statements: [statement_("s2")] })],
+  }),
+];
+const row = (kind: "node" | "statement", id: string, position: number, total: number): NextRow => ({ kind, id, position, total });
+const none = (total: number): NextRow => ({ kind: null, id: null, position: null, total });
+
+/** The answers in the order they are asked for; each question fails the test once they are through. */
+function answering(...answers: NextRow[]) {
+  const left = [...answers];
+  return vi.spyOn(api, "getNextInterpretation").mockImplementation(() => {
+    const now = left.shift();
+    return now ? Promise.resolve({ ...now }) : Promise.reject(new Error("asked once more"));
+  });
+}
+
+async function open(path: string): Promise<VueWrapper> {
+  await router.push(path);
+  shown = mount(RouterView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return shown;
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll("button")].find((one) => one.textContent?.trim() === label);
+  if (!found) throw new Error(label);
+  return found;
+}
+
+async function press(label: string): Promise<void> {
+  button(label).focus();
+  button(label).click();
+  await flushPromises();
+  await flushPromises();
+}
+
+const next = (kind: "unreviewed" | "stale" | "held") => t(`interpretation.way.next.${kind}`);
+const zeile = () => router.currentRoute.value.query.zeile;
+const heading = () => document.querySelector(".row-panel h2");
+const place = () => document.querySelector("[data-test=jump-status]")?.textContent;
+const said = () => document.querySelector("[data-test=interpretation-way]")?.textContent;
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  wayStep.value = null;
+  noInterpretation();
+  api.setToken("curricarta_token");
+  vi.spyOn(api, "getDocument").mockResolvedValue(documentOf());
+  vi.spyOn(api, "getTree").mockImplementation((): Promise<Tree> => Promise.resolve(tree_(NODES)));
+  vi.spyOn(api, "getForm").mockResolvedValue(form_());
+  vi.spyOn(api, "getDocumentBlocks").mockRejectedValue(new ApiError("network", 0));
+  vi.mocked(api.getStatementInterpretation).mockImplementation((_, id) => Promise.resolve(readOf({ statement_id: id })));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  shown?.unmount();
+  shown = null;
+  document.body.innerHTML = "";
+});
+
+describe("the way through an interpretation, in the row's panel", () => {
+  it("goes to the next unreviewed row: chosen, its path open, in sight, the keyboard at the panel's heading", async () => {
+    const asked = answering(row("statement", "s2", 3, 41));
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    expect(document.querySelector("[data-key='statement:s2']")).toBeNull();
+    scrolled.mockClear();
+
+    await press(next("unreviewed"));
+
+    expect(asked.mock.calls).toEqual([["d1", "unreviewed", "s1"]]);
+    expect(zeile()).toBe("statement:s2");
+    const chosen = document.querySelector("[data-key='statement:s2']");
+    expect(chosen?.getAttribute("aria-selected")).toBe("true");
+    expect(scrolled.mock.contexts).toContain(chosen);
+    expect(document.activeElement).toBe(heading());
+    expect(place()).toBe(t("interpretation.way.place.unreviewed", { position: 3, total: 41 }));
+    expect(place()).toContain("3 von 41");
+  });
+
+  it("goes on from a title and to one, and lets the place go with a row chosen otherwise", async () => {
+    const asked = answering(row("node", "b", 1, 2));
+    await open("/dokumente/d1/baum?zeile=node:a");
+    await press(next("unreviewed"));
+
+    expect(asked.mock.calls).toEqual([["d1", "unreviewed", "a"]]);
+    expect(zeile()).toBe("node:b");
+    document.querySelector<HTMLElement>("[data-key='node:a']")?.click();
+    await flushPromises();
+    expect(place()).toBe("");
+  });
+
+  it("does not start over at the end by itself, but offers it, and arrives at the row it stands at too", async () => {
+    const asked = answering(none(1), row("statement", "s2", 1, 1));
+    await open("/dokumente/d1/baum?zeile=statement:s2");
+
+    await press(next("unreviewed"));
+
+    expect(zeile()).toBe("statement:s2");
+    expect(said()).toBe(t("interpretation.way.end", { count: 1 }));
+    expect(document.activeElement).toBe(button(t("interpretation.way.again")));
+
+    await press(t("interpretation.way.again"));
+    expect(asked.mock.calls).toEqual([
+      ["d1", "unreviewed", "s2"],
+      ["d1", "unreviewed", null],
+    ]);
+    expect(place()).toBe(t("interpretation.way.place.unreviewed", { position: 1, total: 1 }));
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("says that all are reviewed once the last one is, the keyboard staying where it decided", async () => {
+    answering(none(3), none(0));
+    vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [] });
+    await open("/dokumente/d1/baum?zeile=statement:s2");
+    const confirm = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".row-interpretation button")].find(
+        (one) => one.textContent?.trim() === statusWord(statusIri("confirmed")),
+      );
+
+    confirm()?.focus();
+    confirm()?.click();
+    await flushPromises();
+    expect(said()).toBe(""); // three are left elsewhere
+
+    confirm()?.click();
+    await flushPromises();
+    expect(said()).toBe(t("interpretation.way.done.unreviewed"));
+    expect(document.activeElement).toBe(confirm());
+  });
+
+  it("says that nothing is left where nothing is, without an offer to start over", async () => {
+    answering(none(0));
+    await open("/dokumente/d1/baum?zeile=node:a");
+
+    await press(next("unreviewed"));
+
+    expect(said()).toBe(t("interpretation.way.done.unreviewed"));
+    expect(document.activeElement).toBe(button(next("unreviewed")));
+  });
+
+  it("asks before a draft goes with it; stayed with, no row is taken for one arrived at", async () => {
+    answering(row("statement", "s2", 1, 2));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    await shown?.get(".row-panel textarea").setValue("Neu.");
+    await press(next("unreviewed"));
+
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await press(t("documents.tree.leave.cancel"));
+    expect(zeile()).toBe("statement:s1");
+    expect(wayStep.value).toBeNull();
+  });
+
+  it("goes nowhere where another row was chosen while it asked", async () => {
+    const answer = deferred<NextRow>();
+    vi.spyOn(api, "getNextInterpretation").mockReturnValue(answer.promise);
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    await press(next("unreviewed"));
+    document.querySelector<HTMLElement>("[data-key='node:a']")?.click();
+    await flushPromises();
+
+    answer.resolve(row("statement", "s2", 1, 2));
+    await flushPromises();
+
+    expect(zeile()).toBe("node:a");
+  });
+
+  it("says why it did not go on, and is there to press again", async () => {
+    vi.spyOn(api, "getNextInterpretation").mockRejectedValue(new ApiError("server", 404, "no_statement"));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+
+    await press(next("unreviewed"));
+
+    const alert = document.querySelector(".interpretation-next [role=alert]");
+    expect(alert?.textContent).toContain(t("interpretation.way.failed"));
+    expect(alert?.textContent).toContain(refusalText("no_statement"));
+    expect(document.activeElement).toBe(button(next("unreviewed")));
+  });
+});
+
+describe("the way there from the document's page", () => {
+  it("leads from each kind of count to its first row, and goes on in that kind", async () => {
+    vi.mocked(api.getInterpretation).mockImplementation(() =>
+      Promise.resolve(interpretationOf({ statements: { unreviewed: 3, stale: 1, cut: 1, too_long: 1 }, titles: { unreviewed: 2 } })),
+    );
+    vi.mocked(api.getStatementInterpretation).mockImplementation((_, id) =>
+      Promise.resolve(readOf({ statement_id: id, decompositions: [decompositionOf("z1", { stale: true })] })),
+    );
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline"))); // the page's other sections
+    const asked = answering(row("statement", "s2", 1, 1), none(0));
+    await open("/dokumente/d1");
+    // one each, though titles and statements, and what was left out for one reason or another, are lines of their own
+    const ways = [...document.querySelectorAll("[data-test=interpretation-counts] button")].map((one) => one.textContent?.trim());
+    expect(ways).toEqual([next("unreviewed"), next("stale"), next("held")]);
+
+    await press(next("stale"));
+
+    expect(router.currentRoute.value.name).toBe("documentTree");
+    expect(zeile()).toBe("statement:s2");
+    expect(document.activeElement).toBe(heading());
+    expect(place()).toBe(t("interpretation.way.place.stale", { position: 1, total: 1 }));
+
+    await press(next("stale"));
+    expect(asked.mock.calls).toEqual([
+      ["d1", "stale", null],
+      ["d1", "stale", "s2"],
+    ]);
+    // that kind is through: the panel offers what is left to review
+    expect(said()).toBe(t("interpretation.way.done.stale"));
+    expect(button(next("unreviewed"))).toBeTruthy();
+  });
+
+  it("leaves the row alone when its address is opened again later", async () => {
+    answering(row("statement", "s2", 1, 1));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    await press(next("unreviewed"));
+    shown?.unmount();
+
+    await router.push("/dokumente/d1/baum");
+    await open("/dokumente/d1/baum?zeile=statement:s2");
+
+    expect(place()).toBe("");
+    expect(document.activeElement).not.toBe(heading());
+  });
+});
+
+describe("accessibility", () => {
+  // jsdom lays nothing out: at 320 px the button and what is said beside it stand one under the other
+  it("lets what is said wrap under the button on a narrow screen", () => {
+    const styles = stylesOf(readFileSync(join(SRC, "components", "InterpretationNext.vue"), "utf8"));
+    expect(cssRules(styles).find(({ selectors }) => selectors.includes(".interpretation-next"))?.body).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("has none at the row arrived at, nor at the end", async () => {
+    answering(row("statement", "s2", 1, 1), none(1));
+    await open("/dokumente/d1/baum?zeile=statement:s1");
+    await press(next("unreviewed"));
+    await press(next("unreviewed"));
+
+    const found = await violations(document.body.innerHTML);
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+});
