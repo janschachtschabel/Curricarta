@@ -103,9 +103,9 @@ async def test_a_renamed_concept_is_found_by_its_former_label(
     ((found,),) = (await by_label(connection, homes[0], ["strom"])).values()
     assert found.id == concept
     assert await propose(connection, homes[0], again) == concept
-    assert [hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None)] == [
-        concept
-    ]
+    assert [
+        hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None, former=True)
+    ] == [concept]
     # another wording of it is no other name, and its own name none beside it
     await edit_concept(connection, concept, 2, {"label": "Die Ladungsbewegung"})
     names = "SELECT label, role FROM concept_label WHERE language = 'de'"
@@ -179,7 +179,7 @@ async def test_a_name_that_needed_a_qualifier_leads_nowhere(
 
     assert await row(connection, made, "home_document_id") == (homes[0],)
     # whoever chooses among the candidates is shown it, by its former name too
-    hits = await search_concepts(connection, "Strom", document_id=None)
+    hits = await search_concepts(connection, "Strom", document_id=None, former=True)
     assert [hit.label for hit in hits] == ["Großer Fluss"]
 
 
@@ -267,7 +267,9 @@ async def test_a_former_label_is_left_to_the_search_where_a_qualified_name_takes
 
     held = "SELECT concept_id, role FROM concept_label WHERE label = 'Strom'"
     assert sync.execute(held).fetchall() == [(first, "ambiguous")]
-    assert first in [hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None)]
+    assert first in [
+        hit.concept_id for hit in await search_concepts(connection, "Strom", document_id=None, former=True)
+    ]
     ((*found,),) = (await by_label(connection, homes[2], ["strom"])).values()
     assert first not in [each.id for each in found]
     again = NewConcept("content", "Strom", CV + "orig_model", CV + "meth_llmChoice")
@@ -275,6 +277,28 @@ async def test_a_former_label_is_left_to_the_search_where_a_qualified_name_takes
     assert await row(connection, made, "home_document_id") == (homes[2],)  # which of the two is open
     with pytest.raises(StaleConcept):
         await edit_concept(connection, first, 2, {"definition": "Bewegung."})
+
+
+async def test_a_former_label_that_a_qualified_name_carries_is_kept_for_the_search(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection
+) -> None:
+    concept, river = add_concept(sync, None, "Strom"), add_concept(sync, None, "Strom", qualifier="Fluss")
+
+    await edit_concept(connection, concept, 1, {"label": "Ladungsbewegung"})
+
+    held = "SELECT concept_id, role FROM concept_label WHERE label = 'Strom'"
+    assert sync.execute(held).fetchall() == [(concept, "ambiguous")]
+    # beside one called so without a qualifier it is that one's alone
+    bare = add_concept(sync, None, "Strom")
+    await edit_concept(connection, river, 1, {"label": "Bach", "qualifier": ""})
+    other = add_concept(sync, None, "Volt")
+    add_concept(sync, None, "Volt", qualifier="Einheit")
+    sync.execute(
+        "INSERT INTO concept_label (concept_id, label, label_key, role) VALUES (%s, 'Volt', 'volt', 'alt')",
+        (bare,),
+    )
+    await edit_concept(connection, other, 1, {"label": "Spannung"})
+    assert sync.execute("SELECT concept_id FROM concept_label WHERE label = 'Volt'").fetchall() == [(bare,)]
 
 
 async def test_a_former_label_stays_where_a_homonym_or_a_proposal_is_merged(

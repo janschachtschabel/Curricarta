@@ -198,16 +198,18 @@ async def candidates_for(
 
 async def search_concepts(
     connection: psycopg.AsyncConnection, words: str, *, document_id: UUID | None, limit: int = 20,
-    concept_class: ConceptClass | None = None,
+    concept_class: ConceptClass | None = None, former: bool = False,
 ) -> list[ConceptHit]:  # fmt: skip
     """The concepts of ``concept_class``, of every class where none is named, whose names have a word that
     begins as ``words`` do, as somebody types them, then those that share words, or parts of them, with
     ``words``, the best fitting first: the confirmed ones, and the document's own proposals where one is named
-    - whether the caller may read it is for the caller to ask. What is past ``SEARCHED_SIGNS`` signs of
+    - whether the caller may read it is for the caller to ask. By names that may be a private document's, the
+    ones a concept had before and those of proposals merged away, it finds only with ``former``, for the
+    editors, or where they are of the document named. What is past ``SEARCHED_SIGNS`` signs of
     ``words`` is dropped."""
     words = words[:SEARCHED_SIGNS]
     classes = get_args(ConceptClass) if concept_class is None else [concept_class]
-    values = offered_to(document_id, classes) | words_of([words]) | {"pool": limit}
+    values = offered_to(document_id, classes, former=former) | words_of([words]) | {"pool": limit}
     async with connection.transaction(), connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_NO_JIT)
         found: list[UUID] = []

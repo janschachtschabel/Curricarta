@@ -28,6 +28,7 @@ CONFIRMED: Final = CV + "rev_confirmed"
 MANUAL: Final = CV + "meth_manual"
 QUALIFIER_LIMIT: Final = 100  # signs, as the migration's check has them
 
+Sameness = Literal["name", "competency", "proposal", "merged"]
 State = Literal["proposed", "confirmed", "rejected", "merged"]
 # A concept's: its class, language, label key and qualifier; a competency's: its class, its operator and what
 # its content was merged into at last
@@ -80,11 +81,13 @@ class ConceptDecided(Exception):
 
 
 class ConceptExists(Exception):
-    """``concept_id`` is that concept already: of the label and qualifier, or of the operator and content."""
+    """``concept_id`` is that concept already. ``how`` says what helps: it has the ``name``, or as a
+    ``competency`` the operator and content; it is a ``proposal`` of the same document, decided on or not; it
+    took the name of one ``merged``, which is to be taken apart."""
 
-    def __init__(self, concept_id: UUID) -> None:
+    def __init__(self, concept_id: UUID, how: Sameness = "name") -> None:
         super().__init__(f"the concept {concept_id} is the same")
-        self.concept_id = concept_id
+        self.concept_id, self.how = concept_id, how
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,7 @@ from app.db.concepts import ConceptClass
 from app.db.decompositions import PROPOSED, REJECTED
 
 PASSAGES: Final = 3  # of a proposal, told with it
+MOST_PROPOSALS: Final = 500  # of a group, told and decided on at once: it has one a document
 
 # The ids of each group, those first whose oldest proposal is the oldest; a competency's content counts as
 # what it was merged into at last
@@ -31,8 +32,10 @@ WITH RECURSIVE open AS (
 ), content AS (
     SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
 ), proposed AS (
-    SELECT array_agg(o.id ORDER BY o.id) AS ids, o.concept_class, o.operator_iri, content.reached AS content,
-        CASE WHEN content.reached IS NULL THEN ARRAY[o.language, o.label_key, o.qualifier] END AS parts
+    SELECT (array_agg(o.id ORDER BY o.id))[1:%(most)s] AS ids, o.concept_class, o.operator_iri,
+        content.reached AS content,
+        CASE WHEN content.reached IS NULL THEN ARRAY[o.language, o.label_key, o.qualifier] END AS parts,
+        count(*) AS count
     FROM open o LEFT JOIN content ON content.id = o.content_concept_id
     GROUP BY 2, 3, 4, 5
 )
@@ -92,7 +95,8 @@ class ProposalRow:
 
 @dataclass(frozen=True)
 class ProposalGroup:
-    """The open proposals of one concept, at most one a document of a label; ``confirmed`` is the concept that
+    """The open proposals of one concept, at most one a document of a label: ``count`` in all, of which
+    ``proposals`` are the ``MOST_PROPOSALS`` oldest; ``confirmed`` is the concept that
     is confirmed as it already. ``key``, to go on after, is the oldest proposal's id: it goes into addresses
     and logs, where no label may."""
 
@@ -100,6 +104,7 @@ class ProposalGroup:
     concept_class: ConceptClass
     label: str
     proposals: tuple[ProposalRow, ...]
+    count: int
     confirmed: UUID | None
 
 
@@ -113,7 +118,7 @@ async def proposal_groups(
     ``after`` is no key."""
     asked = {
         "proposed": PROPOSED, "class": concept_class, "after": None if after is None else UUID(after),
-        "limit": limit,
+        "limit": limit, "most": MOST_PROPOSALS,
     }  # fmt: skip
     async with connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_GROUPS, asked)
@@ -132,7 +137,7 @@ async def proposal_groups(
             groups.append(
                 ProposalGroup(
                     key=str(row["ids"][0]), concept_class=row["concept_class"], label=proposals[0].label,
-                    proposals=proposals, confirmed=confirmed.get(identity[row["ids"][0]]),
+                    proposals=proposals, count=row["count"], confirmed=confirmed.get(identity[row["ids"][0]]),
                 )
             )  # fmt: skip
     return groups

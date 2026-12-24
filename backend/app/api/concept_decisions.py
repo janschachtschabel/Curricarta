@@ -16,7 +16,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.api.concept_answers import (
     DECIDED,
@@ -30,6 +30,7 @@ from app.api.concept_answers import (
     SeenRow,
     briefs,
     editors_only,
+    one_revision_each,
     refusal,
 )
 from app.api.concepts import ConceptOut, concept_out
@@ -39,6 +40,7 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody
 from app.core.auth import Principal
 from app.db.concept_editing import DEFINITION_LIMIT, ConceptChange, ConceptLabel, LabelRole, edit_concept
 from app.db.concept_merging import merge, undo_merge
+from app.db.concept_proposals import MOST_PROPOSALS
 from app.db.concept_reading import read_concept
 from app.db.concept_review import confirm, reject, reopen
 from app.db.concept_standing import QUALIFIER_LIMIT, standing
@@ -47,7 +49,10 @@ from app.vocab.form_values import FieldError
 
 router = APIRouter(prefix="/api/v1", tags=["concepts"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
-MOST_DECIDED = 500  # concepts of one decision: a group has one proposal a document
+MOST_DECIDED = MOST_PROPOSALS  # concepts of one decision: as many as a group is told with
+SeenRows = Annotated[
+    list[SeenRow], Field(min_length=1, max_length=MOST_DECIDED), AfterValidator(one_revision_each)
+]
 MOST_NAMES = 100  # other names of a concept, and concepts broader than it
 INVALID: Responses = {422: {"model": ErrorBody, "description": "invalid_field (details: field, problem)"}}
 
@@ -58,7 +63,7 @@ def _refused(codes: str) -> Responses:
 
 class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    proposals: list[SeenRow] = Field(min_length=1, max_length=MOST_DECIDED)  # the first gives the IRI
+    proposals: SeenRows  # the first gives the IRI
     label: str = Field(max_length=LABEL_LIMIT)
     qualifier: str = Field(default="", max_length=QUALIFIER_LIMIT)
     granularity: str | None = Field(default=None, max_length=2000)
@@ -66,7 +71,7 @@ class ConfirmIn(BaseModel):
 
 class DecidedIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    concepts: list[SeenRow] = Field(min_length=1, max_length=MOST_DECIDED)
+    concepts: SeenRows
 
 
 class DecidedOut(BaseModel):
@@ -115,6 +120,7 @@ class ConceptChangeIn(BaseModel):
     summary="Make a group's proposals one concept of everybody's - the editors alone",
     responses=_refused(
         f"{DECIDED}, concept_exists (details.concept_id: merge into it, or tell them apart by a qualifier), "
+        "competency_exists (details.concept_id: merge into it), "
         "content_not_confirmed (details.concept_id: goes first), not_one_group, no_iri_base"
     )
     | INVALID,
@@ -146,7 +152,7 @@ async def reject_proposals(body: DecidedIn, request: Request, who: Account) -> D
 @router.post(
     "/concepts/reopen",
     summary="Take the rejection of proposals back - the editors alone",
-    responses=_refused(f"{DECIDED}, concept_exists (details.concept_id)"),
+    responses=_refused(DECIDED),
 )
 async def reopen_proposals(body: DecidedIn, request: Request, who: Account) -> DecidedOut:
     async with _deciding(request, who) as connection:
@@ -172,7 +178,8 @@ async def merge_concepts(body: MergeIn, request: Request, who: Account) -> Conce
     "/concepts/undo-merge",
     summary="Take a merge apart again - the editors alone",
     responses=_refused(
-        "not_merged, concept_exists (details.concept_id), merge_built_upon (details.concepts: competencies "
+        "not_merged, name_taken (details.concept_id: rename that one first), competency_exists "
+        "(details.concept_id), merge_built_upon (details.concepts: competencies "
         "merged since, taken apart first)"
     ),
 )
@@ -192,7 +199,10 @@ async def undo_a_merge(body: UndoMergeIn, request: Request, who: Account) -> Und
 @router.patch(
     "/concepts/{concept_id}",
     summary="Change how a concept is called, what is broader, its granularity, its definition",
-    responses=_refused(f"{DECIDED}, concept_exists (details.concept_id), broader_ring, broader_unfit")
+    responses=_refused(
+        f"{DECIDED}, concept_exists (details.concept_id), proposal_exists (details.concept_id: of the same "
+        "document, turned down or not), broader_ring, broader_unfit"
+    )
     | INVALID,
 )
 async def change_concept(
@@ -221,7 +231,7 @@ async def _deciding(request: Request, who: Principal) -> AsyncIterator[psycopg.A
             async with connection.transaction():
                 yield connection
         except REFUSED as error:
-            raise await refusal(connection, who, error, {}) from error
+            raise await refusal(connection, who, error) from error
 
 
 def _seen(rows: Sequence[SeenRow]) -> dict[UUID, int]:

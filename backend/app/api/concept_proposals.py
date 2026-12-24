@@ -54,7 +54,8 @@ class ProposalGroupOut(BaseModel):
     operator_iri: str | None  # a competency's, with its content
     content: ConceptBrief | None
     confirmed: ConceptBrief | None  # the concept that is confirmed as this one already: to merge into
-    proposals: list[ProposalOut]  # the oldest first
+    proposals: list[ProposalOut]  # the oldest first, as many as one decision takes
+    count: int  # of all there are
 
 
 class ProposalPageOut(BaseModel):
@@ -120,6 +121,7 @@ def _group(group: ProposalGroup, named: dict[UUID, ConceptBrief]) -> ProposalGro
         content=None if content is None else named[content],
         confirmed=None if group.confirmed is None else named[group.confirmed],
         proposals=[_proposal(row) for row in group.proposals],
+        count=group.count,
     )
 
 

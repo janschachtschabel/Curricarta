@@ -61,7 +61,9 @@ WITH read AS (
         LEFT JOIN decomposition d ON d.id = l.decomposition_id
         LEFT JOIN statement s ON s.id = coalesce(l.statement_id, d.statement_id)
         LEFT JOIN vocab_concept k ON k.iri = s.statement_kind_iri
-    WHERE l.document_id = %(document)s AND (%(only)s::uuid[] IS NULL OR s.id = ANY(%(only)s))
+    WHERE l.document_id = %(document)s AND (
+        %(only)s::uuid[] IS NULL OR s.id = ANY(%(only)s) OR l.node_id = %(node)s
+    )
 )
 SELECT * FROM read FULL JOIN link ON link.link_decomposition = read.id
 ORDER BY read.statement_id, read.position, link.link_id
@@ -131,12 +133,17 @@ async def in_batches[R](cursor: psycopg.AsyncCursor[R]) -> AsyncIterator[list[R]
 
 
 async def interpretation_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, *, statement_ids: Collection[UUID] | None = None
+    connection: psycopg.AsyncConnection,
+    document_id: UUID,
+    *,
+    statement_ids: Collection[UUID] | None = None,
+    node_id: UUID | None = None,
 ) -> Interpretation:
-    """What was read of the document, or of ``statement_ids`` of it alone - then without its nodes' links."""
+    """What was read of the document, or of ``statement_ids`` of it alone - then of its nodes the links of
+    ``node_id`` alone."""
     decompositions: list[DecompositionRow] = []
     links: list[LinkRow] = []
-    async for row in interpreted(connection, document_id, statement_ids=statement_ids):
+    async for row in interpreted(connection, document_id, statement_ids=statement_ids, node_id=node_id):
         if isinstance(row, LinkRow):
             links.append(row)
         else:
@@ -145,13 +152,18 @@ async def interpretation_of(
 
 
 async def interpreted(
-    connection: psycopg.AsyncConnection, document_id: UUID, *, statement_ids: Collection[UUID] | None = None
+    connection: psycopg.AsyncConnection,
+    document_id: UUID,
+    *,
+    statement_ids: Collection[UUID] | None = None,
+    node_id: UUID | None = None,
 ) -> AsyncIterator[DecompositionRow | LinkRow]:
     """``interpretation_of`` row by row: the decompositions, each with its links, then the links of nodes and
     statements."""
     asked = {
         "document": document_id, "only": None if statement_ids is None else list(statement_ids),
         "kinds": list(DECOMPOSED_KINDS), "learners": LEARNERS, "rejected": REJECTED,
+        "node": node_id,
     }  # fmt: skip
     read: dict[str, Any] | None = None  # the decomposition whose links are being read: they follow it
     links: list[LinkRow] = []

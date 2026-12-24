@@ -10,11 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.concept_decisions import MOST_DECIDED
+from app.db import concept_proposals
 from tests.api.interpreted import (
     BASE,
     CONCEPTS,
     Interpreted,
     a_document,
+    admin,
     editor,
     interpreting,
     made,
@@ -29,7 +31,7 @@ from tests.db.interpretation_rows import add_link
 from tests.db.l1 import CV
 
 pytestmark = pytest.mark.pg
-__all__ = ["client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
+__all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
 
 
 def every_decision(client: TestClient, header: dict[str, str], concept: UUID) -> list[Any]:
@@ -56,6 +58,51 @@ def test_an_account_without_the_role_confirms_nothing(
     for answer in every_decision(interpreting, {}, concept):
         assert answer.status_code == 401
     assert rows(url, "SELECT revision, pref_label FROM concept") == [(1, "Stromstärke")]
+
+
+def test_an_admin_decides_as_the_editors_do(
+    interpreting: TestClient, url: str, made: Interpreted, admin: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, made.document)
+
+    assert interpreting.get(f"{CONCEPTS}/review", headers=admin).status_code == 200
+    assert post(interpreting, admin, "reject", concepts=seen(concept)).status_code == 200
+
+
+def test_a_concept_named_twice_is_named_at_one_revision(
+    interpreting: TestClient, url: str, made: Interpreted, editor: dict[str, str]
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, made.document)
+    twice = seen(concept, revision=2) + seen(concept)
+
+    for answer in (
+        post(interpreting, editor, "reject", concepts=twice),
+        post(interpreting, editor, "reopen", concepts=twice),
+        post(interpreting, editor, "confirm", proposals=twice, label="Strom"),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (422, "validation_failed")
+    assert post(interpreting, editor, "reject", concepts=seen(concept, concept)).status_code == 200
+
+
+def test_a_group_lists_as_many_as_one_decision_takes(
+    interpreting: TestClient,
+    url: str,
+    made: Interpreted,
+    editor: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = a_document(url, "Andere", b"\x02" * 32)
+    assert concept_proposals.MOST_PROPOSALS == MOST_DECIDED
+    monkeypatch.setattr(concept_proposals, "MOST_PROPOSALS", 1)
+    with psycopg.connect(url, autocommit=True) as connection:
+        first = add_concept(connection, made.document)
+        add_concept(connection, other.document)
+
+    (group,) = interpreting.get(f"{CONCEPTS}/review", headers=editor).json()["groups"]
+
+    assert ([row["id"] for row in group["proposals"]], group["count"]) == ([str(first)], 2)
 
 
 def test_the_open_proposals_are_listed_by_group(
@@ -145,6 +192,10 @@ def test_what_is_not_confirmed_is_refused_by_name(
         return refusal(post(interpreting, editor, "confirm", **body))
 
     assert confirm(proposal) == (409, "concept_exists", {"concept_id": str(known)})
+    with psycopg.connect(url, autocommit=True) as connection:
+        there = add_competency(connection, None, known)
+        again = add_competency(connection, made.document, known)
+    assert confirm(again) == (409, "competency_exists", {"concept_id": str(there)})
     assert confirm(competency) == (409, "content_not_confirmed", {"concept_id": str(voltage)})
     assert confirm(proposal, voltage) == (409, "not_one_group", {})
     assert confirm(proposal, revision=4) == (

@@ -70,6 +70,13 @@ class RevisionOut(BaseModel):
     revision: int  # after the change; a row that stood so already keeps its own
 
 
+def one_revision_each[Row: SeenRow](rows: list[Row]) -> list[Row]:
+    """The validator of rows to change: one named twice is named as it was seen once."""
+    if len({(row.id, row.revision) for row in rows}) > len({row.id for row in rows}):
+        raise ValueError("a row is named at two revisions")
+    return rows
+
+
 def brief(row: Standing) -> ConceptBrief:
     return ConceptBrief(
         id=row.id,
@@ -85,25 +92,28 @@ async def briefs(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> 
 
 
 async def refusal(
-    connection: psycopg.AsyncConnection, who: Principal, error: Exception, kinds: Mapping[UUID, str]
+    connection: psycopg.AsyncConnection,
+    who: Principal,
+    error: Exception,
+    kinds: Mapping[UUID, str] | None = None,
 ) -> Refusal:
-    """The answer to a change refused by ``error``, one of REFUSED; ``kinds`` of the rows it named by their
-    id, a concept's left out."""
+    """The answer to a change refused by ``error``, one of REFUSED; ``kinds`` of the rows a review
+    named, by their ids."""
+    kinds = kinds or {}
     match error:
         case NoConcept():
             return no_concept()
         case NoLink():
             return Refusal(404, "no_link", "The link to replace is not there (any more).")
         case StaleConcept():
-            return _stale({error.concept_id: error.current}, kinds)
+            return _stale({error.concept_id: error.current}, {}, "concept")
         case StaleInterpretation():
-            return _stale(error.current, kinds)
+            return _stale(error.current, kinds, "concept_link")
         case ConceptDecided():
             details: dict[str, Any] = {"concept_id": str(error.concept_id), "state": error.state}
             return Refusal(409, "concept_decided", "The concept was decided on already.", details=details)
         case ConceptExists():
-            details = {"concept_id": str(error.concept_id)}
-            return Refusal(409, "concept_exists", "There is that concept already.", details=details)
+            return _exists(error)
         case ContentNotConfirmed():
             details = {"concept_id": str(error.concept_id)}
             return Refusal(
@@ -145,10 +155,21 @@ def no_concept() -> Refusal:
     return Refusal(404, "no_concept", "No such concept.")
 
 
-def _stale(current: Mapping[UUID, int | None], kinds: Mapping[UUID, str]) -> Refusal:
-    stale = [
-        {"kind": kinds.get(row, "concept"), "id": str(row), "current": now} for row, now in current.items()
-    ]
+def _exists(error: ConceptExists) -> Refusal:
+    details = {"concept_id": str(error.concept_id)}
+    match error.how:
+        case "name":
+            return Refusal(409, "concept_exists", "There is a concept of that name already.", details=details)
+        case "competency":
+            return Refusal(409, "competency_exists", "There is that competency already.", details=details)
+        case "proposal":
+            return Refusal(409, "proposal_exists", "The document has that proposal already.", details=details)
+        case "merged":
+            return Refusal(409, "name_taken", "Another concept is called so by now.", details=details)
+
+
+def _stale(current: Mapping[UUID, int | None], kinds: Mapping[UUID, str], kind: str) -> Refusal:
+    stale = [{"kind": kinds.get(row, kind), "id": str(row), "current": now} for row, now in current.items()]
     return Refusal(
         409,
         "stale_revision",

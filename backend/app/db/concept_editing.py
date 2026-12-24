@@ -127,7 +127,7 @@ async def _checked(
             cursor = await connection.execute(_PROPOSED_AS, (row.home_document_id, *identity, row.id))
             other = found[0] if (found := await cursor.fetchone()) is not None else None
         if other is not None:
-            raise ConceptExists(other)
+            raise ConceptExists(other, "name" if row.home_document_id is None else "proposal")
     granularity = change.get("granularity", row.granularity)
     if granularity != row.granularity:
         await check_granularity(connection, row.concept_class, granularity)

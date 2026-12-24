@@ -3,8 +3,10 @@ their names - by the beginning of a word too, as somebody types it - and read on
 
 A confirmed concept is everybody's. A proposal tells the words of its document, so it is found and read only
 by who reads that document and its entry's content; to anyone else it is none, as one that is not there (404
-``no_concept``). The words asked are searched in the database alone: no model is asked, and no net.
-What the editors decide on concepts is in app/api/concept_decisions.py.
+``no_concept``). A name a concept had before may be a proposal's, and so may that of one merged into it: to
+anyone but the editors these are neither told nor found, but by the document they are of. The words asked are
+searched in the database alone: no model is asked, and no net. What the editors decide on concepts is in
+app/api/concept_decisions.py.
 """
 
 from typing import Annotated
@@ -32,6 +34,7 @@ from app.vocab.lookup import labels
 router = APIRouter(prefix="/api/v1", tags=["concepts"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
 MOST_FOUND = 50
+FORMER: tuple[LabelRole, ...] = ("hidden", "ambiguous")  # what a concept was called before
 
 
 class ConceptHitOut(BaseModel):
@@ -59,7 +62,8 @@ class ConceptOut(ConceptBrief):
     document_id: UUID | None  # whose proposal it is; none once confirmed
     operator_iri: str | None  # a competency's, with its content
     content: ConceptBrief | None
-    names: list[ConceptNameOut]  # its other names, former ones among them (role hidden)
+    # its other names; former ones (hidden, ambiguous) of a confirmed concept are told to the editors alone
+    names: list[ConceptNameOut]
     broader: list[ConceptBrief]
     merged_into: ConceptBrief | None  # what stands for it now
     labels: dict[str, str]  # each value of a list named above by its German label
@@ -88,7 +92,12 @@ async def find_concepts(
         if document_id is not None:
             await readable_document(connection, who, request.app.state.settings, document_id)
         found = await search_concepts(
-            connection, q, document_id=document_id, limit=limit, concept_class=concept_class
+            connection,
+            q,
+            document_id=document_id,
+            limit=limit,
+            concept_class=concept_class,
+            former=bool(who.roles & EDITORS),
         )
     return [
         ConceptHitOut(
@@ -128,12 +137,11 @@ async def _readable(
 
 async def concept_out(connection: psycopg.AsyncConnection, who: Principal, found: ConceptRead) -> ConceptOut:
     """The concept as the API tells it to who may read it: what is broader but another document's proposal is
-    told to the editors alone, who read every document."""
+    told to the editors alone, who read every document, and so are a confirmed concept's former names."""
     row = found.row
+    every = bool(who.roles & EDITORS)
     broader = [
-        each
-        for each in found.broader
-        if who.roles & EDITORS or each.home_document_id in (None, row.home_document_id)
+        each for each in found.broader if every or each.home_document_id in (None, row.home_document_id)
     ]
     return ConceptOut(
         **brief(row).model_dump(),
@@ -146,7 +154,11 @@ async def concept_out(connection: psycopg.AsyncConnection, who: Principal, found
         document_id=row.home_document_id,
         operator_iri=row.operator_iri,
         content=None if found.content is None else brief(found.content),
-        names=[ConceptNameOut.model_validate(name.__dict__) for name in found.labels],
+        names=[
+            ConceptNameOut.model_validate(name.__dict__)
+            for name in found.labels
+            if every or row.home_document_id is not None or name.role not in FORMER
+        ],
         broader=[brief(each) for each in broader],
         merged_into=None if found.merged_into is None else brief(found.merged_into),
         labels=await labels(connection, {iri for iri in (row.granularity, row.operator_iri) if iri}),

@@ -425,26 +425,31 @@ ungültig.
   wie es jetzt ist) oder `not_interpretable` (Import aus MEM-Schule). `GET /api/v1/documents/{id}/interpretation`
   nennt jedem Leser des Inhalts den Schalter (`enabled`), warum ein Start gerade nicht geht (`closed`), den
   offenen, sonst den letzten Schritt (`step`; `job_id` nur für Eigentümer und Admin, abgebrochen wird über
-  `POST /api/v1/jobs/{id}/cancel`), Aussagen nach ihrem Stand (`decomposed`, `due`, `stale`, `unreviewed`) und
+  `POST /api/v1/jobs/{id}/cancel`), Aussagen nach ihrem Stand (`decomposed`, `due`, `stale`, `unreviewed`;
+  `cut` und `unformed`: woran das Modell scheiterte und was ein Start daher auslässt) und
   je Teil den letzten Lauf mit seinen Zahlen (`runs`, darunter `cut`, `unformed`, `unanswered`, `too_long`).
   `GET /api/v1/documents/{id}/interpretation/statements/{statement_id}` liest die Zerlegungen einer Aussage
   mit ihren Verknüpfungen, Herkunft, Prüfstand, `stale`, `checks` und der Sicherheit als Stufe (`high`,
-  `middle`, `low`). `POST /api/v1/documents/{id}/interpretation/review` setzt den Prüfstand von bis zu 2.000
+  `middle`, `low`); `GET /api/v1/documents/{id}/interpretation/nodes/{node_id}` liest die Verknüpfungen eines
+  Knotentitels. `POST /api/v1/documents/{id}/interpretation/review` setzt den Prüfstand von bis zu 2.000
   Zerlegungen und Verknüpfungen, `PUT /api/v1/documents/{id}/interpretation/links` verknüpft eine Stelle mit
   einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
   bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
   seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
+  Frühere Namen und die Namen zusammengeführter Vorschläge zeigt und findet nur die Redaktion, sonst nur, wer mit
+  dem Dokument sucht, aus dem sie stammen.
   Beides fragt weder ein Modell noch das Netz. Nur Redaktion/Admin (sonst 403 `not_editor`):
-  `GET /api/v1/concepts/review` nennt die offenen Vorschläge aller Dokumente nach Gruppen (weiter mit `after`),
+  `GET /api/v1/concepts/review` nennt die offenen Vorschläge aller Dokumente nach Gruppen (weiter mit `after`;
+  je Gruppe höchstens 500, `count` zählt alle),
   `POST /api/v1/concepts/confirm` macht aus einer Gruppe ein Konzept für alle, `POST /api/v1/concepts/reject`
   und `POST /api/v1/concepts/reopen` verwerfen Vorschläge und nehmen das zurück, `POST /api/v1/concepts/merge`
   und `POST /api/v1/concepts/undo-merge` führen zusammen und trennen wieder (`keeping`: bestätigte Kompetenzen,
   die beim Ziel bleiben), `PATCH /api/v1/concepts/{id}` ändert Namen, Oberbegriffe, Granularität und
   Definition. Jede Änderung nennt gelesene Revisionen und gilt ganz oder gar nicht. Abgelehnt wird mit 409, etwa
-  `concept_exists` (`details.concept_id`), `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das
-  Audit-Protokoll hält IDs fest, keine Wortlaute.
+  `concept_exists`, `competency_exists`, `proposal_exists` oder `name_taken` (je mit `details.concept_id`),
+  `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das Audit-Protokoll hält IDs fest, keine Wortlaute.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;

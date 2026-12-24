@@ -13,7 +13,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.api.concept_answers import (
     DECIDED,
@@ -24,6 +24,7 @@ from app.api.concept_answers import (
     RevisionOut,
     SeenRow,
     briefs,
+    one_revision_each,
     refusal,
 )
 from app.api.deps import require_account
@@ -97,6 +98,11 @@ class StatementInterpretationOut(BaseModel):
     labels: dict[str, str]  # each value of a list named above by its German label
 
 
+class NodeInterpretationOut(BaseModel):
+    node_id: UUID
+    links: list[LinkOut]  # what its title names
+
+
 class InterpretationItemIn(SeenRow):
     kind: InterpretationKind
 
@@ -104,7 +110,9 @@ class InterpretationItemIn(SeenRow):
 class InterpretationReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["proposed", "confirmed", "rejected"]  # of cv:ReviewStatuses, by its rev_ name
-    items: list[InterpretationItemIn] = Field(min_length=1, max_length=MOST_REVIEWED)
+    items: Annotated[list[InterpretationItemIn], AfterValidator(one_revision_each)] = Field(
+        min_length=1, max_length=MOST_REVIEWED
+    )
 
 
 class InterpretationReviewOut(BaseModel):
@@ -167,6 +175,33 @@ async def read_statement(
         )
 
 
+@router.get(
+    "/documents/{document_id}/interpretation/nodes/{node_id}",
+    summary="The concepts a node's title is linked to",
+    responses=READ_RESPONSES
+    | {
+        404: {
+            "model": ErrorBody,
+            "description": "no_document: none the caller may read; no_node: none of the document",
+        }
+    },
+)
+async def read_node(
+    document_id: UUID, node_id: UUID, request: Request, who: Account
+) -> NodeInterpretationOut:
+    async with request.app.state.pool.connection() as connection, connection.transaction():
+        await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
+        await readable_document(connection, who, request.app.state.settings, document_id)
+        cursor = await connection.execute(
+            "SELECT FROM node WHERE id = %s AND document_id = %s", (node_id, document_id)
+        )
+        if await cursor.fetchone() is None:
+            raise Refusal(404, "no_node", "The document has no such node.")
+        read = await interpretation_of(connection, document_id, statement_ids=[], node_id=node_id)
+        named = await _named(connection, list(read.links))
+        return NodeInterpretationOut(node_id=node_id, links=[_link(link, named) for link in read.links])
+
+
 @router.post(
     "/documents/{document_id}/interpretation/review",
     summary="Set the review status of decompositions and links at once",
@@ -221,8 +256,7 @@ async def put_link(document_id: UUID, body: LinkIn, request: Request, who: Accou
                     details["replaces"] = str(replaces[0])
                 await audit(connection, who, "interpretation.link", f"document:{document_id}", details)
         except REFUSED as error:
-            kinds = {} if replaces is None else {replaces[0]: "concept_link"}
-            raise await refusal(connection, who, error, kinds) from error
+            raise await refusal(connection, who, error) from error
     return LinkedOut(id=link)
 
 

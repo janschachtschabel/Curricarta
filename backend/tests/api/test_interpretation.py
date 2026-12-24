@@ -1,31 +1,22 @@
 """The interpretation of a document through the API (app/api/interpretation.py; plan M3b F2): started by its
-owner, one chain at a time and only where the service has it switched on; how far it has come, told to who
-reads the document's content."""
+owner, one chain at a time and only where the service has it switched on. How far it has come:
+test_interpretation_status.py."""
 
 import threading
 from typing import Any
-from uuid import UUID
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg.types.json import Jsonb
 
-from app.pipeline.interpretation import EMBED_KIND, LINK_KIND, RUN_KIND, interpretation_keys
-from tests.api.interpreted import Interpreted, editor, interpreting, made, stranger
-from tests.api.test_documents import client, end_job, hidden_from_its_owner, rows, spend_all, url
+from app.pipeline.interpretation import EMBED_KIND, RUN_KIND, interpretation_keys
+from tests.api.interpreted import Interpreted, a_step, admin, at, editor, interpreting, made, stranger
+from tests.api.test_documents import client, hidden_from_its_owner, rows, spend_all, url
 from tests.api.test_sources_edit import until_waiting
-from tests.db.concept_rows import add_competency, add_concept
-from tests.db.interpretation_rows import add_decomposition, add_link
-from tests.db.l1 import CV, add_run, add_statement
 from tests.support import lock_held
 
 pytestmark = pytest.mark.pg
-__all__ = ["client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
-
-
-def at(made: Interpreted) -> str:
-    return f"/api/v1/documents/{made.document}/interpretation"
+__all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url"]  # the fixtures, shared
 
 
 def test_its_owner_starts_the_interpretation(
@@ -101,6 +92,40 @@ def test_a_start_is_admitted_as_any_model_job(interpreting: TestClient, url: str
     assert rows(url, "SELECT count(*) FROM job") == [(0,)]
 
 
+def test_a_step_waiting_when_the_switch_goes_off_is_not_followed(
+    client: TestClient, url: str, made: Interpreted
+) -> None:
+    a_step(url, made, interpretation_keys(made.document)[0], RUN_KIND)
+
+    refused = client.post(at(made), headers=made.header)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "interpretation_locked")
+
+
+def test_an_open_step_is_followed_though_the_check_is_owed_by_now(
+    interpreting: TestClient, url: str, made: Interpreted
+) -> None:
+    job = a_step(url, made, interpretation_keys(made.document)[0], RUN_KIND)
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("UPDATE document SET edited_at = now() WHERE id = %s", (made.document,))
+
+    followed = interpreting.post(at(made), headers=made.header)
+
+    assert (followed.status_code, followed.json()["id"]) == (200, str(job))
+
+
+def test_a_frozen_document_is_interpreted(interpreting: TestClient, url: str, made: Interpreted) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s",
+            ("https://example.org/plan/1", made.document),
+        )
+
+    assert interpreting.get(at(made), headers=made.header).json()["closed"] is None
+    started = interpreting.post(at(made), headers=made.header)
+    assert started.status_code == 202, started.text
+
+
 def test_two_starts_at_once_make_one_job(interpreting: TestClient, url: str, made: Interpreted) -> None:
     answers: list[Any] = []
 
@@ -118,123 +143,6 @@ def test_two_starts_at_once_make_one_job(interpreting: TestClient, url: str, mad
     assert sorted(answer.status_code for answer in answers) == [200, 202]
     assert len({answer.json()["id"] for answer in answers}) == 1
     assert rows(url, "SELECT count(*) FROM job") == [(1,)]
-
-
-def test_the_status_names_the_step_that_waits(
-    interpreting: TestClient, url: str, made: Interpreted, editor: dict[str, str]
-) -> None:
-    assert interpreting.get(at(made), headers=made.header).json()["step"] is None
-    run, embed, _, _ = interpretation_keys(made.document)
-    a_step(url, made, run, RUN_KIND, "done")
-    job = a_step(url, made, embed, EMBED_KIND)
-
-    step = interpreting.get(at(made), headers=made.header).json()["step"]
-
-    assert (step["kind"], step["status"], step["job_id"]) == (EMBED_KIND, "queued", str(job))
-    by_editor = interpreting.get(at(made), headers=editor).json()["step"]
-    assert (by_editor["kind"], by_editor["job_id"]) == (EMBED_KIND, None)  # not theirs to follow
-    cancelled = interpreting.post(f"/api/v1/jobs/{job}/cancel", headers=made.header)
-    assert cancelled.status_code == 200
-    step = interpreting.get(at(made), headers=made.header).json()["step"]
-    assert (step["kind"], step["status"]) == (EMBED_KIND, "cancelled")
-
-
-def test_the_step_that_ended_last_is_named_with_its_error(
-    interpreting: TestClient, url: str, made: Interpreted
-) -> None:
-    run, _, link, _ = interpretation_keys(made.document)
-    a_step(url, made, link, LINK_KIND, "done")
-    failed = a_step(url, made, run, RUN_KIND)
-    with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute(
-            "UPDATE job SET status = 'failed', finished_at = now(), error = %s WHERE id = %s",
-            (Jsonb({"code": "answer_cut", "message": "said to the operator alone"}), failed),
-        )
-
-    step = interpreting.get(at(made), headers=made.header).json()["step"]
-
-    assert (step["kind"], step["status"], step["error_code"]) == (RUN_KIND, "failed", "answer_cut")
-
-
-def test_the_status_counts_the_statements(interpreting: TestClient, url: str, made: Interpreted) -> None:
-    def counts() -> dict[str, int]:
-        return dict(interpreting.get(at(made), headers=made.header).json()["statements"])
-
-    assert counts() == {"decomposed": 1, "due": 0, "stale": 0, "unreviewed": 1}
-    with psycopg.connect(url, autocommit=True) as connection:
-        add_statement(connection, made.document, made.node, position=2, verbatim="Sie prüfen.")  # due
-        outdated = add_statement(connection, made.document, made.node, position=3, verbatim="Sie wählen.")
-        add_decomposition(connection, made.document, outdated)  # of another wording
-        down = add_statement(
-            connection, made.document, made.node, position=4, review_status_iri=CV + "rev_rejected"
-        )
-        add_decomposition(connection, made.document, down)
-        content = add_statement(
-            connection, made.document, made.node, position=5, statement_kind_iri=CV + "kind_content"
-        )
-        concept = add_concept(connection, None)
-        add_link(connection, made.document, "statement_id", content, concept)
-
-    assert counts() == {"decomposed": 1, "due": 2, "stale": 1, "unreviewed": 2}
-
-    with psycopg.connect(url, autocommit=True) as connection:
-        decide = "UPDATE decomposition SET review_status_iri = %s WHERE id = %s"
-        connection.execute(decide, (CV + "rev_confirmed", made.decomposition))
-        connection.execute("UPDATE concept_link SET review_status_iri = %s", (CV + "rev_confirmed",))
-        assert counts()["unreviewed"] == 0
-        add_link(connection, made.document, "decomposition_id", made.decomposition, concept)
-        assert counts()["unreviewed"] == 1
-        # what was turned down leaves nothing to review, nor does what nobody is asked any more
-        connection.execute(decide, (CV + "rev_rejected", made.decomposition))
-        assert counts()["unreviewed"] == 0
-        connection.execute(decide, (CV + "rev_confirmed", made.decomposition))
-        connection.execute("DELETE FROM concept_link")
-        add_link(
-            connection, made.document, "decomposition_id", made.decomposition,
-            add_competency(connection, None, concept), relation="expresses",
-        )  # fmt: skip
-        assert counts()["unreviewed"] == 1
-        connection.execute(
-            "UPDATE statement_addressee SET addressee_iri = %s WHERE statement_id = %s",
-            (CV + "addr_educator", made.statement),
-        )
-        assert counts()["unreviewed"] == 0
-
-
-def test_the_last_run_of_each_part_says_what_it_left(
-    interpreting: TestClient, url: str, made: Interpreted
-) -> None:
-    assert interpreting.get(at(made), headers=made.header).json()["runs"] == []
-    became = {"decomposed": 3, "empty": 1, "cut": 2, "unformed": 1, "unanswered": 1, "too_long": 1}
-    done = {"part": "decompose", "asked": 9, "cut": [], "unformed": [], "counts": became}
-    link = {"part": "link", "counts": {"linked": 5, "cut": 1}}
-    said = {"statement": str(made.statement), "text_hash": "0" * 64}
-    broken = {"part": "decompose", "answered": True, "empty": [], "cut": [said | {"cap": 1}], "unformed": []}
-    with psycopg.connect(url, autocommit=True) as connection:
-
-        def ran(result: dict[str, Any], outcome: str | None) -> None:
-            run = add_run(connection, made.document, "stage_N1")
-            connection.execute(
-                "UPDATE extraction_run SET outcome = %s, result = %s,"
-                " finished_at = CASE WHEN %s::text IS NOT NULL THEN now() END WHERE id = %s",
-                (outcome, Jsonb(result), outcome, run),
-            )
-
-        ran(broken, "failed")
-        ran(done, "done")
-        ran(link, "done")
-        decomposed, linked = interpreting.get(at(made), headers=made.header).json()["runs"]
-        assert (decomposed["part"], decomposed["outcome"], decomposed["counts"]) == (
-            "decompose", "done", became,
-        )  # fmt: skip
-        assert decomposed["finished_at"] is not None
-        assert (linked["part"], linked["counts"]) == ("link", {"linked": 5, "cut": 1})
-
-        ran(broken, "failed")  # its counts are not told, its notes are
-        (decomposed, _) = interpreting.get(at(made), headers=made.header).json()["runs"]
-        assert (decomposed["outcome"], decomposed["counts"]) == (
-            "failed", {"empty": 0, "cut": 1, "unformed": 0},
-        )  # fmt: skip
 
 
 def test_a_stranger_sees_no_interpretation(
@@ -264,25 +172,9 @@ def every_way(client: TestClient, made: Interpreted, header: dict[str, str]) -> 
         client.post(at(made), headers=header),
         client.get(at(made), headers=header),
         client.get(f"{at(made)}/statements/{made.statement}", headers=header),
+        client.get(f"{at(made)}/nodes/{made.node}", headers=header),
         client.post(f"{at(made)}/review", headers=header, json={"status": "confirmed", "items": [item]}),
         client.put(
             f"{at(made)}/links", headers=header, json={"holder": holder, "concept_id": str(made.node)}
         ),
     ]
-
-
-def a_step(url: str, made: Interpreted, key: str, kind: str, ended: str | None = None) -> UUID:
-    with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute(
-            "INSERT INTO job_lane (lane) VALUES (%s) ON CONFLICT DO NOTHING", (str(made.owner),)
-        )
-        cursor = connection.execute(
-            "INSERT INTO job (id, kind, lane, payload, unique_key) VALUES (gen_random_uuid(), %s, %s, %s, %s)"
-            " RETURNING id",
-            (kind, str(made.owner), Jsonb({"document_id": str(made.document)}), key),
-        )
-        found = cursor.fetchone()
-    assert found is not None
-    if ended is not None:
-        end_job(url, str(found[0]), ended)
-    return UUID(str(found[0]))

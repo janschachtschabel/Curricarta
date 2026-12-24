@@ -18,11 +18,12 @@ from app.db.decompositions import REJECTED
 # Who else is called so: by itself, beside its label, or by what was merged into it - by its label alone, for
 # the proposal of a homonym with a qualifier stands for no other
 _CALLED = """
-SELECT id FROM concept WHERE concept_class = %(class)s AND language = %(language)s AND label_key = %(key)s
+SELECT id, home_document_id IS NULL AND qualifier <> '' AS qualified
+FROM concept WHERE concept_class = %(class)s AND language = %(language)s AND label_key = %(key)s
     AND (home_document_id IS NULL
         OR (merged_into_id IS NOT NULL AND qualifier = '' AND review_status_iri <> %(rejected)s))
 UNION
-SELECT c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
+SELECT c.id, false FROM concept_label l JOIN concept c ON c.id = l.concept_id
 WHERE l.label_key = %(key)s AND l.language = %(language)s AND l.role IN ('alt', 'hidden')
     AND c.home_document_id IS NULL AND c.concept_class = %(class)s
 """
@@ -64,20 +65,25 @@ WHERE id = ANY(%s) AND merged_into_id IS NULL
 
 
 async def keep_former(connection: psycopg.AsyncConnection, row: Standing, key: str) -> None:
-    """The label the concept had, ``row``, kept now that its key is ``key``. Not as a hidden one where another
-    confirmed concept is called so: that is the one it names."""
+    """The label the concept had, ``row``, kept now that its key is ``key``. Not where another confirmed
+    concept is called so: that is the one it names; as an ambiguous one where that needs a qualifier."""
     if key == row.label_key:
         return
     named = {"concept": row.id, "class": row.concept_class, "language": row.language}
     await connection.execute(_OWN_NAME, named | {"key": key})
     former = named | {"label": row.label, "key": row.label_key, "rejected": REJECTED}
-    if not row.qualifier:
+    several = bool(row.qualifier)
+    if not several:
         cursor = await connection.execute(_CALLED, former)
-        ends = await canonical(connection, [each for (each,) in await cursor.fetchall()])
+        called = await cursor.fetchall()
+        ends = await canonical(connection, [each for each, _ in called])
         cursor = await connection.execute(_CONFIRMED, (list(ends.values()), row.id))
-        if await cursor.fetchone() is not None:
+        others = {each for (each,) in await cursor.fetchall()}
+        beside = [qualified for each, qualified in called if ends[each] in others]
+        if not all(beside):
             return
-    await connection.execute(_KEEP, former | {"role": "ambiguous" if row.qualifier else "hidden"})
+        several = bool(beside)
+    await connection.execute(_KEEP, former | {"role": "ambiguous" if several else "hidden"})
 
 
 async def take_name(
