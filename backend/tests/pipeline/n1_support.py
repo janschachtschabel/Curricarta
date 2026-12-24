@@ -16,6 +16,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo
 from pydantic_ai.usage import RequestUsage
 
+from app.db.decompositions import due_statements
 from app.db.documents import Document
 from app.db.nodes import write_subtree
 from app.jobs.context import JobContext
@@ -163,3 +164,14 @@ async def a_model_of(connection: Any, document: Any, *labels: str) -> None:
             CV + "Origins", CV + "orig_model", CV + "ReviewStatuses", CV + "rev_proposed",
         ),
     )  # fmt: skip
+
+
+def cut(info: AgentInfo) -> ModelResponse:
+    """An answer cut at the output cap, mid-way."""
+    part = ToolCallPart(info.output_tools[0].name, '{"decompositions": [')
+    usage = RequestUsage(input_tokens=1_000, output_tokens=4_000)
+    return ModelResponse(parts=[part], usage=usage, finish_reason="length")
+
+
+async def due(connection: Any, document: Any) -> list[str]:
+    return [found.verbatim for found in await due_statements(connection, document.id)]

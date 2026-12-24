@@ -22,6 +22,7 @@ import psycopg
 from psycopg.rows import class_row
 
 from app.db.anchors import CV, new_entity
+from app.db.decompose_notes import Asker, held_back
 from app.db.nodes import lock_tree
 from app.db.runs import stage_iri
 from app.domain.interpretation import DECOMPOSED_KINDS, Check
@@ -143,12 +144,17 @@ def empty_answer(statement_id: UUID, text_hash: str) -> dict[str, str]:
     return {"statement": str(statement_id), "text_hash": text_hash}
 
 
-async def due_statements(connection: psycopg.AsyncConnection, document_id: UUID) -> list[DueStatement]:
+async def due_statements(
+    connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker | None = None
+) -> list[DueStatement]:
     """The document's statements to decompose, in its order: of the kinds decomposed, not rejected, with no
-    decomposition of their wording as it is, none a person decided on, and no empty answer to it."""
+    decomposition of their wording as it is, none a person decided on, and no empty answer to it; without
+    those ``asker`` would ask in vain, where one is given (app/db/decompose_notes.py)."""
     async with connection.cursor(row_factory=class_row(DueStatement)) as rows:
         await rows.execute(_DUE, _asking(document_id) | {"stage": stage_iri("N1")})
-        return await rows.fetchall()
+        due = await rows.fetchall()
+    held = set() if asker is None or not due else await held_back(connection, document_id, asker)
+    return [statement for statement in due if statement.statement_id not in held]
 
 
 async def replace_decompositions(
