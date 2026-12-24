@@ -2,16 +2,24 @@
 
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import psycopg
 import pytest
 
-from app.db.alignment_lookup import DueSource, due_sources
+from app.db.alignment_lookup import (
+    DueSource,
+    due_sources,
+    gnd_due_again,
+    note_lookups,
+    outcomes_of,
+    still_due,
+)
 from app.db.migrate import migrate
-from app.domain.alignment import System, source_hash
-from tests.db.alignment_rows import seed_alignment_vocabulary
+from app.domain.alignment import System, source_hash, target_iri
+from tests.db.alignment_rows import add_alignment, seed_alignment_vocabulary
 from tests.db.concept_rows import add_competency, add_concept, merge
-from tests.db.l1 import add_conversion, add_document
+from tests.db.l1 import CV, add_conversion, add_document
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 
@@ -156,3 +164,75 @@ async def test_the_hash_is_one_in_sql_and_python(
     (source,) = await due(connection)
 
     assert source.source_hash == source_hash(label, qualifier)
+
+
+async def test_a_look_up_keeps_what_the_model_was_asked_while_the_label_is_the_same(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    concept = add_concept(sync, None, "Folge")
+    (source,) = await due(connection)
+    await note_lookups(connection, "wikidata", RELEASE, [(source, "open")])
+    sync.execute("UPDATE alignment_lookup SET asked_model = 'modell', asked_prompt = 'n2/1'")
+    noted = "SELECT release_id, outcome, asked_model, asked_prompt FROM alignment_lookup"
+
+    await note_lookups(connection, "wikidata", NEXT, [(source, "linked")])
+    assert sync.execute(noted).fetchall() == [(NEXT, "linked", "modell", "n2/1")]
+    assert await due(connection, release=NEXT) == []
+    assert await outcomes_of(connection, "wikidata", [concept, uuid.uuid4()]) == {concept: "linked"}
+    assert await outcomes_of(connection, "gnd", [concept]) == {}
+
+    sync.execute("UPDATE concept SET pref_label = 'Reihe', label_key = 'reihe'")
+    await note_lookups(connection, "wikidata", NEXT, [((await due(connection, release=NEXT))[0], "none")])
+    assert sync.execute(noted).fetchall() == [(NEXT, "none", None, None)]
+
+
+@pytest.mark.parametrize("change", ["none", "renamed", "merged", "alternative", "looked up", "another"])
+async def test_still_due_is_what_is_as_it_was_read(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, change: str
+) -> None:
+    concept, other = add_concept(sync, None, "Folge"), add_concept(sync, None, "Reihe")
+    read = {each.id: each for each in await due(connection)}
+    if change == "renamed":
+        sync.execute("UPDATE concept SET qualifier = 'Mathematik' WHERE id = %s", (concept,))
+    elif change == "merged":
+        merge(sync, concept, other, uuid.uuid4())
+    elif change == "alternative":
+        name(sync, concept, "Kette", "alt")
+    elif change == "looked up":
+        look_up(sync, read[concept])
+
+    asked = [other if change == "another" else concept]
+
+    assert (read[concept] in await still_due(connection, "wikidata", RELEASE, asked)) == (change == "none")
+
+
+async def test_the_gnd_is_due_again_without_what_nobody_decided_on(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection
+) -> None:
+    concept, other = add_concept(sync, None, "Folge"), add_concept(sync, None, "Reihe")
+    for source in await due(connection):
+        look_up(sync, source)
+        look_up(sync, source, "gnd")
+    by_rule: dict[str, Any] = {"system": "gnd", "origin_iri": CV + "orig_rule", "rule_id": "n2.item"}
+    gone = add_alignment(sync, concept, target_iri=target_iri("gnd", "900000001"), **by_rule)
+    kept = {
+        add_alignment(sync, concept, target_iri=target_iri("gnd", f"90000000{number}"), **columns)
+        for number, columns in enumerate(
+            [
+                by_rule | {"review_status_iri": CV + "rev_confirmed", "revision": 2},
+                by_rule | {"review_status_iri": CV + "rev_rejected", "revision": 2},
+                by_rule | {"revision": 3},  # a decision taken back
+                {"system": "gnd"},  # the model's
+            ],
+            start=2,
+        )
+    }
+    kept.add(add_alignment(sync, concept, **(by_rule | {"system": "wikidata"})))
+    kept.add(add_alignment(sync, other, target_iri=target_iri("gnd", "900000001"), **by_rule))
+
+    await gnd_due_again(connection, [concept])
+
+    left = {row[0] for row in sync.execute("SELECT id FROM alignment")}
+    assert (left, gone in left) == (kept, False)
+    assert [each.id for each in await due(connection, "gnd")] == [concept]
+    assert await due(connection) == []

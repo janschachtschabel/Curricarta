@@ -42,10 +42,12 @@ export const JOB_FAILURE_CODES = [
   "document_not_checked",
   // extract.run and extract.repair, a node an editor took away (backend app/pipeline/x4_unit.py, x6_unit.py)
   "node_gone",
-  // interpret.run, embed.run and interpret.link (backend app/pipeline/interpretation.py)
+  // interpret.run, embed.run, interpret.link and align.run (backend app/pipeline/interpretation.py)
   "interpretation_locked",
   // interpret.run and interpret.link (backend app/pipeline/n1_decompose.py, n1_link.py)
   "not_interpretable",
+  // align.run (backend app/pipeline/alignment.py)
+  "authority_not_loaded",
   // source.mem_catalog and extract.mem_import (backend app/sources/mem/catalog.py, import_job.py)
   "mem_refused",
   "mem_unknown_plan",

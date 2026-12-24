@@ -13,15 +13,14 @@ candidate, and no more.
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Final
 
-from app.db.alignment_lookup import DueSource
+from app.db.alignment_lookup import DueSource, Outcome
 from app.db.anchors import CV
 from app.db.authority_search import Found
 from app.domain.alignment import alignment_confidence, base_key, same_name
 from app.domain.concepts import label_key
 
-Outcome = Literal["linked", "open", "none"]  # as alignment_lookup has them
 RECONCILIATION: Final = CV + "meth_reconciliation"
 LOOKUP: Final = CV + "meth_lookup"
 

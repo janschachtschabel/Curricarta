@@ -571,6 +571,10 @@ export const messages = {
         "Die Texte werden für die Suche nach ähnlichen Konzepten vorbereitet: {done} von {total} {total|Text|Texten} fertig.",
       interpret_link:
         "Den Texten des Dokuments werden Konzepte zugeordnet: {done} von {total} {total|Text|Texten} fertig.",
+      // confirmed concepts looked up in Wikidata, the GND and ESCO by rule: one look-up a concept and source,
+      // whose number is not known before (a new item has the GND looked up again)
+      align_concepts:
+        "Die bestätigten Konzepte werden in den Normdaten nachgeschlagen: bisher {done} {done|Abfrage|Abfragen}.",
     },
     trouble: "Der Server antwortet gerade nicht; der Stand wird weiter abgefragt.",
     // why there is nothing left to ask (jobWatch.ts, JobGone); for a fetch and the seed's check alike
@@ -702,6 +706,10 @@ export const messages = {
       not_interpretable:
         "Ein aus MEM-Schule übernommener Lehrplan wird nicht gedeutet: Sein Wortlaut geht nicht an den Anbieter " +
         "des Sprachmodells.",
+      // no release of Wikidata, the GND or ESCO: the operators load them (backend app/authority/load.py)
+      authority_not_loaded:
+        "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO); es wurde nichts verknüpft. " +
+        "Laden kann sie nur die Administration.",
       // the catalogue of MEM-Schule's plans: the other graphs were read, the job names the refused ones
       mem_refused:
         "Der MEM-Endpunkt hat eine Antwort gegeben, die sich nicht lesen ließ; Näheres steht in der " +

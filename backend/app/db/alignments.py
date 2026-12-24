@@ -20,6 +20,7 @@ from app.core.ids import new_id
 from app.db.anchors import CV, new_entity
 from app.db.concepts import canonical, lock_concepts
 from app.db.decompositions import HUMAN, PROPOSED
+from app.db.link_choice import RULE
 from app.db.runs import RunOutcome
 from app.domain.alignment import System
 from app.jobs.queue import Job
@@ -44,6 +45,14 @@ DELETE FROM alignment a USING unnest(%(sources)s::uuid[], %(systems)s::text[], %
     AS read (source_id, system, source_hash)
 WHERE a.source_id = read.source_id AND a.system = read.system AND a.source_hash <> read.source_hash
     AND a.revision = 1 AND a.review_status_iri = %(proposed)s AND a.origin_iri <> %(human)s
+"""
+# What a rule proposed and nobody has seen, but for the target wanted
+_DROP_UNWANTED = """
+DELETE FROM alignment a USING unnest(%(sources)s::uuid[], %(targets)s::text[])
+    AS wanted (source_id, target_iri)
+WHERE a.source_id = wanted.source_id AND a.system = %(system)s
+    AND a.target_iri IS DISTINCT FROM wanted.target_iri
+    AND a.revision = 1 AND a.review_status_iri = %(proposed)s AND a.origin_iri = %(rule)s
 """
 # What stands of a concept itself, and what was decided of any that is the same since they were merged
 _STANDING = f"""
@@ -167,6 +176,19 @@ async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[New
             await writing.executemany("INSERT INTO entity (id, kind) VALUES (%(id)s, 'alignment')", made)
             await writing.executemany(_INSERT, made)
         return [row["id"] for row in made]
+
+
+async def drop_unwanted(
+    connection: psycopg.AsyncConnection, system: System, wanted: Mapping[UUID, str | None]
+) -> None:
+    """Take away what a rule proposed for each source in ``system`` but the target ``wanted`` there, whatever
+    label it was read from: nothing where that is None. What a person decided on or has touched stays, and so
+    does what the model proposed. The caller holds ``lock_concepts``."""
+    values = {
+        "sources": list(wanted), "targets": list(wanted.values()), "system": system, "proposed": PROPOSED,
+        "rule": RULE,
+    }  # fmt: skip
+    await connection.execute(_DROP_UNWANTED, values)
 
 
 async def alignments_of(
