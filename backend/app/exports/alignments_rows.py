@@ -9,13 +9,18 @@ logged: written as text it would name nothing.
 A concept is the same as one entry of a system at most. Where a merge brought two confirmed exact matches of
 one system together, only one of them can hold and nobody has said which: each is stated as a close match, and
 counted. The rows stay as they are (plan M3c, C1).
+
+They are read for ``SLICE`` concepts at a time, the event loop turning between, in the caller's snapshot. What
+was merged into a concept is read with it, so the exact matches of one concept are always told in one slice.
 """
 
+import asyncio
 import logging
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import batched
 from uuid import UUID
 
 import psycopg
@@ -26,6 +31,7 @@ from app.db.decompositions import PROPOSED
 from app.domain.alignment import System, alignment_iri
 from app.sources.mem.iris import storable_iri
 
+SLICE = 500  # concepts, some 20 ms of work at three alignments each
 _EXACT = "https://w3id.org/wlo/curriculum/vocab#rel_exactMatch"
 _CLOSE = "https://w3id.org/wlo/curriculum/vocab#rel_closeMatch"
 # The property the ontology names a relation's short form by; a relation may have none
@@ -66,6 +72,20 @@ async def read_alignments(
     connection: psycopg.AsyncConnection, concepts: Mapping[UUID, str]
 ) -> ExportedAlignments:
     """Those of ``concepts``, none of them merged, each with its IRI."""
+    slices = []
+    for concepts_read in batched(concepts.items(), SLICE, strict=False):
+        slices.append(await _read_slice(connection, dict(concepts_read)))
+        await asyncio.sleep(0)
+    return ExportedAlignments(
+        stated=tuple(sorted((row for each in slices for row in each.stated), key=lambda row: row.iri)),
+        unreviewed=sum(each.unreviewed for each in slices),
+        exact_as_close=sum(each.exact_as_close for each in slices),
+    )
+
+
+async def _read_slice(
+    connection: psycopg.AsyncConnection, concepts: Mapping[UUID, str]
+) -> ExportedAlignments:
     rows = [row for found in (await alignments_of(connection, concepts)).values() for row in found]
     confirmed = [row for row in rows if row.review_status == CONFIRMED]
     exact = Counter((row.read_at, row.system) for row in confirmed if row.relation == _EXACT)
@@ -92,7 +112,7 @@ async def read_alignments(
             )
         )  # fmt: skip
     return ExportedAlignments(
-        stated=tuple(sorted(stated, key=lambda each: each.iri)),
+        stated=tuple(stated),
         unreviewed=sum(row.review_status == PROPOSED for row in rows),
         exact_as_close=loosened,
     )

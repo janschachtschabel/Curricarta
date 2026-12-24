@@ -3,6 +3,8 @@ alignments_rdf.py, plan M3c D3): each a cur:Alignment with its short form at the
 shapes beside the Kern export; what nobody confirmed is counted alone, no text of a target goes out, and
 ESCO is named with its notice. The entries are invented."""
 
+import asyncio
+from collections.abc import Collection
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -13,8 +15,9 @@ import pytest
 from rdflib import RDF, SKOS, Graph, Literal, URIRef
 from rdflib.namespace import DCTERMS
 
+from app.db.alignments import alignments_of
 from app.domain.alignment import target_iri
-from app.exports import concepts_rows
+from app.exports import alignments_rows, concepts_rows
 from app.exports.alignments_rdf import ESCO_NOTICE
 from app.exports.concepts_rdf import concepts_graph, concepts_turtle
 from app.exports.concepts_rows import read_concepts
@@ -206,6 +209,63 @@ async def test_two_exact_matches_a_merge_brought_together_are_both_close(
         concepts_turtle(rows).decode()
     )
     assert sync.execute("SELECT * FROM alignment ORDER BY id").fetchall() == stored
+
+
+@pytest.mark.parametrize("target, stated", [(ITEM, set()), (OTHER, {OTHER})], ids=["same", "another"])
+async def test_a_rejection_at_a_merged_concept_counts_for_no_exact_match(
+    connection: psycopg.AsyncConnection,
+    sync: psycopg.Connection,
+    document: Any,
+    target: str,
+    stated: set[str],
+) -> None:
+    # the target rejected at the concept named is confirmed at the merged one, or another there is
+    await interpreted(connection, sync, document)
+    content, merged = the(sync, "Stromstärke"), add_concept(sync, None, "Stromfluss")
+    by_hand(sync, content, ITEM, relation_iri=EXACT, review_status_iri=REJECTED)
+    by_hand(sync, merged, target, relation_iri=EXACT)
+    merge(sync, merged, content, UUID(int=1))
+
+    rows = await read_concepts(connection, document.id)
+
+    graph = concepts_graph(rows)
+    assert {str(each) for each in graph.objects(None, CUR.target)} == stated
+    assert {str(each) for each in graph.objects(None, SKOS.exactMatch)} == stated
+    assert counts(rows) == (len(stated), 0, 0)
+
+
+async def test_the_alignments_are_read_in_slices_between_which_the_loop_turns(
+    connection: psycopg.AsyncConnection,
+    sync: psycopg.Connection,
+    document: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # counted, not timed; three concepts are named, and one merged into the first of them
+    await interpreted(connection, sync, document)
+    content, merged = the(sync, "Stromstärke"), add_concept(sync, None, "Stromfluss")
+    by_hand(sync, content, ITEM, relation_iri=EXACT)
+    by_hand(sync, merged, OTHER, relation_iri=EXACT)
+    by_hand(sync, the(sync, "Elektrizität"), ITEM, relation_iri=EXACT)
+    add_alignment(sync, the(sync, "Stromstärke anwenden"), system="esco", target_iri=SKILL)
+    merge(sync, merged, content, UUID(int=1))
+    whole = await read_concepts(connection, document.id)
+    slices: list[int] = []
+    turned: list[int] = []
+
+    async def told(connection: psycopg.AsyncConnection, concepts: Collection[UUID]) -> Any:
+        found = await alignments_of(connection, concepts)
+        asyncio.get_running_loop().call_soon(turned.append, len(slices))
+        assert len(turned) == len(slices)  # the one before has had its turn
+        slices.append(len(concepts))
+        return found
+
+    monkeypatch.setattr(alignments_rows, "SLICE", 1)
+    monkeypatch.setattr(alignments_rows, "alignments_of", told)
+
+    sliced = await read_concepts(connection, document.id)
+
+    assert slices == [1, 1, 1]
+    assert (counts(whole), sliced) == ((3, 1, 2), whole)
 
 
 async def test_no_label_of_a_target_leaves_the_service(

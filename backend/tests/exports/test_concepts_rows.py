@@ -21,6 +21,7 @@ from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports import concepts_rows
 from app.exports.concepts_rows import ConceptExportRows, read_concepts
+from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_link
 from tests.db.l1 import add_conversion, add_document
@@ -252,10 +253,15 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
     top = await frozen(connection, document)
     concept = add_concept(sync, None, "Licht")
     link = linked(sync, document, "node_id", top, concept, "Optik", review_status_iri=PROPOSED)
+    # an alignment too, of a concept that is linked already
+    known = add_concept(sync, None, "Farbe")
+    linked(sync, document, "node_id", top, known, "Optik")
+    alignment = add_alignment(sync, known)
     original = concepts_rows.interpreted
 
     async def reviewed_meanwhile(*args: Any) -> AsyncIterator[Any]:
         sync.execute("UPDATE concept_link SET review_status_iri = %s WHERE id = %s", (CONFIRMED, link))
+        sync.execute("UPDATE alignment SET review_status_iri = %s WHERE id = %s", (CONFIRMED, alignment))
         async for row in original(*args):
             yield row
 
@@ -264,8 +270,10 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
         before = await read_concepts(connection, document.id)
     after = await read_concepts(connection, document.id)
 
-    assert (before.links, before.concepts, before.unreviewed_links) == ((), (), 1)
-    assert (len(after.links), labels(after), after.unreviewed_links) == (1, ["Licht"], 0)
+    assert (len(before.links), labels(before), before.unreviewed_links) == (1, ["Farbe"], 1)
+    assert (before.alignments.stated, before.alignments.unreviewed) == ((), 1)
+    assert (len(after.links), labels(after), after.unreviewed_links) == (2, ["Farbe", "Licht"], 0)
+    assert (len(after.alignments.stated), after.alignments.unreviewed) == (1, 0)
 
 
 async def test_a_large_document_is_read_in_batches_between_which_the_loop_turns(

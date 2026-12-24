@@ -19,6 +19,7 @@ from app.exports.kern_rdf import CUR
 from tests.api.test_documents import PUBLIC, an_account, client, hidden_from_its_owner, url
 from tests.api.test_exports import DOC, an_import
 from tests.api.test_kern_export import kern, one_a_minute
+from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.concept_rows import add_concept
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.exports import kern_children
@@ -56,6 +57,9 @@ def test_the_export_is_made_anew_after_a_review(client: TestClient, url: str) ->
         connection.execute(
             "UPDATE concept_link SET review_status_iri = %s WHERE id = %s", (CV + "rev_confirmed", link)
         )
+        row = connection.execute("SELECT concept_id FROM concept_link WHERE id = %s", (link,)).fetchone()
+        assert row is not None
+        add_alignment(connection, row[0], review_status_iri=CV + "rev_confirmed")
     after = concepts(client, document, header)
 
     assert before.status_code == 200, before.text
@@ -68,11 +72,13 @@ def test_the_export_is_made_anew_after_a_review(client: TestClient, url: str) ->
     )
     assert (
         after.headers["curricarta-generated"]
-        == f"generated=1; unreviewed=1; links=1; unreviewed-links=0; {NONE}"
+        == "generated=1; unreviewed=1; links=1; unreviewed-links=0; alignments=1; "
+        "unreviewed-alignments=0; exact-as-close=0"
     )
     graph = Graph().parse(data=after.content, format="turtle")
     assert list(graph.objects(None, CUR.decomposes)) == [URIRef(DOC + "/1/s-1")]
     assert len(list(graph.subjects(RDF.type, CUR.ContentConcept))) == 1
+    assert list(graph.objects(None, CUR.target)) == [URIRef(ITEM)]
     assert "urn:uuid:" not in after.text
 
 
