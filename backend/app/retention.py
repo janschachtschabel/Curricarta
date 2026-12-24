@@ -1,22 +1,22 @@
 """``python -m app.retention [--dry-run]``: the sweep of what is past its time (RETENTION_JOBS_DAYS,
 RETENTION_AUDIT_DAYS, RETENTION_RAW_ANSWERS_DAYS; 0 keeps everything), started by the operators' timer.
 
-It takes from the database the jobs and audit entries past their time and the files no register entry
-holds, and notes the places of the raw answers past their time (app/db/retention.py, app/db/deleting.py),
-then empties each noted place in the store - a prefix (it ends in "/") of every object under it, an
-object's own key of that object - and forgets the note once the place is empty (app/emptying.py). An
-object already gone counts as taken. Each step is a short transaction of its own, none open while the
-store is asked: a sweep broken between noting and emptying leaves the notes, and the next sweep empties
-them. One sweep at a time, under a session's advisory lock on its own direct connection - without the
-session timeouts of the API's and the workers' pools, as the other commands. Never a booking of the
-ledger: a budget is the lifetime sum of its rows.
+It takes from the database the jobs and audit entries past their time, the files no register entry holds and
+the vectors no search compares any more (app/db/embeddings.py), and notes the places of the raw answers past
+their time (app/db/retention.py, app/db/deleting.py), then empties each noted place in the store - a prefix
+(it ends in "/") of every object under it, an object's own key of that object - and forgets the note once the
+place is empty (app/emptying.py). An object already gone counts as taken. Each step is a short transaction of
+its own, none open while the store is asked: a sweep broken between noting and emptying leaves the notes, and
+the next sweep empties them. One sweep at a time, under a session's advisory lock on its own direct connection
+- without the session timeouts of the API's and the workers' pools, as the other commands. Never a booking of
+the ledger: a budget is the lifetime sum of its rows.
 
 ``--dry-run`` counts what a sweep would take and changes nothing: the database's part runs in ONE
-transaction rolled back at its end - holding its row locks (old ended jobs, old runs) until then -, and the
-store is only listed, after it. Prints one line of JSON, counts alone - never a key, a title or a
+transaction rolled back at its end - holding its row locks (old ended jobs, old runs, vectors) until then -,
+and the store is only listed, after it. Prints one line of JSON, counts alone - never a key, a title or a
 wording: ``jobs``, ``audit_entries``, ``runs`` (whose raw answers were let go), ``objects`` (taken from the
 store), ``refused`` (noted places the store refuses as keys, passed by and left noted), ``files`` (files no
-register entry held, their rows taken away and their objects noted). It ends in one of
+register entry held, their rows taken away and their objects noted), ``vectors``. It ends in one of
 three ways: done, the JSON line and exit code 0; a failure, no JSON, one log line and exit code 1 (a
 database step that failed is raised after the others and the store's part ran); notes passed by, the
 JSON line, one log line with their count and exit code 1. Exit code 3, with one log line, where another
@@ -40,6 +40,7 @@ from app.core.settings import Settings
 from app.core.storage import InvalidKey, StorageNotConfigured, open_storage
 from app.core.storage_async import AsyncStorage
 from app.db.deleting import drop_orphan_file, orphan_files
+from app.db.embeddings import sweep_vectors
 from app.db.pool import CONNECTION_OPTIONS
 from app.db.retention import (
     LOCK_KEY,
@@ -50,6 +51,7 @@ from app.db.retention import (
     mark_old_raw_answers,
     take_lock,
 )
+from app.embedding.base import EMBEDDERS
 from app.emptying import empty_noted, objects_of
 
 log = logging.getLogger("app.retention")  # also when run as __main__
@@ -84,6 +86,7 @@ class Swept:
     objects: int = 0  # taken from the store
     refused: int = 0  # noted places the store refuses as keys (a device's name): passed by, left noted
     files: int = 0  # rows of files no entry held, taken away and their objects noted
+    vectors: int = 0  # of a model's version another took the place of, or of what is gone
 
 
 async def sweep(
@@ -142,13 +145,14 @@ async def _unlock(connection: psycopg.AsyncConnection) -> None:
 
 
 async def _rows(connection: psycopg.AsyncConnection, policy: Policy, swept: Swept) -> psycopg.Error | None:
-    """The database's three steps into ``swept``, each run whatever the one before met; the first error."""
+    """The database's steps into ``swept``, each run whatever the one before met; the first error."""
     failure: psycopg.Error | None = None
     steps = (
         ("jobs", drop_ended_jobs, policy.jobs_days),
         ("audit_entries", drop_old_audit, policy.audit_days),
         ("runs", mark_old_raw_answers, policy.raw_answers_days),
         ("files", _orphans, 0),
+        ("vectors", _vectors, 0),
     )
     for name, step, days in steps:
         try:
@@ -156,6 +160,11 @@ async def _rows(connection: psycopg.AsyncConnection, policy: Policy, swept: Swep
         except psycopg.Error as error:
             failure = failure or error
     return failure
+
+
+async def _vectors(connection: psycopg.AsyncConnection, _days: int) -> int:
+    """By the versions this image pins, whatever EMBEDDING_MODELS says: the sweep is not told that."""
+    return await sweep_vectors(connection, {name: model.version for name, model in EMBEDDERS.items()})
 
 
 async def _orphans(connection: psycopg.AsyncConnection, _days: int) -> int:

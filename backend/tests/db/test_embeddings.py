@@ -14,7 +14,15 @@ import pytest
 from psycopg import errors
 
 from app.db.deleting import drop_document
-from app.db.embeddings import DueText, due_count, due_texts, halfvec_literal, store_vectors, sweep_vectors
+from app.db.embeddings import (
+    IDLE_DAYS,
+    DueText,
+    due_count,
+    due_texts,
+    halfvec_literal,
+    store_vectors,
+    sweep_vectors,
+)
 from app.db.nodes import lock_tree, write_subtree
 from app.domain.wording import text_hash
 from tests.db.concept_rows import add_competency, add_concept, confirm, merge
@@ -394,6 +402,13 @@ async def test_a_document_taken_away_meanwhile_takes_its_vectors(
     assert await kept(connection) == [(general, None, VERSION)]
 
 
+async def written(connection: psycopg.AsyncConnection, version: str, days_ago: float) -> None:
+    await connection.execute(
+        "UPDATE embedding SET made_at = now() - make_interval(secs => %s) WHERE model_version = %s",
+        (days_ago * 86_400, version),
+    )
+
+
 async def test_the_sweep_leaves_the_current_version(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:
@@ -401,6 +416,8 @@ async def test_the_sweep_leaves_the_current_version(
     for version in ("old/1", "older/1", VERSION):
         await embed(connection, found, version=version)
     await store_vectors(connection, "moz", "old/1", 2, [(found, (0.6, 0.8))])
+    await written(connection, "old/1", IDLE_DAYS + 1)
+    await written(connection, "older/1", IDLE_DAYS + 2)
 
     # a model it is told no version of stays: the caller may not have it, another replica may
     assert await sweep_vectors(connection, {}) == 0
@@ -408,6 +425,30 @@ async def test_the_sweep_leaves_the_current_version(
 
     cursor = await connection.execute("SELECT model, model_version FROM embedding ORDER BY model")
     assert await cursor.fetchall() == [(M2V, VERSION), ("moz", "old/1")]
+
+
+@pytest.mark.parametrize(
+    ("other", "current", "swept"),
+    [
+        (IDLE_DAYS - 1, 0, 0),  # an embedder of the other version may still run beside the new one's
+        (IDLE_DAYS + 1, None, 0),  # none of this version has embedded yet: the update is not through
+        # the sweep is the one left behind: the other version is the newer
+        (IDLE_DAYS + 1, IDLE_DAYS + 9, 0),
+        (IDLE_DAYS + 1, IDLE_DAYS, 1),
+    ],
+    ids=["still-written", "current-never-written", "current-written-before", "superseded"],
+)
+async def test_the_sweep_takes_a_version_only_once_the_current_one_has_taken_its_place(
+    connection: psycopg.AsyncConnection, document: Any, other: float, current: float | None, swept: int
+) -> None:
+    first, second = await content_of(connection, document, "Strom", "Spannung")
+    await embed(connection, first, version="other/1")
+    await written(connection, "other/1", other)
+    if current is not None:
+        await embed(connection, second)
+        await written(connection, VERSION, current)
+
+    assert await sweep_vectors(connection, {M2V: VERSION}) == swept
 
 
 async def test_the_sweep_takes_a_deleted_statement_s_vector(
@@ -440,9 +481,11 @@ async def test_the_sweep_takes_a_deleted_statement_s_vector(
 async def test_the_sweep_passes_by_what_a_job_is_storing(
     url: str, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
-    # a worker of the version before, still running, beside the sweep of the one after
+    # a worker of the version before, back once more, beside the sweep of the one after
     first, second = await content_of(connection, document, "Strom", "Spannung")
     await embed(connection, first, second, version="old/1")
+    await written(connection, "old/1", IDLE_DAYS + 1)
+    await embed(connection, second)
     async with await psycopg.AsyncConnection.connect(url, autocommit=True) as other, other.transaction():
         await reworded(other, first.subject_id, "Stromstärke")
         changed = [each for each in await due(other, document.id, "old/1") if each.text == "Stromstärke"]
@@ -451,5 +494,9 @@ async def test_the_sweep_passes_by_what_a_job_is_storing(
         swept = asyncio.wait_for(sweep_vectors(connection, {M2V: VERSION}), 20)
         assert await swept == 1
 
-    assert await kept(connection) == [(first.subject_id, document.id, "old/1")]
+    assert set(await kept(connection)) == {
+        (first.subject_id, document.id, "old/1"), (second.subject_id, document.id, VERSION)
+    }  # fmt: skip
+    assert await sweep_vectors(connection, {M2V: VERSION}) == 0  # written just now
+    await written(connection, "old/1", IDLE_DAYS + 1)
     assert await sweep_vectors(connection, {M2V: VERSION}) == 1
