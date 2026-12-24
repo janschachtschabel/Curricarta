@@ -143,6 +143,38 @@ def test_a_literal_over_lines_ends_with_its_quotes(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "value",
+    [
+        r'"""a""\""\""""',
+        "<http://example.org/a[1>",
+        '"""a 5" [ c"""',
+        '"""a "b [ b" c"""',
+        r'"""a \""" [ ""b"""',
+        r'"a \" [ b"@de',
+    ],
+)
+def test_quotes_and_brackets_within_a_value_open_nothing(tmp_path: Path, value: str) -> None:
+    text = record(ONE, f"gndo:definition {value}", preferred("Eins"))
+    after = record("9000000-2", f"gndo:definition {value}", preferred("Zwei"))
+
+    assert subjects(tmp_path, text + after) == [subject("Eins"), subject("Zwei", number="9000000-2")]
+
+
+@pytest.mark.parametrize(("over", "refused"), [(1000, False), (1001, True)])
+def test_a_literal_over_too_many_lines_is_refused(tmp_path: Path, over: int, refused: bool) -> None:
+    # quotes that open none pass over the records up to the next such ones
+    literal = "\n".join(["x"] * over)
+    text = f'_:node1 gndo:definition """{literal}""" .\n' + record(ONE, preferred("Eins"))
+
+    if refused:
+        with pytest.raises(DumpUnreadable) as told:
+            subjects(tmp_path, text)
+        assert str(told.value) == f"{SUBJECTS}: the literal of line 4 goes on over more than 1000 lines"
+    else:
+        assert subjects(tmp_path, text) == [subject("Eins")]
+
+
+@pytest.mark.parametrize(
     "end",
     ['_:node1 gndo:definition """x .\n', f"<https://d-nb.info/gnd/{ONE}> gndo:related [\n\ta gndo:Other .\n"],
     ids=["a literal", "a bracket"],

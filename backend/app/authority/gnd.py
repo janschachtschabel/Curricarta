@@ -33,12 +33,17 @@ _QID = re.compile(rb"<https?://www\.wikidata\.org/entity/(Q[1-9][0-9]{0,15})>")
 _STRING: Final = rb'"((?:[^"\\]++|\\.)*+)"(?:@[A-Za-z0-9-]+)?'
 _STRINGS = re.compile(_STRING)
 _LIST = re.compile(_STRING + rb"(?:\s*,\s*" + _STRING + rb")*+\s*[,;.]")
+# What may hold a bracket that is no structure: a literal in three quotes or in one, an IRI
+_VALUE = re.compile(rb'"""(?:[^"\\]++|\\.|""?(?!"))*+"""|"(?:[^"\\]++|\\.)*+"|<[^<>"\s]*+>')
 _ESCAPED_SIGN = re.compile(rb"\\.")
 _ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
 _ESCAPED: Final = {
     "t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f", '"': '"', "'": "'", "\\": "\\",
 }  # fmt: skip
 _QUALIFIER = re.compile(r" <([^<>]+)>")
+
+# A limit above any literal to be expected: quotes that open none pass over all up to the next such ones
+LITERAL_LINES: Final = 1000
 
 
 @dataclass
@@ -107,7 +112,7 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
     block about it."""
     record: _Record | None = None
     inside = more = False  # in a block of the record; in a list that goes on
-    quoted = False  # in a literal that goes on
+    quoted = 0  # the line a literal that goes on began in
     depth = 0  # of the brackets around a line of the record
     predicate = last = b""
     for number, line in lines(path):
@@ -116,9 +121,13 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
             continue
         last = text
         if quoted:
-            quoted = not _turns(text)
+            if number - quoted >= LITERAL_LINES:
+                raise DumpUnreadable(
+                    f"{path.name}: the literal of line {quoted} goes on over more than {LITERAL_LINES} lines"
+                )
+            quoted = 0 if _turns(text) else quoted
             continue
-        quoted = _turns(text)
+        quoted = number if _turns(text) else 0
         if not line[:1].isspace():
             if record is not None and depth:
                 record.readable = False
@@ -140,7 +149,7 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
             record.readable = False
             continue
         if depth or b"[" in text:
-            within, bare = depth > 0, _STRINGS.sub(b"", text)
+            within, bare = depth > 0, _VALUE.sub(b"", text)
             depth += bare.count(b"[") - bare.count(b"]")
             if within:
                 more = text.endswith(b",")
@@ -163,8 +172,9 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
 
 
 def _turns(text: bytes) -> bool:
-    """Whether a literal in three quotes begins on this line, or ends on it, and goes on beyond."""
-    return b'"""' in text and _ESCAPED_SIGN.sub(b"", text).count(b'"""') % 2 == 1
+    """Whether a literal in three quotes begins on this line, or ends on it, and goes on beyond.
+    An escaped sign leaves one in its place, or the quotes beside it would become neighbours."""
+    return b'"""' in text and _ESCAPED_SIGN.sub(b"_", text).count(b'"""') % 2 == 1
 
 
 def _names(text: bytes) -> list[str]:
