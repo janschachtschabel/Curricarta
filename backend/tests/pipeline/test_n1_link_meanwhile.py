@@ -12,15 +12,24 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 
 from app.db.concepts import lock_concepts
+from app.db.decompositions import NewDecomposition, replace_decompositions
+from app.db.freezing import freeze
 from app.db.interpretation_review import set_link
 from app.db.nodes import lock_tree
+from app.db.runs import RunStart, start_run
+from app.pipeline import n1_link_batches
 from tests.db.concept_rows import add_concept, merge
+from tests.db.test_editing import extracted
+from tests.db.test_freeze import BASE, ready
 from tests.pipeline.n1_link_support import (
+    MEASURE,
     Chooser,
     a_plan_of,
+    choice,
     concepts_of,
     first_candidate,
     holder_of,
+    labels_linked,
     linked,
     links_of,
     meanwhile,
@@ -28,7 +37,7 @@ from tests.pipeline.n1_link_support import (
     sync,
 )
 from tests.pipeline.n1_support import n1_context, n1_runs
-from tests.pipeline.test_run import CV, rows, setup
+from tests.pipeline.test_run import CV, a_document, rows, setup
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["setup", "sync"]  # the fixtures
@@ -165,3 +174,66 @@ async def test_an_answer_waits_for_an_editor_at_work_and_sees_what_they_did(
     assert await asyncio.wait_for(running, 20) == "done"
     assert await links_of(connection, document) == []
     assert await concepts_of(connection, document.id) == ["Strom"]  # none for a text that changed
+
+
+async def test_a_text_an_earlier_batch_named_is_not_paid_for(
+    setup: Any, tmp_path: Path, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool, connection = setup
+    monkeypatch.setattr(n1_link_batches, "ENTRIES_PER_REQUEST", 1)
+    document = await a_plan_of(connection, "Strom im Netz", "Licht")
+    model = Chooser(lambda entry: choice(entry, newLabel="Licht"))
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, model, database_url)) == "done"
+
+    assert model.texts == [["Strom im Netz"]]
+    assert await labels_linked(connection, document) == {"Strom im Netz": ["Licht"], "Licht": ["Licht"]}
+    [(_, result)] = await n1_runs(connection, document)
+    assert (result["asked"], result["counts"]["known"], result["counts"]["linked"]) == (1, 1, 1)
+
+
+async def test_a_text_an_editor_settled_since_is_not_paid_for(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool, connection = setup
+    monkeypatch.setattr(n1_link_batches, "ENTRIES_PER_REQUEST", 1)
+    document = await a_plan_of(connection, "Strom", "Licht")
+    holder, force = await holder_of(connection, document, "Licht"), add_concept(sync, None, "Kraft")
+    model = Chooser()
+    answer = meanwhile(model, lambda: set_link(connection, document.id, holder, force, replaces=None))
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, answer, database_url)) == "done"
+
+    assert model.texts == [["Strom"]]
+    [(_, result)] = await n1_runs(connection, document)
+    assert (result["asked"], result["reasons"]) == (1, {"changed": 1})
+
+
+@pytest.mark.parametrize("when", ["before", "while the model answers"])
+async def test_a_document_frozen_is_linked_all_the_same(
+    setup: Any, tmp_path: Path, database_url: str, when: str
+) -> None:
+    pool, connection = setup
+    document = await a_document(connection)
+    await ready(connection, document)
+    await extracted(connection, document)
+    await connection.execute("DELETE FROM extraction_run WHERE stage_iri = %s", (CV + "stage_N1",))
+    [(target, hashed)] = await rows(
+        connection, "SELECT id, text_hash FROM statement WHERE document_id = %s AND verbatim = %s",
+        document.id, "Sie messen.",
+    )  # fmt: skip
+    run = await start_run(connection, RunStart(document.id, None, None, "N1", None, None, None, None))
+    made = NewDecomposition("messen", "Strom", operator_iri=MEASURE)
+    assert await replace_decompositions(connection, document.id, run, target, hashed, [made]) == 1
+
+    async def frozen() -> None:
+        await freeze(connection, document.id, BASE, accept_violations=False)
+
+    model = Chooser()
+    if when == "before":
+        await frozen()
+    answer = model if when == "before" else meanwhile(model, frozen)
+    assert await linked(connection, document, n1_context(pool, tmp_path, answer, database_url)) == "done"
+
+    assert (await labels_linked(connection, document))["Strom"] == ["Strom"]
+    assert len(await links_of(connection, document, "expresses")) == 1

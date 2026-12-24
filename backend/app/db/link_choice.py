@@ -16,9 +16,9 @@ import psycopg
 
 from app.db.anchors import CV
 from app.db.concept_links import Holder, NewLink, add_links
-from app.db.concepts import NewConcept, by_label, checked_label, led_to, propose
+from app.db.concepts import ConceptRow, NewConcept, by_label, canonical, checked_label, led_to, propose
 from app.db.decompositions import MODEL, REJECTED
-from app.db.link_work import Expressible
+from app.db.link_work import Expressible, expressed, expressible
 from app.domain.concepts import competency_label, label_key
 from app.vocab.lookup import concept_texts
 
@@ -26,7 +26,7 @@ RULE: Final = CV + "orig_rule"
 COMPETENCY_RULE: Final = "n1.competency"
 
 _AMBIGUOUS = """
-SELECT DISTINCT l.label_key FROM concept_label l JOIN concept c ON c.id = l.concept_id
+SELECT l.label_key, c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
 WHERE l.label_key = ANY(%(keys)s) AND l.language = 'de' AND l.role = 'ambiguous'
     AND c.concept_class = 'content' AND c.review_status_iri <> %(rejected)s
     AND (c.home_document_id IS NULL OR c.home_document_id = %(document)s)
@@ -58,11 +58,11 @@ ORDER BY k.review_status_iri <> %(rejected)s, k.home_document_id IS NOT NULL, k.
 
 @dataclass(frozen=True)
 class Named:
-    """What a label names: one ``concept``, only what the editors ``rejected``, or neither - none, or
-    several, which a rule does not choose between."""
+    """What a label names: one ``concept``, only what the editors ``rejected`` - these concepts -, or neither
+    - none, or several, which a rule does not choose between."""
 
     concept: UUID | None = None
-    rejected: bool = False
+    rejected: frozenset[UUID] = frozenset()
 
     @property
     def open(self) -> bool:
@@ -74,41 +74,48 @@ async def named_by(
 ) -> dict[str, Named]:
     """What each key names among the contents offered to the document. One concept is named beyond doubt where
     no other has the label, not one rejected or as an ambiguous label either, and where the label is not one
-    of its own that needs a qualifier: there are others by that name then, here or not."""
+    of its own that needs a qualifier: there are others by that name then, here or not. One rejected that
+    needs a qualifier has not the label alone, and is passed over."""
     found = await by_label(connection, document_id, keys)
     contents = {key: [row for row in rows if row.concept_class == "content"] for key, rows in found.items()}
-    ends = await led_to(connection, {row.id for rows in contents.values() for row in rows})
     cursor = await connection.execute(
         _AMBIGUOUS, {"keys": list(contents), "rejected": REJECTED, "document": document_id}
     )
-    ambiguous = {key for (key,) in await cursor.fetchall()}
-    named = {}
-    for key, rows in contents.items():
-        reached = {ends[row.id] for row in rows}
-        plain = any(not row.qualifier or label_key(row.label) != key for row in rows)
-        if rows and all(end.rejected for end in reached):
-            named[key] = Named(rejected=True)
-        elif len(reached) == 1 and plain and key not in ambiguous:
-            named[key] = Named(next(iter(reached)).id)
-        else:
-            named[key] = Named()
-    return named
+    ambiguous: list[tuple[str, UUID]] = await cursor.fetchall()
+    ends = await led_to(
+        connection, {row.id for rows in contents.values() for row in rows} | {row for _, row in ambiguous}
+    )
+    others: dict[str, set[UUID]] = {key: set() for key in contents}
+    for key, row in ambiguous:
+        if not ends[row].rejected:
+            others[key].add(ends[row].id)
+
+    def of(key: str, rows: Sequence[ConceptRow]) -> Named:
+        bare = {row.id for row in rows if not row.qualifier or label_key(row.label) != key}
+        reached = {ends[row.id] for row in rows if row.id in bare or not ends[row.id].rejected}
+        if reached and all(end.rejected for end in reached):
+            return Named(rejected=frozenset(end.id for end in reached))
+        if len(reached) == 1 and bare and others[key] <= {end.id for end in reached}:
+            return Named(next(iter(reached)).id)
+        return Named()
+
+    return {key: of(key, rows) for key, rows in contents.items()}
 
 
 async def propose_content(
     connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept, broader: UUID | None
-) -> UUID | None:
+) -> Named:
     """The content concept for the model's label ``concept``: the one the label names, else the document's
-    proposal, lying under ``broader`` where it is made now and that stands; None where the editors rejected
-    it. In the caller's transaction, under the concepts' lock."""
+    proposal, lying under ``broader`` where it is made now and that stands; or what the editors rejected.
+    In the caller's transaction, under the concepts' lock."""
     key = label_key(concept.label)
     named = (await named_by(connection, document_id, [key]))[key]
     if not named.open:
-        return named.concept
+        return named
     made = await propose(connection, document_id, concept)
     ends = await led_to(connection, [made] if broader is None else [made, broader])
     if ends[made].rejected:
-        return None
+        return Named(rejected=frozenset({ends[made].id}))
     above = None if broader is None else ends.get(broader)
     if above is not None and not above.rejected:
         values = {
@@ -116,18 +123,22 @@ async def propose_content(
             "model": MODEL,
         }  # fmt: skip
         await connection.execute(_BROADER, values)
-    return ends[made].id
+    return Named(ends[made].id)
 
 
 async def express(
-    connection: psycopg.AsyncConnection, document_id: UUID, run_id: UUID, due: Sequence[Expressible]
+    connection: psycopg.AsyncConnection, document_id: UUID, run_id: UUID, only: Collection[UUID]
 ) -> tuple[int, Counter[str]]:
-    """Link each of ``due`` to the competency of its operator and its content, by rule, proposed where
-    there is none. How many links were made, and why others were not (``Meant.left``). In the caller's
-    transaction, under the tree's lock, then the concepts'."""
+    """Link each of these decompositions to the competency of its operator and each of its contents, by rule,
+    proposed where there is none, in place of the links runs made to those of other contents. How many links
+    were made, and why others were not (``Meant.left``). A proposal no link names any more stays, open:
+    another decomposition may say it yet, and whether it is a competency is the editors' to say. In the
+    caller's transaction, under the tree's lock, then the concepts'."""
     links, left = [], Counter[str]()
     made: dict[tuple[str, UUID], UUID] = {}
-    for each, meant in await _meant(connection, document_id, due):
+    due = await to_express(connection, document_id, only=only)
+    await connection.execute("DELETE FROM concept_link WHERE id = ANY(%s)", (list(due.outdated),))
+    for each, meant in due.missing:
         if meant.left is not None:
             left[meant.left] += 1
             continue
@@ -148,13 +159,6 @@ async def express(
     return await add_links(connection, document_id, links), left
 
 
-async def some_to_express(
-    connection: psycopg.AsyncConnection, document_id: UUID, due: Sequence[Expressible]
-) -> bool:
-    """Whether ``express`` would link any of ``due``: what the editors rejected is settled."""
-    return any(meant.left is None for _, meant in await _meant(connection, document_id, due))
-
-
 @dataclass(frozen=True)
 class Meant:
     """The competency of an operator and a ``content``, as this leads by now: the one ``known`` - the
@@ -166,6 +170,55 @@ class Meant:
     label: str = ""
     known: UUID | None = None
     left: str | None = None
+
+
+@dataclass(frozen=True)
+class ToExpress:
+    """The competencies ``missing`` among a document's links, and the links ``outdated``, by their
+    decompositions' ids: runs made them of a content that is linked no longer."""
+
+    missing: list[tuple[Expressible, Meant]]
+    outdated: dict[UUID, UUID]
+
+    @property
+    def anything(self) -> bool:
+        """Whether ``express`` would change a link: what the editors rejected is settled."""
+        return bool(self.outdated) or any(meant.left is None for _, meant in self.missing)
+
+    @property
+    def decompositions(self) -> list[UUID]:
+        missing = [each.decomposition_id for each, _ in self.missing]
+        return list(dict.fromkeys([*missing, *self.outdated.values()]))
+
+
+async def to_express(
+    connection: psycopg.AsyncConnection, document_id: UUID, *, only: Collection[UUID] | None = None
+) -> ToExpress:
+    """What of the document, or of these decompositions of it alone, ``express`` has to do. A link is of a
+    content where its competency is the one that is meant, or has that content, whatever either was merged
+    into since."""
+    due = await _meant(connection, document_id, await expressible(connection, document_id, only=only))
+    links = await expressed(connection, document_id, only=only)
+    ends = await canonical(
+        connection,
+        {link.competency_id for link in links} | {link.content_id for link in links}
+        | {each.content_id for each, _ in due} | {meant.known for _, meant in due if meant.known},
+    )  # fmt: skip
+    there: dict[UUID, dict[UUID, set[UUID]]] = {}  # the decomposition's links, each by what it stands for
+    for link in links:
+        said = there.setdefault(link.decomposition_id, {})
+        said[link.link_id] = {ends[link.competency_id], ends[link.content_id]}
+    missing = []
+    current: set[UUID] = set()
+    for each, meant in due:
+        wanted = {ends[each.content_id]} | ({ends[meant.known]} if meant.known else set())
+        found = {link for link, said in there.get(each.decomposition_id, {}).items() if said & wanted}
+        current |= found
+        if not found:
+            missing.append((each, meant))
+    return ToExpress(
+        missing, {link.link_id: link.decomposition_id for link in links if link.link_id not in current}
+    )
 
 
 async def _meant(

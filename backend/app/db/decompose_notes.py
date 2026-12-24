@@ -12,7 +12,8 @@ an empty answer, a note holds in every revision of the document.
 
 The choice of concepts notes entries, not statements: a text is asked once for all that says it, titles
 too, so an entry is told by the hash of its label's key (``held_entries``). Its ``empty`` ones name no
-concept, or only one the editors rejected.
+concept; or only ones the editors ``rejected``, by their ids, and then the entry is held no longer than each
+of them is - in another revision, the concept of the same name there.
 """
 
 from collections.abc import Sequence
@@ -23,6 +24,7 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.db.anchors import CV
 from app.db.runs import stage_iri
 
 Part = Literal["decompose", "link"]  # of N1, as a run's result names it
@@ -54,7 +56,8 @@ WITH told (id, iri, text_hash) AS MATERIALIZED (
 SELECT s.id FROM told JOIN statement s ON s.document_id = %(document)s AND s.text_hash = told.text_hash
     AND (s.id = told.id OR s.iri = told.iri)
 """
-# By the text alone, so an entry is asked again once it reads otherwise
+# By the text alone, so an entry is asked again once it reads otherwise. A proposal is its document's: a
+# revision's editors decide on its own of the name (app/db/concept_copy.py), confirmed ones are everyone's
 _HELD_ENTRIES = """
 SELECT DISTINCT held.item ->> 'entry'
 FROM extraction_run r CROSS JOIN LATERAL (
@@ -68,6 +71,17 @@ WHERE r.stage_iri = %(stage)s AND r.result ->> 'part' = %(part)s
     AND r.model = %(model)s AND r.prompt_version = %(prompt)s AND r.document_id IN (
         SELECT %(document)s UNION
         SELECT o.id FROM document o JOIN document own ON own.iri = o.iri WHERE own.id = %(document)s
+    )
+    AND NOT EXISTS (
+        SELECT FROM jsonb_array_elements_text(held.item -> 'rejected') AS told (id)
+        WHERE NOT EXISTS (
+            SELECT FROM concept noted JOIN concept c ON c.id = noted.id
+                    AND (c.home_document_id IS NULL OR c.home_document_id = %(document)s)
+                OR noted.home_document_id <> %(document)s AND c.home_document_id = %(document)s
+                    AND c.concept_class = noted.concept_class AND c.language = noted.language
+                    AND c.label_key = noted.label_key AND c.qualifier = noted.qualifier
+            WHERE noted.id = told.id::uuid AND c.review_status_iri = %(rejected)s
+        )
     )
 """
 _ANSWERED = """
@@ -118,7 +132,7 @@ async def held_back(
 
 async def held_entries(connection: psycopg.AsyncConnection, document_id: UUID, asker: Asker) -> set[str]:
     """The entries of the choice of concepts that ``asker`` was answered in vain or for good, by the hashes
-    the runs before noted."""
+    the runs before noted: not one whose rejected concept is open again."""
     return {found for (found,) in await _rows(connection, _HELD_ENTRIES, document_id, asker, "link")}
 
 
@@ -137,6 +151,7 @@ async def _rows(
     given = {"model": asker.model, "prompt": asker.prompt_version, "cap": asker.cap}
     cursor = await connection.execute(
         query,
-        given | {"document": document_id, "part": part, "stage": stage_iri("N1")},
+        given
+        | {"document": document_id, "part": part, "stage": stage_iri("N1"), "rejected": CV + "rev_rejected"},
     )
     return await cursor.fetchall()

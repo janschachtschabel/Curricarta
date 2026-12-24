@@ -7,7 +7,7 @@ import psycopg
 import pytest
 
 from app.db.concepts import NewConcept
-from app.db.link_choice import propose_content
+from app.db.link_choice import named_by, propose_content
 from tests.db.concept_rows import add_concept, confirm, merge
 from tests.db.l1 import CV, add_run
 from tests.db.test_concepts import connection, document, label, sync
@@ -31,18 +31,20 @@ async def test_a_new_label_lies_under_a_concept_that_stands(
     rejected = add_concept(sync, document, "Technik", review_status_iri=CV + "rev_rejected")
 
     made = await propose_content(connection, document, named(run), above)
-    assert await propose_content(connection, document, named(run, "Licht"), rejected) is not None
+    assert (await propose_content(connection, document, named(run, "Licht"), rejected)).concept is not None
 
-    assert under(sync) == [(made, above)]
+    assert under(sync) == [(made.concept, above)]
 
 
 async def test_a_rejected_proposal_beside_a_homonym_is_not_taken_up(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
 ) -> None:
     add_concept(sync, None, "Strom", qualifier="Gewässer")
-    add_concept(sync, document, "Strom", review_status_iri=CV + "rev_rejected")
+    refused = add_concept(sync, document, "Strom", review_status_iri=CV + "rev_rejected")
 
-    assert await propose_content(connection, document, named(add_run(sync, document)), None) is None
+    found = await propose_content(connection, document, named(add_run(sync, document)), None)
+
+    assert (found.concept, set(found.rejected)) == (None, {refused})
 
 
 @pytest.mark.parametrize("standing", ["of a run before", "confirmed", "something under it"])
@@ -62,6 +64,39 @@ async def test_a_concept_there_already_gets_no_broader_one(
         sync.execute("INSERT INTO concept_broader (concept_id, broader_id) VALUES (%s, %s)", (above, there))
     before = under(sync)
 
-    assert await propose_content(connection, document, named(run), above) == there
+    assert (await propose_content(connection, document, named(run), above)).concept == there
 
     assert under(sync) == before
+
+
+async def test_a_rejected_homonym_with_a_qualifier_answers_no_bare_label(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    rejected = {"review_status_iri": CV + "rev_rejected"}
+    add_concept(sync, document, "Bank", qualifier="Möbel", **rejected)
+    assert (await named_by(connection, document, ["bank"]))["bank"].open
+    made = await propose_content(connection, document, named(add_run(sync, document), "Bank"), None)
+    assert made.concept is not None
+
+    add_concept(sync, document, "Strom", qualifier="Gewässer", **rejected)
+    bare = add_concept(sync, document, "Strom", **rejected)
+    assert bare in (await named_by(connection, document, ["strom"]))["strom"].rejected
+
+    add_concept(sync, document, "Feld", qualifier="Acker", **rejected)
+    field = add_concept(sync, None, "Feld")
+    assert (await named_by(connection, document, ["feld"]))["feld"].concept == field
+
+
+@pytest.mark.parametrize("into", ["the one named", "another", "a rejected one"])
+async def test_an_ambiguous_label_counts_for_what_its_concept_was_merged_into(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID, into: str
+) -> None:
+    current, river = add_concept(sync, None, "Strom"), add_concept(sync, None, "Fluss")
+    refused = add_concept(sync, document, "Bach", review_status_iri=CV + "rev_rejected")
+    source = add_concept(sync, document, "Elektrizität")
+    label(sync, source, "Strom", "ambiguous")
+    merge(sync, source, {"the one named": current, "another": river}.get(into, refused), uuid.uuid4())
+
+    found = (await named_by(connection, document, ["strom"]))["strom"]
+
+    assert found.concept == (None if into == "another" else current)

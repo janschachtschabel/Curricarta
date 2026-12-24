@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from app.db.concept_links import NewLink, add_links
+from app.db.interpretation_review import set_link
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.l1 import add_conversion, add_document
 from tests.pipeline.n1_link_support import (
@@ -167,3 +168,117 @@ async def test_no_competency_is_made_of_a_content_rejected_since(
     assert expressed.holder == await holder_of(connection, document, "Strom")
     [(_, result)] = await n1_runs(connection, document)
     assert result["reasons"] == {"competency_rejected": 1}
+
+
+async def expressed_labels(connection: psycopg.AsyncConnection, document: Any) -> list[str]:
+    links = [link.concept_id for link in await links_of(connection, document, "expresses")]
+    found = await rows(connection, "SELECT pref_label FROM concept WHERE id = ANY(%s) ORDER BY 1", links)
+    return [label for (label,) in found]
+
+
+async def test_a_content_a_person_put_in_place_of_another_gets_its_competency(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    add_concept(sync, None, "Spannung")
+    force = add_concept(sync, None, "Kraft")
+    context = n1_context(pool, tmp_path, None, database_url)
+    assert await linked(connection, document, context) == "done"
+    assert await expressed_labels(connection, document) == ["Spannung messen"]
+
+    [wrong] = await links_of(connection, document)
+    await set_link(connection, document.id, wrong.holder, force, replaces=(wrong.id, wrong.revision))
+    assert await linked(connection, document, context) == "done"
+
+    assert await expressed_labels(connection, document) == ["Kraft messen"]
+    # what was proposed for the other stays, open: whether it is a concept is the editors' to say
+    assert await concepts_of(connection, document.id) == ["Kraft messen", "Spannung messen"]
+    before = len(await n1_runs(connection, document))
+    assert await linked(connection, document, context) == "done"
+    assert len(await n1_runs(connection, document)) == before
+
+
+async def test_a_content_a_person_confirmed_or_added_gets_its_competency_beside_the_other(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    force, voltage = add_concept(sync, None, "Kraft"), add_concept(sync, None, "Spannung")
+    context = n1_context(pool, tmp_path, None, database_url)
+    holder = await holder_of(connection, document, "Spannung")
+    await set_link(connection, document.id, holder, voltage, replaces=None)
+    assert await linked(connection, document, context) == "done"
+    assert await expressed_labels(connection, document) == ["Spannung messen"]
+    [first] = await links_of(connection, document, "expresses")
+
+    await set_link(connection, document.id, holder, force, replaces=None)
+    assert await linked(connection, document, context) == "done"
+
+    assert await expressed_labels(connection, document) == ["Kraft messen", "Spannung messen"]
+    assert first in await links_of(connection, document, "expresses")
+
+
+@pytest.mark.parametrize("decided", [("orig_human", "rev_proposed"), ("orig_rule", "rev_confirmed"),
+                                     ("orig_rule", "rev_rejected")])  # fmt: skip
+async def test_a_competency_a_person_decided_on_stays_whatever_the_content_is_by_now(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, decided: tuple[str, str]
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    add_concept(sync, None, "Spannung")
+    force = add_concept(sync, None, "Kraft")
+    context = n1_context(pool, tmp_path, None, database_url)
+    assert await linked(connection, document, context) == "done"
+    await connection.execute(
+        "UPDATE concept_link SET origin_iri = %s, review_status_iri = %s,"
+        " rule_id = CASE WHEN %s = 'orig_rule' THEN rule_id END WHERE relation = 'expresses'",
+        (CV + decided[0], CV + decided[1], decided[0]),
+    )
+    before = await links_of(connection, document, "expresses")
+    [wrong] = await links_of(connection, document)
+    await set_link(connection, document.id, wrong.holder, force, replaces=(wrong.id, wrong.revision))
+
+    assert await linked(connection, document, context) == "done"
+
+    assert await links_of(connection, document, "expresses") == before
+    assert len(await n1_runs(connection, document)) == 1
+
+
+@pytest.mark.parametrize("since", ["its content rejected", "it rejected", "merged into another's"])
+async def test_a_competency_linked_is_settled_whatever_becomes_of_the_concepts(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, since: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    voltage = add_concept(sync, document.id, "Spannung")
+    context = n1_context(pool, tmp_path, None, database_url)
+    if since == "merged into another's":  # the link names it, though its content is another
+        force = add_competency(sync, None, add_concept(sync, None, "Kraft"), operator_iri=MEASURE)
+        merge(sync, add_competency(sync, document.id, voltage, operator_iri=MEASURE), force, uuid.uuid4())
+    assert await linked(connection, document, context) == "done"
+    [link] = before = await links_of(connection, document, "expresses")
+    if since != "merged into another's":
+        sync.execute(
+            "UPDATE concept SET review_status_iri = %s WHERE id = %s",
+            (CV + "rev_rejected", voltage if since == "its content rejected" else link.concept_id),
+        )
+
+    assert await linked(connection, document, context) == "done"
+
+    assert await links_of(connection, document, "expresses") == before
+    assert len(await n1_runs(connection, document)) == 1
+
+
+async def test_a_competency_is_as_sure_as_the_less_sure_of_its_two_parts(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", operator=MEASURE)
+    add_concept(sync, None, "Spannung")  # linked by its label: 0.9
+    await connection.execute("UPDATE decomposition SET confidence = 0.3")
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, None, database_url)) == "done"
+
+    [link] = await links_of(connection, document, "expresses")
+    assert link.confidence == Decimal("0.3")

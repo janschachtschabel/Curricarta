@@ -8,12 +8,14 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db.concept_review import reopen
 from app.db.decompose_notes import Asker, begin_notes, held_back, held_entries, note, was_answered
-from app.db.decompositions import due_statements
+from app.db.decompositions import REJECTED, due_statements
 from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
 from app.db.runs import RunStart, finish_run, start_run
 from app.domain.wording import text_hash
+from tests.db.concept_rows import add_concept
 from tests.db.test_decompositions import WORDING, reworded, statement_id
 from tests.db.test_editing import document, extracted
 from tests.db.test_freeze import BASE, checked, ready
@@ -152,3 +154,37 @@ async def test_an_entry_noted_is_held_for_the_same_asker_in_every_revision(
 
     copy = await copy_document(connection, document.id)
     assert await held_entries(connection, copy, ASKER) == {"a", "b", "c"}
+
+
+async def test_an_entry_noted_for_a_rejected_concept_is_held_while_that_is_rejected(
+    connection: psycopg.AsyncConnection, document: Any, database_url: str
+) -> None:
+    await ready(connection, document)
+    await extracted(connection, document)
+    await checked(connection, document)
+    await freeze(connection, document.id, BASE, accept_violations=False)
+    run = await start_run(
+        connection,
+        RunStart(document.id, None, None, "N1", ASKER.model, ASKER.prompt_version, None, None),
+    )
+    await begin_notes(connection, run, part="link")
+    copy = await copy_document(connection, document.id)
+    with psycopg.connect(database_url, autocommit=True) as sync:
+        rejected = {"review_status_iri": REJECTED}
+        one, two = (add_concept(sync, document.id, label, **rejected) for label in ("Strom", "Licht"))
+        gone = add_concept(sync, document.id, "Kraft", **rejected)
+        in_copy = add_concept(sync, copy, "Strom", **rejected)
+        add_concept(sync, copy, "Licht", **rejected)
+        sync.execute("DELETE FROM concept WHERE id = %s", (gone,))
+    told = {"a": [one], "b": [one, two], "c": [gone], "d": [two]}
+    await note(
+        connection, run,
+        empty=[{"entry": entry, "rejected": [str(each) for each in ids]} for entry, ids in told.items()],
+    )  # fmt: skip
+
+    assert await held_entries(connection, document.id, ASKER) == {"a", "b", "d"}
+    assert await held_entries(connection, copy, ASKER) == {"a", "b", "d"}
+    # each document's editors decide on its own proposal
+    await reopen(connection, {in_copy: 1})
+    assert await held_entries(connection, copy, ASKER) == {"d"}
+    assert await held_entries(connection, document.id, ASKER) == {"a", "b", "d"}
