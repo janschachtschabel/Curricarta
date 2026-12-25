@@ -16,11 +16,18 @@ _CLOSED = re.compile(rf"(?:{_PATH}[^\s()\[\]/.,;:]+?)+(?=[)\]]|[.,;](?: |\Z))")
 _LABEL_SIGNS: Final = 80  # of a label at most
 _ARTICLES: Final = ("Der", "Die", "Das", "Eine", "Ein")
 _ARTICLE = re.compile(rf"\b(?:{'|'.join(_ARTICLES)})\b")
-# Behind one of these a title stands within a sentence, not at its beginning
-_WITHIN: Final = frozenset(
-    "der die das den dem des ein eine einen einem einer eines am an auf aus bei beim für im in ins mit"  # noqa: SIM905
-    " nach und vom von zu zum zur über".split()
+# A word of a label behind its first: a small one, or one that labels have and no text starts with. Any other
+# with a capital may be the text's own first ("Als", a forename), which nothing in the text tells apart
+_LABEL_WORD = re.compile(
+    r"[a-zäöüß][\w-]*|[A-ZÄÖÜ]+(?:-[A-ZÄÖÜ]+)+"
+    r"|(?:[A-ZÄÖÜ]+-)?(?:Angaben?|Bild|Code|Datei|Koordinaten?|Nachweis|Parameter|Wappen|Werte?|Wikidata)"
 )
+# The small words that a label does not end in, and that a name may start with
+_BEFORE_A_NAME: Final = frozenset(
+    ("am", "da", "de", "der", "di", "im", "in", "la", "le", "van", "vom", "von", "zu", "zum")
+)
+_RUN_TOGETHER = re.compile(r"[a-zäöüß][A-ZÄÖÜ]|[A-ZÄÖÜ]{2}[a-zäöüß]")  # "fehltAls", "GLANZAls"
+_LOOSE: Final = " ,;:"  # what parts a note from the words beside it
 _SAYS = re.compile(r"\(|\b(?:ist|sind|war|waren)\b")
 _BRACKET = re.compile(r" \([^()]*\)\Z")
 
@@ -68,7 +75,17 @@ def _start(said: str, word: str) -> int | None:
         return None
     if not label.strip() or len(label) > _LABEL_SIGNS or ". " in label or _ARTICLE.search(label):
         return None
-    return None if label.split()[-1].casefold() in _WITHIN else start
+    return start if article is not None or _is_label(label) else None
+
+
+def _is_label(label: str) -> bool:
+    """Whether all of ``label``, which the title's first word follows, is the note's for certain."""
+    _, *others = label.split(" ")
+    return (
+        label.split()[-1] not in _BEFORE_A_NAME
+        and not _RUN_TOGETHER.search(label)
+        and all(_LABEL_WORD.fullmatch(word) for word in others if word)
+    )
 
 
 def _first_word(title: str) -> str:
@@ -82,5 +99,10 @@ def _without_notes(text: str) -> str | None:
         before = text[: note.start()].rstrip()
         if (closed := _CLOSED.match(text, note.start())) is None:
             return before[: last_sentence(before)] or (before if len(before) > INTRODUCTION_SIGNS else None)
-        text = before + text[closed.end() :]
+        behind = text[closed.end() :]
+        if before.endswith(("(", "[")):
+            behind = behind.lstrip(_LOOSE)
+        else:
+            before = before.rstrip(_LOOSE)
+        text = before + behind
     return text

@@ -45,6 +45,12 @@ NOTE = "Vorlage:Infobox Glanz/Wartung/"
         # its first word is in a label too, which another note follows
         ("Glimm", f"{NOTE}Bild Glimm{NOTE}X Der Glimm ist erfunden.", "Der Glimm ist erfunden."),
         ("Das Glimmen", f"{NOTE}Bild fehlt Das Andere ist erfunden.", None),
+        # the words labels have with a capital
+        ("Glimm", f"{NOTE}fehlender GLIM-Code Glimm ist erfunden.", "Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}siehe MAX-GLANZ Glimm ist erfunden.", "Glimm ist erfunden."),
+        # with an article it is certain, whatever stands before it
+        ("Glimm", f"{NOTE}Schliff von Karat fehlt Der Glimm ist erfunden.", "Der Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}Bild fehlt Die Flirra Der Glimm ist erfunden.", None),
         # the article hangs at the note
         ("Glimm", f"{NOTE}NACHWEIS-GLANZDer Glimm ist erfunden.", "Der Glimm ist erfunden."),
     ],
@@ -62,6 +68,19 @@ def test_a_text_starts_at_the_article_s_own_first_words(title: str, text: str, o
         f"{NOTE}Bild fehlt Der Große Glimm ist erfunden.",  # it would start at its third word
         f"{NOTE}Bild fehlt Am Glimm liegt ein Ort.",
         f"{NOTE}Bild fehlt Südlich vom Glimm liegt ein Ort.",
+        # the text's own first words, which nothing tells from a label's
+        f"{NOTE}Bild fehlt Als Glimm bezeichnet man einen Stein.",
+        f"{NOTE}Alte Parameter Unter Glimm versteht man einen Stein.",
+        f"{NOTE}Bild fehlt Er heißt Glimm und ist erfunden.",
+        f"{NOTE}Alte Parameter Flirra Glimm (geboren 1900) ist erfunden.",
+        f"{NOTE}NACHWEIS-GLANZ Sir Glimm ist erfunden.",
+        f"{NOTE}NACHWEIS-GLANZ Flirr-Schimmer Glimm ist erfunden.",
+        f"{NOTE}NACHWEIS-GLANZ USS Glimm ist ein Schiff.",
+        f"{NOTE}Bild fehlt 1900 Glimm ist erfunden.",
+        f"{NOTE}NACHWEIS-GLANZAls Glimm bezeichnet man einen Stein.",
+        f"{NOTE}Bild fehltAls Glimm bezeichnet man einen Stein.",
+        f"{NOTE}NACHWEIS-GLANZ von Glimm ist ein erfundener Name.",
+        "Vorlage:Panorama/ Als Glimm bezeichnet man einen Stein.",
         f"{NOTE}CodeGlimm ist erfunden, wie Glimm sagt.",  # its first words hang at the note
         f"{NOTE}Bild fehlt Hier steht etwas. Der Glimm ist erfunden.",
         f"{NOTE}Bild fehlt {'glanz ' * 20}Glimm ist erfunden.",  # so far behind it is no beginning
@@ -84,6 +103,11 @@ def test_where_the_beginning_is_not_certain_there_is_none(text: str) -> None:
         (f"Der Glimm ({NOTE}NACHWEIS-GLANZ) ist erfunden.", "Der Glimm ist erfunden."),
         (f"Der Glimm (alt {NOTE}A{NOTE}B-C) ist erfunden.", "Der Glimm (alt) ist erfunden."),
         (f"Der Glimm ist erfunden. {NOTE}NACHWEIS-GLANZ", "Der Glimm ist erfunden."),
+        # and what parted it from the words beside it
+        (f"Der Glimm, {NOTE}A, ist erfunden.", "Der Glimm, ist erfunden."),
+        (f"Der Glimm ({NOTE}A; alt Glim) ist erfunden.", "Der Glimm (alt Glim) ist erfunden."),
+        (f"Der Glimm (alt: {NOTE}A) ist erfunden.", "Der Glimm (alt) ist erfunden."),
+        (f"Der Glimm ist erfunden: {NOTE}A. Er glänzt.", "Der Glimm ist erfunden. Er glänzt."),
         # where it ends nobody can say
         (f"Der Glimm ist erfunden. Er hat {NOTE}Alte Werte 300 Glanz.", "Der Glimm ist erfunden."),
         (f"Der Glimm ist erfunden.{NOTE}Alte Werte Er glänzt.", "Der Glimm ist erfunden."),
