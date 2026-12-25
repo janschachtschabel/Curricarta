@@ -15,18 +15,19 @@ _CODES_SHAPE = r"(?:(?:[a-z]{1,3}[0-9]{1,2}(?:\.[0-9])?)+(?: |(?=BW )))+"
 _CODES = re.compile(_CODES_SHAPE)
 MAP_SIGNS = re.compile(rf"(?:(?<= )|\A){_CODES_SHAPE}(?:[0-9]{{1,5}} )?(?:BW )?")
 _HEIGHT = re.compile(r"[0-9]{1,5} ")
-_BW = re.compile(rf"BW (?:{_REGIONS})?|{_REGIONS}")
+_BW = re.compile(rf"((?:BW )+)(?:{_REGIONS})?|{_REGIONS}")
 _ANGLE = r"[0-9]+°(?: [0-9]+′)?(?: [0-9,]+″)? "
 _COORDINATES = re.compile(
-    rf"-?[0-9.]+-?[0-9.]*Koordinaten: {_ANGLE}[NS], {_ANGLE}[OW](?:; CH1903: [0-9]+ / [0-9]+)? ?"
+    r"[A-Z]?[a-z]{0,12}-?[0-9.]{1,40}-?[0-9.]{0,40}"
+    rf"Koordinaten: {_ANGLE}[NS], {_ANGLE}[OW](?:; CH1903: [0-9]+ / [0-9]+)? ?"
     r"|-?[0-9]{1,3}\.[0-9]+-?[0-9]{0,3}\.[0-9]+ "
 )
 _NUMBER = re.compile(r"[0-9]{1,3}\.[0-9]+ ")  # of the numbers of a crater the first alone
-_NATION = re.compile(r"[A-Z]{3} (?=[A-ZÄÖÜ][a-zäöü])")
+_NATION = re.compile(r"(?!NOK |IOC )[A-Z]{3} (?=[A-ZÄÖÜ][a-zäöü])")
 _NATION_AND_ARTICLE = re.compile(rf"[A-Z]{{3}} (?=(?:{'|'.join(ARTICLES)}) )")
 _LINKS = re.compile(r"Wikipedia:WikiProjekt [^ /]+/\S+ |Karte mit allen Koordinaten: OSM \| WikiMap ")
 _LETTERS = re.compile(r"(?:l[a-z]){3,} |[a-z] ")  # the languages of a place in Belgium; one of a map's
-_WANTED: Final = "Bild gesucht Die Wikipedia wünscht sich an dieser Stelle ein Bild"
+_WANTED = r"Bild gesucht (?:Die Wikipedia|Der Benutzer .{1,80}?) wünscht sich an dieser Stelle ein Bild"
 _NOTICE = re.compile(rf"{_WANTED}.{{0,400}}?erklärt die Anleitung, wie das geht\.(?: |\Z)")
 _ROWS = re.compile(
     r"←|[^(◄►|]{0,80}(?:[◄►]|\| [^|]{1,60} \|)|[,;.:)\]]|\[\] [a-zäöüß]|(?:ist|sind|war|waren) "
@@ -71,9 +72,11 @@ def _remains(text: str, title: str) -> int:
     if (found := _COORDINATES.match(text) or _NOTICE.match(text)) is not None:
         return found.end()
     if (found := _BW.match(text)) is not None:
-        # "BW" may be a name's beginning
+        # "BW" may be a name's beginning, and the last of several the title's own
+        if found[0] == found[1] != "BW " and _starts_with_title(text, name):
+            return found.end() - len("BW ")
         behind = text[found.end() :]
-        certain = found[0] != "BW " or _starts_with_title(behind, name) or _with_article(behind)
+        certain = found[0] != found[1] or _starts_with_title(behind, name) or _with_article(behind)
         return found.end() if certain or _remains(behind, title) else 0
     found = (
         _NUMBER.match(text) or (_HEIGHT.match(text) if "krater)" in title else None) or _LETTERS.match(text)
@@ -111,7 +114,7 @@ def _is_rows(text: str, title: str) -> bool:
         return True
     if starts_with(text, name_of(title)):
         return False
-    if text.startswith(_WANTED) or _ROWS.match(text) is not None:
+    if re.match(_WANTED, text) is not None or _ROWS.match(text) is not None:
         return True
     if _with_article(text):
         return False

@@ -2,6 +2,8 @@
 text is invented."""
 # ruff: noqa: RUF001 - the signs of minutes and the dashes the texts have
 
+import time
+
 import pytest
 
 from app.domain.own_words import own_words
@@ -11,6 +13,7 @@ NOTICE = (
     "Bild gesucht Die Wikipedia wünscht sich an dieser Stelle ein Bild vom hier behandelten Ort. {}Falls du "
     "dabei helfen möchtest, erklärt die Anleitung, wie das geht. "
 )
+ASKED = NOTICE.format("Motiv: Glimm ").replace("Die Wikipedia", "Der Benutzer Flirr 7 (Diskussion)")
 
 
 @pytest.mark.parametrize(
@@ -33,6 +36,9 @@ NOTICE = (
         ("Glimm", "BW " + NOTICE.format(""), "Zum Glimm führt nichts."),
         ("Glimm", "BW ", "Der Glimm ist erfunden."),
         ("Glimm (Ort)", "BW ", "Glimm ist erfunden."),
+        ("Glimm", "BW BW BW ", "Der Glimm ist erfunden."),
+        ("Glimm", "BW BW f0 ", "Glimm ist erfunden."),
+        ("BW Glimmbank", "BW BW ", "BW Glimmbank ist erfunden."),
         ("Glimm", "f0 353 ", "Glimm, flirrisch Glimo, ist erfunden."),
         ("Glimm", COORDINATES, "Glimm (flirrisch Glimo) ist erfunden."),
         ("Glimm", "-7.176373-76.688517Koordinaten: 7° 11′ S, 76° 41′ W ", "Der Glimm ist erfunden."),
@@ -43,6 +49,10 @@ NOTICE = (
         ("Glimmspiele 1900/Teilnehmer (Glimmland)", "GLI ", "Glimmland nahm mit niemandem teil."),
         ("Glimm", NOTICE.format(""), "Das Glimm ist erfunden."),
         ("Glimm", NOTICE.format("Motiv: Rückseite ") + "BW ", "Das Glimm ist erfunden."),
+        ("Glimm", ASKED, "Zum Glimm führt nichts."),
+        ("Glimm", ASKED + ASKED + "BW ", "Das Glimm ist erfunden."),
+        ("Glimm", "f" + COORDINATES, "Der Glimm ist erfunden."),
+        ("Glimm", "Flirrmond" + COORDINATES, "Glimm ist erfunden."),
         ("Glimm", COORDINATES + NOTICE.format("") + "BW ", "Glimm ist erfunden."),
         ("Glimm", "fd2 Vorlage:Infobox Glanz/Wartung/Alte Parameter ", "Der Glimm ist erfunden."),
         ("Glimm", "f0 254 f0BW ", "Glimm ist erfunden."),
@@ -89,6 +99,9 @@ def test_what_was_left_there_is_cut_and_the_beginning_stays_whole(title: str, re
         ("Glimm (Geschlecht)", "von Glimm war ein erfundener Name."),
         ("Glimmgeld", "3.50 Das ist sein erfundener Wert."),
         ("Glimmarmee", "GLI Truppen sind erfunden."),
+        # three capitals that are no nation's
+        ("Glimmland bei Olympischen Spielen", "NOK Glimmland ist das erfundene Komitee."),
+        ("Olympische Tagung", "IOC Tagung ist ihr erfundener Name."),
         ("Bild gesucht", "Bild gesucht ist ein erfundener Film."),
         ("← (Zeichen)", "← ist ein Zeichen."),
         ("Glimmbahn", "Die Strecke Glimm – Flirr – Schimmer – Schein – Glanz – Funkel ist erfunden."),
@@ -114,6 +127,7 @@ def test_a_real_beginning_stays(title: str, text: str) -> None:
             "Bild gesucht Die Wikipedia wünscht sich an dieser Stelle ein Bild. Der Glimm ist erfunden.",
         ),
         ("Glimm", NOTICE.format("")),
+        ("Glimm", ASKED[:90]),
         # the title went with its brackets, or before the comma
         ("Glimm", "[] bezeichnet eine erfundene Speise."),
         ("Glimm", "ist eine erfundene Gemeinde."),
@@ -143,3 +157,23 @@ def test_a_real_beginning_stays(title: str, text: str) -> None:
 )
 def test_what_is_not_certain_has_no_introduction(title: str, text: str) -> None:
     assert own_words(text, title) is None
+
+
+@pytest.mark.parametrize(
+    ("many", "own"),
+    [
+        ("BW " * 20_000, "Der Glimm ist erfunden."),
+        ("f0 " * 20_000, "Der Glimm ist erfunden."),
+        ("f0" * 20_000 + " ", "Der Glimm ist erfunden."),
+        ("BW " * 20_000, None),
+        ("7" * 20_000, None),
+        ("7." * 10_000, None),
+    ],
+    ids=["BW", "codes", "one word", "BW alone", "digits", "digits and points"],
+)
+def test_a_remain_many_times_over_takes_no_time(many: str, own: str | None) -> None:
+    started = time.perf_counter()
+    said = own_words(many + (own or "flirrt es."), "Glimm")
+
+    assert said == (own or many + "flirrt es.")
+    assert time.perf_counter() - started < 0.5

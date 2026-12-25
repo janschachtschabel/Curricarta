@@ -24,7 +24,8 @@ _STEM: Final = 4  # signs of the title's word that are looked for behind it, whe
 # with a capital may be the text's own first ("Als", a forename), which nothing in the text tells apart
 _LABEL_WORD = re.compile(
     r"[a-zäöüß][\w-]*|[A-ZÄÖÜ]+(?:-[A-ZÄÖÜ]+)+"
-    r"|(?:[A-ZÄÖÜ]+-)?(?:Angaben?|Bild|Code|Datei|Gebiet|Gemeinde|Koordinaten?|Nachweis|Parameter|Titel|Wappen|Werte?|Wikidata)|BW"
+    r"|(?:[A-ZÄÖÜ]+-)?(?:Angaben?|Begründung|Bild|Code|Datei|Gebiet|Gemeinde|Hinten|Koordinaten?|Nachweis"
+    r"|Parameter|Patrozinium|Titel|Wappen|Werte?|Wikidata|Zahl)|BW"
 )
 # The small words that a label does not end in, and that a name may start with
 _BEFORE_A_NAME: Final = frozenset(

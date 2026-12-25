@@ -48,6 +48,14 @@ NOTE = "Vorlage:Infobox Glanz/Wartung/"
         # the words labels have with a capital
         ("Glimm", f"{NOTE}fehlender GLIM-Code Glimm ist erfunden.", "Glimm ist erfunden."),
         ("Glimm", f"{NOTE}siehe MAX-GLANZ Glimm ist erfunden.", "Glimm ist erfunden."),
+        (
+            "Glimmkirche",
+            f"{NOTE}Widmung oder Patrozinium fehlt Die Glimmkirche ist erfunden.",
+            "Die Glimmkirche ist erfunden.",
+        ),
+        ("Glimm", "Vorlage:QS-GL/Keine Begründung angegeben Glimm ist erfunden.", "Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}Federung Hinten Der Glimm ist erfunden.", "Der Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}GLIM_ID keine Zahl Glimm ist erfunden.", "Glimm ist erfunden."),
         # the words an article opens with, some way before the title and that inflected
         ("Glimm", f"{NOTE}Bild fehlt Der Große Glimm ist erfunden.", "Der Große Glimm ist erfunden."),
         ("Glimm", f"{NOTE}Bild fehlt Als Glimm bezeichnet man es.", "Als Glimm bezeichnet man es."),
