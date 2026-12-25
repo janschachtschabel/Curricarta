@@ -5,7 +5,7 @@ forgotten once its place is empty, so one broken in between is emptied by the ne
 gone counts as taken by another: two emptying the same place at once take each object once.
 
 A file's object (``sources/<sha256>``) is content-addressed - the same bytes uploaded again name it once
-more -, so the sweep alone empties it, under the file's lock and only while no row names it
+more -, so the sweep alone empties it, under the file's lock and only while nothing holds it
 (app/db/deleting.py)."""
 
 import asyncio
@@ -20,7 +20,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.core.storage import FileSystemStorage, InvalidKey, ObjectNotFound, StorageNotConfigured
 from app.core.storage_async import AsyncStorage
-from app.db.deleting import FILE_LOCK
+from app.db.deleting import FILE_LOCK, held_files
 from app.db.retention import forget_garbage, garbage
 
 log = logging.getLogger(__name__)
@@ -76,15 +76,15 @@ async def _empty_file(connection: psycopg.AsyncConnection, storage: AsyncStorage
     """Empty the note of a file's object (sources/<sha256>) and forget it under the file's lock, held by the
     sweep's session while it asks the store - no transaction open: an upload of the same bytes waits to
     write its row (app/db/sources.py file_row) until the object is gone and the note forgotten, then finds
-    the object missing and stores it anew. Where a row names the object again, it stays: the note was left
-    from before. That upload waits as long as the store's deletion takes - bounded by the store client's
-    timeouts, past the API's statement timeout it ends in a 5xx; one object, of the same bytes alone."""
+    the object missing and stores it anew. Where the file is held again (``held_files``), it stays: the
+    note was left from before. That upload waits as long as the store's deletion takes - bounded by the
+    store client's timeouts, past the API's statement timeout it ends in a 5xx; one object, of the same
+    bytes alone."""
     await _file_lock(connection, "pg_advisory_lock", key)
     try:
         async with connection.transaction():
-            cursor = await connection.execute("SELECT FROM source_file WHERE storage_key = %s", (key,))
-            named = await cursor.fetchone() is not None
-        taken = 0 if named else await empty_place(storage, key)
+            held = key in await held_files(connection, [key])
+        taken = 0 if held else await empty_place(storage, key)
         await forget_garbage(connection, key)
     except BaseException:
         # a failed unlock must not hide why the emptying stopped; the lock goes with the session then

@@ -228,6 +228,11 @@ ungültig.
   - **Stand:** Redaktion und Admin lesen ihn am Eintrag (`fetch` in `GET /api/v1/sources/{id}`): der
     offene Job, warum der letzte scheiterte und ab wann der Host wieder gefragt werden darf
     (`rests_until`).
+  - **Falsche Datei:** `DELETE /api/v1/sources/{id}/file` (Redaktion und Admin; 204) nimmt sie vom Eintrag. Er
+    ist wieder Kandidat, mit dem Stand, den die Prüfung seiner Adresse gab, und lässt sich neu abrufen. Hält
+    kein anderer Eintrag dieselben Bytes, gehen ihre Konvertierungen gleich und das Objekt beim nächsten
+    Aufräumen; wann und woher sie kam, bleibt vermerkt. Weigerungen: 409 `private_entry` (der Eintrag eines
+    Kontos wird als Ganzes gelöscht), `no_file`, `has_documents`, `job_open`. Audit `source.file.delete`.
   - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
     wartet der Job. Am besten bei denen, die `source.fetch` nehmen.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
@@ -847,7 +852,8 @@ ungültig.
   Eintrag und, hält kein anderer sie, seine Datei mit ihren Konvertierungen; das Objekt geht beim nächsten
   Aufräumen. Abgewiesen: ein Eintrag ohne Konto (409 `seed_entry`), einer mit Dokumenten (`has_documents`,
   `details.documents`), einer, dessen Abruf oder eine Konvertierung seiner Datei wartet oder läuft
-  (`job_open`). Audit `document.delete` und `source.delete`, ohne Wortlaut. Was der Speicher nicht gleich
+  (`job_open`). Eine falsche Datei nimmt die Redaktion von einem Eintrag ohne Konto (oben, „Datei eines
+  Kandidaten“). Audit `document.delete` und `source.delete`, ohne Wortlaut. Was der Speicher nicht gleich
   nimmt, räumt `python -m app.retention` (`docs/uebergabe/sicherung.md`, „Aufbewahrung und Löschen“).
 - Lexikon prüfen: `GET /api/v1/lexicon/review` nennt der Redaktion (Redaktion/Admin, sonst 403 `not_editor`)
   die Stichprobe der aktiven Recherche-Cues – je Bereich und Regionen ein Zehntel, aufgerundet; dieselben Cues

@@ -287,7 +287,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
 | Exporte unter `exports/<Dokument>/` (Kern und MEM) | mit ihrem Dokument, nie von selbst: Ein festgeschriebenes bleibt, und das Präfix wächst je exportierter Revision und Version des Erbauers (und je Änderung dessen, was der Schlüssel sonst hält, etwa des Rechtestatus) um eine Datei; ältere liest nichts mehr. Ein wiedererzeugbarer Zwischenspeicher: Das Präfix darf jederzeit von Hand geleert werden, ein Export entsteht beim nächsten Abruf neu | Löschen des Dokuments; Lauf; von Hand | – |
 | Register: `source`, `acquisition` | mit dem Eintrag (Eigentümer; Redaktion und Admin bei Einträgen mit Konto); nie ein Eintrag ohne Konto (Saat), nie einer mit Dokumenten, nie neben seinem Abruf oder einer wartenden Konvertierung seiner Datei | `DELETE /api/v1/sources/{id}` | – |
-| Dateien: `source_file`, `conversion`, `document_block` und das Objekt unter `sources/<SHA-256>` | wenn kein Eintrag die Datei mehr hält: die Zeilen in der Anfrage (sonst beim nächsten Lauf), das Objekt beim nächsten Lauf | Löschen des Eintrags; Lauf | – |
+| Dateien: `source_file`, `conversion`, `document_block` und das Objekt unter `sources/<SHA-256>` | wenn kein Eintrag die Datei mehr hält: die Zeilen in der Anfrage (sonst beim nächsten Lauf), das Objekt beim nächsten Lauf. Nahm die Redaktion die Datei von einem Eintrag ohne Konto, bleibt ihre Zeile mit dem Vermerk des Erwerbs (Größe und SHA-256), ohne Objekt | Löschen des Eintrags; `DELETE /api/v1/sources/{id}/file`; Lauf | – |
 | Notizen für den Speicher: `storage_garbage` | sobald der Lauf (oder die Anfrage, die sie schrieb) den Ort geleert hat | Lauf | – |
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
@@ -309,8 +309,8 @@ docker compose -f deploy/docker-compose.yml --profile retention run --rm -T rete
 Nur zählen, ohne etwas zu ändern, geht mit `--dry-run` hinter demselben Befehl (`run --rm -T retention
 python -m app.retention --dry-run`): mit den Fristen des Dienstes `retention`, die nur er liest. Die
 Ausgabe ist eine JSON-Zeile mit Zählwerten: `jobs`, `audit_entries`, `runs` (Läufe, deren Rohantworten
-gingen), `objects` (aus dem Speicher genommen), `refused`, `files` (Dateien ohne Eintrag, deren Zeile
-ging) und `vectors`. Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen
+gingen), `objects` (aus dem Speicher genommen), `refused`, `files` (Dateien ohne Eintrag, die
+gingen) und `vectors`. Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen
 Ordner fehlt, lässt ihn mit Exit-Code 1 enden, solange Notizen warten, statt sie zu vergessen.
 
 Erst notiert, dann geleert: Wer eine Zeile nimmt, die ein Objekt nennt, schreibt den Ort in derselben
@@ -326,8 +326,9 @@ Zeilen, er geht den Speicher nicht durch. So bleibt das Objekt eines Uploads ode
 dem Ablegen und dem Schreiben seiner Zeile abbrach. Es kostet nur seine Bytes. Wer solche Objekte
 sucht, vergleicht die Liste des Speichers unter `sources/` mit `storage_key` in `source_file`.
 
-Umgekehrt kann eine Zeile ein Objekt nennen, das fehlt: Ein Upload oder Abruf schaut nach dem Schreiben
-seiner Zeile noch einmal nach dem Objekt und legt es neu ab, falls der Lauf es gerade genommen hat;
+Umgekehrt kann eine Zeile ein Objekt nennen, das fehlt. Gewollt ist das bei einer Datei, die die Redaktion von
+einem Eintrag ohne Konto nahm: Kein Eintrag hält sie mehr, nur der Vermerk des Erwerbs nennt ihre Zeile.
+Ungewollt entsteht es so: Ein Upload oder Abruf schaut nach dem Schreiben seiner Zeile noch einmal nach dem Objekt und legt es neu ab, falls der Lauf es gerade genommen hat;
 scheitert der Speicher genau dabei, antwortet der Upload mit 5xx (der Abruf-Job scheitert), und der
 Eintrag steht ohne Objekt. Sein Download antwortet 404 `file_gone`; ein neuer Upload derselben Bytes heilt
 ihn.

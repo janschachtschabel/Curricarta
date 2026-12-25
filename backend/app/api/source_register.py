@@ -141,6 +141,8 @@ class SourceDetail(SourceEntry):
     check: CheckOut | None  # what the check job found at the address
     # how the fetch of its file stands, for editors: of an entry of no account with an address and no file yet
     fetch: FetchOut | None
+    # whether the caller may take the file off: an editor, of an entry of no account (app/api/deleting.py)
+    file_removable: bool
     # the engines the service offers that read the entry's file, in their order: none without a file, none
     # for a type no engine offered reads (app/conversion/readers.py) - where to ask for its conversion
     conversion_engines: list[EngineName]
@@ -203,6 +205,7 @@ async def _detail(
     connection: Any, row: dict[str, Any], acquisitions: list[Any], who: Principal, offered: list[str]
 ) -> SourceDetail:
     seed, notes = await seed_of(connection, row["id"])
+    editor, ownerless = bool(who.roles & EDITORS), row["owner_id"] is None
     return SourceDetail.model_validate(
         {
             **_fields(row, who),
@@ -213,6 +216,7 @@ async def _detail(
             "access_notes": notes,
             "check": await check_of(connection, row["url"]),
             "fetch": await fetch_of(connection, row, who),
+            "file_removable": editor and ownerless and row["file_id"] is not None,
             "conversion_engines": readers(offered, row["mime"], row["file_name"]),
             "conversion_readable": bool(readers(offered_engines(), row["mime"], row["file_name"])),
         }

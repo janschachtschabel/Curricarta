@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getJob, getSource, importSource, listSources, startCheck, startFetch, uploadSource } from "@/api";
+import { getJob, getSource, importSource, listSources, removeFile, startCheck, startFetch, uploadSource } from "@/api";
 
 function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -90,6 +90,16 @@ describe("the register's requests", () => {
     expect(path).toBe("/api/v1/sources/a%20b/fetch");
     expect(init.method).toBe("POST");
     expect(started.id).toBe("j");
+  });
+
+  it("take the file off an entry, which answers nothing", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+
+    await removeFile("a b");
+
+    const [path, init] = call();
+    expect(path).toBe("/api/v1/sources/a%20b/file");
+    expect(init.method).toBe("DELETE");
   });
 
   it("put an id into the path as one segment", async () => {

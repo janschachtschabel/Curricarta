@@ -125,6 +125,8 @@ export interface SourceDetail extends SourceEntry {
   check: UrlCheck | null;
   /** For editors, of an entry of no account with an address and no file yet; a server of before names none. */
   fetch?: SourceFetch | null;
+  /** Whether the caller may take the file off: an editor, of an entry of no account; a server of before names none. */
+  file_removable?: boolean;
   /**
    * The engines the service offers that read the entry's file, in their order (backend app/conversion/readers.py):
    * none without a file, none for a file of a type no engine offered reads - a conversion is asked for only where one does.
@@ -201,6 +203,14 @@ export function getSource(id: string): Promise<SourceDetail> {
  */
 export function startFetch(id: string): Promise<Job> {
   return apiFetch<Job>(`/api/v1/sources/${encodeURIComponent(id)}/fetch`, { method: "POST" });
+}
+
+/**
+ * Takes the file off an entry of no account (editors): a candidate again, whose file may be fetched anew.
+ * Refusals: 409 `private_entry`, `no_file`, `has_documents`, `job_open`.
+ */
+export function removeFile(id: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/sources/${encodeURIComponent(id)}/file`, { method: "DELETE" });
 }
 
 /**

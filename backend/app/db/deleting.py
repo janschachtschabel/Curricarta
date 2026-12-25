@@ -1,4 +1,5 @@
-"""Taking a document or a register entry away (app/api/deleting.py), and a file no entry holds any more.
+"""Taking a document or a register entry away, or the file off an entry of no account (app/api/deleting.py),
+and a file no entry holds any more.
 
 What the store holds for them is noted in ``storage_garbage`` in the transaction that lets go of what
 named it, and emptied after the commit - by the request, or by the next sweep (python -m app.retention)
@@ -6,7 +7,10 @@ where the store was away: a document's runs (``runs/<run>/``) and exports (``exp
 file's object (``sources/<sha256>``, one key). A file's object is content-addressed: the same bytes uploaded
 or fetched again name it once more. So a file's row is written, and taken away, under the file's own lock
 (``lock_file``), and the row written takes the note on its object away; the sweep empties such a note under
-the same lock and only while no row names the object (app/retention.py)."""
+the same lock and only while nothing holds the object (``held_files``; app/emptying.py).
+
+A file taken off its entry leaves the record of how it came (``acquisition``), which names the file's row:
+that row stays, as the record of the bytes that came, while its conversions and its object go as ever."""
 
 from collections.abc import Sequence
 from typing import Any, Literal
@@ -15,6 +19,7 @@ from uuid import UUID
 import psycopg
 
 from app.db.concepts import lock_concepts
+from app.sources.register import RegisterStatus
 
 # The two-key form of an advisory lock: its keys are apart from the one-key locks (the sweep's, the
 # migration's). The second key is the hash of the file's storage key - two files sharing it only wait
@@ -27,9 +32,12 @@ _OPEN_JOB = """
 SELECT job_id FROM conversion WHERE source_file_id = %(file)s AND status = 'pending'
 UNION ALL
 SELECT id FROM job
-WHERE kind = 'source.fetch' AND status IN ('queued', 'running') AND payload->>'source_id' = %(source)s::text
+WHERE kind IN ('source.fetch', 'source.fetch_listed') AND status IN ('queued', 'running')
+    AND payload->>'source_id' = %(source)s::text
 LIMIT 1
 """
+# A record of how a file came to an entry that holds it no more keeps the file's row
+_RECORDED = "EXISTS (SELECT FROM acquisition a WHERE a.file_id = f.id)"
 # The file, locked, where no entry holds it and no conversion of it waits
 _ORPHAN = """
 SELECT storage_key FROM source_file f WHERE f.id = %s
@@ -37,12 +45,32 @@ SELECT storage_key FROM source_file f WHERE f.id = %s
     AND NOT EXISTS (SELECT FROM conversion c WHERE c.source_file_id = f.id AND c.status = 'pending')
 FOR UPDATE OF f
 """
-_ORPHANS = """
+# One whose row a record keeps is looked for as long as a conversion of it is there: that goes with its object
+_ORPHANS = f"""
 SELECT f.id FROM source_file f
 WHERE NOT EXISTS (SELECT FROM source s WHERE s.file_id = f.id)
     AND NOT EXISTS (SELECT FROM conversion c WHERE c.source_file_id = f.id AND c.status = 'pending')
+    AND (NOT {_RECORDED} OR EXISTS (SELECT FROM conversion c WHERE c.source_file_id = f.id))
     AND f.id <> ALL(%s)
 ORDER BY f.created_at, f.id LIMIT %s
+"""  # noqa: S608 - fixed parts
+_DROP_ROW = f"DELETE FROM source_file f WHERE f.id = %s AND NOT {_RECORDED}"  # noqa: S608 - fixed parts
+# The object of a file only a record names, once its last entry goes: no orphan the sweep would look for
+_NOTE_RECORDED = f"""
+INSERT INTO storage_garbage (prefix) SELECT f.storage_key FROM source_file f
+WHERE f.id = %s AND {_RECORDED} AND NOT EXISTS (SELECT FROM source s WHERE s.file_id = f.id)
+ON CONFLICT (prefix) DO NOTHING
+"""  # noqa: S608 - fixed parts
+_HELD = f"""
+SELECT f.storage_key FROM source_file f WHERE f.storage_key = ANY(%s) AND (
+    NOT {_RECORDED}
+    OR EXISTS (SELECT FROM source s WHERE s.file_id = f.id)
+    OR EXISTS (SELECT FROM conversion c WHERE c.source_file_id = f.id AND c.status = 'pending')
+)
+"""  # noqa: S608 - fixed parts
+_TAKE_OFF = """
+UPDATE source SET file_id = NULL, file_name = NULL, mime = NULL, register_status = %s, updated_at = now()
+WHERE id = %s
 """
 
 
@@ -50,8 +78,9 @@ EntryCode = Literal["seed_entry", "has_documents", "job_open"]
 
 
 class EntryHeld(Exception):
-    """The entry is not taken away: ``seed_entry`` (of no account), ``has_documents`` (``count`` of them),
-    ``job_open`` (``job_id``: a conversion of its file or its fetch waits or runs)."""
+    """The entry is not taken away, or keeps its file: ``seed_entry`` (of no account),
+    ``has_documents`` (``count`` of them), ``job_open`` (``job_id``: a conversion of its file or its
+    fetch waits or runs)."""
 
     def __init__(
         self,
@@ -103,20 +132,39 @@ async def drop_source(connection: psycopg.AsyncConnection, source_id: UUID, entr
     for ``drop_orphan_file``, in a transaction after: another entry may hold it."""
     if entry["owner_id"] is None:
         raise EntryHeld("seed_entry")
+    await _not_in_use(connection, source_id, entry["file_id"])
+    await connection.execute("DELETE FROM acquisition WHERE source_id = %s", (source_id,))
+    await connection.execute("DELETE FROM source WHERE id = %s", (source_id,))
+    await connection.execute(_NOTE_RECORDED, (entry["file_id"],))
+
+
+async def take_file_off(
+    connection: psycopg.AsyncConnection, source_id: UUID, file_id: UUID, status: RegisterStatus
+) -> None:
+    """Take the file off the entry, which has ``status`` then; EntryHeld where a document was made of it or
+    a job of it is open. Within the caller's transaction, which read the entry locked: a conversion or a
+    document asked for meanwhile waits, and finds no file. The file itself goes in the same transaction
+    where no other entry holds it (``drop_orphan_file``); how it came stays on record."""
+    await _not_in_use(connection, source_id, file_id)
+    await connection.execute(_TAKE_OFF, (status, source_id))
+    await drop_orphan_file(connection, file_id)
+
+
+async def _not_in_use(connection: psycopg.AsyncConnection, source_id: UUID, file_id: UUID | None) -> None:
+    """EntryHeld where documents were made of the entry, or its fetch or a conversion of its file is open."""
     cursor = await connection.execute("SELECT count(*) FROM document WHERE source_id = %s", (source_id,))
     found = await cursor.fetchone()
     if found and found[0]:
         raise EntryHeld("has_documents", count=int(found[0]))
-    cursor = await connection.execute(_OPEN_JOB, {"file": entry["file_id"], "source": source_id})
+    cursor = await connection.execute(_OPEN_JOB, {"file": file_id, "source": source_id})
     if (job := await cursor.fetchone()) is not None:  # a conversion's job may be gone: none to name
         raise EntryHeld("job_open", job_id=job[0])
-    await connection.execute("DELETE FROM acquisition WHERE source_id = %s", (source_id,))
-    await connection.execute("DELETE FROM source WHERE id = %s", (source_id,))
 
 
 async def drop_orphan_file(connection: psycopg.AsyncConnection, file_id: UUID) -> str | None:
     """Where no entry holds the file and no conversion of it waits: take its row away with its conversions
     (their blocks cascade; the pages they booked stay) and note its object; the object's key, else None.
+    The row stays where a record of how it came names it.
     Within the caller's transaction, under the file's lock: an upload of the same bytes meanwhile either
     finds the row still there or writes it anew - and takes the note away."""
     cursor = await connection.execute("SELECT storage_key FROM source_file WHERE id = %s", (file_id,))
@@ -128,7 +176,7 @@ async def drop_orphan_file(connection: psycopg.AsyncConnection, file_id: UUID) -
         return None
     key = str(orphan[0])
     await connection.execute("DELETE FROM conversion WHERE source_file_id = %s", (file_id,))
-    await connection.execute("DELETE FROM source_file WHERE id = %s", (file_id,))
+    await connection.execute(_DROP_ROW, (file_id,))
     await connection.execute(_NOTE, ([key],))
     return key
 
@@ -140,3 +188,10 @@ async def orphan_files(
     is looked at again under its lock (``drop_orphan_file``); but those ``passing`` names."""
     cursor = await connection.execute(_ORPHANS, (list(passing), batch))
     return [row[0] for row in await cursor.fetchall()]
+
+
+async def held_files(connection: psycopg.AsyncConnection, keys: Sequence[str]) -> set[str]:
+    """Those of the files' objects that are not to be emptied: an entry holds the file, a conversion of it
+    waits, or its row is still to be taken away. A row only a record of how it came keeps holds nothing."""
+    cursor = await connection.execute(_HELD, (list(keys),))
+    return {row[0] for row in await cursor.fetchall()}

@@ -140,9 +140,11 @@ async def ask_conversion(
         raise Refusal(422, "engine_not_offered", f"The service converts with {offered}.")
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     async with request.app.state.pool.connection() as connection, connection.transaction():
-        row = await content_row(connection, who, settings, source_id)
-        if not await hold_entry(connection, source_id):  # taken away meanwhile (app/api/deleting.py)
+        # held before it is read: taken away, or its file taken off, meanwhile (app/api/deleting.py), it is
+        # read as it is after
+        if not await hold_entry(connection, source_id):
             raise HTTPException(404, "No such register entry.")
+        row = await content_row(connection, who, settings, source_id)
         file_id = _file_of(row)
         mime = row["mime"]
         reading = readers(settings.conversion_engine_list, mime, row["file_name"])

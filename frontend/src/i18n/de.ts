@@ -291,6 +291,20 @@ export const messages = {
       failed: "Die Datei wurde nicht abgerufen.",
       restsUntil: "Der fremde Server hat um eine Pause gebeten. Ein neuer Abruf lohnt sich ab {moment}.",
     },
+    // an editor takes a wrong file off an entry of no account (FileRemoval.vue)
+    removal: {
+      open: "Datei entfernen",
+      title: "Datei entfernen?",
+      message:
+        "Die Datei „{name}“ wird vom Eintrag genommen und mit ihrer Umwandlung in Blöcke gelöscht, falls kein " +
+        "anderer Eintrag dieselbe Datei hat. Der Eintrag ist danach wieder ein Kandidat, und du kannst die Datei neu " +
+        "abrufen lassen. Vermerkt bleibt, wann und woher sie kam. Rückgängig machen kannst du das nicht.",
+      confirm: "Entfernen",
+      done: "Die Datei ist entfernt. Der Eintrag ist wieder ein Kandidat.",
+      failed: "Die Datei wurde nicht entfernt.",
+      unknown: "Es kam keine Antwort. Lade die Seite neu und sieh nach, ob die Datei noch da ist.",
+      jobOpen: "Der Abruf oder eine Umwandlung der Datei läuft noch. Das geht, sobald der Auftrag fertig ist.",
+    },
     loadFailed: "Der Eintrag wurde nicht geladen.",
     notFoundTitle: "Diesen Eintrag gibt es nicht",
     notFoundBody: "Oder dein Konto sieht ihn nicht. Das Register zeigt alle Einträge, die du sehen darfst.",
@@ -1257,6 +1271,7 @@ export const messages = {
     too_many_imports: "Du hast gerade viele Adressen abgerufen. Warte eine Minute und versuch es dann noch einmal.",
     has_file: "Der Eintrag hat seine Datei schon. Lade die Seite neu, dann siehst du sie.",
     no_address: "Der Eintrag hat keine Adresse, die abgerufen werden könnte. Lade die Datei im Register hoch.",
+    has_documents: "Aus der Datei sind schon Dokumente entstanden. Entfernen lässt sie sich erst, wenn diese gelöscht sind.",
     uploads_busy: "Gerade laden viele gleichzeitig hoch. Versuch es in ein paar Sekunden noch einmal.",
     upload_too_slow:
       "Die Datei kam zu langsam an, der Server hat das Hochladen abgebrochen. Versuch es mit einer " +

@@ -16,8 +16,9 @@ transaction rolled back at its end - holding its row locks (old ended jobs, old 
 and the store is only listed, after it. Prints one line of JSON, counts alone - never a key, a title or a
 wording: ``jobs``, ``audit_entries``, ``runs`` (whose raw answers were let go), ``objects`` (taken from the
 store), ``refused`` (noted places the store refuses as keys, passed by and left noted), ``files`` (files no
-register entry held, their rows taken away and their objects noted), ``vectors``. It ends in one of
-three ways: done, the JSON line and exit code 0; a failure, no JSON, one log line and exit code 1 (a
+register entry held, taken away and their objects noted; a row a record of how it came names
+stays), ``vectors``. It ends in one of three ways: done, the JSON line and exit code 0; a failure, no
+JSON, one log line and exit code 1 (a
 database step that failed is raised after the others and the store's part ran); notes passed by, the
 JSON line, one log line with their count and exit code 1. Exit code 3, with one log line, where another
 sweep holds the lock.
@@ -39,7 +40,7 @@ from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.core.storage import InvalidKey, StorageNotConfigured, open_storage
 from app.core.storage_async import AsyncStorage
-from app.db.deleting import drop_orphan_file, orphan_files
+from app.db.deleting import drop_orphan_file, held_files, orphan_files
 from app.db.embeddings import sweep_vectors
 from app.db.pool import CONNECTION_OPTIONS
 from app.db.retention import (
@@ -201,13 +202,9 @@ async def _all_places(connection: psycopg.AsyncConnection) -> list[str]:
         for place in found:
             await forget_garbage(connection, place)
         places += found
-    # a file's object a row names again stays (_empty_file)
-    cursor = await connection.execute(
-        "SELECT storage_key FROM source_file WHERE storage_key = ANY(%s)",
-        ([place for place in places if place.startswith("sources/")],),
-    )
-    named = {row[0] for row in await cursor.fetchall()}
-    return [place for place in places if place not in named]
+    # a file's object held again stays (_empty_file)
+    held = await held_files(connection, [place for place in places if place.startswith("sources/")])
+    return [place for place in places if place not in held]
 
 
 async def _run(settings: Settings, policy: Policy, *, dry_run: bool) -> Swept:

@@ -25,6 +25,8 @@ export const REFUSAL_CODES = [
   // the fetch of a listed entry's file (backend app/api/source_fetch.py)
   "has_file",
   "no_address",
+  // an entry's file taken off (backend app/api/deleting.py)
+  "has_documents",
   // an entry's content and its conversion (backend app/api/source_content.py, conversions.py)
   "file_hidden",
   "no_file",

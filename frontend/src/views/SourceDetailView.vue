@@ -5,11 +5,11 @@
  * where the register has them - and how its file came, each time it came; for a
  * seed's candidate what the dataset or the land's research said of the
  * curriculum, what the check found at its address, for editors the fetch of its
- * file (CandidateFetch), and the access notes of its
+ * file (CandidateFetch) and the taking off of a wrong one (FileRemoval), and the access notes of its
  * land, school form and subject. Where it has a file, its conversion into blocks
  * (ConversionPanel), where an extraction starts, and the documents made of it (SourceDocuments).
  */
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { ApiError, getSource, MIB, type SeedFields, type SourceDetail } from "@/api";
@@ -18,9 +18,11 @@ import CandidateFetch from "@/components/CandidateFetch.vue";
 import ConversionPanel from "@/components/ConversionPanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
+import FileRemoval from "@/components/FileRemoval.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import MemImportPanel from "@/components/MemImportPanel.vue";
 import SourceDocuments from "@/components/SourceDocuments.vue";
+import { focusById, focusIsFree } from "@/focusRescue";
 import { LOCALE, messages, momentFormat, t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
@@ -47,6 +49,11 @@ const importer = computed(isEditor);
 // whether the server told how the fetch of the entry's file stands (an editor's candidate): the section stays once
 // the file has come, to say so
 const fetching = ref(false);
+// whether the server let the reader take the file off (an editor, of an entry of no account): what says that it is
+// done stays once the file has gone
+const removing = ref(false);
+// how often it was: the fetch's section begins anew then, and says no more that the file had come
+const removals = ref(0);
 const loading = ref(true);
 const missing = ref(false);
 const failure = ref<Notice | null>(null);
@@ -79,7 +86,17 @@ onMounted(load);
 watch(source, (found) => {
   if (found) document.title = pageTitle(entryName(found));
   if (found?.fetch) fetching.value = true;
+  if (found?.file_removable) removing.value = true;
 });
+
+/** The file was taken off: its button went with it, and the keyboard goes to the fetch, where there is one. */
+async function fileRemoved(found: SourceDetail): Promise<void> {
+  source.value = found;
+  converted.value = undefined;
+  removals.value += 1;
+  await nextTick(); // the sections of the entry as it is now, and `fetching`
+  if (focusIsFree()) focusById(fetching.value ? "source-fetch" : "source-facts");
+}
 // another entry: the one before is not shown under its address while it loads
 watch(
   () => props.id,
@@ -87,6 +104,7 @@ watch(
     source.value = null;
     converted.value = undefined;
     fetching.value = false;
+    removing.value = false;
     void load();
   },
 );
@@ -127,7 +145,8 @@ function grades(seed: SeedFields): string | null {
     />
     <template v-else-if="source">
       <section class="source__section" aria-labelledby="source-facts">
-        <h2 id="source-facts">{{ t("entryPage.facts.heading") }}</h2>
+        <!-- tabindex -1: where the keyboard goes once the file's button went, where no fetch is offered -->
+        <h2 id="source-facts" tabindex="-1">{{ t("entryPage.facts.heading") }}</h2>
         <dl class="facts">
           <dt>{{ t("entryPage.facts.provenance") }}</dt>
           <dd>{{ word(messages.sources.provenance, source.provenance) }}</dd>
@@ -165,6 +184,14 @@ function grades(seed: SeedFields): string | null {
           <dd>
             <bdi v-if="source.file">{{ source.file.name }}</bdi>
             <template v-else>{{ t("sources.register.noFile") }}</template>
+            <FileRemoval
+              v-if="removing"
+              :key="source.id"
+              :source-id="source.id"
+              :name="source.file_removable && source.file ? source.file.name : null"
+              @removed="fileRemoved"
+              @unreadable="load()"
+            />
           </dd>
         </dl>
         <!-- what happens to a candidate, and who does it, for a reader who cannot have it fetched -->
@@ -175,7 +202,7 @@ function grades(seed: SeedFields): string | null {
 
       <CandidateFetch
         v-if="fetching"
-        :key="source.id"
+        :key="`${source.id} ${removals}`"
         class="source__section"
         :source-id="source.id"
         :fetch="source.fetch ?? null"

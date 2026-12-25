@@ -1,11 +1,17 @@
 """Taking a document or a register entry away (H-4e): DELETE /api/v1/documents/{id} and
-/api/v1/sources/{id}, 204 with no body.
+/api/v1/sources/{id}, 204 with no body; and the file off an entry of no account: DELETE
+/api/v1/sources/{id}/file.
 
 A document goes with all it holds, by whom edits it - its owner, the editors, the admins (as the editor's
 routes; app/api/document_access.py) -, never frozen and never beside a job of it waiting or running, its
 interpretation's included. Its entry, its conversion, its jobs and the ledger's bookings stay. An entry goes
 by its owner, or by an editor or an admin where it has an owner; never a seed entry, one with documents, or
 one whose fetch or a conversion of its file waits or runs. Its file goes after, where no other entry holds it.
+
+An entry of no account stays, but an editor takes a wrong file off it: it is a candidate again, with the
+status its address's check gave it, and may be fetched anew (app/api/source_fetch.py). Never while a document
+made of it is there or a job of it open; an account's own entry is taken away instead. How the file came
+stays on record.
 
 The store's part follows the commit (app/emptying.py): a document's runs and exports are emptied by the
 request as far as the store lets it, the rest by the next sweep (python -m app.retention); a file's object
@@ -18,21 +24,25 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from app.api.deps import require_account
+from app.api.deps import require_account, require_role
 from app.api.document_access import EDITED, editable_document
 from app.api.edit_answers import REFUSED, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
-from app.db.deleting import EntryHeld, drop_document, drop_orphan_file, drop_source
+from app.db.deleting import EntryHeld, drop_document, drop_orphan_file, drop_source, take_file_off
 from app.db.editing import JobOpen, guard_document
 from app.db.source_queries import Reader, get_source
+from app.db.url_checks import check_of
 from app.emptying import sweep_prefixes
 from app.pipeline.interpretation import open_interpretation
+from app.sources.check_job import REGISTER_STATUS
+from app.sources.register import RegisterStatus
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
+Editor = Annotated[Principal, Depends(require_role(*EDITORS))]
 Responses = dict[int | str, dict[str, Any]]
 
 DOCUMENT_RESPONSES: Responses = EDITED | {
@@ -50,6 +60,15 @@ SOURCE_RESPONSES: Responses = {
         "description": "seed_entry: an entry of no account stays; has_documents (details.documents: how"
         " many): its documents go first; job_open (details.job_id to the owner and the admins): its fetch"
         " or a conversion of its file waits or runs",
+    },
+}
+FILE_RESPONSES: Responses = {
+    404: {"model": ErrorBody, "description": "No such entry"},
+    409: {
+        "model": ErrorBody,
+        "description": "private_entry: the entry is an account's, to be taken away as a whole; no_file: it"
+        " has none; has_documents (details.documents: how many): documents were made of it; job_open"
+        " (details.job_id to the admins): its fetch or a conversion of its file waits or runs",
     },
 }
 
@@ -112,6 +131,36 @@ async def delete_source(source_id: UUID, request: Request, who: Account) -> Resp
                     await drop_orphan_file(connection, entry["file_id"])
             except psycopg.Error as error:
                 log.warning("the file of a taken entry stays for the sweep: %s", type(error).__name__)
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/sources/{source_id}/file",
+    status_code=204,
+    tags=["sources"],
+    summary="Take the file off an entry of no account, a candidate again then (editors)",
+    responses=FILE_RESPONSES,
+)
+async def delete_source_file(source_id: UUID, request: Request, who: Editor) -> Response:
+    assert who.account_id is not None  # noqa: S101 - require_role refuses visitors
+    async with request.app.state.pool.connection() as connection, connection.transaction():
+        reader = Reader(who.account_id, sees_all=True)
+        found = await get_source(connection, reader, source_id, for_update=True)
+        if found is None:
+            raise HTTPException(404, "No such register entry.")
+        entry, _ = found
+        if entry["owner_id"] is not None:
+            raise Refusal(409, "private_entry", "The entry is an account's: it is taken away as a whole.")
+        if entry["file_id"] is None:
+            raise Refusal(409, "no_file", "The entry has no file.")
+        check = await check_of(connection, entry["url"])
+        status: RegisterStatus = (REGISTER_STATUS[check["outcome"]] if check else None) or "unchecked"
+        try:
+            await take_file_off(connection, source_id, entry["file_id"], status)
+        except EntryHeld as held:
+            raise _refusal(held, named="admin" in who.roles) from held
+        details = {"sha256": bytes(entry["sha256"]).hex()}
+        await audit(connection, who, "source.file.delete", f"source:{source_id}", details)
     return Response(status_code=204)
 
 
