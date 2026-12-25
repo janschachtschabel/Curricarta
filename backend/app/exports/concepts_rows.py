@@ -15,11 +15,18 @@ be a wording the editors gave up, first read in a document not everyone may see 
 The rows are read in batches, the event loop turning between, and what is stated is made of each as it comes
 (app/db/interpretations.py, ``interpreted``): a large document takes a second or two.
 
-No row's id is handed on, only IRIs. No visibility check: the route asks what its reader sees.
+Others, who read the published document but do not edit it, are told what the pages show them (plan M4v A3):
+of the decompositions too the confirmed alone, of what is shown of the document, and neither how much nobody
+decided on yet nor who confirmed an alignment, nor how sure the model was of a decomposition, which the pages
+say as a step alone (``ConceptExportRows.for_others``). An alignment has to state its number (cur-shapes.ttl,
+AlignmentShape). Where the reader is not told
+the wording whole nothing is read (app/exports/kern_rows.py, ``told_whole``).
+
+No row's id is handed on, only IRIs.
 """
 
 from collections.abc import Collection, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -33,12 +40,15 @@ from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.documents import DocumentError
 from app.db.interpretations import DecompositionRow, LinkRow, in_batches
 from app.db.interpretations import interpreted as interpreted  # the read a test steps into here
-from app.db.source_queries import SERVICE
+from app.db.source_queries import Reader
 from app.exports.alignments_rows import ExportedAlignments, read_alignments
-from app.exports.kern_rows import Row, in_one_snapshot
+from app.exports.kern_rows import Row, in_one_snapshot, told_whole
 from app.exports.occupations_rows import ExportedOccupations, read_occupations
 
-_DOCUMENT = "SELECT iri, revision FROM document WHERE id = %s AND frozen_at IS NOT NULL"
+_DOCUMENT = """
+SELECT d.iri, d.revision, s.rights_status FROM document d JOIN source s ON s.id = d.source_id
+WHERE d.id = %s AND d.frozen_at IS NOT NULL
+"""
 _HOLDERS = """
 SELECT id, iri, NULL FROM node WHERE document_id = %(document)s
 UNION ALL SELECT id, iri, language FROM statement WHERE document_id = %(document)s
@@ -106,14 +116,16 @@ class ConceptExportRows:
     unreviewed_links: int  # left out, as nobody decided yet on the link or on its concept
     alignments: ExportedAlignments = field(default_factory=ExportedAlignments)  # of concepts and occupations
     occupations: ExportedOccupations = field(default_factory=ExportedOccupations)
+    rights_status: str = "unklar"  # the entry's, by which others are told the wordings
+    for_others: bool = False  # what others are told of it, not what who edits it is
 
     def counted(self) -> dict[str, int]:
         """What the file is made of, for its head and the answer's header: the decompositions stated that no
         person wrote, those of them nobody reviewed, the links stated, and those left out unreviewed; the
         alignments stated, those left out unreviewed, and of the stated the exact ones told as close; the
-        occupations stated, and those left out unreviewed."""
+        occupations stated, and those left out unreviewed. Others are told of what is stated alone."""
         generated = [row for row in self.decompositions if row.origin != HUMAN]
-        return {
+        counted = {
             "generated": len(generated),
             "unreviewed": sum(row.review_status == PROPOSED for row in generated),
             "links": len(self.links) + sum(len(row.links) for row in self.decompositions),
@@ -124,15 +136,22 @@ class ConceptExportRows:
             "occupations": len(self.occupations.stated),
             "unreviewed-occupations": self.occupations.unreviewed,
         }
+        if self.for_others:
+            return {name: count for name, count in counted.items() if not name.startswith("unreviewed")}
+        return counted
 
 
-async def read_concepts(connection: psycopg.AsyncConnection, document_id: UUID) -> ConceptExportRows:
-    """What the export of the frozen document states, in one snapshot (app/exports/kern_rows.py,
-    ``in_one_snapshot``). DocumentError where there is no such document, or it is a draft."""
-    return await in_one_snapshot(connection, lambda reading: _read(reading, document_id))
+async def read_concepts(
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
+) -> ConceptExportRows:
+    """What the export of the frozen document states as ``reader`` is told it, in one snapshot
+    (app/exports/kern_rows.py, ``in_one_snapshot``). DocumentError where there is no such document they are
+    told whole, or it is a draft."""
+    return await in_one_snapshot(connection, lambda reading: _read(reading, document_id, reader))
 
 
-async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> ConceptExportRows:
+async def _read(connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> ConceptExportRows:
+    edits = await told_whole(connection, document_id, reader)
     cursor = await connection.execute(_DOCUMENT, (document_id,))
     if (document := await cursor.fetchone()) is None:
         raise DocumentError(f"no frozen document {document_id}")
@@ -162,17 +181,18 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
 
     decompositions: list[StatedDecomposition] = []
     beside: set[tuple[str, Relation, str]] = set()
-    async for row in interpreted(connection, document_id, SERVICE):
+    async for row in interpreted(connection, document_id, reader):
         if isinstance(row, LinkRow):
             beside.update((holders[link.holder.id][0], link.relation, iri) for link, iri in stated([row]))
         elif _stands(row):
             # two links are one where their concepts were merged
             links = {(link.relation, iri) for link, iri in stated(row.links)}
-            decompositions.append(_decomposition(row, *holders[row.statement_id], links))
+            stating = _decomposition(row, *holders[row.statement_id], links)
+            decompositions.append(stating if edits else replace(stating, confidence=None))
     concepts = await _concepts(connection, linked)
-    occupations, trained_for = await read_occupations(connection, document_id)
+    occupations, trained_for = await read_occupations(connection, document_id, reader)
     iris = {each: row.iri for each, row in concepts.items()} | trained_for
-    alignments = await read_alignments(connection, iris)
+    alignments = await read_alignments(connection, iris, for_others=not edits)
     return ConceptExportRows(
         document_iri=document[0],
         revision=document[1],
@@ -182,6 +202,8 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
         unreviewed_links=unreviewed,
         alignments=alignments,
         occupations=occupations,
+        rights_status=document[2],
+        for_others=not edits,
     )
 
 
@@ -192,7 +214,7 @@ def _stands(row: DecompositionRow | LinkRow) -> bool:
 def _decomposition(
     row: DecompositionRow, statement: str, language: str, links: Collection[tuple[Relation, str]]
 ) -> StatedDecomposition:
-    assert row.action_text is not None  # noqa: S101 - read for the service, which is told every word
+    assert row.action_text is not None  # noqa: S101 - no reader comes here who is not told every word
     return StatedDecomposition(
         statement=statement, language=language, action_text=row.action_text, operator=row.operator_iri,
         object_text=row.object_text, condition_text=row.condition_text,

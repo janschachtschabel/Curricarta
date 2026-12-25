@@ -2,6 +2,7 @@
 tests/wording_fields.py, and whoever reads rows says for whom."""
 
 import ast
+import re
 from pathlib import Path
 
 import psycopg
@@ -24,12 +25,23 @@ THE_SERVICE_READS = {
     "app.db.occupation_choice.choose_occupation",
     "app.db.search_judgements.judgements",  # the quality reports, given to who runs the command
     "app.db.search_judgements.verbs_without_lemma",
-    "app.exports.concepts_rows._read",  # the files of a document: their routes ask who edits it
-    "app.exports.kern_rows._read",  # and X5, which checks the graph
-    "app.exports.occupations_rows.read_occupations",
-    "app.pipeline.n1_occupation._answers",  # the job that links a document's occupations
+    # the job that links a document's occupations; _answers also gives GET .../occupations/open its list,
+    # whose route asks editors_only and editable_content (app/api/occupations.py)
+    "app.pipeline.n1_occupation._answers",
     "app.pipeline.n1_occupation.link_occupations",
+    "app.pipeline.x5_stage._checked",  # X5, which checks the graph of the whole document
 }
+# where a reader is made: of the caller's own account and roles, or of nobody's rights. One made elsewhere
+# with sees_all would be the service under another name
+READERS_ARE_MADE = {
+    "app.api.deleting.delete_source",
+    "app.api.documents._outs",
+    "app.api.source_content.reader",
+    "app.api.source_register._reader",
+    "app.db.source_queries",  # SERVICE
+    "app.db.source_queries.any_other",  # what a file made for others is read as: no rights at all
+}
+_QUERY = re.compile(r"\b(SELECT|INSERT|UPDATE)\b")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _HOLDERS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 TEXT_COLUMNS = """
@@ -80,6 +92,50 @@ def test_who_reads_is_never_left_out() -> None:
 
     assert defaults == [], "a reader has no default"
     assert named == THE_SERVICE_READS
+
+
+def test_a_reader_is_made_in_few_places() -> None:
+    """Each ``Reader(...)``, by any name it is imported under, each copy of one with other rights, and
+    whatever else is called with ``sees_all``."""
+    made = set()
+    for path in Path("app").rglob("*.py"):
+        module = path.with_suffix("").as_posix().replace("/", ".")
+        for part in ast.parse(path.read_text("utf-8")).body:
+            inside = f"{module}.{part.name}" if isinstance(part, _HOLDERS) else module
+            for node in ast.walk(part):
+                if _makes_a_reader(node) or (
+                    isinstance(node, ast.alias) and node.name == "Reader" and node.asname
+                ):
+                    made.add(inside)
+
+    assert made == READERS_ARE_MADE
+
+
+def test_nothing_reads_the_document_s_copy_of_the_rights() -> None:
+    """The entry's are asked (app/db/access.py, ``WORDING``): the copy is of the day the document was made. It
+    is written there, and carried on by a draft's copy, which reads the row it is made of whole."""
+    written = {"app/db/documents.py", "app/db/draft_copy.py"}
+    readers, unnamed = set(), set()
+    for path in Path("app").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and _QUERY.search(node.value):
+                if re.search(r"\bd\.rights_status\b", node.value):
+                    readers.add(path.as_posix())
+                # of no table by its name: it is the document's wherever the query is of one
+                if re.search(r"(?<![.\w])(?<!AS )rights_status\b", node.value) and re.search(
+                    r"\b(FROM|INTO|UPDATE|JOIN) document\b", node.value
+                ):
+                    unnamed.add(path.as_posix())
+
+    assert readers == set()
+    assert unnamed == written
+
+
+def _makes_a_reader(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+    return called == "Reader" or any(given.arg == "sees_all" for given in node.keywords)
 
 
 def _reader_with_a_default(given: ast.arguments) -> bool:

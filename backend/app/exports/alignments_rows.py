@@ -18,7 +18,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from itertools import batched
 from uuid import UUID
@@ -72,16 +72,20 @@ class ExportedAlignments:
 
 
 async def read_alignments(
-    connection: psycopg.AsyncConnection, concepts: Mapping[UUID, str]
+    connection: psycopg.AsyncConnection, concepts: Mapping[UUID, str], *, for_others: bool
 ) -> ExportedAlignments:
-    """Those of ``concepts``, none of them merged, and occupations, each with its IRI."""
+    """Those of ``concepts``, none of them merged, and occupations, each with its IRI. ``for_others``: without
+    what the pages tell the editors alone - who confirmed one, and how many wait."""
     slices = []
     for concepts_read in batched(concepts.items(), SLICE, strict=False):
         slices.append(await _read_slice(connection, dict(concepts_read)))
         await asyncio.sleep(0)
+    stated = sorted((row for each in slices for row in each.stated), key=lambda row: row.iri)
+    if for_others:
+        stated = [replace(row, reviewed_by=None) for row in stated]
     return ExportedAlignments(
-        stated=tuple(sorted((row for each in slices for row in each.stated), key=lambda row: row.iri)),
-        unreviewed=sum(each.unreviewed for each in slices),
+        stated=tuple(stated),
+        unreviewed=0 if for_others else sum(each.unreviewed for each in slices),
         exact_as_close=sum(each.exact_as_close for each in slices),
     )
 

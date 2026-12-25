@@ -17,6 +17,7 @@ from rdflib.namespace import PROV
 from app.db.freezing import freeze
 from app.db.placements import replace_placements
 from app.db.review import ReviewItem, set_review
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values
 from app.domain.l2 import HeldValues, Holder, ValueDrafts, WorkloadDraft
 from app.domain.placements import PlacementDraft, PlacementRow
@@ -184,10 +185,10 @@ async def test_a_placement_the_editors_rejected_leaves_the_graph(
     made = await placed(connection, document)
     draft = PlacementDraft(BINDING, specification_id=made["specification"])
     await replace_placements(connection, owner(document), made["module"], 1, [draft])
-    [placement] = (await read_document(connection, document.id)).placements
+    [placement] = (await read_document(connection, document.id, SERVICE)).placements
     await set_review(connection, document.id, CV + "rev_rejected", [ReviewItem("placement", placement.id, 1)])
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert list(graph.subjects(RDF.type, CUR.Placement)) == []
 
@@ -203,13 +204,13 @@ async def test_a_frozen_document_names_its_placements_by_their_iris(
         connection, owner(document), made["module"], 1,
         [PlacementDraft(BINDING, specification_id=made["specification"], in_node_id=made["area"])],
     )  # fmt: skip
-    [placement] = (await read_document(connection, document.id)).placements
+    [placement] = (await read_document(connection, document.id, SERVICE)).placements
     credits = WorkloadDraft(Decimal(5), CV + "unit_ectsCredit", periods=(SEMESTER,))
     await replace_values(connection, owner(document), Holder("placement", placement.id), 1,
                          ValueDrafts(time_spans=(SEMESTER,), workloads=(credits,)))  # fmt: skip
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
     draft = kern_graph(rows, draft_naming())

@@ -13,6 +13,10 @@ draft names, and freezing asks for that check (plan M3a E6; test_kern_naming.py 
 under the graph's version it recorded, which the file and the answer name where it is not the builder's now
 (app/exports/kern_child.py, ``checked_under``).
 
+What others read of a published document (app/exports/kern_others.py, plan M4v A3) is built anew each time and
+kept nowhere, as the concepts export is: the store holds the files of who edits it alone, so that none is ever
+answered with the other's.
+
 A document frozen before its specifications, variants or rules were named is ``ExportUnnamed`` until ``python
 -m app.db.name_frozen`` named them - one whose assessments or placements a replica of an earlier image left
 unnamed for good: a draft copy of it, frozen, is exported; a build past its time or broken in its child is
@@ -42,6 +46,7 @@ from app.core.storage_async import AsyncStorage
 from app.exports import mem_export
 from app.exports.kern_child import ANSWER, KERN_EXPORT, run_child
 from app.exports.kern_naming import named_by_iri
+from app.exports.kern_others import run_child as run_child_for_others
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.exports.kern_rows import KernRows
 from app.exports.mem_export import Exported, ExportUnavailable
@@ -52,6 +57,7 @@ REQUEST_S = mem_export.REQUEST_S  # the same edge in front of both exports
 MIN_WAIT_S = mem_export.MIN_WAIT_S
 _RDFLIB = version("rdflib")  # the serializer's: another may write other bytes
 build_child = run_child  # the child's target (a test starts another)
+build_child_for_others = run_child_for_others
 # what a frozen revision's rows may still say otherwise: its rights status and an import's licence (migration
 # 0031), its register entry's address, the violations counted - and its regions, read off the vocabulary, as
 # its rules' units and requirements are (``fingerprint``)
@@ -69,6 +75,14 @@ class _Crashed(Exception):
 def unnamed(rows: KernRows) -> bool:
     """Whether a row the frozen naming names by its IRI has none (app/exports/kern_naming.py)."""
     return any(row["iri"] is None for row in named_by_iri(rows))
+
+
+def _to_be_exported(rows: KernRows) -> None:
+    document = rows.document
+    if document["frozen_at"] is None:
+        raise ValueError(f"the document {document['id']} is not frozen: a draft is not exported")
+    if unnamed(rows):
+        raise ExportUnnamed(f"a row of the document {document['id']} has no IRI")
 
 
 def fingerprint(rows: KernRows) -> str:
@@ -96,12 +110,14 @@ class KernExporter:
         self._making: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     async def export(self, rows: KernRows) -> Exported:
-        """The kept export of ``rows`` - a frozen document's, read in one snapshot -, made where none is."""
+        """The kept export of ``rows`` - a frozen document's, read in one snapshot -, made where none is.
+        ValueError for the rows others are told (``build_for_others``): the store keeps no file of them."""
         document = rows.document
-        if document["frozen_at"] is None:
-            raise ValueError(f"the document {document['id']} is not frozen: a draft is not exported")
-        if unnamed(rows):
-            raise ExportUnnamed(f"a row of the document {document['id']} has no IRI")
+        if rows.for_others:
+            raise ValueError(
+                f"the rows of the document {document['id']} are others': no file is kept of them"
+            )
+        _to_be_exported(rows)
         key = export_key(document["id"], document["revision"], fingerprint(rows))
         lock = self._making.get(key) or self._making.setdefault(key, asyncio.Lock())
         deadline = self._deadline()  # one for both waits, for the key and for a child
@@ -116,6 +132,11 @@ class KernExporter:
             return Exported(key)
         finally:
             lock.release()
+
+    async def build_for_others(self, rows: KernRows) -> bytes:
+        """The export of a published document's ``rows`` as others are told them, kept nowhere: ``build``."""
+        _to_be_exported(rows)
+        return await self.build(build_child_for_others, rows, rows.document["id"])
 
     async def build(self, target: Callable[..., None], rows: object, document_id: UUID) -> bytes:
         """What ``target`` - as ``run_child`` (app/exports/kern_child.py) - makes of ``rows`` in one of the

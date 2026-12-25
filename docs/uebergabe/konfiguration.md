@@ -223,7 +223,9 @@ ein Test schlägt an, wenn sie veraltet.
   und Umfängen und je 50 Regeln, Prüfungen und Verwendungen dazu 5–6 s und 210 MiB, mit je 5.000 dazu 8 s
   und 280 MiB. Den Bau begrenzt `KERN_EXPORT_TIMEOUT_S`
   (Standard 30 s, höchstens 45 s); das Warten davor teilt sich mit ihm dieselben 55 s wie beim MEM-Export.
-  Die Datei bleibt unter `exports/<Dokument>/` wie dort. Den Export der Konzepte
+  Die Datei bleibt unter `exports/<Dokument>/` wie dort. Die Fassung für Konten, die das freigegebene Dokument
+  lesen, aber nicht bearbeiten, wird bei jeder Anfrage neu gebaut und nirgends abgelegt; sie teilt sich den
+  einen Platz mit dem Export der Konzepte. Den Export der Konzepte
   (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben Kindprozesse unter derselben Frist,
   höchstens einer zur gleichen Zeit, damit der Kern-Export den anderen findet; er wird nirgends abgelegt.
 - Sitzungen der Datenbank: API und Worker öffnen ihre Verbindungen mit `options` (`-c …`); ein `options=`
@@ -326,6 +328,7 @@ ein Test schlägt an, wenn sie veraltet.
   Umwandlung, jeder Eintrag hat seinen eigenen Status. Wer einen Plan sperren will, sperrt jeden seiner
   Einträge. Ein geänderter Status gilt ab der nächsten Anfrage, auch für festgeschriebene Dokumente.
 - `THIRD_PARTY_VERBATIM` begrenzt, was andere Konten vom Wortlaut freigegebener Dokumente lesen, über den
-  Rechtestatus der Quelle hinaus; es gilt das Strengere von beiden. Die Blöcke eines freigegebenen Dokuments
+  Rechtestatus der Quelle hinaus; es gilt das Strengere von beiden. Unter `quote` und `hidden` bekommen sie
+  auch keinen Export; eine schon geladene Datei holt keine Einstellung zurück. Die Blöcke eines freigegebenen Dokuments
   sind die ganze Datei und bleiben darum zusätzlich zu, solange `THIRD_PARTY_MARKDOWN` `hidden` ist.
 - `LOG_FORMAT=json` für die zentrale Logsammlung.

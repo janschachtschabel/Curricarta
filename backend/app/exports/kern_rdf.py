@@ -72,7 +72,8 @@ def kern_graph(rows: KernRows, naming: Naming | None = None) -> Graph:
         _add(graph, document, PROV.generatedAtTime, rows.document["frozen_at"])
     if rows.work is not None:
         _work(graph, rows.work, names, document)
-    _file(graph, rows.file, names, document)
+    if rows.file is not None:
+        _file(graph, rows.file, names, document)
     for specification in rows.specifications:
         _specification(graph, specification, names)
     for variant in rows.variants:
@@ -96,8 +97,9 @@ def _names(rows: KernRows, naming: Naming) -> dict[UUID, Name]:
     """Each row's name, by its id."""
     kinds: list[tuple[RowKind, list[Row]]] = [
         ("document", [rows.document]), ("work", [rows.work] if rows.work is not None else []),
-        ("file", [rows.file]), ("specification", rows.specifications), ("variant", rows.variants),
-        ("node", rows.nodes), ("statement", rows.statements), ("anchor", rows.anchors),
+        ("file", [rows.file] if rows.file is not None else []), ("specification", rows.specifications),
+        ("variant", rows.variants), ("node", rows.nodes), ("statement", rows.statements),
+        ("anchor", rows.anchors),
     ]  # fmt: skip
     return {row["id"]: naming.of(kind, row) for kind, items in kinds for row in items}
 

@@ -8,7 +8,7 @@ import pytest
 
 from app.db import assessment_rows, placement_rows, value_rows
 from app.db.nodes import write_subtree
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.domain.l1 import AnchorDraft, NodeDraft, StatementDraft
 from app.domain.l2 import Values
 from app.exports import kern_rows
@@ -30,12 +30,12 @@ async def test_a_document_is_read_in_one_snapshot_or_not_at_all(
     async with await psycopg.AsyncConnection.connect(database_url) as pooled:
         await pooled.execute("SELECT 1")
         with pytest.raises(RuntimeError, match="one snapshot"):
-            await read_document(pooled, document.id)
+            await read_document(pooled, document.id, SERVICE)
         await pooled.rollback()
         async with pooled.transaction():
             await pooled.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             await pooled.execute("SELECT 1")
-            read = await read_document(pooled, document.id)
+            read = await read_document(pooled, document.id, SERVICE)
 
     assert read.document["id"] == document.id
 
@@ -56,7 +56,7 @@ async def test_a_region_is_its_active_concept_where_a_retired_one_shares_its_not
         (release, "https://w3id.org/wlo/curriculum/region/DE-NW"),
     )
 
-    made = kern_graph(await read_document(connection, document.id))
+    made = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert sorted(str(region) for region in made.objects(None, CUR.region)) == [
         "https://w3id.org/wlo/curriculum/region/DE-NW"
@@ -81,7 +81,7 @@ async def test_a_rejected_statement_and_its_anchors_are_no_rows_of_the_document(
     )  # fmt: skip
     await write_subtree(connection, document.id, root)
 
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     assert [row["verbatim"] for row in rows.statements] == [TEXTS[2]]
     assert [row["statement_id"] for row in rows.anchors] == [rows.statements[0]["id"]]
@@ -98,7 +98,7 @@ async def test_a_document_is_read_with_where_it_came_from(connection: psycopg.As
         ("https://example.org/mem/plan-1", "https://creativecommons.org/licenses/by/4.0/", document.id),
     )
 
-    read = (await read_document(connection, document.id)).document
+    read = (await read_document(connection, document.id, SERVICE)).document
 
     assert (read["source_url"], read["mem_iri"], read["mem_attribution"], read["mem_licence"]) == (
         "https://example.org/plaene/1.pdf", "https://example.org/mem/plan-1", "MEM-Schule",
@@ -121,6 +121,6 @@ async def test_a_document_s_values_are_read_once_for_its_graph(
     for module in (kern_rows, assessment_rows, placement_rows):
         monkeypatch.setattr(module, "values_of", counted)
 
-    await read_document(connection, document.id)
+    await read_document(connection, document.id, SERVICE)
 
     assert calls == [document.id]

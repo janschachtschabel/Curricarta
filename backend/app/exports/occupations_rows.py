@@ -15,7 +15,7 @@ import psycopg
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED
 from app.db.occupations import occupations_of
-from app.db.source_queries import SERVICE
+from app.db.source_queries import Reader
 from app.domain.occupation import still_said
 
 _SPECIFICATIONS = (
@@ -43,12 +43,12 @@ class ExportedOccupations:
 
 
 async def read_occupations(
-    connection: psycopg.AsyncConnection, document_id: UUID
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> tuple[ExportedOccupations, dict[UUID, str]]:
-    """Those of the frozen document, and the IRI of each by its id."""
+    """Those of the frozen document as ``reader`` is told them, and the IRI of each by its id."""
     cursor = await connection.execute(_SPECIFICATIONS, (document_id,))
     specifications = {row: (iri, texts) for row, iri, *texts in await cursor.fetchall()}
-    links = await occupations_of(connection, document_id, SERVICE)
+    links = await occupations_of(connection, document_id, reader)
     stated, iris, labels = [], {}, {}
     for link in links:
         if link.review_status != CONFIRMED or link.iri is None:

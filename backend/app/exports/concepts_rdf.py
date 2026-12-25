@@ -32,8 +32,17 @@ _CLASSES: dict[ConceptClass, URIRef] = {
 
 def concepts_turtle(rows: ConceptExportRows) -> bytes:
     """The export's Turtle, its comment lines first."""
+    head = _head_for_others(rows) if rows.for_others else _head(rows)
+    if rows.occupations.stated:
+        head += f"# KldB: {KLDB_SOURCE}\n"
+    if names_esco(rows.alignments.stated):
+        head += f"# {ESCO_NOTICE}\n"
+    return head.encode() + concepts_graph(rows).serialize(format="turtle", encoding="utf-8")
+
+
+def _head(rows: ConceptExportRows) -> str:
     counted = rows.counted()
-    head = (
+    return (
         "# Curriculum-Kern 1.0: decompositions and concepts, generated beside the curriculum\n"
         f"# document: <{rows.document_iri}>\n"
         f"# revision: {rows.revision}\n"
@@ -46,11 +55,23 @@ def concepts_turtle(rows: ConceptExportRows) -> bytes:
         f"# occupations: {counted['occupations']}, left out as not reviewed: "
         f"{counted['unreviewed-occupations']}\n"
     )
-    if rows.occupations.stated:
-        head += f"# KldB: {KLDB_SOURCE}\n"
-    if names_esco(rows.alignments.stated):
-        head += f"# {ESCO_NOTICE}\n"
-    return head.encode() + concepts_graph(rows).serialize(format="turtle", encoding="utf-8")
+
+
+def _head_for_others(rows: ConceptExportRows) -> str:
+    """What the file of who reads the document but does not edit it says of itself (plan M4v A3): that it is
+    not the whole, and by which rule - not whether anything was left out."""
+    counted = rows.counted()
+    return (
+        "# Curriculum-Kern 1.0: decompositions and concepts, for readers of the published document\n"
+        f"# document: <{rows.document_iri}>\n"
+        f"# revision: {rows.revision}\n"
+        "# not the whole interpretation: it holds what the editors confirmed, as the service shows a reader\n"
+        f"# the wordings are in it by the rights status of their source: {rows.rights_status}\n"
+        f"# generated decompositions: {counted['generated']}, links to concepts: {counted['links']}, "
+        f"alignments to authority data: {counted['alignments']}, occupations: {counted['occupations']}\n"
+        "# exact matches told as close ones, as only one of a system can hold: "
+        f"{counted['exact-as-close']}\n"
+    )
 
 
 def concepts_graph(rows: ConceptExportRows) -> Graph:

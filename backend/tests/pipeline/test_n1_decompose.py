@@ -228,7 +228,7 @@ async def test_an_n1_run_owes_no_check(
     [(extraction,)] = await rows(connection, "SELECT id FROM job WHERE kind = 'extract.run'")
     before = await stages_done_by(connection, extraction)
     stages = await done_stages(connection, document.id)
-    exported = await read_document(connection, document.id)
+    exported = await read_document(connection, document.id, SERVICE)
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         entries = [entry(f"a{place}", "beschreiben") for place, _ in enumerate(asked_in(messages), 1)]
@@ -243,7 +243,7 @@ async def test_an_n1_run_owes_no_check(
     assert await x5_owed(connection, document.id) is False
     assert await stages_done_by(connection, extraction) == before == ["X1", "X2", "X3", "X4", "X5"]
     assert await done_stages(connection, document.id) - {"N1"} == stages
-    assert await read_document(connection, document.id) == exported
+    assert await read_document(connection, document.id, SERVICE) == exported
 
 
 async def test_a_frozen_document_is_interpreted(setup: Any, tmp_path: Path, database_url: str) -> None:

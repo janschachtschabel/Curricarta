@@ -44,7 +44,7 @@ def an_import(sync: psycopg.Connection) -> dict[str, Any]:
     document = add_document(
         sync, add_conversion(sync), title="Lehrplan Deutsch", iri=DOC, mem_iri=PLAN,
         mem_land_iri=LP + "LP_3000014", mem_class_iri=LP + "LP_0000438", mem_subjects=[LP + "LP_0000590"],
-        mem_attribution="FWU", rights_status="amtlich",
+        mem_attribution="FWU", rights_status="geschuetzt",  # when it was imported
     )  # fmt: skip
     node = add_node(
         sync, document, iri=DOC + "/1", origin_iri=CV + "orig_import", original_title="Lernbereich 1",
@@ -63,12 +63,13 @@ async def test_an_import_s_rows_are_read_with_their_iris_and_what_mem_said(
     sync: psycopg.Connection, connection: psycopg.AsyncConnection
 ) -> None:
     made = an_import(sync)
+    sync.execute("UPDATE source SET rights_status = 'amtlich', rights_evidence = 'Amtsblatt'")
 
     rows = await read_mem_document(connection, made["document"])
 
     document = rows.document
     assert (document["id"], document["iri"], document["title"], document["rights_status"]) == (
-        made["document"], DOC, "Lehrplan Deutsch", "amtlich",
+        made["document"], DOC, "Lehrplan Deutsch", "amtlich",  # as it is now
     )  # fmt: skip
     assert (document["mem_iri"], document["mem_land_iri"], document["mem_class_iri"]) == (
         PLAN, LP + "LP_3000014", LP + "LP_0000438",

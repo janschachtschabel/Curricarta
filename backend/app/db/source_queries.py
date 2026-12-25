@@ -45,6 +45,12 @@ class Reader:
 SERVICE: Final = Reader(UUID(int=0), sees_all=True, verbatim="full", opened=True)
 
 
+def any_other(verbatim: Level) -> Reader:
+    """Whoever has no right of their own to anything: what a file made for others is read as, so that it holds
+    what all of them are told and nothing that the one who asks is told besides."""
+    return Reader(UUID(int=0), sees_all=False, verbatim=verbatim)
+
+
 @dataclass(frozen=True)
 class Filters:
     status: str | None = None

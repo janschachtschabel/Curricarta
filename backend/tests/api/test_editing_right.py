@@ -337,21 +337,18 @@ def test_who_reads_a_published_document_is_told_it_and_not_its_hidden_content(
     closed: TestClient, published: Published, stranger: Header
 ) -> None:
     """The publication suffices to read it, as far as its wording is told (tests/api/test_wording.py); its
-    blocks are the entry's content, and the files made of it hold all of it."""
+    blocks are the entry's content, and the files made of it hold its wording."""
     listed = closed.get("/api/v1/documents", headers=stranger)
 
     assert [row["id"] for row in listed.json()] == [str(published.rows["document_id"])]
     assert closed.get(published.at(DOCUMENT), headers=stranger).json()["own"] is False
-    refused = {
-        f"{DOCUMENT}/blocks?page=1": "wording_hidden", f"{DOCUMENT}/kern.ttl": "not_yours_to_edit",
-        f"{DOCUMENT}/concepts.ttl": "not_yours_to_edit",
-    }  # fmt: skip
+    refused = {f"{DOCUMENT}/blocks?page=1", f"{DOCUMENT}/kern.ttl", f"{DOCUMENT}/concepts.ttl"}
     for path in CONTENT:
         answer = closed.get(published.at(path), headers=stranger)
-        if (code := refused.get(path)) is None:
+        if path not in refused:
             assert (answer.status_code, answer.json()["wording"]) == (200, "hidden"), (path, answer.text)
         else:
-            assert (answer.status_code, answer.json()["code"]) == (403, code), (path, answer.text)
+            assert (answer.status_code, answer.json()["code"]) == (403, "wording_hidden"), (path, answer.text)
 
 
 def test_a_document_not_published_is_none_through_any_route(

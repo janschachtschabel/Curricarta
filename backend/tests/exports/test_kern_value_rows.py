@@ -85,7 +85,7 @@ async def test_the_rows_carry_the_document_s_values_and_a_value_of_a_kept_holder
     node = every[0]
     await status(connection, "level_assignment", node.levels[1].value.id, CONFIRMED)
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     ids = {each.value.id for held in every for kind in (held.levels, held.time_spans) for each in kind}
     ids |= {each.value.id for held in every for each in held.workloads}
@@ -110,7 +110,7 @@ async def test_a_rejected_value_and_every_value_of_a_rejected_statement_stay_out
     # a rejected node stays: its values follow their own status
     await status(connection, "node", made["node"].id, REJECTED)
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     stated = stated_values(graph)
     out = [
@@ -133,7 +133,7 @@ async def test_the_draft_graph_changes_by_the_value_triples_alone(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:
     await a_document_with_values(connection, document)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     valued, plain = kern_graph(rows), kern_graph(replace(rows, values={}))
 
@@ -157,7 +157,7 @@ async def test_a_frozen_document_s_values_are_exported_and_change_no_more(
     await replace_values(connection, owner(document), Holder("node", top), 1, drafts)
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     made = turtle(rows)
     assert b"cur:workload" in made and b"cur:timeSpan" in made and b"cur:levelAssignment" in made

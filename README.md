@@ -280,12 +280,12 @@ ungültig.
   keine Lizenz eigener Angaben. Ein Import nennt dazu wie sein MEM-Export den MEM-Plan als Quelle und Herkunft
   (`prov:wasDerivedFrom`), die Namensnennung und, wo eingetragen, die Lizenz der MEM-Daten am Plan. Die Zahl der
   beim Festschreiben angenommenen Verstöße steht im Kopf `Curricarta-Accepted-Violations` und als
-  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 11) steigt mit jeder Änderung
+  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 12) steigt mit jeder Änderung
   dessen, was der Graph aus denselben Zeilen macht, oder wie X5 ihn prüft (Formen, Modell, pyshacl); jeder
   Lauf von X5 merkt sich die, unter der er prüfte.
   Hat X5 das Dokument unter einer anderen Version des Kern-Graphen geprüft, als die API jetzt baut – oder
   vor Migration 0036, dann `unknown` –, nennt der Kopf
-  `Curricarta-Graph-Version` beide (`checked=unknown; built=11`), ebenso eine Kommentarzeile; festgeschrieben
+  `Curricarta-Graph-Version` beide (`checked=unknown; built=12`), ebenso eine Kommentarzeile; festgeschrieben
   wird es nicht neu geprüft, die Zahl der angenommenen Verstöße bleibt die beim Festschreiben.
   - **Bau:** ein Kindprozess je Export, höchstens zwei je Prozess, innerhalb von `KERN_EXPORT_TIMEOUT_S`
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis
@@ -300,7 +300,17 @@ ungültig.
     eines, dessen Prüfungen oder Verwendungen eine Replica des vorigen Images ohne IRI festschrieb (Migration
     0039, 0040): Exportiert wird dann seine Entwurfskopie, sobald sie festgeschrieben ist; 503
     `export_unavailable` mit `Retry-After`; 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt beide Exporte
-    zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
+    zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet).
+  - **Wer was bekommt:** alles, wer das Dokument bearbeitet und den Inhalt seines Eintrags lesen darf. Jedes
+    andere Konto bekommt ein freigegebenes Dokument, solange der Rechtestatus der Quelle und
+    `THIRD_PARTY_VERBATIM` den Wortlaut ganz freigeben (sonst 403 `wording_hidden`; ein nicht freigegebenes ist
+    ihm 404 `no_document`), und zwar das, was ihm auch die Seiten zeigen: keine verworfene Zeile und nichts
+    unter einem verworfenen Knoten, an jeder Zeile und jedem Wert den Prüfstatus. Es fehlen die Adresse eines
+    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Fassung und was die Seiten anderen nicht
+    nennen (etwa Rechtsform und Geltungsdauer, Layout, Zeichenstellen). Die Kommentarzeilen sagen, dass die
+    Datei nicht das ganze Dokument ist und nach welchem Rechtestatus sie den Wortlaut enthält; von der Prüfung
+    durch X5 sagt sie nichts, und beide Köpfe fehlen. Diese Datei entsteht bei jeder Anfrage neu und wird
+    nirgends abgelegt.
   - **Oberfläche:** Die Dokumentseite bietet ihn nach dem Festschreiben unter „Export als Curriculum-Kern“
     an; ein Import hat beide Knöpfe.
 - Export der Konzepte: `GET /api/v1/documents/{id}/concepts.ttl` gibt neben dem Kern-Export, was in ein
@@ -339,7 +349,10 @@ ungültig.
     Modell.
   - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
     `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei
-    Exporte zusammen). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
+    Exporte zusammen).
+  - **Wer was bekommt:** wie beim Kern-Export. Andere Konten bekommen nur, was bestätigt ist, auch von den
+    Zerlegungen, ohne deren Konfidenz und ohne die Rolle, die eine Verknüpfung bestätigte; wie viel ungeprüft
+    ist, nennen ihnen weder der Kopf `Curricarta-Generated` noch die Kommentarzeilen.
   - **Oberfläche:** Sie hat dafür noch keinen Knopf; die Datei gibt nur die Route.
 - Register: `GET /api/v1/sources` nennt die Einträge, die das Konto sieht, die neuesten zuerst;
   `POST /api/v1/sources` lädt eine Datei hoch (`multipart/form-data`, bis `MAX_UPLOAD_MB`),
@@ -1029,7 +1042,8 @@ ungültig.
   freigegebener Dokumente zurück.
 - `THIRD_PARTY_VERBATIM` (`full` | `quote` | `hidden`, Standard `full`): was andere Konten vom
   Wortlaut eines freigegebenen Dokuments höchstens lesen. Es gilt immer das Strengere aus dieser
-  Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt.
+  Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt. Kern- und
+  Konzept-Export bekommen sie nur, wo der Wortlaut danach ganz frei ist.
 - `FORWARDED_ALLOW_IPS` (Standard `127.0.0.1,::1`): Adressen oder Netze der Proxys, deren
   `X-Forwarded-For` die Client-Adresse nennt; nie `*`, sonst wählt jeder Client seine Adresse
   selbst und umgeht das Limit. Aus demselben Grund wird ein Netz `/0` abgewiesen, und ein Netz

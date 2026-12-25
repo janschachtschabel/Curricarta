@@ -166,13 +166,11 @@ async def test_a_document_is_made_from_its_entry_s_finished_conversion_with_the_
 ) -> None:
     document = await make(connection, made)
 
-    assert (document.draft_iri, document.revision, document.rights_status, document.regions) == (
-        document.id.urn,
-        1,
-        "amtlich",
-        ("DE-NW",),
-    )
+    assert (document.draft_iri, document.revision, document.regions) == (document.id.urn, 1, ("DE-NW",))
     assert document.sector_iri.endswith("#sec_school")
+    # written for an older image, read by nothing (tests/api/test_wording_guards.py)
+    copied = await connection.execute("SELECT rights_status FROM document WHERE id = %s", (document.id,))
+    assert await copied.fetchone() == ("amtlich",)
     cursor = await connection.execute(
         "SELECT term_mappings FROM document_profile WHERE document_id = %s", (document.id,)
     )

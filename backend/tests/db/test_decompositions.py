@@ -347,7 +347,7 @@ async def test_an_interpretation_leaves_the_kern_export_as_it_was(
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
 
-    before = turtle(await read_document(connection, document.id))
+    before = turtle(await read_document(connection, document.id, SERVICE))
 
     await decomposed(connection, document, WORDING, MEASURE)
     await add_links(
@@ -355,7 +355,7 @@ async def test_an_interpretation_leaves_the_kern_export_as_it_was(
     )
     await finish_run(connection, await a_run(connection, document), "done", {"part": "decompose"})
 
-    assert turtle(await read_document(connection, document.id)) == before
+    assert turtle(await read_document(connection, document.id, SERVICE)) == before
     assert await x5_owed(connection, document.id) is False
 
 
