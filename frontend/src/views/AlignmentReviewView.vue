@@ -105,10 +105,14 @@ watch([() => route.query.ab, () => route.query.system], () => {
 
 /** What came of the last change of system, read out: the rows appear without a word. */
 const outcome = ref("");
+let changed = 0;
 
 async function change(other: AlignmentSystem | null, key: string | null = null): Promise<void> {
+  const mine = ++changed;
   outcome.value = "";
-  if (!(await list.choose(other, key))) return; // that is said at the list
+  const read = await list.choose(other, key);
+  // overtaken by a later change, which has its own word; or not read, which is said at the list
+  if (mine !== changed || !read) return;
   const words = { system: other ? t(`alignments.systems.${other}`) : t("alignments.filter.all") };
   const count = items.value?.length ?? 0;
   if (count) outcome.value = t("alignments.filter.shown", { ...words, count });

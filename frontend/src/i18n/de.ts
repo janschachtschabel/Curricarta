@@ -1148,7 +1148,7 @@ export const messages = {
       closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
       undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
       // a link set by hand: the server keeps the entry, as a proposal
-      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ ist jetzt wieder ein Vorschlag.",
+      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ ist jetzt ein Vorschlag.",
       gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {

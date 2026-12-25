@@ -660,6 +660,37 @@ describe("the place of the list", () => {
     expect(wrapper.get("[data-test=filter-status]").text()).toBe("");
   });
 
+  it.each([
+    ["the first one's answer came late", (answer: ReturnType<typeof deferred<api.AlignmentReviewPage>>, late: api.AlignmentReviewPage) => answer.resolve(late)],
+    ["the first one failed late", (answer: ReturnType<typeof deferred<api.AlignmentReviewPage>>) => answer.reject(new ApiError("network", 0))],
+  ])("is said of the system chosen last where %s", async (_what, settle) => {
+    serve([...three(), ofGnd("4", "Folge")]);
+    const wrapper = await page();
+    const late = await api.listAlignments({ after: null, limit: 20, system: "gnd" });
+    const answer = deferred<api.AlignmentReviewPage>();
+    vi.mocked(api.listAlignments).mockReturnValueOnce(answer.promise);
+    await choose(wrapper, "gnd");
+    await choose(wrapper, "esco");
+
+    settle(answer, late);
+    await flushPromises();
+
+    expect(wrapper.get("[data-test=filter-status]").text()).toBe("Liste für ESCO: Zurzeit wartet nichts.");
+    expect(query(wrapper)).toEqual({ system: "esco" });
+  });
+
+  it("is said of the system chosen last where two were chosen at once", async () => {
+    serve([...three(), ofGnd("4", "Folge")]);
+    const wrapper = await page();
+
+    void filter(wrapper).setValue("esco");
+    void filter(wrapper).setValue("gnd");
+    await flushPromises();
+
+    expect(wrapper.get("[data-test=filter-status]").text()).toBe("Liste für GND: 1 Zeile angezeigt.");
+    expect(names(wrapper)).toEqual(["Folge"]);
+  });
+
   it("asks for the system chosen though the answer for the one before is outstanding, and goes on in it", async () => {
     serve([...many(22), ...Array.from({ length: 21 }, (_, at) => ofGnd(String(at + 30), `Gabe ${at + 1}`))]);
     const wrapper = await page();
@@ -1178,7 +1209,7 @@ describe("an entry chosen by hand", () => {
     await press(wrapper.get(".concept-said"), UNDO);
     expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["new", { status: "proposed", revision: 1 }]]);
     // the case does not come back: the entry is a proposal now
-    expect(said(wrapper)).toContain("„Folge (Mathematik)“ ist jetzt wieder ein Vorschlag");
+    expect(said(wrapper)).toContain("„Folge (Mathematik)“ ist jetzt ein Vorschlag");
   });
 
   it("takes the place of the proposal, which is rejected as a decision of its own", async () => {
