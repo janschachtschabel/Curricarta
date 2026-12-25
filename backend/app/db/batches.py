@@ -16,7 +16,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.access import DOCUMENT_READABLE
+from app.db.batch_budget import READ_INTO
 from app.db.batch_state import Batch
 from app.db.runs import stage_iri
 from app.domain.batches import (
@@ -39,11 +39,6 @@ _READ = (
     "(SELECT FROM extraction_run r WHERE r.document_id = {} AND r.stage_iri = %(x5)s AND r.outcome = 'done')"
 )
 _FITS = "coalesce(c.source_file_id = s.file_id, false)"
-# A document read of the item's conversion, no import, that who started the batch may read
-_ELSEWHERE = f"""(i.state IN ('converting', 'prepared') AND i.document_id IS NULL AND c.status = 'done'
-        AND EXISTS (SELECT FROM document d WHERE d.conversion_id = c.id AND d.mem_iri IS NULL
-            AND {DOCUMENT_READABLE} AND EXISTS {_READ.format("d.id")}
-    ))"""
 ITEMS = f"""
 SELECT i.position, i.source_id, i.document_id, i.conversion_id, i.sector, i.regions, i.code, i.state,
     i.rests, s.url, s.file_id IS NOT NULL AS has_file,
@@ -55,7 +50,7 @@ SELECT i.position, i.source_id, i.document_id, i.conversion_id, i.sector, i.regi
     EXISTS {_READ.format("i.document_id")} AS document_read,
     EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id AND o.status IN {_OPEN})
         AS document_busy,
-    {_ELSEWHERE} AS document_elsewhere
+    {READ_INTO} AS read_into
 FROM batch_item i
     LEFT JOIN source s ON s.id = i.source_id
     LEFT JOIN job j ON j.id = i.job_id
@@ -71,7 +66,7 @@ _FOLLOWED = f"""{ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN 
     WHEN i.state = 'waiting' THEN false
     WHEN i.state = 'prepared' AND i.document_id IS NULL THEN NOT {_FITS}
     WHEN i.state = 'prepared' THEN EXISTS {_READ.format("i.document_id")}
-    WHEN i.state = 'converting' AND {_FITS} AND c.status = 'done' THEN {_ELSEWHERE}
+    WHEN i.state = 'converting' AND {_FITS} AND c.status = 'done' THEN {READ_INTO} IS NOT NULL
     WHEN i.state = 'converting' AND {_FITS} AND c.status = 'pending'
         THEN coalesce(k.status NOT IN {_OPEN}, true)
     ELSE true END
@@ -125,6 +120,7 @@ class Item:
     refused_by: str | None  # the host its fetch met at rest: its entry's, or one a redirect led to
     document_id: UUID | None
     conversion_id: UUID | None
+    read_into: UUID | None  # the document it is skipped for: app/db/batch_budget.py READ_INTO
     sector: str
     regions: tuple[str, ...]
     seen: Seen
@@ -179,9 +175,6 @@ async def items_of(
             "ended": list(ENDED),
             "x5": stage_iri("X5"),
             "cancelled": cancelled,
-            # the documents who started the batch may read, an editor (app/db/access.py)
-            "me": batch.account_id,
-            "all": True,
             **values,
         },
     )
@@ -194,6 +187,7 @@ async def items_of(
             row["refused_by"],
             row["document_id"],
             row["conversion_id"],
+            row["read_into"],
             row["sector"],
             tuple(row["regions"]),
             _seen(row, cancelled),
@@ -217,7 +211,7 @@ def _seen(row: Mapping[str, Any], cancelled: bool) -> Seen:
         conversion_fits=row["conversion_fits"],
         reckoned=row["reckoned"],
         in_windows=row["code"] == READS_IN_WINDOWS,
-        document_elsewhere=row["document_elsewhere"],
+        document_elsewhere=row["read_into"] is not None,
         has_document=row["has_document"],
         document_read=row["document_read"],
         document_busy=row["document_busy"],
@@ -250,7 +244,8 @@ async def move(
     rests: int | None = None,
 ) -> None:
     """The source goes from ``was`` to ``state``, which must follow it: with the job of its new step,
-    where that has one, the conversion it stands on from "converting" on, and the document made for it.
+    where that has one, the conversion it stands on from "converting" on, and the document made for it
+    or, skipped, the one it is skipped for.
     It waits ``until`` its host may be asked, for ``rest`` at the least; ``rests`` is their new
     count."""
     if state not in ITEM_NEXT[was]:

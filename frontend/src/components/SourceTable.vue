@@ -4,7 +4,7 @@
  * far the register has come with it and on what terms it may be used - and how
  * many of all there are it shows, with the way to the next page.
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { RegisterStatus, SourceEntry } from "@/api";
@@ -13,8 +13,14 @@ import { useOverflowing } from "@/overflowing";
 import { readableAddress } from "@/readableAddress";
 import { entryName, word } from "@/registerWords";
 
-const props = defineProps<{ entries: SourceEntry[]; total: number; loadingMore?: boolean }>();
-defineEmits<{ more: [] }>();
+const props = defineProps<{
+  entries: SourceEntry[];
+  total: number;
+  loadingMore?: boolean;
+  /** The entries picked for a batch, by their ids; without, none is to be picked. */
+  chosen?: ReadonlyMap<string, SourceEntry>;
+}>();
+const emit = defineEmits<{ more: []; choose: [entries: SourceEntry[], picked: boolean] }>();
 
 const body = ref<HTMLTableSectionElement | null>(null);
 
@@ -41,11 +47,25 @@ const TONE: Record<RegisterStatus, string> = {
   acquired: "success",
 };
 
+const picked = computed(() => props.entries.filter(({ id }) => props.chosen?.has(id)).length);
+const pickedBy = (event: Event) => (event.target as HTMLInputElement).checked;
+
 const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 </script>
 
 <template>
   <div class="register">
+    <!-- outside the table, whose head is clipped on a narrow screen -->
+    <label v-if="chosen" class="register__all">
+      <input
+        type="checkbox"
+        data-test="choose-all"
+        :checked="picked === entries.length"
+        :indeterminate="picked > 0 && picked < entries.length"
+        @change="emit('choose', entries, pickedBy($event))"
+      />
+      {{ t("batches.start.pickAll") }}
+    </label>
     <!-- Named, and focusable while the table scrolls sideways: a keyboard can only scroll what it can reach -->
     <div
       ref="scroller"
@@ -59,6 +79,7 @@ const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
         <caption class="visually-hidden">{{ t("sources.register.heading") }}</caption>
         <thead role="rowgroup" class="visually-hidden-narrow">
           <tr role="row">
+            <th v-if="chosen" role="columnheader" scope="col"><span class="visually-hidden">{{ t("batches.start.column") }}</span></th>
             <th role="columnheader" scope="col">{{ t("sources.register.columns.title") }}</th>
             <th role="columnheader" scope="col">{{ t("sources.register.columns.provenance") }}</th>
             <th role="columnheader" scope="col">{{ t("sources.register.columns.status") }}</th>
@@ -69,6 +90,14 @@ const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
         <tbody role="rowgroup" ref="body">
           <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
           <tr role="row" v-for="entry in entries" :key="entry.id" tabindex="-1">
+            <td v-if="chosen" role="cell">
+              <input
+                type="checkbox"
+                :aria-label="t('batches.start.pick', { title: entryName(entry) })"
+                :checked="chosen.has(entry.id)"
+                @change="emit('choose', [entry], pickedBy($event))"
+              />
+            </td>
             <td role="cell">
               <!-- an import is titled by its file's name, once the fetch has the file -->
               <RouterLink class="register__title" :to="{ name: 'source', params: { id: entry.id } }">
@@ -160,6 +189,23 @@ const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 .register__table tbody tr:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
+}
+
+.register__all {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+}
+
+/* WCAG 2.5.8: 24px at least; the rule for every input would stretch it (style.css, .checkbox-field) */
+.register input[type="checkbox"] {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
 }
 
 /* The title gets the room; a long one breaks rather than widening every other column. */

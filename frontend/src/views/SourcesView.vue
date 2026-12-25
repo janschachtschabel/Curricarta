@@ -8,6 +8,8 @@ import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { getInfo, listSources, type ImportStarted } from "@/api";
+import { useBatchChoice } from "@/batchChoice";
+import BatchStart from "@/components/BatchStart.vue";
 import CheckStart from "@/components/CheckStart.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -20,7 +22,7 @@ import SourceTable from "@/components/SourceTable.vue";
 import UploadForm from "@/components/UploadForm.vue";
 import { t } from "@/i18n/de";
 import { askedOf, emptyAdvice, filtersFromQuery, queryOf, sameFilters, type RegisterFilters } from "@/registerFilters";
-import { hasRole } from "@/session";
+import { hasRole, isEditor } from "@/session";
 import { useRegisterPage } from "@/useRegisterPage";
 
 interface Followed {
@@ -28,6 +30,7 @@ interface Followed {
   label: string;
 }
 
+const { chosen, choose } = useBatchChoice();
 const maxUploadMb = ref<number | undefined>(undefined);
 /** The fetches and checks started on this page, newest first; they stay with how they ended. */
 const followed = ref<Followed[]>([]);
@@ -144,6 +147,8 @@ onMounted(async () => {
       <RegisterFilter v-model="filters" />
       <!-- always in the page, so the first "nothing matches" is read out -->
       <p class="visually-hidden" role="status" data-test="filter-status">{{ filterNotice }}</p>
+      <!-- the editors' choice for a batch stands over pages and filters -->
+      <BatchStart v-if="isEditor()" />
       <LoadingState v-if="loading && !page" />
       <!-- busy while what it shows is read again; the controls and the regions that speak stay
            outside, as a busy region's changes wait to be read -->
@@ -173,7 +178,9 @@ onMounted(async () => {
           :entries="page.entries"
           :total="page.total"
           :loading-more="loadingMore || loading"
+          :chosen="isEditor() ? chosen : undefined"
           @more="more"
+          @choose="choose"
         />
       </div>
       <!-- always in the page, so its first notice is read out -->

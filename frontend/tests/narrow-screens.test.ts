@@ -24,6 +24,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/BatchSources.vue", ".batch-sources__table"],
     ["components/CurriculumTable.vue", ".curricula__table"],
   ])("stacks each row as a block: %s", (file, table) => {
     expect(narrowRule(file, `${table} tr`)).toMatch(/display:\s*block/);
@@ -37,6 +38,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/BatchSources.vue", ".batch-sources__table"],
     ["components/CurriculumTable.vue", ".curricula__table"],
   ])("keeps its column heads and its table's roles: %s", (file, table) => {
     // its heads clipped below 40rem by the shared rule, not taken out by display: none
@@ -51,6 +53,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", 2],
     ["components/SourceTable.vue", 4],
+    ["components/BatchSources.vue", 2],
     ["components/CurriculumTable.vue", 4],
   ])("names the cells a stacked row labels by their column: %s", (file, count) => {
     expect(source(file).match(/:data-label="t\(/g)).toHaveLength(count);
@@ -80,6 +83,18 @@ describe("words that do not fit", () => {
     const cell = table.filter(({ selectors }) => selectors.includes(".curricula__table td")).map((rule) => rule.body).join(" ");
     expect(cell).toMatch(/overflow-wrap:\s*break-word/);
     expect(cell).not.toMatch(/anywhere/);
+  });
+});
+
+describe("a batch's long titles on a narrow screen", () => {
+  it.each([
+    ["components/BatchSources.vue", ".batch-sources__title"],
+    ["views/BatchView.vue", ".batch h1"],
+    ["views/BatchesView.vue", ".batches__title"],
+    ["components/BatchStart.vue", ".batch-start__failure ul"],
+  ])("break anywhere: %s", (file, selector) => {
+    const body = cssRules(stylesOf(source(file))).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
+    expect(body).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
 
