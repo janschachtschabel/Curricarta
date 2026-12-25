@@ -248,15 +248,17 @@ ungültig.
   - **Stand:** `GET /api/v1/batches` nennt die eigenen, Admins alle; `GET /api/v1/batches/{id}` die Zählwerte je
     Stand, die Schätzung als Spanne, was verbraucht und reserviert ist, den Deckel und was er noch lässt, den Rest des
     Kontingents und die Quellen seitenweise (`state`, `limit`, `offset`). Ein fremder Stapel ist 404 `no_batch`.
+    `note` `begun_before` an einer Quelle heißt: Ein anderes Dokument derselben Umwandlung ist schon zum Teil
+    ausgelesen (`begun_document_id`); hier entsteht ein neues, und das Gelesene wird noch einmal bezahlt.
   - **Freigabe:** `POST /api/v1/batches/{id}/release` ist die Zustimmung zu den Kosten: `cap_tokens`, dazu der gezeigte
-    Vorschlag (`shown_tokens` und `price` aus `proposal`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
+    Vorschlag (`rest_tokens` aus `proposal` als `shown_rest_tokens`, und `price`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
     kein Admin (403 `not_payer`). Der Deckel gilt über das ganze Leben des Stapels: Was schon ausgegeben ist, zählt mit.
-    Weigerungen: 409 `not_ready`, `figures_changed` (die Schätzung oder der Preis ist inzwischen ein anderer; der
-    neue steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
+    Weigerungen: 409 `not_ready`, `figures_changed` (es ist mehr auszugeben als gezeigt oder zu einem anderen
+    Preis; der neue Vorschlag steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
     `nothing_to_read`, 422 `cap_too_low` (`details.least_tokens`).
   - **Wieder aufnehmen:** `POST /api/v1/batches/{id}/retry` (ebenfalls nur, wer zahlt) nimmt gescheiterte Quellen vom
-    letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, auch solange eine Quelle
-    ausgelesen wird, und `nothing_to_retry`.
+    letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, `still_reading` (eine Quelle wird
+    gerade ausgelesen), `nothing_to_retry` und, wenn der Stapel schon fertig war, `too_many_batches`.
   - **Abbrechen:** `POST /api/v1/batches/{id}/cancel` (auch Admin), wiederholbar; 409 `batch_done`. Dateien,
     Umwandlungen und Dokumente bleiben. Audit `batch.create`, `batch.release` (mit Deckel, Schätzung und Preis),
     `batch.retry`, `batch.cancel`.

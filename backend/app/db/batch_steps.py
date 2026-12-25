@@ -7,7 +7,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.db.batch_budget import OPEN_SHARE, rest_of
+from app.db.batch_budget import OPEN_SHARE, ROOM, rest_of
 from app.db.batch_state import Batch
 from app.db.batches import ITEMS, Item, items_of
 
@@ -24,7 +24,7 @@ ORDER BY i.position LIMIT %(limit)s"""
 _AHEAD = f"""
 SELECT i.position, i.state, i.reckoned_for IS DISTINCT FROM %(current)s,
     {rest_of("i.expected_tokens")}
-        + CASE WHEN i.state = 'extracting' THEN greatest(i.room_tokens - u.held, 0) ELSE i.room_tokens END,
+        + CASE WHEN i.state = 'extracting' THEN greatest({ROOM} - u.held, 0) ELSE {ROOM} END,
     NOT EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id
             AND o.status IN ('queued', 'running'))
         AND NOT EXISTS (SELECT FROM batch_item t WHERE t.conversion_id = i.conversion_id

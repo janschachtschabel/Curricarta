@@ -2,6 +2,7 @@
 reckoned of it, and its sources a page at a time. Titles are told to the editors alone, who alone ask."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 import psycopg
@@ -11,6 +12,7 @@ from app.api.document_access import reader
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.core.settings import Settings
+from app.db.batch_budget import Proposed
 from app.db.batch_reading import items_shown
 from app.db.batch_release import RELEASABLE, Figures, WaitsFor, figures_of
 from app.domain.batches import BatchState, HeldCode, ItemState
@@ -38,10 +40,11 @@ class EstimateOut(BaseModel):
 
 
 class ProposalOut(BaseModel):
-    """The cap under which each source is read to its end in the unfavourable case, what is spent in it. A
-    release sends both back: it holds for what was shown alone."""
+    """The cap under which each source is read to its end in the unfavourable case. A release sends
+    ``rest_tokens`` and ``price`` back: it holds while no more is left to spend, at the same price."""
 
-    tokens: int
+    tokens: int = Field(description="The cap, what is spent already in it")
+    rest_tokens: int = Field(description="What is still to be spent: the cap less what is spent")
     price: str = Field(description="Provider, model and weights the figures were reckoned for")
 
 
@@ -85,6 +88,11 @@ class BatchItemOut(BaseModel):
     expected_tokens: int | None
     unfavourable_tokens: int | None
     changed_at: datetime
+    note: Literal["begun_before"] | None = Field(
+        description="begun_before: another document of the same conversion is read in part; this source gets"
+        " one of its own, and what was read is paid for again"
+    )
+    begun_document_id: UUID | None = Field(description="That document, where the caller may read it")
 
 
 class BatchDetail(BatchOut):
@@ -129,7 +137,7 @@ async def batch_detail(
                 "unfavourable_tokens": figures.unfavourable,
                 "sources_without": figures.without,
             },
-            "proposal": proposed and proposal_of(proposed.tokens, proposed.price),
+            "proposal": proposed and proposal_of(proposed),
             "waits_for": waiting and {"code": waiting, "rests_until": rests_until(figures)},
             "account_tokens_left": (await usage_of(connection, payer)).tokens_left,
             "items": items,
@@ -140,8 +148,8 @@ async def batch_detail(
     )
 
 
-def proposal_of(tokens: int, price: str) -> dict[str, object]:
-    return {"tokens": tokens, "price": price}
+def proposal_of(proposed: Proposed) -> dict[str, object]:
+    return {"tokens": proposed.tokens, "rest_tokens": proposed.rest, "price": proposed.price}
 
 
 def rests_until(figures: Figures) -> datetime | None:

@@ -271,7 +271,7 @@ def test_the_routes_of_batches_name_the_refusals_they_give(spec: dict[str, Any])
         "/{batch_id}/retry": {
             "403": ("not_editor", "not_payer"),
             "404": ("no_batch",),
-            "409": ("not_ready", "nothing_to_retry"),
+            "409": ("not_ready", "still_reading", "nothing_to_retry", "too_many_batches"),
         },
         "/{batch_id}/cancel": {"403": ("not_editor",), "404": ("no_batch",), "409": ("batch_done",)},
     }

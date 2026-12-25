@@ -11,8 +11,9 @@ from psycopg.rows import dict_row
 from app.db.access import DOCUMENT_READABLE
 from app.db.batch_budget import RESERVED_OF, SPENT_OF
 from app.db.batch_state import Batch, held_batch
+from app.db.runs import stage_iri
 from app.db.source_queries import Reader
-from app.domain.batches import ItemState
+from app.domain.batches import ENDED, ItemState
 
 _MINE = "(b.account_id = %(me)s OR %(every)s)"
 _BATCH = f"""
@@ -20,20 +21,36 @@ SELECT b.id, b.account_id, b.title, b.state, b.held_code, b.created_at, b.cap_to
     {SPENT_OF}::bigint AS spent, {RESERVED_OF}::bigint AS reserved,
     (SELECT jsonb_object_agg(c.state, c.count) FROM (
         SELECT i.state, count(*) FROM batch_item i WHERE i.batch_id = b.id GROUP BY i.state) c) AS counts
-FROM batch b WHERE {_MINE}
-"""  # noqa: S608 - fixed parts
-_ONE = f"{_BATCH} AND b.id = %(batch)s"
-_PAGE = f"{_BATCH} ORDER BY b.created_at DESC, b.id DESC LIMIT %(limit)s OFFSET %(offset)s"
+FROM"""  # noqa: S608 - fixed parts
+_ONE = f"{_BATCH} batch b WHERE {_MINE} AND b.id = %(batch)s"
+# The page first, then the sums of its batches alone
+_PAGE = f"""{_BATCH} (
+    SELECT * FROM batch b WHERE {_MINE} ORDER BY b.created_at DESC, b.id DESC
+    LIMIT %(limit)s OFFSET %(offset)s
+) b ORDER BY b.created_at DESC, b.id DESC"""  # noqa: S608 - fixed parts
 _COUNT = f"SELECT count(*) FROM batch b WHERE {_MINE}"  # noqa: S608 - fixed parts
 _HELD = f"SELECT b.id FROM batch b WHERE b.id = %(batch)s AND {_MINE}"  # noqa: S608 - fixed parts
 _OF_STATE = "i.batch_id = %(batch)s AND (%(state)s::text IS NULL OR i.state = %(state)s)"
+_STAGE_DONE = (
+    "(SELECT FROM extraction_run r WHERE r.document_id = d.id AND r.stage_iri = '{}' AND r.outcome = 'done')"
+)
+# The document read in part of the conversion an item ``i`` is to read, which is to have one of its own: that
+# one's units are paid for again. One the reader may read goes before
+_BEGUN = f"""
+SELECT CASE WHEN {DOCUMENT_READABLE} THEN d.id END AS document_id, 'begun_before' AS note
+FROM document d WHERE d.conversion_id = i.conversion_id AND d.mem_iri IS NULL
+    AND EXISTS {_STAGE_DONE.format(stage_iri("X2"))} AND NOT EXISTS {_STAGE_DONE.format(stage_iri("X5"))}
+ORDER BY {DOCUMENT_READABLE} DESC, d.id DESC LIMIT 1
+"""  # noqa: S608 - fixed parts
 # A job retention took is no link any more
 _ITEMS = f"""
 SELECT i.position, i.state, i.code, i.wait_until, i.sector, i.regions, i.source_id, s.title AS source_title,
-    d.id AS document_id, j.id AS job_id, i.expected_tokens, i.unfavourable_tokens, i.changed_at
+    d.id AS document_id, j.id AS job_id, i.expected_tokens, i.unfavourable_tokens, i.changed_at,
+    h.note, h.document_id AS begun_document_id
 FROM batch_item i LEFT JOIN source s ON s.id = i.source_id
     LEFT JOIN document d ON d.id = i.document_id AND {DOCUMENT_READABLE}
     LEFT JOIN job j ON j.id = i.job_id
+    LEFT JOIN LATERAL ({_BEGUN}) h ON i.document_id IS NULL AND i.state <> ALL(%(ended)s)
 WHERE {_OF_STATE} ORDER BY i.position LIMIT %(limit)s OFFSET %(offset)s
 """  # noqa: S608 - fixed parts
 _ITEM_COUNT = f"SELECT count(*) FROM batch_item i WHERE {_OF_STATE}"  # noqa: S608 - fixed parts
@@ -88,6 +105,7 @@ async def items_shown(
     """A page of the batch's sources by position - those in ``state`` alone, where one is named - as
     ``reader``, an editor, sees them, and how many there are."""
     values = reader.binds() | {"batch": batch_id, "state": state, "limit": limit, "offset": offset}
+    values["ended"] = list(ENDED)
     cursor = connection.cursor(row_factory=dict_row)
     await cursor.execute(_ITEMS, values)
     rows = await cursor.fetchall()

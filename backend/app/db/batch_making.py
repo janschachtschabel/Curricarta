@@ -59,12 +59,8 @@ async def make_batch(
     sector: str | None,
     regions: Sequence[str],
 ) -> UUID:
-    """A batch of ``account_id``'s, an editor's, of these entries in their order, each once; its id. An
-    account's batches are made one after the other, so that two at once do not both take the last place."""
-    await connection.execute(_LOCK, (f"batches:{account_id}",))
-    cursor = await connection.execute(_OPEN, (account_id, list(BATCH_ENDED)))
-    counted = await cursor.fetchone()
-    if counted is not None and counted[0] >= MOST_OPEN:
+    """A batch of ``account_id``'s, an editor's, of these entries in their order, each once; its id."""
+    if not await take_place(connection, account_id):
         raise BatchRefused("too_many_batches")
     if sector is not None and await sector_by_notation(connection, sector) is None:
         raise BatchRefused("unknown_sector")
@@ -89,6 +85,16 @@ async def make_batch(
             ],
         )
     return batch_id
+
+
+async def take_place(connection: psycopg.AsyncConnection, account_id: UUID) -> bool:
+    """Whether the account may have one batch more open, made or opened again in the caller's transaction:
+    one after the other, so that two at once do not both take the last place. A transaction that holds the
+    row of a batch asks for this after it."""
+    await connection.execute(_LOCK, (f"batches:{account_id}",))
+    cursor = await connection.execute(_OPEN, (account_id, list(BATCH_ENDED)))
+    counted = await cursor.fetchone()
+    return counted is None or counted[0] < MOST_OPEN
 
 
 async def _entries(

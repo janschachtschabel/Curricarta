@@ -292,13 +292,15 @@ async def test_the_open_units_of_a_source_count_whatever_it_spent(
 ) -> None:
     batch = await stopped(pool, settings, world, spent=spent, read=read, whole=whole)
 
-    assert await proposed(pool, batch) == spent + dearest + 50
+    room = 50 if dearest else 0  # nothing is asked any more of one read whole
+    assert await proposed(pool, batch) == spent + dearest + room
 
     # the foresight begins it only where as much is left
-    world.raise_cap(batch, spent + expected + 49)
-    await beat(pool, settings, LLM)
-    assert (world.held(batch), jobs_of(world)) == ("cap_reached", [])
-    world.raise_cap(batch, spent + expected + 50)
+    if expected:
+        world.raise_cap(batch, spent + expected + room - 1)
+        await beat(pool, settings, LLM)
+        assert (world.held(batch), jobs_of(world)) == ("cap_reached", [])
+    world.raise_cap(batch, spent + expected + room)
     await beat(pool, settings, LLM)
     assert world.states(batch) == [("extracting", None)]
 
@@ -335,7 +337,7 @@ async def test_the_cap_is_proposed_for_the_price_the_worker_wrote(
     batch = world.prepared(300, state="ready")
     world.set_item(batch, price="as the worker wrote it")
     async with pool.connection() as connection:
-        assert await proposed_cap(connection, batch) == Proposed(600, "as the worker wrote it")
+        assert await proposed_cap(connection, batch) == Proposed(600, 600, "as the worker wrote it")
         world.set_item(batch, state="skipped")
         assert await proposed_cap(connection, batch) is None  # nothing left to release
 

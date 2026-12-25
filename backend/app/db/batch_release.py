@@ -16,7 +16,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.batch_budget import OPEN_SHARE, PROPOSED, RESERVED_OF, SPENT_OF, Proposed, rest_of
+from app.db.batch_budget import OPEN_SHARE, PROPOSED, RESERVED_OF, ROOM, SPENT_OF, Proposed, rest_of
 from app.domain.batches import BATCH_NEXT, ENDED, BatchState
 
 # Why no cap is proposed: nothing is open; a host rests, until when is said; a source is fetched, converted
@@ -33,7 +33,7 @@ _WITHOUT = """num_nulls(i.expected_tokens, i.unfavourable_tokens, i.room_tokens,
 # (app/db/batch_steps.py)
 _FACTS = f"""
 SELECT b.state, b.cap_tokens, {SPENT_OF}::bigint AS spent, {RESERVED_OF}::bigint AS reserved,
-    p.tokens::bigint AS proposed, p.price, r.*,
+    p.tokens::bigint AS proposed, p.rest::bigint AS rest, p.price, r.*,
     EXISTS (SELECT FROM account a JOIN role_grant g ON g.account_id = a.id
         WHERE a.id = b.account_id AND a.disabled_at IS NULL AND g.role = ANY(%(roles)s)) AS allowed
 FROM batch b CROSS JOIN LATERAL (
@@ -41,7 +41,7 @@ FROM batch b CROSS JOIN LATERAL (
         count(*) FILTER (WHERE {_WITHOUT} AND i.state NOT IN ('prepared', 'extracting')) AS pending,
         coalesce(sum({rest_of("i.expected_tokens")}), 0)::bigint AS expected,
         coalesce(sum({rest_of("i.unfavourable_tokens")}), 0)::bigint AS unfavourable,
-        min({rest_of("i.expected_tokens")} + i.room_tokens)::bigint AS least_rest,
+        min({rest_of("i.expected_tokens")} + {ROOM})::bigint AS least_rest,
         max(i.wait_until) FILTER (WHERE i.state = 'waiting' AND s.file_id IS NULL AND i.wait_until > now())
             AS rests_until
     FROM batch_item i LEFT JOIN source s ON s.id = i.source_id CROSS JOIN LATERAL ({OPEN_SHARE}) o
@@ -51,13 +51,15 @@ WHERE b.id = %(batch)s
 """  # noqa: S608 - fixed parts
 # The cap proposed always holds, though what a dead worker's job still reserves is not in it
 _LEAST = "least(f.proposed, f.spent + f.reserved + f.least_rest)"
+# What was consented to is what is still to be spent, and its price: the cap proposed counts what was spent as
+# well, and rises by a booking before the unit it paid for counts as read
 _RELEASE = f"""
 WITH facts AS MATERIALIZED ({_FACTS}), written AS (
     UPDATE batch b SET state = 'running', held_code = NULL, cap_tokens = %(cap)s, released_for = f.price,
         released_by = b.account_id
     FROM facts f
     WHERE b.id = %(batch)s AND b.account_id = %(me)s AND f.allowed AND b.state = ANY(%(releasable)s)
-        AND f.proposed = %(shown)s AND f.price = %(price)s AND %(cap)s >= {_LEAST}
+        AND f.rest <= %(shown)s::bigint AND f.price = %(price)s AND %(cap)s >= {_LEAST}
     RETURNING b.id
 )
 SELECT f.*, EXISTS (SELECT FROM written) AS released FROM facts f
@@ -99,17 +101,18 @@ async def release_batch(
     account_id: UUID,
     *,
     cap: int,
-    shown: Proposed,
+    shown_rest: int,
+    price: str,
     editors: Collection[str],
 ) -> tuple[bool, Figures]:
     """Release the batch in the name of ``account_id``, which must be the one that pays, up to ``cap`` tokens
-    over its whole life, where what is proposed is still what was ``shown``. Whether it was, and the figures
-    it was decided by. The caller's transaction holds the batch's row."""
+    over its whole life, where no more is left to spend than the ``shown_rest``, at the same ``price``.
+    Whether it was, and the figures it was decided by. The caller's transaction holds the batch's row."""
     values = _values(batch_id, editors) | {
         "me": account_id,
         "cap": cap,
-        "shown": shown.tokens,
-        "price": shown.price,
+        "shown": shown_rest,
+        "price": price,
         "releasable": list(RELEASABLE),
     }
     cursor = connection.cursor(row_factory=dict_row)
@@ -124,7 +127,7 @@ def _values(batch_id: UUID, editors: Collection[str]) -> dict[str, Any]:
 
 
 def _figures(row: dict[str, Any]) -> Figures:
-    proposed = None if row["proposed"] is None else Proposed(row["proposed"], row["price"])
+    proposed = None if row["proposed"] is None else Proposed(row["proposed"], row["rest"], row["price"])
     least = None
     if proposed is not None and row["least_rest"] is not None:
         least = min(proposed.tokens, row["spent"] + row["reserved"] + row["least_rest"])

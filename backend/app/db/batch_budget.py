@@ -32,7 +32,8 @@ FROM batch_job j JOIN batch b ON b.id = j.batch_id WHERE j.job_id = %(job)s
 """
 _LEFT_NOW = f"{_LEFT_OF} FROM batch b WHERE b.id = %s"
 # Of an item ``i``, how much of its document X4 has still to read: the share of X2's units not done, all of it
-# where X2 is not done
+# where X2 is not done. OFFSET 0 keeps it a step of its own: pulled up into the query around it, it would be
+# counted once for each place that names it
 OPEN_SHARE = f"""SELECT coalesce((
     SELECT count(*) FILTER (WHERE NOT EXISTS (
             SELECT FROM extraction_unit d
@@ -44,7 +45,7 @@ OPEN_SHARE = f"""SELECT coalesce((
         ORDER BY finished_at DESC LIMIT 1
     ) x CROSS JOIN LATERAL jsonb_array_elements(x.result -> 'packages') p (unit)
     WHERE p.unit ->> 'job' = 'statements'
-), 1) AS open"""  # noqa: S608 - fixed parts
+), 1) AS open OFFSET 0"""  # noqa: S608 - fixed parts
 
 
 def rest_of(figure: str) -> str:
@@ -55,14 +56,17 @@ def rest_of(figure: str) -> str:
     return f"CASE WHEN o.open = 0 THEN 0 ELSE least({figure}, ceil({figure} * o.open) + i.whole_tokens) END"
 
 
+# SQL: what the requests of item ``i`` asked at once hold beside: nothing where none is asked any more, its
+# units all read and only the check left
+ROOM = "CASE WHEN o.open = 0 THEN 0 ELSE i.room_tokens END"
 _ENDED = "i.state IN ('done', 'failed', 'skipped')"
-# What each source spent, with what its open units cost at the unfavourable figure; beside them the most room
-# one of them holds. No row where nothing is open, or a figure is missing or was reckoned for something else
-# than another
+_REST = f"""(sum({rest_of("i.unfavourable_tokens")}) FILTER (WHERE NOT {_ENDED})
+        + max({ROOM}) FILTER (WHERE NOT {_ENDED}))"""
+# ``rest``: what the open units of each source cost at the unfavourable figure, and beside them the most room
+# one of them holds; ``tokens``: that and what each spent. No row where nothing is open, or a figure is
+# missing or was reckoned for something else than another
 PROPOSED = f"""
-SELECT sum(s.spent + CASE WHEN {_ENDED} THEN 0 ELSE {rest_of("i.unfavourable_tokens")} END)
-        + max(i.room_tokens) FILTER (WHERE NOT {_ENDED}) AS tokens,
-    min(i.price) FILTER (WHERE NOT {_ENDED}) AS price
+SELECT sum(s.spent) + {_REST} AS tokens, {_REST} AS rest, min(i.price) FILTER (WHERE NOT {_ENDED}) AS price
 FROM batch_item i CROSS JOIN LATERAL (
     SELECT coalesce(sum(u.charged_tokens), 0) AS spent
     FROM batch_job o JOIN llm_usage u ON u.job_id = o.job_id
@@ -81,6 +85,7 @@ class Proposed:
     """What a release writes at the batch: ``cap_tokens``, and ``released_for``."""
 
     tokens: int
+    rest: int  # of them, what is still to be spent
     price: str
 
 
@@ -119,4 +124,4 @@ async def proposed_cap(connection: psycopg.AsyncConnection, batch_id: UUID) -> P
     source is left to read."""
     cursor = await connection.execute(PROPOSED, {"batch": batch_id})
     found = await cursor.fetchone()
-    return None if found is None else Proposed(int(found[0]), found[1])
+    return None if found is None else Proposed(int(found[0]), int(found[1]), found[2])

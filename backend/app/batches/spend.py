@@ -86,8 +86,8 @@ async def read_next(
     waiting, promised = await ahead_of(connection, batch, current)
     if not waiting:
         return 0, False
-    room = await left_of_batch(connection, batch.id) - promised
-    fitting = [one for one in waiting if not one.stale and room > 0 and one.tokens <= room]
+    room = max(0, await left_of_batch(connection, batch.id) - promised)
+    fitting = [one for one in waiting if not one.stale and one.tokens <= room]
     moved, started = 0, False
     refused: Exception | None = None
 

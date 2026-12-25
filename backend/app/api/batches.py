@@ -17,27 +17,30 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from app.api.batch_answers import BatchDetail, BatchPage, batch_detail, batch_out
-from app.api.batch_refusals import no_batch, not_editor, not_made, not_ready, not_released
+from app.api.batch_bodies import BatchIn, ReleaseIn
+from app.api.batch_refusals import (
+    no_batch,
+    not_editor,
+    not_made,
+    not_ready,
+    not_released,
+    too_many_batches,
+)
 from app.api.deps import require_account
-from app.api.documents import Notation
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
-from app.api.source_register import MAX_OFFSET, OneSpelling, ShowsWhole
-from app.api.usage import MAX_LIMIT
+from app.api.source_register import MAX_OFFSET
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.db.accounts import principal_of, record_audit
-from app.db.batch_budget import Proposed
-from app.db.batch_making import MOST_OPEN, BatchRefused, make_batch
+from app.db.batch_making import MOST_OPEN, BatchRefused, make_batch, take_place
 from app.db.batch_reading import batch_of, batches_of, hold_batch_of, to_retry
 from app.db.batch_release import release_batch
 from app.db.batch_state import Batch, cancel_batch, retry_batch
-from app.domain.batches import ItemState
+from app.domain.batches import BATCH_ENDED, BATCH_NEXT, ItemState
 
-MOST_SOURCES = 200
 NOT_EDITOR = "not_editor: batches are the editors' alone"
 NO_BATCH: dict[int | str, dict[str, Any]] = {
     403: {"model": ErrorBody, "description": NOT_EDITOR},
@@ -60,32 +63,6 @@ async def _editor(who: Annotated[Principal, Depends(require_account)]) -> Princi
 
 
 Editor = Annotated[Principal, Depends(_editor)]
-# a count as JSON writes one: no "5000", no true
-Tokens = Annotated[StrictInt, Field(ge=1, le=MAX_LIMIT)]
-
-
-class BatchIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), OneSpelling, ShowsWhole
-    ]
-    source_ids: list[UUID] = Field(min_length=1, max_length=MOST_SOURCES)  # each counts once
-    # for the entries that name none of their own, by their notations: "school", "DE-NW"
-    sector: Notation | None = None
-    regions: list[Notation] = Field(default_factory=list, max_length=17)
-
-
-class ReleaseIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    cap_tokens: Tokens = Field(description="Over the batch's whole life: what it spent already counts")
-    shown_tokens: Annotated[StrictInt, Field(ge=0, le=MAX_LIMIT)] = Field(
-        description="proposal.tokens as the caller was shown it"
-    )
-    price: Annotated[str, StringConstraints(min_length=1, max_length=500)] = Field(
-        description="proposal.price as the caller was shown it"
-    )
 
 
 @router.post(
@@ -155,7 +132,8 @@ async def read_batch(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> BatchDetail:
-    async with request.app.state.pool.connection() as connection:
+    async with request.app.state.pool.connection() as connection, connection.transaction():
+        await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
         return await _answer(connection, request, who, batch_id, state=state, limit=limit, offset=offset)
 
 
@@ -166,10 +144,11 @@ async def read_batch(
     | {
         409: {
             "model": ErrorBody,
-            "description": "not_ready: neither ready nor held (details.state); figures_changed: another cap"
-            " or price is proposed by now (details: that proposal); nothing_to_read: no source is open;"
-            " host_rests: the host of a source rests (details.rests_until); figures_pending: sources are"
-            " still fetched, converted or reckoned; figures_missing: a source has no figures, or older"
+            "description": "not_ready: neither ready nor held (details.state); figures_changed: more is left"
+            " to spend than was shown, or at another price (details: the proposal now);"
+            " nothing_to_read: no source is open; host_rests: the host of a source rests"
+            " (details.rests_until); figures_pending: sources"
+            " are still fetched, converted or reckoned; figures_missing: a source has no figures, or older"
             " ones than the others",
         },
         422: {
@@ -182,18 +161,26 @@ async def read_batch(
 async def release(batch_id: UUID, body: ReleaseIn, request: Request, who: Editor) -> BatchDetail:
     async with _held(request, who, batch_id) as (connection, batch):
         _pays(batch, who)
-        shown = Proposed(body.shown_tokens, body.price)
         released, figures = await release_batch(
-            connection, batch_id, _account(who), cap=body.cap_tokens, shown=shown, editors=EDITORS
+            connection,
+            batch_id,
+            _account(who),
+            cap=body.cap_tokens,
+            shown_rest=body.shown_rest_tokens,
+            price=body.price,
+            editors=EDITORS,
         )
-        if not released:
-            raise not_released(figures, shown)
+        proposed = figures.proposed
+        if not released or proposed is None:
+            raise not_released(figures, body.shown_rest_tokens, body.price)
         details = {
             "cap_tokens": body.cap_tokens,
-            "proposed_tokens": shown.tokens,
+            "shown_rest_tokens": body.shown_rest_tokens,
+            "rest_tokens": proposed.rest,
+            "proposed_tokens": proposed.tokens,
             "expected_tokens": figures.expected,
             "unfavourable_tokens": figures.unfavourable,
-            "price": shown.price,
+            "price": proposed.price,
         }
         await _audit(connection, who, "batch.release", batch_id, details)
         return await _answer(connection, request, who, batch_id)
@@ -206,8 +193,9 @@ async def release(batch_id: UUID, body: ReleaseIn, request: Request, who: Editor
     | {
         409: {
             "model": ErrorBody,
-            "description": "not_ready: neither ready, held nor done, or a source is being read"
-            " (details.state); nothing_to_retry: no source failed that could go on",
+            "description": "not_ready: neither ready, held nor done (details.state); still_reading: a"
+            " source is being read; nothing_to_retry: no source failed that could go on;"
+            f" too_many_batches: the batch is done, and the account has {MOST_OPEN} open ones",
         }
     },
 )
@@ -219,11 +207,16 @@ async def retry(batch_id: UUID, request: Request, who: Editor) -> BatchDetail:
         if now is None or not now.roles & EDITORS:
             raise not_editor()
         being_read, failed = await to_retry(connection, batch_id)
-        # looked at first: a retry that takes nothing up would still take the release away
-        if not being_read and not failed and batch.state in ("ready", "held", "done"):
-            raise Refusal(409, "nothing_to_retry", "No source of the batch failed that could go on.")
-        if being_read or not await retry_batch(connection, batch_id):
+        if "preparing" not in BATCH_NEXT[batch.state]:
             raise not_ready(batch.state)
+        if being_read:
+            raise Refusal(409, "still_reading", "A source of the batch is being read.")
+        # a retry that takes nothing up would still take the release away
+        if not failed:
+            raise Refusal(409, "nothing_to_retry", "No source of the batch failed that could go on.")
+        if batch.state in BATCH_ENDED and not await take_place(connection, _account(who)):
+            raise too_many_batches()
+        await retry_batch(connection, batch_id)
         await _audit(connection, who, "batch.retry", batch_id, {"sources": failed})
         return await _answer(connection, request, who, batch_id)
 
