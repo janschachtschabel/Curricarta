@@ -117,7 +117,7 @@ async def set_metadata(
     connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID, given: Mapping[str, object]
 ) -> bool | None:
     """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none) and the edition it
-    supersedes (``SUPERSEDES``: a document's id, or None) - whether any changed; None where ``reader`` sees
+    supersedes (``SUPERSEDES``: a document's id, or None) - whether any changed; None where ``reader`` edits
     no such document. FieldError, DocumentNamed for the issuer or edition of a named document, or a refusal
     of ``guard``, and then nothing is changed."""
     async with connection.transaction():

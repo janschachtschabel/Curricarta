@@ -118,7 +118,7 @@ async def edit_node(
     given: Mapping[str, object],
 ) -> int | None:
     """Set the node's fields ``given`` by the form's keys, on its revision ``revision``; its revision after,
-    None where ``reader`` sees no such node. A new title leaves the anchors of the node for X5 to check
+    None where ``reader`` edits no such node. A new title leaves the anchors of the node for X5 to check
     anew. StaleRevision, FieldError, or a refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_NODE, reader, node_id)
@@ -154,7 +154,7 @@ async def add_node(
     given: Mapping[str, object],
 ) -> UUID | None:
     """A new node of the fields ``given`` under ``parent_id`` - the document's top where None -, after the
-    siblings there, an editor's proposal; its id. None where ``reader`` sees no such document, or the
+    siblings there, an editor's proposal; its id. None where ``reader`` edits no such document, or the
     parent is no node of it. FieldError (a field the form asks for missing too) or a refusal of ``guard``."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)

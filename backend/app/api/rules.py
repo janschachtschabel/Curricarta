@@ -182,7 +182,7 @@ async def take_a_rule(rule_id: UUID, expected_revision: Revision, request: Reque
 async def rule_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, rule_id: UUID
 ) -> RuleOut | None:
-    """The rule as its document's list has it, where the caller sees it."""
+    """The rule as its document's list has it, where the caller edits it."""
     target = await target_of(connection, DOCUMENT_OF_RULE, reader(who, settings), rule_id)
     if target is None:
         return None
@@ -204,7 +204,7 @@ async def _read(
 async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, rule_id: UUID
 ) -> UUID:
-    """The rule's document, whose content the caller reads; 404 where it sees none."""
+    """The rule's document, whose content the caller edits; 404 where it edits none."""
     settings = request.app.state.settings
     target = await target_of(connection, DOCUMENT_OF_RULE, reader(who, settings), rule_id)
     if target is None:

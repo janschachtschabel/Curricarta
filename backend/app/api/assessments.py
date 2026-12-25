@@ -273,7 +273,7 @@ async def set_assessment_values(
 async def assessment_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, assessment_id: UUID
 ) -> AssessmentOut | None:
-    """The assessment as its document's list has it, where the caller sees it."""
+    """The assessment as its document's list has it, where the caller edits it."""
     target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:
         return None
@@ -293,7 +293,7 @@ async def _read(
 async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, assessment_id: UUID
 ) -> UUID:
-    """The assessment's document, whose content the caller reads; 404 where it sees none."""
+    """The assessment's document, whose content the caller edits; 404 where it edits none."""
     settings = request.app.state.settings
     target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:

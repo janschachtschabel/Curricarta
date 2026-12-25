@@ -172,7 +172,7 @@ def closed_of(*, frozen: bool, job_open: bool, extracted: bool) -> Closed | None
 async def node_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, node_id: UUID
 ) -> NodeRowOut | None:
-    """The node as the tree has it, where the caller sees it.
+    """The node as the tree has it, where the caller edits it.
 
     simplify: reads its document's whole tree for the one row - a change is an editor's, one at a time;
     a read of one row's parts would spare it."""
@@ -184,7 +184,7 @@ async def node_as_read(
 async def statement_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, statement_id: UUID
 ) -> StatementOut | None:
-    """The statement as the tree has it, where the caller sees it (as ``node_as_read``)."""
+    """The statement as the tree has it, where the caller edits it (as ``node_as_read``)."""
     found = await _tree_of(connection, who, settings, DOCUMENT_OF_STATEMENT, statement_id)
     said = (said for node in walk(found) for said in node.statements if said.id == statement_id)
     statement = next(said, None)

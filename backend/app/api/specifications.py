@@ -219,7 +219,7 @@ async def set_specification_values(
 async def specification_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, specification_id: UUID
 ) -> SpecificationOut | None:
-    """The specification as its document's list has it, where the caller sees it."""
+    """The specification as its document's list has it, where the caller edits it."""
     target = await target_of(connection, DOCUMENT_OF_SPECIFICATION, reader(who, settings), specification_id)
     if target is None:
         return None
@@ -230,7 +230,7 @@ async def specification_as_read(
 async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, specification_id: UUID
 ) -> UUID:
-    """The specification's document, whose content the caller reads; 404 where it sees none."""
+    """The specification's document, whose content the caller edits; 404 where it edits none."""
     settings = request.app.state.settings
     target = await target_of(connection, DOCUMENT_OF_SPECIFICATION, reader(who, settings), specification_id)
     if target is None:

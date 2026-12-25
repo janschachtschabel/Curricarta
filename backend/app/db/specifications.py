@@ -99,7 +99,7 @@ async def edit_specification(
     given: Mapping[str, object],
 ) -> int | None:
     """Set the specification's ``given`` fields (``FIELDS``' keys; a blank field text, or None, none), on its
-    revision ``revision``; its revision after, None where ``reader`` sees no such specification.
+    revision ``revision``; its revision after, None where ``reader`` edits no such specification.
     FieldError, StaleRevision or a refusal of ``guard``, and then nothing is changed."""
     values = {key: _text(key, value) for key, value in given.items()}
     async with connection.transaction():

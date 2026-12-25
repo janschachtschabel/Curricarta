@@ -420,9 +420,7 @@ ungültig.
   lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste), `GET /documents/{id}`,
   `GET /documents/{id}/runs`, `GET /documents/{id}/units`,
   `GET /documents/{id}/findings` lesen sie (`units` und `findings` nur, wer auch den Inhalt des Eintrags lesen
-  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut). Ein Dokument lesen und
-  bearbeiten sein Eigentümer und die Redaktion, ein freigegebenes lesen auch andere Konten; ändern und seinen
-  Arbeitsstand (Läufe, Einheiten, Befunde, Stand der Deutung) lesen dürfen diese nicht: 403 `not_yours_to_edit`
+  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut)
   (jedes Dokument mit `issuer`, `edition`, `work` – Id, Titel, Land,
   Kurztitel, IRI –, `iri`, `revision`, `frozen_at` und `copy_of`, der Revision, die eine Entwurfskopie
   kopiert, und `mem` (Plan-IRI, Namensnennung und Lizenz eines Imports aus MEM-Schule, sonst leer); die Job-ID nur für Eigentümer und Admins, den Fehlercode des letzten Jobs,
@@ -432,7 +430,10 @@ ungültig.
   Umfang) die seines Trägers, den `focus.holder_kind` und `focus.holder_id` nennen (ein Zeitraum eines
   Umfangs den des Umfangs; keinen, wo der Wert nicht mehr besteht) –, dem Arbeitspaket, das sie nennen, und
   der Sprache der Meldung, wo die Stufe sie kennt (`message_lang`: „de“ für die deutschen Meldungen der
-  SHACL-Formen, sonst Englisch) – höchstens 500, die Zahlen je Schwere über alle). Je Dokument wartet oder
+  SHACL-Formen, sonst Englisch) – höchstens 500, die Zahlen je Schwere über alle). Ein Dokument lesen und
+  bearbeiten sein Eigentümer und die Redaktion, ein freigegebenes lesen auch andere Konten; ändern und seinen
+  Arbeitsstand (Läufe, Einheiten, Befunde, Stand der Deutung) lesen dürfen diese nicht: 403
+  `not_yours_to_edit`. Je Dokument wartet oder
   läuft höchstens ein Extraktionsjob (`job.unique_key`, Migration 0018): ein Start dabei gibt den laufenden
   zurück (200); ebenso ein neues Dokument desselben Eintrags und derselben Konvertierung, solange eines des
   Kontos daraus extrahiert wird – dann 200 mit diesem (`made: false`).

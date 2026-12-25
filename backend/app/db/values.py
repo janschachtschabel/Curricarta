@@ -99,7 +99,7 @@ async def replace_values(
     drafts: ValueDrafts,
 ) -> int | None:
     """Set the holder's values to ``drafts``, on its revision ``expected_revision``, as above; the holder's
-    revision after, None where ``reader`` sees no such holder. StaleRevision, UnknownValue, ValueRefused or a
+    revision after, None where ``reader`` edits no such holder. StaleRevision, UnknownValue, ValueRefused or a
     refusal of ``guard``, and then nothing is changed."""
     table = sql.Identifier(holder.kind)
     column = COLUMN_OF[holder.kind]

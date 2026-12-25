@@ -90,7 +90,7 @@ async def add_assessment(
     connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID, draft: AssessmentDraft
 ) -> UUID | None:
     """A new assessment ``draft`` of the document, after the parts of its parent, an editor's proposal; its
-    id. None where ``reader`` sees no such document. FieldError or a refusal of ``guard``, and then nothing
+    id. None where ``reader`` edits no such document. FieldError or a refusal of ``guard``, and then nothing
     is written."""
     async with connection.transaction():
         if await target_of(connection, DOCUMENT, reader, document_id) is None:
@@ -129,7 +129,7 @@ async def edit_assessment(
     given: Mapping[str, Any],
 ) -> int | None:
     """Set the assessment's ``given`` fields (FIELDS' keys; a blank label none, ``targets`` the whole list),
-    on its revision ``revision``; its revision after, None where ``reader`` sees no such assessment. A new
+    on its revision ``revision``; its revision after, None where ``reader`` edits no such assessment. A new
     parent takes it after the parts there. FieldError, StaleRevision or a refusal of ``guard``, and then
     nothing is changed."""
     if unknown := next((key for key in given if key not in FIELDS), None):
@@ -190,7 +190,7 @@ async def drop_assessment(
     connection: psycopg.AsyncConnection, reader: Reader, assessment_id: UUID, revision: int
 ) -> int | None:
     """Take the assessment away with its parts - what they assess, the levels and anchors at them - and the
-    findings on all of it; how many assessments went. None where ``reader`` sees no such assessment.
+    findings on all of it; how many assessments went. None where ``reader`` edits no such assessment.
     StaleRevision or a refusal of ``guard``, and then nothing goes."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader, assessment_id)

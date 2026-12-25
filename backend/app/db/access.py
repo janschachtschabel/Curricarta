@@ -13,7 +13,8 @@ from typing import Literal
 # how much of a wording: all of it, to be quoted from, or that there is one
 Level = Literal["full", "quote", "hidden"]
 DOCUMENT_EDITABLE = "(d.owner_id = %(me)s OR %(all)s)"
-DOCUMENT_READABLE = f"({DOCUMENT_EDITABLE} OR EXISTS (SELECT FROM publication p WHERE p.document_id = d.id))"
+# IN, not EXISTS: the planner puts an EXISTS in a list at one look-up a document, dear enough for JIT
+DOCUMENT_READABLE = f"({DOCUMENT_EDITABLE} OR d.id IN (SELECT p.document_id FROM publication p))"  # noqa: S608 - fixed parts
 # the level the reader is told the wording at: whole to who may edit it, else as the rights of its entry allow
 # now - the entry's, not the document's copy of them, which nothing changes after it was made
 WORDING = f"""(CASE WHEN {DOCUMENT_EDITABLE} THEN 'full' ELSE (

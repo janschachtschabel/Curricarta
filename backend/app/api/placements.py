@@ -111,7 +111,7 @@ async def set_placement_values(
 async def placement_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, placement_id: UUID
 ) -> PlacedOut | None:
-    """The placement as the tree has it, where the caller sees it."""
+    """The placement as the tree has it, where the caller edits it."""
     target = await target_of(connection, DOCUMENT_OF_PLACEMENT, reader(who, settings), placement_id)
     if target is None:
         return None
