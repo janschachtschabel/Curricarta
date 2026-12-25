@@ -46,10 +46,10 @@ afterEach(() => {
 });
 
 describe("what Wikipedia says of an entry", () => {
-  const NOT_CONCEPT = "Dieser Text erklärt den verknüpften Eintrag, nicht das Konzept.";
+  const NOT_CONCEPT = "Dieser Text erklärt den Eintrag, nicht das Konzept.";
   const cited = (part: Pick<VueWrapper, "findAll">) => part.findAll("blockquote").map((quote) => quote.text());
 
-  it("stands open under the entry proposed, and says whose words they are as the relation chosen asks", async () => {
+  it("stands open at the entry proposed, and says whose words they are as the relation chosen asks", async () => {
     serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom (Erfindung)") }), proposalOf("2", "Kraft")]);
     const wrapper = await page();
     const [first, second] = items(wrapper);
@@ -60,6 +60,32 @@ describe("what Wikipedia says of an entry", () => {
     await relation(first).setValue(BROAD);
 
     expect(first.text()).toContain(NOT_CONCEPT);
+  });
+
+  it("costs no key on the way from a row's heading to its decision", async () => {
+    serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom") }), proposalOf("2", "Kraft")]);
+    const wrapper = await page();
+
+    for (const row of items(wrapper)) {
+      const stops = row.findAll("a, button, select, input");
+      expect(stops.findIndex((stop) => stop.text() === CONFIRM)).toBe(3); // after the concept, the entry and the relation
+    }
+    // the last button of the row, and then the article, its authors and the licence
+    const [first] = items(wrapper);
+    expect(first.findAll("a, button").slice(-4).map((stop) => stop.element.tagName)).toEqual(["BUTTON", "A", "A", "A"]);
+  });
+
+  it("stands before the other entry in the way, whose own heading does not cover it", async () => {
+    serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom") })]);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(
+      new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
+    );
+    const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED });
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [other], { "9": introductionOf("Alter Strom") })));
+    const wrapper = await page();
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(items(wrapper)[0].findAll("[role=alert], blockquote, h4").map((part) => part.element.tagName).slice(1)).toEqual(["P", "BLOCKQUOTE", "H4", "BLOCKQUOTE"]);
   });
 
   it("stands whole under an entry chosen by hand, and goes by the relation chosen there", async () => {

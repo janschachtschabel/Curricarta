@@ -208,6 +208,7 @@ describe("the rows of a concept", () => {
     concepts.k1.alignments = [linked("1", "Spannung (Eintrag)"), linked("5", "Spannung (GND)", { system: "gnd" })];
     concepts.k1.introductions = { "1": introductionOf("Spannung") };
     const wrapper = await open();
+    expect(rowOf(wrapper, "Wikidata").findAll(".alignment-entry figure")).toHaveLength(1); // under its entry, not below the buttons
     expect(rowOf(wrapper, "Wikidata").findAll("figure")).toHaveLength(1);
     expect(rowOf(wrapper, "GND").find("figure").exists()).toBe(false);
 

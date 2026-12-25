@@ -2,7 +2,7 @@
 /**
  * An entry of the authority data to choose by its name (plan M3c D4; SearchPicker), in the system a concept is to be
  * aligned in. Wikidata and the GND are searched by the beginning of a name, which is said below the field. Entries of
- * one name are told apart by their description, a few words of Wikipedia's (PickerIntroductions) and their id; what it
+ * one name are told apart by their description, their id and a few words of Wikipedia's (PickerIntroductions); what it
  * is linked with is the caller's, and so are the words where it keeps them (`v-model`): found again as the search opens.
  */
 import { computed, onMounted, useId } from "vue";
@@ -33,7 +33,7 @@ onMounted(() => void (words.value && ask()));
 /** An id a person can read; that of ESCO is an address. */
 const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco" ? null : entry.id);
 /** A few words of it, their article and licence with them. */
-const saidOf = ({ title, text, license }: Introduction) =>
+const wordsOf = ({ title, text, license }: Introduction) =>
   t("alignments.introduction.short", { text: isolate(shortIntroduction(text)), title: quoted(title), license });
 </script>
 
@@ -47,6 +47,7 @@ const saidOf = ({ title, text, license }: Introduction) =>
     :searching="searching"
     :failure="failure"
     :note="byBeginning ? noteId : undefined"
+    :about="({ introduction }) => introduction && wordsOf(introduction)"
     @choose="emit('choose', $event)"
     @cancel="emit('cancel')"
     @again="ask()"
@@ -54,13 +55,12 @@ const saidOf = ({ title, text, license }: Introduction) =>
     <template #default="{ hit }">
       <bdi>{{ hit.label }}</bdi>
       <bdi v-if="hit.description" class="search-picker__fact">{{ hit.description }}</bdi>
-      <span v-if="hit.introduction" class="search-picker__fact">{{ saidOf(hit.introduction) }}</span>
       <span v-if="hit.ambiguous" class="search-picker__fact">{{ t("alignments.picker.ambiguous") }}</span>
       <bdi v-if="shownId(hit)" class="search-picker__fact">{{ shownId(hit) }}</bdi>
     </template>
     <template v-if="byBeginning" #beside>
-      <PickerIntroductions :entries="hits ?? []" />
       <p :id="noteId" class="field__hint authority-picker__note">{{ t("alignments.picker.byBeginning") }}</p>
+      <PickerIntroductions :entries="hits ?? []" />
     </template>
   </SearchPicker>
 </template>

@@ -1116,12 +1116,14 @@ export const messages = {
     introduction: {
       // the article's name follows, a link, and then where and when it is from
       excerpt: "Auszug aus dem Artikel",
+      // unseen before the article's name: the entry's own link may have the same
+      article: "Wikipedia-Artikel",
       of: "der Wikipedia, Stand {day}.",
       authors: "Autorinnen und Autoren",
       ofArticle: "des Artikels {title}",
       license: "Lizenz:",
       // beside an entry that is wider, narrower or only related
-      notConcept: "Dieser Text erklärt den verknüpften Eintrag, nicht das Konzept.",
+      notConcept: "Dieser Text erklärt den Eintrag, nicht das Konzept.",
       // in the list of a search, where no link can stand, and below it
       short: "{text} (Wikipedia, {title}, {license})",
       list: "Auszüge aus Artikeln der Wikipedia, Stand {day}. Lizenz:",

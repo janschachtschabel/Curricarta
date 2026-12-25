@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
+import { isolate } from "@/bidi";
 import AuthorityPicker from "@/components/AuthorityPicker.vue";
 import { t } from "@/i18n/de";
 
@@ -138,6 +139,43 @@ describe("the introductions of the entries found", () => {
     expect(second.text()).not.toContain("Wikipedia");
     expect(third.text()).toContain("<b>Kurz</b>.");
     expect(document.querySelector("[role=listbox] a, [role=listbox] button, [role=listbox] b")).toBeNull();
+  });
+
+  it("describe an entry, whose name is what tells it by, its id too", async () => {
+    const [first, second] = options(await found());
+    const said = (option: ReturnType<typeof options>[number], by: string) => document.getElementById(option.attributes(by) ?? "")?.textContent ?? "";
+
+    expect(said(first, "aria-labelledby")).toContain("Folge (Mathematik)");
+    expect(said(first, "aria-labelledby")).toContain("Q900000001");
+    expect(said(first, "aria-labelledby")).not.toContain("Wikipedia");
+    expect(plain(said(first, "aria-describedby"))).toMatch(/^Anfang des Textes .*„Folge \(Erfindung\)“, CC BY-SA 4\.0\)$/);
+    expect(first.text().indexOf("Q900000001")).toBeLessThan(first.text().indexOf("Anfang"));
+    // one without is named by all it holds
+    expect(second.attributes("aria-labelledby")).toBeUndefined();
+    expect(second.attributes("aria-describedby")).toBeUndefined();
+  });
+
+  it("keep words written from right to left to themselves", async () => {
+    const wrapper = await found([entryOf("Q900000001", "كلمة", { introduction: introductionOf("كلمة", { text: "كلمة مخترعة." }) })]);
+    expect(options(wrapper)[0].text()).toContain(`${isolate("كلمة مخترعة.")} (Wikipedia, „${isolate("كلمة")}“`);
+
+    await toggle(wrapper).trigger("click");
+
+    expect(wrapper.get("[data-test=picker-introductions] li p bdi").text()).toBe("كلمة");
+  });
+
+  it("stand below the hint on the search, and fold in as another word is searched", async () => {
+    const wrapper = await found();
+    const hint = wrapper.get(".authority-picker__note").element;
+    const below = wrapper.get("[data-test=picker-introductions]").element;
+    expect(hint.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await toggle(wrapper).trigger("click");
+    expect(wrapper.findAll("figure")).toHaveLength(2);
+
+    await type(wrapper, "Folgen");
+
+    expect(toggle(wrapper).attributes("aria-expanded")).toBe("false");
+    expect(wrapper.findAll("figure")).toEqual([]);
   });
 
   it("are sourced in one line below the list, and folded out whole, each cited with its links", async () => {

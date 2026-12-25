@@ -3,6 +3,7 @@ import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Introduction } from "@/api";
+import { isolate } from "@/bidi";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import ArticleIntroduction from "@/components/ArticleIntroduction.vue";
 import { SHORT_SIGNS, shortIntroduction } from "@/introductionWords";
@@ -10,7 +11,7 @@ import { SHORT_SIGNS, shortIntroduction } from "@/introductionWords";
 import { BROAD, CLOSE, EXACT, introductionOf } from "./alignmentFixtures";
 import { describeViolations, violations } from "./axe";
 
-const NOT_CONCEPT = "Dieser Text erklärt den verknüpften Eintrag, nicht das Konzept.";
+const NOT_CONCEPT = "Dieser Text erklärt den Eintrag, nicht das Konzept.";
 let shown: VueWrapper | null = null;
 
 function cited(introduction: Introduction, relation?: string): VueWrapper {
@@ -39,12 +40,13 @@ describe("the introduction of an article", () => {
 
     expect(wrapper.get("blockquote").text()).toBe("Spannung (Erfindung) ist ein erfundenes Wort.");
     const source = plain(wrapper.get("figcaption").text());
-    expect(source).toContain("Auszug aus dem Artikel „Spannung (Erfindung)“");
+    expect(source).toContain("Auszug aus dem Artikel Wikipedia-Artikel „Spannung (Erfindung)“");
     expect(source).toContain("der Wikipedia, Stand 14.12.2026.");
     expect(source).toContain("Lizenz: CC BY-SA 4.0");
     const article = "https://de.wikipedia.org/wiki/Spannung_(Erfindung)";
     expect(wrapper.findAll("a").map((link) => [plain(link.text()), link.attributes("href")])).toEqual([
-      ["„Spannung (Erfindung)“ (neuer Tab)", article],
+      // told from the entry's own link, which has the same name
+      ["Wikipedia-Artikel „Spannung (Erfindung)“ (neuer Tab)", article],
       ["Autorinnen und Autoren des Artikels „Spannung (Erfindung)“ (neuer Tab)", `${article}?action=history`],
       ["CC BY-SA 4.0 (neuer Tab)", "https://creativecommons.org/licenses/by-sa/4.0/deed.de"],
     ]);
@@ -65,6 +67,13 @@ describe("the introduction of an article", () => {
     expect(wrapper.get("blockquote").text()).toBe("<img src=x onerror=alert(1)> & <b>fett</b>");
     expect(wrapper.get("figcaption").text()).toContain("<b>Titel</b>");
     expect(wrapper.find("img, b").exists()).toBe(false);
+  });
+
+  it("keeps a text and a title written from right to left to themselves", () => {
+    const wrapper = cited(introductionOf("كلمة", { text: "كلمة مخترعة." }));
+
+    expect(wrapper.get("blockquote > bdi").text()).toBe("كلمة مخترعة.");
+    for (const link of wrapper.findAll("a").slice(0, 2)) expect(link.text()).toContain(isolate("كلمة"));
   });
 
   it("ends as the server gave it", () => {

@@ -28,7 +28,7 @@ const notConcept = computed(() => props.relation !== undefined && props.relation
     <figcaption>
       {{ t("alignments.introduction.excerpt") }}
       <a :href="introduction.url" target="_blank" rel="noopener noreferrer"
-        >{{ title }} <AppIcon name="newTab" /> <span class="visually-hidden">{{ t("alignments.item.newTab") }}</span></a
+        ><span class="visually-hidden">{{ t("alignments.introduction.article") }}</span> {{ title }} <AppIcon name="newTab" /> <span class="visually-hidden">{{ t("alignments.item.newTab") }}</span></a
       >
       {{ t("alignments.introduction.of", { day }) }}
       <a :href="authorsAddress(introduction)" target="_blank" rel="noopener noreferrer"

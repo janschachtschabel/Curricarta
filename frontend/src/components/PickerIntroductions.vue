@@ -2,9 +2,9 @@
 /**
  * Where the few words of Wikipedia at the entries found are from (plan M3d B4; AuthorityPicker.vue): an entry of the
  * list can hold no link, so their source stands below it in one line, and folded out each text whole, cited as
- * everywhere (ArticleIntroduction).
+ * everywhere (ArticleIntroduction). Other entries come folded: the page is not to jump as somebody types.
  */
-import { computed, ref, useId } from "vue";
+import { computed, ref, useId, watch } from "vue";
 
 import type { AuthorityEntry } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
@@ -18,6 +18,10 @@ const open = ref(false);
 const told = computed(() => props.entries.flatMap(({ id: entry, label, introduction }) => (introduction ? [{ id: entry, label, introduction }] : [])));
 /** All are of one dump and under one licence. */
 const source = computed(() => told.value[0]?.introduction);
+watch(
+  () => props.entries,
+  () => (open.value = false),
+);
 </script>
 
 <template>

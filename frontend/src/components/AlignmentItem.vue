@@ -8,7 +8,8 @@
  * there no more, stands here while the entry to take its place is not linked yet. The page is told while something
  * chosen is not saved, and while a decision is sent, and when its concept's page is gone to. On that page itself
  * (ConceptAlignmentEditor) a confirmed one stands here as well, whose relation can be changed, and a system nothing was
- * looked up in.
+ * looked up in. What Wikipedia says of the entry stands under that there; in the list, where row after row is decided
+ * on by keyboard, its links come after the buttons.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -24,6 +25,7 @@ import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AlignmentRelation from "@/components/AlignmentRelation.vue";
 import AlignmentRival from "@/components/AlignmentRival.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import ArticleIntroduction from "@/components/ArticleIntroduction.vue";
 import ConceptRefusal from "@/components/ConceptRefusal.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { focusIsFree } from "@/focusRescue";
@@ -175,7 +177,7 @@ async function letGo(): Promise<void> {
         :label="alignment.target.label"
         :version="alignment.target.version"
         :description="item.description"
-        :introduction="item.introduction"
+        :introduction="named ? null : item.introduction"
         :relation="relation"
       />
       <p class="alignment-item__marks">
@@ -274,18 +276,24 @@ async function letGo(): Promise<void> {
         {{ t("alignments.item.noneFits") }}
       </button>
     </div>
-    <template v-if="refused">
-      <ConceptRefusal :refused="refused" :attempt="attempt" :busy="busy" @again="act(async () => (await refused?.again?.()) ?? null)" />
-      <AlignmentRival
-        v-if="refused.rival && !closed"
-        :key="attempt"
-        :rival="refused.rival"
-        :system="item.system"
-        :heading="heading"
-        :busy="busy"
-        @reject="rejectRival"
-      />
-    </template>
+    <ConceptRefusal
+      v-if="refused"
+      :refused="refused"
+      :attempt="attempt"
+      :busy="busy"
+      @again="act(async () => (await refused?.again?.()) ?? null)"
+    />
+    <!-- before the rival: that one's heading and entry are not what it is about -->
+    <ArticleIntroduction v-if="named && item.introduction" :introduction="item.introduction" :relation="relation" />
+    <AlignmentRival
+      v-if="refused?.rival && !closed"
+      :key="attempt"
+      :rival="refused.rival"
+      :system="item.system"
+      :heading="heading"
+      :busy="busy"
+      @reject="rejectRival"
+    />
     <ConfirmDialog
       v-if="asking"
       :title="t('alignments.close.title')"

@@ -97,7 +97,7 @@ describe("a concept's page", () => {
 
     const [first, second] = wrapper.findAll("[data-test=concept-alignments] li");
     expect(first.get("blockquote").text()).toBe("Spannung ist ein erfundenes Wort.");
-    expect(first.text()).toContain("erklärt den verknüpften Eintrag, nicht das Konzept");
+    expect(first.text()).toContain("erklärt den Eintrag, nicht das Konzept");
     expect(second.find("figure").exists()).toBe(false);
   });
 
