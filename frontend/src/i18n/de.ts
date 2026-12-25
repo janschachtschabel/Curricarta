@@ -1601,7 +1601,9 @@ export const messages = {
     // the batches of sources (backend app/api/batch_refusals.py)
     not_payer: "Das kann nur das Konto, das den Stapel angelegt hat: Es bezahlt ihn.",
     no_batch: "Diesen Stapel gibt es nicht, oder er gehört einem anderen Konto.",
-    too_many_batches: "Du hast schon drei offene Stapel. Warte, bis einer fertig ist, oder brich einen ab.",
+    too_many_batches: "Du hast schon drei offene Stapel. Brich einen ab, gib bei einem wartenden die Kosten frei, oder warte, " +
+      "bis ein laufender fertig ist.",
+    key_taken: "Von hier aus ist schon ein Stapel mit anderen Angaben angelegt. Sieh in der Liste der Stapel nach.",
     unknown_source: "Einige der gewählten Quellen gibt es im Register nicht mehr.",
     no_way_to_fetch:
       "Einige der gewählten Quellen haben noch keine Datei, und der Stapel kann sie nicht abrufen: Es fehlt die " +
@@ -1635,8 +1637,10 @@ export const messages = {
     moreFailed: "Weitere Stapel wurden nicht geladen.",
     made: "angelegt am {date}",
     anothers: "von einem anderen Konto",
-    ended: "{done} von {total} {total|Quelle|Quellen} abgeschlossen",
+    read: "{done} von {total} {total|Quelle|Quellen} ausgelesen",
     prepared: "{done} von {total} {total|Quelle|Quellen} vorbereitet",
+    failedCount: "{count} gescheitert",
+    skippedCount: "{count} übersprungen",
     units: { million: "Mio.", billion: "Mrd." },
     about: "etwa {count}",
     range: "{from} bis {to}",
@@ -1649,10 +1653,13 @@ export const messages = {
       done: "fertig",
       cancelled: "abgebrochen",
     },
+    // ready by the server's word, with a source that still waits or is reckoned (badgeOf)
+    notReadyYet: "noch nicht bereit",
     sentences: {
       preparing: "Die Dateien werden abgerufen, umgewandelt und geschätzt. Ein Sprachmodell wird dabei nicht gefragt.",
       ready: "Die Quellen sind vorbereitet, so weit es gerade geht. Ausgelesen wird erst, wenn die Kosten freigegeben sind.",
       running: "Die Quellen werden nacheinander ausgelesen.",
+      leftOut: "Nicht dabei: {what}.",
       held: "Der Stapel hält an.",
       done: "Der Stapel ist fertig.",
       doneSomeFailed:
@@ -1674,13 +1681,17 @@ export const messages = {
     // why no cap is proposed yet (WaitsFor)
     waits: {
       nothing_to_read: "In diesem Stapel ist keine Quelle mehr auszulesen.",
-      host_rests: "Der Server einer Quelle möchte gerade nicht gefragt werden. Danach geht es von selbst weiter.",
+      host_rests:
+        "Bei {count} {count|Quelle|Quellen} möchte der Server gerade nicht gefragt werden. Danach geht es von selbst weiter; so " +
+        "lange lassen sich die Kosten nicht freigeben.",
       figures_pending: "Einige Quellen werden noch vorbereitet. Danach steht hier, was das Auslesen kostet.",
       figures_missing: "Die Schätzung wird gerade erneuert. Danach steht hier, was das Auslesen kostet.",
     },
     hostRestsUntil:
-      "Der Server einer Quelle möchte bis {moment} nicht gefragt werden. Danach geht es von selbst weiter; so lange " +
-      "lassen sich die Kosten nicht freigeben.",
+      "Bei {count} {count|Quelle|Quellen} möchte der Server bis {moment} nicht gefragt werden. Danach geht es von selbst " +
+      "weiter; so lange lassen sich die Kosten nicht freigeben.",
+    withoutResting:
+      "Willst du nicht warten, brich den Stapel ab und leg einen neuen ohne sie an; was schon abgerufen ist, bleibt.",
     itemStates: {
       waiting: "wartet",
       fetching: "wird abgerufen",
@@ -1708,6 +1719,37 @@ export const messages = {
         "weniger sicher.",
       lost: "Der Registereintrag oder das Ergebnis dieser Quelle ist nicht mehr da.",
       private_entry: "Ein anderes Konto hat diese Quelle eingebracht. Der Stapel darf ihre Datei nicht abrufen.",
+      // said elsewhere with an upload, a start or a job, none of which a batch has
+      not_pdf:
+        "Die gespeicherte Datei ist nicht von der Art, die ihr Eintrag angibt. Findest du das Dokument im Browser, lade es im " +
+        "Register hoch.",
+      needs_ocr:
+        "Zu wenige Seiten der PDF-Datei tragen Text; sie ist wohl eingescannt, und der Stapel hat keine Texterkennung genutzt. " +
+        "Bietet der Dienst eine an, kannst du die Datei beim Registereintrag einzeln damit umwandeln; sonst nimm eine " +
+        "Fassung mit Text.",
+      unreadable:
+        "Die Datei lässt sich nicht lesen; sie ist vielleicht beschädigt. Findest du eine andere Fassung, lade sie im Register hoch.",
+      crashed:
+        "Die Umwandlung ist an dieser Datei gescheitert; ein neuer Versuch ginge ebenso aus. Findest du eine andere Fassung, " +
+        "lade sie im Register hoch, oder melde es der Administration.",
+      no_pages:
+        "Das Konto, das den Stapel bezahlt, hatte weniger Seiten übrig, als die Datei hat. Mehr Seiten vergibt die " +
+        "Administration; danach kannst du die gescheiterten Quellen noch einmal versuchen.",
+      model_unanswered:
+        "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Du kannst die gescheiterten " +
+        "Quellen später noch einmal versuchen; bleibt es dabei, melde es der Administration.",
+      budget_exhausted:
+        "Das Token-Budget war aufgebraucht, bevor diese Quelle fertig war. Was gelesen ist, bleibt und wird nicht noch einmal " +
+        "bezahlt; sind mit mehr Budget die Kosten neu freigegeben, geht es dort weiter.",
+      run_over_budget:
+        "Das restliche Token-Budget reicht voraussichtlich nicht für den Rest dieser Quelle. Was gelesen ist, bleibt und wird " +
+        "nicht noch einmal bezahlt; sind mit mehr Budget die Kosten neu freigegeben, geht es dort weiter.",
+      batch_cap:
+        "Die Obergrenze reicht nicht für den Rest dieser Quelle. Was gelesen ist, bleibt und wird nicht noch einmal bezahlt; " +
+        "sind die Kosten bis zu einer höheren Obergrenze freigegeben, geht es dort weiter.",
+      price_changed:
+        "Das Sprachmodell oder sein Preis hat sich geändert, bevor diese Quelle fertig war. Was gelesen ist, bleibt; sind die " +
+        "Kosten neu freigegeben, geht es dort weiter.",
       unexpected: "Diese Quelle ist an einem unerwarteten Fehler gescheitert. Bleibt es dabei, melde es der Administration.",
     },
     notes: {
@@ -1720,12 +1762,15 @@ export const messages = {
       "Token sind Wortteile; das Sprachmodell rechnet nach ihnen ab. Gewichtet heißt: gezählt nach ihrem Preis. Bei " +
       "{model} zählt ein Token der Antwort wie {answer} der Anfrage, und einer, den es aus einer früheren Anfrage noch " +
       "kennt, wie {cached}.",
+    priceEven:
+      "Token sind Wortteile; das Sprachmodell rechnet nach ihnen ab. Gewichtet heißt: gezählt nach ihrem Preis. Bei " +
+      "{model} zählen alle gleich viel.",
     // from the register's choice to a batch (BatchStart.vue, SourceTable.vue)
     start: {
       none: "Wähle in der Tabelle Quellen aus, um sie zusammen auszulesen.",
       chosen: "{count} {count|Quelle|Quellen} ausgewählt",
       pick: "{title} auswählen",
-      pickAll: "Alle auf dieser Seite auswählen",
+      pickAll: "Alle angezeigten Quellen auswählen",
       column: "Auswahl",
       clear: "Auswahl aufheben",
       tooMany: "Ein Stapel nimmt höchstens {most} {most|Quelle|Quellen}. Nimm einige aus der Auswahl.",
@@ -1742,12 +1787,9 @@ export const messages = {
       close: "Schließen",
       drop: "Diese {count|Quelle|Quellen} aus der Auswahl nehmen",
       failed: "Der Stapel wurde nicht angelegt.",
-      late:
-        "Der Stapel, für den vorhin keine Antwort kam, ist doch angelegt. Deine Angaben sind inzwischen andere. Sieh ihn " +
-        "dir an; mit „Stapel anlegen“ kommt ein weiterer dazu.",
       unknown:
-        "Es kam keine Antwort. Ob der Stapel angelegt ist, ist nicht bekannt. Sieh in der Liste der Stapel nach, " +
-        "bevor du es noch einmal versuchst.",
+        "Es kam keine Antwort. Ob der Stapel angelegt ist, ist nicht bekannt. Drück noch einmal auf „Stapel anlegen“: " +
+        "Solange du nichts änderst, entsteht dabei kein zweiter.",
     },
     // what a batch costs, and the consent to it (BatchRelease.vue)
     release: {
@@ -1757,6 +1799,13 @@ export const messages = {
       figuresNoLimit:
         "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}; dein Kontingent ist nicht begrenzt.",
       figuresOfAnother: "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}.",
+      share: "Das sind etwa {share} deines restlichen Kontingents.",
+      shareAtLeast: "Voraussichtlich sind das mindestens etwa {share} deines restlichen Kontingents.",
+      restOnly: "Bei angefangenen Quellen zählt hier nur, was noch zu lesen ist.",
+      withoutAny: "{count} {count|Quelle ist|Quellen sind} noch nicht geschätzt.",
+      readSince:
+        "{count} {count|Quelle ist|Quellen sind} inzwischen anderswo ausgelesen, in einem anderen Stapel oder einzeln. Der " +
+        "Stapel überspringt sie: Hier {count|kostet sie|kosten sie} nichts und {count|ist|sind} in keiner Zahl enthalten.",
       without: "{count} {count|Quelle ist|Quellen sind} noch nicht geschätzt und {count|fehlt|fehlen} in dieser Zahl.",
       begunBefore:
         "{count} der Quellen {count|ist|sind} schon zum Teil ausgelesen, in einem anderen Lehrplan. Hier {count|wird|werden} " +
@@ -1767,16 +1816,25 @@ export const messages = {
       anothers: "Die Kosten kann nur das Konto freigeben, das den Stapel angelegt hat: Es bezahlt ihn.",
       notEnough:
         "Dein Kontingent reicht nicht für den ungünstigen Fall. Der Stapel hält dann an, bevor alle Quellen ausgelesen sind.",
+      surelyNotEnough:
+        "Dein Kontingent reicht voraussichtlich nicht für alle Quellen. Der Stapel hält dann an, bevor alle ausgelesen sind. Mehr " +
+        "vergibt die Administration.",
       cap: "Obergrenze in gewichteten Token",
       capHint:
         "Ist sie erreicht, fragt der Stapel nichts mehr. Was dann schon gefragt ist, wird noch bezahlt; das kann ein " +
-        "wenig darüber liegen. Vorgeschlagen ist, was auch im ungünstigen Fall reicht, höchstens aber der Rest deines " +
-        "Kontingents.",
+        "wenig darüber liegen. Vorgeschlagen sind {count}: was auch im ungünstigen Fall reicht, mit etwas Spielraum für die " +
+        "letzten Anfragen, höchstens aber der Rest deines Kontingents.",
+      capShort: "Damit hält der Stapel voraussichtlich an, bevor alle Quellen ausgelesen sind.",
       budgetSpent: "Dein Kontingent ist aufgebraucht. Mehr vergibt die Administration. Lade danach den Stand neu.",
       spentCounts: "Die schon ausgegebenen {spent} zählen mit.",
       capNoNumber: "Gib eine ganze Zahl ein, zum Beispiel 20.000.000.",
       capOverBudget: "Dein Kontingent lässt höchstens {count} zu.",
-      capTooLow: "Das reicht nicht einmal für die kleinste Quelle. Nötig sind mindestens {count}.",
+      capTooLow:
+        "Das reicht nicht einmal für die kleinste Quelle. Nötig sind mindestens {count}, etwas Spielraum " +
+        "eingerechnet.",
+      budgetTooSmall:
+        "Dein Kontingent reicht nicht einmal für die kleinste Quelle: Nötig sind mindestens {count}, möglich sind höchstens " +
+        "{most}. Mehr vergibt die Administration. Lade danach den Stand neu.",
       submit: "Kosten freigeben und auslesen",
       released: "Die Kosten sind freigegeben.",
       failed: "Die Kosten sind nicht freigegeben.",
@@ -1784,6 +1842,9 @@ export const messages = {
       unknown:
         "Es kam keine Antwort. Ob die Kosten freigegeben sind, ist nicht bekannt. Lade erst den Stand neu, bevor du " +
         "etwas anderes tust.",
+      elsewhere:
+        "Die Kosten sind schon an anderer Stelle freigegeben, etwa in einem anderen Fenster: bis zur Obergrenze {cap}. Was du " +
+        "hier eingegeben hast, gilt nicht.",
       figuresMoved: "Die geschätzten Kosten haben sich geändert.",
     },
     page: {
@@ -1800,6 +1861,7 @@ export const messages = {
       all: "alle Quellen",
       stateCount: "{state} ({count})",
       columns: { source: "Quelle", state: "Stand", cost: "Geschätzt in gewichteten Token" },
+      wholeCost: "ganze Quelle: {tokens}",
       noCostYet: "noch nicht geschätzt",
       noCost: "entfällt",
       sourceGone: "Der Registereintrag ist nicht mehr da.",
@@ -1817,10 +1879,12 @@ export const messages = {
       retryUnknown: "Es kam keine Antwort. Ob die gescheiterten Quellen noch einmal versucht werden, ist nicht bekannt.",
       cancel: "Stapel abbrechen",
       cancelNot: "Nicht abbrechen",
-      cancelHint: "Was schon gefragt ist, wird noch bezahlt.",
+      cancelAsked: "Was schon gefragt ist, wird noch bezahlt.",
+      cancelSpent: "Ausgegeben sind bisher {spent} gewichtete Token; mehr kommt nicht dazu.",
+      cancelNothing: "Bisher ist nichts ausgegeben.",
       cancelTitle: "Diesen Stapel abbrechen?",
       cancelMessage:
-        "Was schon gefragt ist, wird noch bezahlt. Dateien, Umwandlungen und fertige Lehrpläne bleiben erhalten. Ein " +
+        "Dateien, Umwandlungen und fertige Lehrpläne bleiben erhalten. Ein " +
         "abgebrochener Stapel lässt sich nicht fortsetzen.",
       cancelFailed: "Der Stapel ist nicht abgebrochen.",
       cancelNotYet: "Es kam keine Antwort. Bisher ist der Stapel nicht abgebrochen.",

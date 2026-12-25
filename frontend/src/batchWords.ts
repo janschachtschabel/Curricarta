@@ -1,7 +1,7 @@
 // A batch of sources in words (backend app/domain/batches.py, app/api/batch_answers.py): its state, what it costs in
 // weighted tokens - never as money, which the app does not know -, and where each of its sources stands, with the
 // reasons the fetch, the conversion and the reading have already.
-import type { Batch, BatchHeldCode, BatchItem, BatchState, BatchWaits } from "@/api";
+import type { Batch, BatchDetail, BatchHeldCode, BatchItem, BatchState, BatchWaits } from "@/api";
 import { fetchFailureText } from "@/fetchWords";
 import { LOCALE, messages, momentFormat, t } from "@/i18n/de";
 import { isJobFailureCode } from "@/jobMessages";
@@ -35,6 +35,11 @@ export function rangeText(from: number, to: number): string {
   return t("batches.range", { from: low[1] === high[1] ? low[0] : low.filter(Boolean).join(NBSP), to: high.filter(Boolean).join(NBSP) });
 }
 
+/** A whole per cent. */
+export function percentText(count: number): string {
+  return `${count}${NBSP}%`;
+}
+
 /** A cap as it stands in its field: every digit, in groups. */
 export function capText(count: number): string {
   return wholeFormat.format(count);
@@ -53,6 +58,7 @@ export function priceText(price: string): string {
   const [, model, cached, answer, ...more] = price.split("|");
   const weights = [cached, answer].map((weight) => (weight ? Number(weight) : NaN));
   if (!model || more.length || weights.some(Number.isNaN)) return "";
+  if (weights.every((weight) => weight === 1)) return t("batches.priceEven", { model });
   const [cachedText, answerText] = weights.map((weight) => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 4 }).format(weight));
   return t("batches.price", { model, cached: cachedText, answer: answerText });
 }
@@ -66,20 +72,27 @@ function endedCount({ counts }: Pick<Batch, "counts">): number {
   return counts.done + counts.failed + counts.skipped;
 }
 
-export function sourceCount({ counts }: Pick<Batch, "counts">): number {
+function sourceCount({ counts }: Pick<Batch, "counts">): number {
   return Object.values(counts).reduce((sum, count) => sum + count, 0);
 }
 
-/** How far it is: while it prepares, what is prepared; then, what is read or will not be. */
+/** Which sources are not read, and will not be as it stands: "4 gescheitert, 1 übersprungen"; nothing where there is none. */
+function leftOutText({ counts }: Pick<Batch, "counts">): string {
+  const { failed, skipped } = counts;
+  return [failed && t("batches.failedCount", { count: failed }), skipped && t("batches.skippedCount", { count: skipped })].filter(Boolean).join(", ");
+}
+
+/** How far it is: while it prepares, what is prepared; then, what is read. What is neither is named beside it. */
 export function farOf({ state, counts }: Pick<Batch, "state" | "counts">): { done: number; total: number; words: string } {
   const total = sourceCount({ counts });
   const preparing = state === "preparing";
-  const done = endedCount({ counts }) + (preparing ? counts.prepared : 0);
-  return { done, total, words: t(preparing ? "batches.prepared" : "batches.ended", { done, total }) };
+  const done = counts.done + (preparing ? counts.prepared : 0);
+  const words = t(preparing ? "batches.prepared" : "batches.read", { done, total });
+  return { done, total, words: [words, leftOutText({ counts })].filter(Boolean).join("; ") };
 }
 
 /** The pill by what the state means (style.css, .status-badge). */
-export const BATCH_TONE: Record<BatchState, string> = {
+const TONE: Record<BatchState, string> = {
   preparing: "info",
   ready: "warning",
   running: "info",
@@ -87,6 +100,13 @@ export const BATCH_TONE: Record<BatchState, string> = {
   done: "success",
   cancelled: "neutral",
 };
+
+/** Its pill. The server calls it ready while a source still waits for its host: no release is possible then. */
+export function badgeOf(batch: Batch | BatchDetail): { words: string; tone: string } {
+  const releasable = "proposal" in batch ? batch.proposal !== null : openCount(batch) === batch.counts.prepared;
+  if (batch.state === "ready" && !releasable) return { words: t("batches.notReadyYet"), tone: "info" };
+  return { words: messages.batches.states[batch.state], tone: TONE[batch.state] };
+}
 
 export function heldText(code: BatchHeldCode | null): string {
   return code ? t(`batches.held.${code}`) : t("batches.sentences.held");
@@ -96,12 +116,16 @@ export function heldText(code: BatchHeldCode | null): string {
 export function stateText({ state, held_code, counts }: Pick<Batch, "state" | "held_code" | "counts">): string {
   if (state === "held") return heldText(held_code);
   if (state === "done" && counts.failed) return t("batches.sentences.doneSomeFailed", { count: counts.failed });
-  return t(`batches.sentences.${state}`);
+  const leftOut = state === "ready" ? leftOutText({ counts }) : "";
+  return [t(`batches.sentences.${state}`), leftOut && t("batches.sentences.leftOut", { what: leftOut })].filter(Boolean).join(" ");
 }
 
-/** Why the costs cannot be consented to yet, and until when where that is known. */
-export function waitsText({ code, rests_until }: BatchWaits): string {
-  if (code === "host_rests" && rests_until) return t("batches.hostRestsUntil", { moment: momentFormat.format(new Date(rests_until)) });
+/** Why the costs cannot be consented to yet, and until when where that is known; `resting`: the sources that wait. */
+export function waitsText({ code, rests_until }: BatchWaits, resting: number): string {
+  if (code === "host_rests") {
+    const count = Math.max(1, resting);
+    return rests_until ? t("batches.hostRestsUntil", { count, moment: momentFormat.format(new Date(rests_until)) }) : t("batches.waits.host_rests", { count });
+  }
   return t(`batches.waits.${code}`);
 }
 

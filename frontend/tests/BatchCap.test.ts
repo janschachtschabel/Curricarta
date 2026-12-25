@@ -85,7 +85,7 @@ describe("a budget that is spent", () => {
 });
 
 describe("sources paid for once more that come up while the page is read", () => {
-  it.each(["sources_begun_before", "sources_without"] as const)("are said, and take no press meant for before: %s", async (what) => {
+  it.each(["sources_begun_before", "sources_without", "sources_read_since"] as const)("are said, and take no press meant for before: %s", async (what) => {
     const release = vi.spyOn(api, "releaseBatch").mockResolvedValue(runningOf());
     const moving = { counts: countsOf({ prepared: 47, reckoning: 1 }) };
     const more = batchOf({ ...moving, estimate: { ...batchOf().estimate, [what]: 3 } });

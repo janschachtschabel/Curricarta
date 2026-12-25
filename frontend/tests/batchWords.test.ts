@@ -122,6 +122,10 @@ describe("weighted tokens", () => {
     expect(words).toContain("wie 6");
     expect(words).toContain("wie 0,1");
     expect(priceText("etwas anderes")).toBe("");
+    // no "zählt wie 1 der Anfrage"
+    const even = priceText("openai|modell-x|1|1");
+    expect(even).toContain("alle gleich viel");
+    expect(even).not.toContain("wie 1");
   });
 });
 
@@ -134,9 +138,9 @@ describe("how a batch stands", () => {
   });
 
   it("names until when a host is not to be asked", () => {
-    expect(waitsText({ code: "host_rests", rests_until: "2026-12-20T10:00:00Z" })).toContain("20.12.2026");
-    expect(waitsText({ code: "host_rests", rests_until: null })).toBe(t("batches.waits.host_rests"));
-    expect(waitsText({ code: "figures_pending", rests_until: null })).toBe(t("batches.waits.figures_pending"));
+    expect(waitsText({ code: "host_rests", rests_until: "2026-12-20T10:00:00Z" }, 1)).toContain("Bei 1 Quelle möchte der Server bis 20.12.2026");
+    expect(waitsText({ code: "host_rests", rests_until: null }, 2)).toContain("Bei 2 Quellen möchte der Server gerade nicht");
+    expect(waitsText({ code: "figures_pending", rests_until: null }, 0)).toBe(t("batches.waits.figures_pending"));
   });
 });
 
@@ -154,6 +158,16 @@ describe("where a source stands", () => {
     expect(failed("something_new")).toBe(t("batches.codes.unexpected"));
     expect(failed("constructor")).toBe(t("batches.codes.unexpected"));
   });
+
+  // a batch has no upload, no start of a conversion and none of a reading: what can be done is a retry, or a release
+  it.each(["not_pdf", "needs_ocr", "unreadable", "crashed", "no_pages", "model_unanswered", "budget_exhausted", "run_over_budget", "batch_cap", "price_changed"])(
+    "points to nothing a batch has not: %s",
+    (code) => {
+      const words = itemText(itemOf(1, { state: "failed", code }));
+      expect(words).not.toMatch(/Starte|neuer Start|[Aa]uftrag|neu hoch|noch einmal hoch|Ohne Docling/);
+      expect(words).not.toBe(t("batches.codes.unexpected"));
+    },
+  );
 
   it("says until when a source waits for its host", () => {
     const words = itemText(itemOf(1, { state: "waiting", code: "host_resting", wait_until: "2026-12-20T10:00:00Z" }));

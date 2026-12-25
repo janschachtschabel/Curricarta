@@ -63,10 +63,11 @@ function turn(by: 1 | -1): void {
   emit("see", { state: props.seen.state, offset: Math.max(0, props.batch.offset + by * props.batch.limit) });
 }
 
-/** What reading it costs, as far as it is reckoned and still to come. */
-function cost({ state, expected_tokens: from, unfavourable_tokens: to }: BatchItem): string {
+/** What reading it costs, as far as it is reckoned; of one begun the whole, where the sum above has its rest. */
+function cost({ state, document_id: begun, expected_tokens: from, unfavourable_tokens: to }: BatchItem): string {
   if (ENDED.has(state)) return t("batches.page.noCost");
-  return from === null || to === null ? t("batches.page.noCostYet") : rangeText(from, to);
+  if (from === null || to === null) return t("batches.page.noCostYet");
+  return begun ? t("batches.page.wholeCost", { tokens: rangeText(from, to) }) : rangeText(from, to);
 }
 </script>
 
@@ -199,6 +200,7 @@ function cost({ state, expected_tokens: from, unfavourable_tokens: to }: BatchIt
 }
 
 .batch-sources__title {
+  hyphens: auto;
   min-inline-size: 12rem;
   font-weight: 500;
 }

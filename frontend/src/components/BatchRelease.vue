@@ -10,7 +10,8 @@
 import { computed, ref, watch } from "vue";
 
 import type { BatchDetail, BatchRelease } from "@/api";
-import { capOf, capText, openCount, priceText, rangeText, tokensText } from "@/batchWords";
+import { figuresText, isOver, shareText } from "@/batchCosts";
+import { capOf, capText, priceText, tokensText } from "@/batchWords";
 import AppIcon from "@/components/AppIcon.vue";
 import { useFieldFaults } from "@/fieldFaults";
 import { requiredLabel } from "@/formWords";
@@ -34,18 +35,23 @@ const mayRelease = computed(() => props.batch.mine && proposal.value !== null &&
 const budgetSpent = computed(() => mayRelease.value && props.batch.account_tokens_left === 0 && (proposal.value?.rest_tokens ?? 0) > 0);
 const offered = computed(() => mayRelease.value && !budgetSpent.value);
 /** A budget granted meanwhile is not asked for by itself. */
-const mayReload = computed(() => budgetSpent.value || (props.batch.held_code === "no_budget" && !props.unknown));
+const mayReload = computed(() => budgetSpent.value || notEnough.value || (props.batch.held_code === "no_budget" && !props.unknown));
 /** The most the account can pay for the batch; null: no limit. */
 const most = computed(() => (props.batch.account_tokens_left === null ? null : spent.value + props.batch.account_tokens_left));
 const notEnough = computed(() => offered.value && most.value !== null && (proposal.value?.tokens ?? 0) > most.value);
+/** Not even for the costs expected. */
+const surelyNotEnough = computed(() => notEnough.value && most.value !== null && most.value < spent.value + props.batch.estimate.expected_tokens);
 
-const figures = computed(() => {
-  const { estimate, account_tokens_left: left, mine } = props.batch;
-  const count = openCount(props.batch) - estimate.sources_without;
-  if (count <= 0) return "";
-  const cost = { tokens: rangeText(estimate.expected_tokens, estimate.unfavourable_tokens), count };
-  if (!mine) return t("batches.release.figuresOfAnother", cost);
-  return left === null ? t("batches.release.figuresNoLimit", cost) : t("batches.release.figures", { ...cost, left: tokensText(left, "left") });
+const over = computed(() => isOver(props.batch));
+const figures = computed(() => figuresText(props.batch));
+const withoutText = computed(() => {
+  const count = props.batch.estimate.sources_without;
+  return figures.value ? t("batches.release.without", { count }) : t("batches.release.withoutAny", { count });
+});
+/** Which hints the button is described by. */
+const describedBy = computed(() => {
+  const { sources_read_since: since, sources_begun_before: twice } = props.batch.estimate;
+  return ["batch-figures", since && "batch-read-since", twice && "batch-begun"].filter(Boolean).join(" ");
 });
 
 /** What was typed; null: nothing, the field follows the figures. */
@@ -58,6 +64,13 @@ const cap = computed({
     clear();
   },
 });
+
+/** A cap that will not do for all, by what is expected; taken all the same. */
+const capShort = computed(() => {
+  const count = capOf(cap.value);
+  return count !== null && !surelyNotEnough.value && count < spent.value + props.batch.estimate.expected_tokens;
+});
+const capDescribedBy = computed(() => ["batch-cap-hint", capShort.value && "batch-cap-short", faults.value.cap && "batch-cap-error"].filter(Boolean).join(" "));
 
 // a release went through, or the batch goes another way: what was typed was for the one before
 watch([() => props.batch.state, () => props.batch.spending.cap_tokens], () => {
@@ -77,7 +90,12 @@ const { faults, faultsAt, clear } = useFieldFaults<"cap">({
 watch(
   () => props.leastCap,
   (least) => {
-    if (least !== null) void faultsAt([["cap", t("batches.release.capTooLow", { count: capText(least) })]]);
+    if (least === null) return;
+    const count = capText(least);
+    // no number would be taken: said as that, not as a least and then a most
+    const over = most.value !== null && least > most.value;
+    const words = over ? t("batches.release.budgetTooSmall", { count, most: capText(most.value ?? 0) }) : t("batches.release.capTooLow", { count });
+    void faultsAt([["cap", words]]);
   },
 );
 
@@ -110,23 +128,30 @@ function press(event: MouseEvent): void {
 </script>
 
 <template>
-  <section class="release" aria-labelledby="batch-costs">
+  <section v-if="!over || spent || batch.spending.cap_tokens !== null" class="release" aria-labelledby="batch-costs">
     <h2 id="batch-costs">{{ t("batches.release.heading") }}</h2>
-    <p v-if="figures" id="batch-figures">{{ figures }}</p>
-    <p v-if="batch.estimate.sources_without" id="batch-without">
-      {{ t("batches.release.without", { count: batch.estimate.sources_without }) }}
-    </p>
-    <p v-if="batch.estimate.sources_begun_before" id="batch-begun" class="release__twice">
-      <AppIcon name="warning" /> {{ t("batches.release.begunBefore", { count: batch.estimate.sources_begun_before }) }}
-    </p>
+    <template v-if="!over">
+      <p v-if="figures" id="batch-figures">
+        {{ figures }} {{ shareText(batch) }} <template v-if="spent">{{ t("batches.release.restOnly") }}</template>
+      </p>
+      <p v-if="batch.estimate.sources_without" id="batch-without">
+        {{ withoutText }}
+      </p>
+      <p v-if="batch.estimate.sources_read_since" id="batch-read-since">
+        {{ t("batches.release.readSince", { count: batch.estimate.sources_read_since }) }}
+      </p>
+      <p v-if="batch.estimate.sources_begun_before" id="batch-begun" class="release__twice">
+        <AppIcon name="warning" /> {{ t("batches.release.begunBefore", { count: batch.estimate.sources_begun_before }) }}
+      </p>
+    </template>
     <p v-if="batch.spending.cap_tokens !== null" data-test="spent">
       {{ t("batches.release.spent", { spent: tokensText(spent), cap: tokensText(batch.spending.cap_tokens) }) }}
     </p>
     <p v-else-if="spent" data-test="spent">{{ t("batches.release.spentWithoutCap", { spent: tokensText(spent) }) }}</p>
     <p v-if="proposal && priceText(proposal.price)" class="field__hint">{{ priceText(proposal.price) }}</p>
-    <p v-if="!batch.mine && proposal">{{ t("batches.release.anothers") }}</p>
+    <p v-if="!batch.mine && !over">{{ t("batches.release.anothers") }}</p>
     <template v-if="offered">
-      <p v-if="notEnough">{{ t("batches.release.notEnough") }}</p>
+      <p v-if="notEnough">{{ surelyNotEnough ? t("batches.release.surelyNotEnough") : t("batches.release.notEnough") }}</p>
       <div class="field release__cap">
         <label for="batch-cap">{{ requiredLabel(t("batches.release.cap")) }}</label>
         <input
@@ -137,12 +162,13 @@ function press(event: MouseEvent): void {
           autocomplete="off"
           aria-required="true"
           :aria-invalid="faults.cap ? 'true' : undefined"
-          :aria-describedby="faults.cap ? 'batch-cap-hint batch-cap-error' : 'batch-cap-hint'"
+          :aria-describedby="capDescribedBy"
         />
         <p id="batch-cap-hint" class="field__hint">
-          {{ t("batches.release.capHint") }}
+          {{ t("batches.release.capHint", { count: suggested }) }}
           <template v-if="spent">{{ t("batches.release.spentCounts", { spent: tokensText(spent) }) }}</template>
         </p>
+        <p v-if="capShort" id="batch-cap-short" class="field__hint"><AppIcon name="warning" /> {{ t("batches.release.capShort") }}</p>
         <p v-if="faults.cap" id="batch-cap-error" class="field__error"><AppIcon name="warning" /> {{ faults.cap }}</p>
       </div>
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
@@ -151,7 +177,7 @@ function press(event: MouseEvent): void {
         type="button"
         class="btn primary"
         data-test="release"
-        :aria-describedby="batch.estimate.sources_begun_before ? 'batch-figures batch-begun' : 'batch-figures'"
+        :aria-describedby="describedBy"
         :aria-disabled="busy || undefined"
         @keydown.enter="keyed"
         @click="press"

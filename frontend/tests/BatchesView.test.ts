@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type Batch, type BatchPage } from "@/api";
+import { ApiError, type Batch, type BatchDetail, type BatchPage } from "@/api";
 import { messages, t } from "@/i18n/de";
 import { router } from "@/router";
 import { setSession } from "@/session";
@@ -32,7 +32,7 @@ afterEach(() => {
 describe("the batches", () => {
   it("stand in a list, each with its state and how far it is", async () => {
     vi.spyOn(api, "listBatches").mockResolvedValue(
-      listed([runningOf({ id: "b2" }), batchOf({ id: "b1", title: "Chemie", state: "preparing", counts: countsOf({ prepared: 1, waiting: 3 }), mine: false })]),
+      listed([runningOf({ id: "b2", counts: countsOf({ prepared: 38, done: 7, failed: 2, skipped: 1 }) }), batchOf({ id: "b1", title: "Chemie", state: "preparing", counts: countsOf({ prepared: 1, waiting: 3 }), mine: false })]),
     );
     const wrapper = await open();
     const rows = wrapper.findAll("[data-test=batches] > li");
@@ -40,13 +40,24 @@ describe("the batches", () => {
     expect(rows[0].get("a").attributes("href")).toBe("/stapel/b2");
     expect(rows[0].get("a").text()).toBe("Physik der Länder");
     expect(rows[0].text()).toContain(messages.batches.states.running);
-    expect(rows[0].text()).toContain("7 von 48 Quellen abgeschlossen");
-    expect(rows[0].text()).toContain("20.12.2026");
+    expect(rows[0].text()).toContain("7 von 48 Quellen ausgelesen; 2 gescheitert, 1 übersprungen");
+    expect(rows[0].text()).toMatch(/angelegt am 20\.12\.2026, \d\d:\d\d/);
     expect(rows[0].text()).not.toContain(t("batches.anothers"));
     expect(rows[1].text()).toContain("1 von 4 Quellen vorbereitet");
     // an admin's list has every account's
     expect(rows[1].text()).toContain(t("batches.anothers"));
     expect(describeViolations(await violations(wrapper.html()))).toBe("");
+  });
+
+  it("are not said to wait for a release that is not possible yet", async () => {
+    // the list's batches have no proposal of their own
+    const asListed = (batch: BatchDetail): Batch => {
+      const { id, title, account_id, mine, state, held_code, created_at, counts, spending } = batch;
+      return { id, title, account_id, mine, state, held_code, created_at, counts, spending };
+    };
+    vi.spyOn(api, "listBatches").mockResolvedValue(listed([batchOf({ counts: countsOf({ prepared: 3, waiting: 1 }) }), batchOf()].map(asListed)));
+    const badges = (await open()).findAll(".status-badge").map((badge) => badge.text());
+    expect(badges).toEqual([messages.batches.notReadyYet, messages.batches.states.ready]);
   });
 
   it("say how to make the first", async () => {

@@ -7,6 +7,7 @@ import { nextTick, ref, watch } from "vue";
 import { ApiError, cancelBatch, releaseBatch, retryBatch, type BatchDetail, type BatchProposal, type BatchRelease } from "@/api";
 import { answerLost } from "@/answerLost";
 import type { BatchPageState } from "@/batchPage";
+import { capText } from "@/batchWords";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import type { Notice } from "@/notice";
@@ -21,6 +22,8 @@ interface Action {
   /** No answer, and it is not done as yet: it may be under way. */
   notYet: string;
   unknown: string;
+  /** What is so where somebody else did it, otherwise, meanwhile; nothing where nobody did. */
+  instead?: (now: BatchDetail, before: BatchDetail) => string;
 }
 
 /** The proposal a refusal for changed figures brings along. */
@@ -55,6 +58,11 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
     const least = error instanceof ApiError && error.code === "cap_too_low" ? error.details.least_tokens : null;
     if (typeof least === "number") {
       leastCap.value = least;
+      return;
+    }
+    const instead = read && action.instead?.(read.now, before);
+    if (instead) {
+      problem.value = { text: instead, failed: true };
       return;
     }
     const lost = answerLost(error);
@@ -94,6 +102,10 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       failed: t("batches.release.failed"),
       notYet: t("batches.release.notYet"),
       unknown: t("batches.release.unknown"),
+      instead: ({ state, spending: { cap_tokens: cap } }, before) =>
+        cap !== null && (state === "running" || state === "done" || (state === "held" && cap !== before.spending.cap_tokens))
+          ? t("batches.release.elsewhere", { cap: capText(cap) })
+          : "",
     });
 
   const retry = (): Promise<void> =>

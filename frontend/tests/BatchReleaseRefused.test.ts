@@ -84,7 +84,7 @@ describe("a release refused", () => {
     await press(wrapper, "release");
 
     expect(said(wrapper)).not.toContain(t("batches.release.released"));
-    expect(problem(wrapper)).toContain(t("refusals.not_ready"));
+    expect(problem(wrapper)).toBe(t("batches.release.elsewhere", { cap: "5.000.000" }));
     expect(wrapper.find("[data-test=release]").exists()).toBe(false);
   });
 });
@@ -105,7 +105,7 @@ describe("a release whose answer was lost", () => {
     vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
     const wrapper = await openBatch(batchOf(), runningOf({ spending: { ...runningOf().spending, cap_tokens: 5 * MIO } }));
     await press(wrapper, "release");
-    expect(problem(wrapper)).toBe(t("refusals.not_ready"));
+    expect(problem(wrapper)).toBe(t("batches.release.elsewhere", { cap: "5.000.000" }));
   });
 
   it("asks nothing more once the page is left", async () => {

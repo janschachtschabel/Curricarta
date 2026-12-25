@@ -18,6 +18,8 @@ export interface SeenSources {
 }
 
 const POLL_MS = 10_000;
+/** A window that comes to the front may say so twice. */
+const ONCE_MS = 1000;
 
 /** Whether the batch changes without anybody's word: its sources move, or its figures are reckoned anew. */
 function moves(batch: BatchDetail): boolean {
@@ -27,7 +29,7 @@ function moves(batch: BatchDetail): boolean {
       return true;
     case "ready":
     case "held":
-      return openCount(batch) > batch.counts.prepared || (batch.waits_for !== null && batch.waits_for.code !== "nothing_to_read");
+      return openCount(batch) > batch.counts.prepared || (batch.waits_for !== null && openCount(batch) > 0);
     case "cancelled":
       return openCount(batch) > 0;
     case "done":
@@ -35,9 +37,9 @@ function moves(batch: BatchDetail): boolean {
   }
 }
 
-/** What is consented to: the proposal, and how many sources are paid for once more or in no figure. */
+/** What is consented to: the proposal, and how many sources are paid for once more, or in no figure. */
 const consentedTo = ({ proposal, estimate }: BatchDetail): string =>
-  [proposal?.tokens, proposal?.rest_tokens, proposal?.price, estimate.sources_begun_before, estimate.sources_without].join("|");
+  [proposal?.tokens, proposal?.rest_tokens, proposal?.price, estimate.sources_begun_before, estimate.sources_without, estimate.sources_read_since].join("|");
 
 /** What changed of it, in words; nothing where there is nothing to consent to. */
 function movedText(before: BatchDetail, now: BatchDetail): string[] {
@@ -64,6 +66,7 @@ export function useBatchPage(id: string) {
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let left = false;
+  let readAt = 0;
 
   function schedule(): void {
     clearTimeout(timer);
@@ -121,6 +124,7 @@ export function useBatchPage(id: string) {
 
   async function read(): Promise<void> {
     const mine = ++generation;
+    readAt = performance.now();
     clearTimeout(timer);
     const wanted = asked.value;
     loading.value = batch.value === null;
@@ -150,9 +154,20 @@ export function useBatchPage(id: string) {
     await read();
   }
 
-  onMounted(read);
+  /** Come to the front: the batch may have gone on in another tab, which a page of one at rest does not ask for. */
+  function lookAgain(): void {
+    if (batch.value && document.visibilityState === "visible" && performance.now() - readAt >= ONCE_MS) void read();
+  }
+
+  onMounted(() => {
+    window.addEventListener("focus", lookAgain);
+    document.addEventListener("visibilitychange", lookAgain);
+    return read();
+  });
   onBeforeUnmount(() => {
     left = true;
+    window.removeEventListener("focus", lookAgain);
+    document.removeEventListener("visibilitychange", lookAgain);
     clearTimeout(timer);
   });
 

@@ -5,6 +5,7 @@ import * as api from "@/api";
 import { ApiError, type BatchPage, type SourceEntry } from "@/api";
 import { useBatchChoice } from "@/batchChoice";
 import { t } from "@/i18n/de";
+import { requestKey } from "@/requestKey";
 import { router } from "@/router";
 import { setSession } from "@/session";
 import SourcesView from "@/views/SourcesView.vue";
@@ -67,79 +68,95 @@ afterEach(() => {
   shown = null;
 });
 
-describe("a batch whose answer was lost", () => {
-  it("is looked for in the list before anything is said, and opened where it stands there", async () => {
-    vi.spyOn(api, "makeBatch").mockRejectedValue(network());
-    vi.mocked(api.listBatches).mockResolvedValueOnce(listed("old")).mockResolvedValue(listed("new", "old"));
-    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-    const wrapper = await filled();
-    await submit(wrapper);
-    expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "new" } });
+describe("the key of a batch", () => {
+  const keys = () => vi.mocked(api.makeBatch).mock.calls.map(([ask]) => ask.request_key);
+
+  it("is a UUID drawn where crypto.randomUUID is not: on plain http", () => {
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw new Error("absent");
+    });
+    const drawn = Array.from({ length: 50 }, requestKey);
+    for (const key of drawn) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(new Set(drawn).size).toBe(50);
   });
 
-  // the browser repeats the request: the first took the last place there was
-  it("is looked for as well where the repeat finds too many open", async () => {
-    vi.spyOn(api, "makeBatch").mockRejectedValue(new ApiError("server", 409, "too_many_batches"));
-    vi.mocked(api.listBatches).mockResolvedValueOnce(listed("old")).mockResolvedValue(listed("new", "old"));
+  it("stays over a lost answer: the second press opens the batch made by the first", async () => {
+    vi.spyOn(api, "makeBatch").mockRejectedValueOnce(network()).mockResolvedValue(batchOf({ id: "b7" }));
     const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
     const wrapper = await filled();
     await submit(wrapper);
-    expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "new" } });
-  });
-
-  it("not in the list is said not to be made; tried again, one come late is opened and no second made", async () => {
-    const make = vi.spyOn(api, "makeBatch").mockRejectedValue(network());
-    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-    const wrapper = await filled();
-    await submit(wrapper);
-    expect(failure(wrapper)).toContain(t("batches.start.failed"));
-    vi.mocked(api.listBatches).mockResolvedValue(listed("late", "old"));
-
-    await submit(wrapper);
-
-    expect(make).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "late" } });
-  });
-
-  it("come late is named and no more, where the title or the sources are others by now", async () => {
-    const make = vi.spyOn(api, "makeBatch").mockRejectedValueOnce(network()).mockResolvedValue(batchOf({ id: "second" }));
-    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-    const wrapper = await filled();
-    await submit(wrapper);
-    vi.mocked(api.listBatches).mockResolvedValue(listed("late", "old"));
-    await wrapper.get("#batch-title").setValue("Etwas anderes");
-
-    await submit(wrapper);
-
-    expect(make).toHaveBeenCalledTimes(1);
-    expect(push).not.toHaveBeenCalled();
-    expect(failure(wrapper)).toContain(t("batches.start.late"));
-    const link = wrapper.get("[data-test=batch-late]");
-    expect([link.attributes("href"), link.text()]).toEqual(["/stapel/late", "Physik der Länder"]);
+    expect(failure(wrapper)).toBe(t("batches.start.unknown"));
+    expect(wrapper.get("[data-test=batch-failure-list]").attributes("href")).toBe("/stapel");
     expect(describeViolations(await violations(document.body.innerHTML))).toBe("");
-    // a press meant for the first try makes no second batch
     await submit(wrapper);
-    expect(make).toHaveBeenCalledTimes(1);
-    clock += 1000;
-    await submit(wrapper);
-    expect(make).toHaveBeenCalledTimes(2);
-    expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "second" } });
+    expect(keys()[0]).toBe(keys()[1]);
+    expect(keys()[0]).toHaveLength(36);
+    expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "b7" } });
+    expect(api.listBatches).not.toHaveBeenCalled();
   });
 
-  it("with the same number of other sources is not opened for them", async () => {
+  it("is another for another title, choice, sector or Land; for what was sent before it is that one", async () => {
     vi.spyOn(api, "makeBatch").mockRejectedValue(network());
-    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-    const wrapper = await filled();
+    const wrapper = await open(entry("a", "Physik"), entry("b", "Chemie"));
+    await wrapper.get("[data-test=choose-all]").setValue(true);
+    await openForm(wrapper);
+    await wrapper.get("#batch-title").setValue("Eins");
+    await wrapper.get("#batch-sector").setValue("school");
     await submit(wrapper);
-    vi.mocked(api.listBatches).mockResolvedValue(listed("late", "old"));
+    await wrapper.get("#batch-title").setValue("Zwei");
+    await submit(wrapper);
+    await wrapper.get("#batch-sector").setValue("vocational");
+    await submit(wrapper);
+    await wrapper.get("[data-test=batch-regions] input[value=DE-SN]").setValue(true);
+    await submit(wrapper);
     useBatchChoice().drop(["a"]);
-    useBatchChoice().choose([whole("c", "Bio")], true);
     await flushPromises();
     await submit(wrapper);
-    expect(push).not.toHaveBeenCalled();
-    expect(wrapper.find("[data-test=batch-late]").exists()).toBe(true);
+    expect(new Set(keys()).size).toBe(5);
+    // back to what may have been made: no second one of it
+    useBatchChoice().drop(["b"]);
+    useBatchChoice().choose([entry("a", "Physik"), entry("b", "Chemie")], true);
+    await flushPromises();
+    await wrapper.get("#batch-title").setValue("Eins");
+    await wrapper.get("#batch-sector").setValue("school");
+    await wrapper.get("[data-test=batch-regions] input[value=DE-SN]").setValue(false);
+    await submit(wrapper);
+    expect(keys()[5]).toBe(keys()[0]);
   });
 
+  it("is another once the batch is made: the same again is a second one", async () => {
+    vi.spyOn(api, "makeBatch").mockResolvedValue(batchOf());
+    vi.spyOn(router, "push").mockResolvedValue(undefined);
+    const wrapper = await filled();
+    await submit(wrapper);
+    await wrapper.get("[data-test=choose-all]").setValue(true);
+    await openForm(wrapper);
+    await submit(wrapper);
+    expect(new Set(keys()).size).toBe(2);
+  });
+
+  it("taken by other contents says to look first, and is drawn anew", async () => {
+    vi.spyOn(api, "makeBatch").mockRejectedValue(new ApiError("server", 409, "key_taken"));
+    const wrapper = await filled();
+    await submit(wrapper);
+    expect(failure(wrapper)).toContain(t("refusals.key_taken"));
+    expect(wrapper.find("[data-test=batch-failure-list]").exists()).toBe(true);
+    await submit(wrapper);
+    expect(new Set(keys()).size).toBe(2);
+  });
+});
+
+describe("a batch too many", () => {
+  it("leads to those open, one of which may wait for the reader", async () => {
+    vi.spyOn(api, "makeBatch").mockRejectedValue(new ApiError("server", 409, "too_many_batches"));
+    const wrapper = await filled();
+    await submit(wrapper);
+    expect(failure(wrapper)).toContain("gib bei einem wartenden die Kosten frei");
+    expect(wrapper.get("[data-test=batch-failure-list]").attributes("href")).toBe("/stapel");
+  });
+});
+
+describe("a batch whose making takes long", () => {
   it("does not pull back who left the page meanwhile; its sources are chosen no longer", async () => {
     const answer = deferred<api.BatchDetail>();
     vi.spyOn(api, "makeBatch").mockReturnValue(answer.promise);
@@ -152,34 +169,5 @@ describe("a batch whose answer was lost", () => {
     await flushPromises();
     expect(push).not.toHaveBeenCalled();
     expect([...useBatchChoice().chosen.value.keys()]).toEqual(["c"]);
-  });
-
-  it("is not known to be made where the list cannot be read", async () => {
-    vi.spyOn(api, "makeBatch").mockRejectedValue(network());
-    vi.mocked(api.listBatches).mockResolvedValueOnce(listed("old")).mockRejectedValue(network());
-    const wrapper = await filled();
-    await submit(wrapper);
-    expect(failure(wrapper)).toBe(t("batches.start.unknown"));
-    expect(wrapper.get("[data-test=batch-failure-list]").attributes("href")).toBe("/stapel");
-  });
-
-  it("is not sent where the list cannot be read before", async () => {
-    const make = vi.spyOn(api, "makeBatch");
-    vi.mocked(api.listBatches).mockRejectedValue(network());
-    const wrapper = await filled();
-    await submit(wrapper);
-    expect(make).not.toHaveBeenCalled();
-    expect(failure(wrapper)).toContain(t("batches.start.failed"));
-  });
-
-  it("of another's or of the same time ago is not taken for it", async () => {
-    vi.spyOn(api, "makeBatch").mockRejectedValue(network());
-    const others = listed("old");
-    others.batches.unshift(batchOf({ id: "x", mine: false, counts: countsOf({ waiting: 2 }) }), batchOf({ id: "y", counts: countsOf({ waiting: 9 }) }));
-    vi.mocked(api.listBatches).mockResolvedValueOnce(listed("old")).mockResolvedValue(others);
-    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-    const wrapper = await filled();
-    await submit(wrapper);
-    expect(push).not.toHaveBeenCalled();
   });
 });

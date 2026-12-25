@@ -22,10 +22,10 @@ describe("the batches' routes", () => {
     ],
     [
       "one made",
-      () => makeBatch({ title: "T", source_ids: ["s1"], sector: "school", regions: ["DE-NW"] }),
+      () => makeBatch({ request_key: "k", title: "T", source_ids: ["s1"], sector: "school", regions: ["DE-NW"] }),
       "/api/v1/batches",
       "POST",
-      { title: "T", source_ids: ["s1"], sector: "school", regions: ["DE-NW"] },
+      { request_key: "k", title: "T", source_ids: ["s1"], sector: "school", regions: ["DE-NW"] },
     ],
     [
       "a release, with what was shown",

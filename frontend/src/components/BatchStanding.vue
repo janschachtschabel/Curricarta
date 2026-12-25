@@ -3,7 +3,7 @@
 import { computed, ref } from "vue";
 
 import type { BatchDetail, BatchItemState } from "@/api";
-import { BATCH_TONE, farOf, stateText, waitsText } from "@/batchWords";
+import { badgeOf, farOf, stateText, waitsText } from "@/batchWords";
 import { messages, t } from "@/i18n/de";
 
 const props = defineProps<{ batch: BatchDetail }>();
@@ -15,6 +15,7 @@ defineExpose({ heading });
 
 const present = computed(() => STATES.filter((state) => props.batch.counts[state] > 0));
 const far = computed(() => farOf(props.batch));
+const badge = computed(() => badgeOf(props.batch));
 </script>
 
 <template>
@@ -22,10 +23,13 @@ const far = computed(() => farOf(props.batch));
     <!-- tabindex -1: where the keyboard goes once the button pressed is gone -->
     <h2 id="batch-standing" ref="heading" tabindex="-1">{{ t("batches.page.standing") }}</h2>
     <p>
-      <span class="status-badge" :class="BATCH_TONE[batch.state]" data-test="batch-state">{{ messages.batches.states[batch.state] }}</span>
+      <span class="status-badge" :class="badge.tone" data-test="batch-state">{{ badge.words }}</span>
     </p>
     <p>{{ stateText(batch) }}</p>
-    <p v-if="batch.waits_for && batch.state !== 'preparing'">{{ waitsText(batch.waits_for) }}</p>
+    <p v-if="batch.waits_for && batch.state !== 'preparing'">
+      {{ waitsText(batch.waits_for, batch.counts.waiting) }}
+      <template v-if="batch.waits_for.code === 'host_rests' && batch.mine">{{ t("batches.withoutResting") }}</template>
+    </p>
     <p v-if="batch.state === 'running'">{{ t("batches.page.largeLater") }}</p>
     <div class="standing__far">
       <label for="batch-far">{{ far.words }}</label>

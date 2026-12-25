@@ -141,6 +141,7 @@ export const REFUSAL_CODES = [
   "not_payer",
   "no_batch",
   "too_many_batches",
+  "key_taken",
   "unknown_source",
   "no_way_to_fetch",
   "sector_missing",

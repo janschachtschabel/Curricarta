@@ -114,7 +114,7 @@ describe("the choice of sources for a batch", () => {
     expect(wrapper.find("[data-test=batch-regions]").exists()).toBe(false);
     await submit(wrapper);
 
-    expect(make.mock.calls).toEqual([[{ title: "Zwei Pläne", source_ids: ["a0", "z"], sector: undefined, regions: [] }]]);
+    expect(make.mock.calls).toEqual([[{ request_key: expect.any(String), title: "Zwei Pläne", source_ids: ["a0", "z"], sector: undefined, regions: [] }]]);
     expect(push).toHaveBeenCalledWith({ name: "batch", params: { id: "b7" } });
     expect(wrapper.find("[data-test=batch-open]").exists()).toBe(false);
   });
@@ -183,7 +183,7 @@ describe("the form of a batch", () => {
     await wrapper.get("#batch-sector").setValue("vocational");
     await wrapper.get("[data-test=batch-regions] input[value=DE-SN]").setValue(true);
     await submit(wrapper);
-    expect(make.mock.calls[0][0]).toEqual({ title: "Drei", source_ids: ["a", "b", "c"], sector: "vocational", regions: ["DE-SN"] });
+    expect(make.mock.calls[0][0]).toMatchObject({ title: "Drei", source_ids: ["a", "b", "c"], sector: "vocational", regions: ["DE-SN"] });
   });
 
   it("asks for the sector where the server misses one the register had", async () => {

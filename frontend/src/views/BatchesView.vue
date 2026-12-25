@@ -8,15 +8,14 @@ import { onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { listBatches } from "@/api";
-import { BATCH_TONE, farOf } from "@/batchWords";
+import { badgeOf, farOf } from "@/batchWords";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
-import { LOCALE, messages, t } from "@/i18n/de";
+import { momentFormat, t } from "@/i18n/de";
 import { useRegisterPage } from "@/useRegisterPage";
 
-const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 const heading = ref<HTMLElement | null>(null);
 const list = ref<HTMLUListElement | null>(null);
 
@@ -64,10 +63,10 @@ onMounted(() => load());
           <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
           <li v-for="batch in page.entries" :key="batch.id" class="card batches__one" tabindex="-1">
             <RouterLink class="batches__title" :to="{ name: 'batch', params: { id: batch.id } }"><bdi>{{ batch.title }}</bdi></RouterLink>
-            <span class="status-badge" :class="BATCH_TONE[batch.state]">{{ messages.batches.states[batch.state] }}</span>
+            <span class="status-badge" :class="badgeOf(batch).tone">{{ badgeOf(batch).words }}</span>
             <p>{{ farOf(batch).words }}</p>
             <p class="batches__aside">
-              {{ t("batches.made", { date: dateFormat.format(new Date(batch.created_at)) }) }}
+              {{ t("batches.made", { date: momentFormat.format(new Date(batch.created_at)) }) }}
               <template v-if="!batch.mine">, {{ t("batches.anothers") }}</template>
             </p>
           </li>
@@ -132,6 +131,7 @@ onMounted(() => load());
   display: block;
   padding-block: calc(var(--space-0) / 2);
   font-weight: 600;
+  hyphens: auto;
   overflow-wrap: anywhere;
 }
 

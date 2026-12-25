@@ -8,6 +8,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { useBatchActions } from "@/batchActions";
+import { cancelText, isOver } from "@/batchCosts";
 import { useBatchPage } from "@/batchPage";
 import AppIcon from "@/components/AppIcon.vue";
 import BatchRelease from "@/components/BatchRelease.vue";
@@ -33,7 +34,8 @@ const { busy, problem, unknown, leastCap, release, retry, cancel } = useBatchAct
 const mayRetry = computed(
   () => batch.value !== null && batch.value.mine && batch.value.counts.failed > 0 && ["ready", "held", "done"].includes(batch.value.state) && !unknown.value,
 );
-const mayCancel = computed(() => batch.value !== null && !["done", "cancelled"].includes(batch.value.state));
+const mayCancel = computed(() => batch.value !== null && !isOver(batch.value));
+const cancelQuestion = computed(() => (batch.value ? [cancelText(batch.value), t("batches.page.cancelMessage")].join(" ") : ""));
 const asking = ref(false);
 const { replaced, stray } = useStrayPress();
 
@@ -107,14 +109,14 @@ async function readAgain(): Promise<void> {
           <button type="button" class="btn secondary" data-test="cancel-batch" aria-describedby="batch-cancel-hint" :aria-disabled="busy || undefined" @click="askCancel">
             {{ t("batches.page.cancel") }}
           </button>
-          <p id="batch-cancel-hint" class="field__hint">{{ t("batches.page.cancelHint") }}</p>
+          <p id="batch-cancel-hint" class="field__hint">{{ cancelText(batch) }}</p>
         </div>
       </div>
       <BatchSources :batch="batch" :seen="asked" :turning="turning" @see="see" />
       <ConfirmDialog
         v-if="asking"
         :title="t('batches.page.cancelTitle')"
-        :message="t('batches.page.cancelMessage')"
+        :message="cancelQuestion"
         :confirm-label="t('batches.page.cancel')"
         :cancel-label="t('batches.page.cancelNot')"
         @confirm="answer(true)"

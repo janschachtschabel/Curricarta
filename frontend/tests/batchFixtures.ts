@@ -42,7 +42,7 @@ export function batchOf(changes: Partial<BatchDetail> = {}): BatchDetail {
     created_at: "2026-12-20T09:00:00Z",
     counts: countsOf({ prepared: 48 }),
     spending: { cap_tokens: null, spent_tokens: 0, reserved_tokens: 0, left_tokens: null },
-    estimate: { expected_tokens: 9 * MIO, unfavourable_tokens: 20 * MIO, sources_without: 0, sources_begun_before: 0 },
+    estimate: { expected_tokens: 9 * MIO, unfavourable_tokens: 20 * MIO, sources_without: 0, sources_read_since: 0, sources_begun_before: 0 },
     proposal: { tokens: 21 * MIO, rest_tokens: 21 * MIO, price: PRICE },
     waits_for: null,
     account_tokens_left: 60 * MIO,
@@ -72,7 +72,7 @@ export function heldOf(changes: Partial<BatchDetail> = {}): BatchDetail {
     held_code: "cap_reached",
     counts: countsOf({ prepared: 10, done: 38 }),
     spending: { cap_tokens: 15 * MIO, spent_tokens: 14 * MIO, reserved_tokens: 0, left_tokens: 1 * MIO },
-    estimate: { expected_tokens: 2 * MIO, unfavourable_tokens: 5 * MIO, sources_without: 0, sources_begun_before: 0 },
+    estimate: { expected_tokens: 2 * MIO, unfavourable_tokens: 5 * MIO, sources_without: 0, sources_read_since: 0, sources_begun_before: 0 },
     proposal: { tokens: 20 * MIO, rest_tokens: 6 * MIO, price: PRICE },
     ...changes,
   });

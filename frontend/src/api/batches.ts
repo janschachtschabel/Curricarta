@@ -45,8 +45,10 @@ export interface Batch {
 export interface BatchEstimate {
   expected_tokens: number;
   unfavourable_tokens: number;
-  /** Open sources in neither sum. */
+  /** Open sources not reckoned yet, in neither sum. */
   sources_without: number;
+  /** Read since by another batch or by hand: skipped later, paid for by nobody here, in no sum and not in the proposal. */
+  sources_read_since: number;
   /** Sources read in part before and paid for once more, on whatever page. */
   sources_begun_before: number;
 }
@@ -103,6 +105,8 @@ export interface BatchPage {
 }
 
 export interface BatchAsk {
+  /** A UUID for this batch alone: sent again with the same contents, it gives back the batch made then. */
+  request_key: string;
   title: string;
   source_ids: string[];
   /** For the entries that name none of their own. */
@@ -139,7 +143,8 @@ export function getBatch(id: string, { state, offset = 0 }: { state?: BatchItemS
 }
 
 /**
- * Makes a batch and has it prepared; nothing is read before its release. Refusals: 409 `too_many_batches`; 422
+ * Makes a batch and has it prepared; nothing is read before its release. Refusals: 409 `too_many_batches`, or
+ * `key_taken` where its key made one of other contents; 422
  * `unknown_source`, `no_way_to_fetch`, `sector_missing`, each with `details.source_ids`.
  */
 export function makeBatch(ask: BatchAsk): Promise<BatchDetail> {

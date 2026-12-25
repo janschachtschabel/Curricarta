@@ -27,7 +27,7 @@ describe("the page of a batch", () => {
     expect(wrapper.text()).toContain(t("batches.sentences.running"));
     const bar = wrapper.get("progress");
     expect([bar.attributes("value"), bar.attributes("max")]).toEqual(["7", "48"]);
-    expect(wrapper.get(`label[for=${bar.attributes("id")}]`).text()).toBe("7 von 48 Quellen abgeschlossen");
+    expect(wrapper.get(`label[for=${bar.attributes("id")}]`).text()).toBe("7 von 48 Quellen ausgelesen");
     expect(wrapper.get("[data-test=counts]").text()).toMatch(/vorbereitet\s*40/);
     expect(wrapper.get("[data-test=counts]").text()).not.toContain(messages.batches.itemStates.failed);
     expect(wrapper.text()).toContain("Ausgegeben sind 3\u00a0Mio. gewichtete Token bei einer Obergrenze von 21\u00a0Mio. insgesamt.");
@@ -36,8 +36,8 @@ describe("the page of a batch", () => {
 
   it("counts what is prepared while it prepares", async () => {
     const wrapper = await openBatch(batchOf({ state: "preparing", counts: countsOf({ prepared: 3, converting: 1, failed: 1 }), proposal: null }));
-    expect(wrapper.get("progress").attributes("value")).toBe("4");
-    expect(wrapper.text()).toContain("4 von 5 Quellen vorbereitet");
+    expect(wrapper.get("progress").attributes("value")).toBe("3");
+    expect(wrapper.text()).toContain("3 von 5 Quellen vorbereitet");
   });
 
   it("says where each source stands, and why one failed", async () => {
