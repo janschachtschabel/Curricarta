@@ -4,13 +4,14 @@ account that has no part in it, of a document with a row of every kind - confirm
 confirmed row under a rejected node, a confirmed decomposition of an older wording, and a word in each column
 the pages have no field for. What remains between the two is listed here, each with its reason."""
 
+from collections.abc import Mapping
+
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
-from rdflib import Graph
+from rdflib import Graph, Literal
 
-from app.db.decompositions import REJECTED
 from tests.api.interpreted import editor
 from tests.api.reading import (
     DOCUMENT,
@@ -29,17 +30,13 @@ from tests.api.reading import (
 )
 from tests.api.test_documents import url
 from tests.api.whole_document import ADDRESS, Whole
-from tests.db.alignment_rows import ITEM, add_alignment
-from tests.db.concept_rows import add_competency, add_concept
-from tests.db.interpretation_rows import add_link
-from tests.db.l1 import CV
-from tests.page_facts import CUR, stated
+from tests.filled_document import UNTOLD, filled
+from tests.page_facts import CUR, Fact, stated
 from tests.page_told import Told
 
 pytestmark = pytest.mark.pg
-__all__ = ["client", "editor", "stranger", "url", "whole"]  # the fixtures, shared
+__all__ = ["client", "editor", "filled", "stranger", "url", "whole"]  # the fixtures, shared
 KERN, CONCEPTS = f"{DOCUMENT}/kern.ttl", f"{DOCUMENT}/concepts.ttl"
-CONFIRMED = CV + "rev_confirmed"
 # what the files say and no page: (the holder's class, the property) and why
 IN_THE_FILE_ALONE = {
     ("Document", "rights"): "the rights status its wordings are told by, which a file has to say of itself",
@@ -47,7 +44,33 @@ IN_THE_FILE_ALONE = {
     ("Alignment", "confidence"): "the same: the pages tell it as a step",
     ("Alignment", "targetSystem"): "the pages have the system's short name",
     ("ContentConcept", "closeMatch"): "the alignment beside it, said once more at the concept itself",
+    ("Occupation", "closeMatch"): "the same, at the occupation",
+    ("Alignment", "relation closeMatch"): "one of two exact matches of a system, as STATED_OTHERWISE says",
     ("Occupation", "source"): "whom its code is of: the classification's own notice",
+    (
+        "any text",
+        "language",
+    ): "a tag (@de) at a wording, a title, a label: the pages name no language of theirs",
+}
+# what the pages state and the file states otherwise or not at all, though both have a place for it
+STATED_OTHERWISE = {
+    ("CompletionRule", "maxShare"): "a share would make it a recognition rule (app/exports/kern_rules.py)",
+    ("CompletionRule", "requirementKind"): "a kind of requirement would make it a prerequisite rule",
+    ("Alignment", "relation exactMatch"): "a merge brought two of one system together: only one can hold, so"
+    " each is stated as a close match (app/exports/alignments_rows.py)",
+}
+# fields of the pages that hold nothing in the document asked, and why none can
+EMPTY_FIELDS = {
+    "Document.copy_of": "of a draft alone",
+    "Document.origin_url": "of an entry nobody owns: test_a_private_import_s_address_is_told_to_nobody_else",
+    "Document.supersedes": "once that is published: test_an_edition_superseded_is_named_once_it_is_published",
+    "Document.extraction": "the editors' working state",
+    "Tree.counts": "the same",
+    "Node.findings": "the same",
+    "Alignment.target_gone": "the same",
+    "Occupation.name": "the editors': others have the document's own words",
+    "Concept.document_id": "a proposal's, which no other account is told",
+    "Concept.merged_into": "the pages of the document name what stands for it now",
 }
 # what the pages say and no file, by the answer's row and field
 ON_THE_PAGE_ALONE = {
@@ -69,8 +92,10 @@ ON_THE_PAGE_ALONE = {
         Occupations.wording Occupations.directory Document.own Document.may_edit Concept.labels
         Target.kind Target.label Decomposition.stale Decomposition.applies Link.stale Link.applies
     """,
+    "an import's from MEM-Schule, of which none can be published (migration publication)": "Document.mem",
+    "for who reviews: the words of it that are not the statement's": "Decomposition.checks",
     "said by the row it names": """
-        ConceptBrief.concept_class ConceptBrief.label ConceptBrief.language
+        ConceptBrief.qualifier ConceptBrief.concept_class ConceptBrief.label ConceptBrief.language
         ConceptBrief.state Concept.state Trained.title Trained.field_text Assessment.parent_kind
         Specification.spec_kind Concept.language Name.language Alignment.Target.label
     """,
@@ -80,83 +105,19 @@ ON_THE_PAGE_ALONE = {
     """,
     "the core states it at a row or a level alone": "TimeSpan.origin Workload.origin Context.origin",
     "a link is a property there: the confirmed alone are stated": """
-        Link.origin Link.method Link.review_status Link.mention_text OccupationLink.origin
-        OccupationLink.review_status Concept.origin
+        Link.origin Link.method Link.review_status Link.mention_text Link.confidence OccupationLink.origin
+        OccupationLink.review_status OccupationLink.confidence Concept.origin
+    """,
+    "no text of the documents: the editors' own words, which the export does not state to anybody": """
+        Concept.definition
     """,
     "a step, where the file could only say the number": "Decomposition.confidence Alignment.confidence",
 }  # fmt: skip
-UNTOLD = "Unbekannt"  # in each column no page tells others
 UNTOLD_PROPERTIES = """
     legalForm documentBinding lifecycle issued validFrom validUntil supersedes SourceFile checksum scopeShare
     extractionDepth appliesTo checkedAbsent layoutMarker crossCuttingMarker targetsContent charStart charEnd
     tableCell sectionPath
 """
-
-
-@pytest.fixture
-def filled(url: str, whole: Whole) -> Whole:
-    """The whole document, its wording open, with what no page tells others in the columns there are for it,
-    and concepts that have names, a content, what is broader, and alignments."""
-    rights(url, whole, "amtlich")
-    rows, document = whole.rows, whole.document
-    tables = ("document", "node", "statement", "anchor", "extraction_unit")
-    with psycopg.connect(url, autocommit=True) as connection:
-        for table in tables:
-            connection.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")  # the document is frozen
-        connection.execute(
-            "UPDATE document SET valid_from = '1901', valid_until = '1902', issued = '1903',"
-            " legal_form_scheme = %s, legal_form_iri = %s, binding_scheme = %s, binding_iri = %s,"
-            " lifecycle_scheme = %s, lifecycle_iri = %s WHERE id = %s",
-            (CV + "LegalForms", CV + "lf_administrativeRegulation", CV + "DocumentBindings",
-             CV + "bind_binding", CV + "Lifecycles", CV + "life_inForce", document),
-        )  # fmt: skip
-        connection.execute(
-            "INSERT INTO extraction_unit (document_id, unit_key, node_id, statements, checked_absent)"
-            " VALUES (%s, 'E1', %s, 1, %s)",
-            (document, rows["node"], [CV + "dock_time"]),
-        )
-        connection.execute(
-            "UPDATE node SET scope_share_scheme = %s, scope_share_iri = %s, extraction_depth_scheme = %s,"
-            " extraction_depth_iri = %s, applies_to = %s WHERE id = %s",
-            (CV + "ScopeShares", CV + "share_common", CV + "ExtractionDepths", CV + "depth_full",
-             [rows["specification"]], rows["node"]),
-        )  # fmt: skip
-        connection.execute(
-            "UPDATE statement SET details = details || %s WHERE id = %s",
-            (Jsonb({"crossCuttingMarkers": [UNTOLD], "targetsContent": [2]}), rows["statement"]),
-        )
-        connection.execute(
-            "UPDATE anchor SET char_start = 1, char_end = 5, table_cell = %s, section_path = %s"
-            " WHERE document_id = %s",
-            ("T9:r2c3", UNTOLD, document),
-        )
-        for table in tables:
-            connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
-        content = rows["concept"]
-        connection.execute(
-            "INSERT INTO concept_label (concept_id, role, label, label_key, language)"
-            " VALUES (%s, 'alt', 'Elektrischer Strom', 'elektrischer strom', 'de'),"
-            " (%s, 'hidden', 'Verworfener Name', 'verworfener name', 'de')",
-            (content, content),
-        )
-        broader = add_concept(connection, None, "Physik")
-        connection.execute(
-            "INSERT INTO concept_broader (concept_id, broader_id) VALUES (%s, %s)", (content, broader)
-        )
-        competency = add_competency(connection, None, content)
-        add_link(connection, document, "decomposition_id", rows["decomposition"], competency,
-                 relation="expresses", review_status_iri=CONFIRMED,
-                 text_hash=_hash(connection, "decomposition", rows["decomposition"]))  # fmt: skip
-        add_alignment(connection, content, review_status_iri=CONFIRMED, reviewed_by_role="redaktion")
-        add_alignment(connection, broader, target_iri=ITEM + "2", target_label="Vorgeschlagen")
-        add_alignment(connection, broader, target_iri=ITEM + "3", review_status_iri=REJECTED)
-    return whole
-
-
-def _hash(connection: psycopg.Connection, table: str, row: object) -> str:
-    found = connection.execute(f"SELECT text_hash FROM {table} WHERE id = %s", (row,)).fetchone()  # noqa: S608
-    assert found is not None
-    return str(found[0])
 
 
 def told(client: TestClient, whole: Whole, header: Header) -> Told:
@@ -171,10 +132,12 @@ def told(client: TestClient, whole: Whole, header: Header) -> Told:
         return asked(f"/api/v1/concepts/{named}")
 
     iri = "https://example.org/doc/ganz/"
-    # what no page tells: the IRI of a specification, a variant and an occupation
+    # what no page tells: the IRI of a specification, a variant and an occupation, and which concept merged
+    # into another an alignment was made of, which gives it its IRI
     pages = Told({
         str(whole.rows["specification"]): iri + "specification", str(whole.rows["variant"]): iri + "variant",
         str(whole.rows["occupation of occupation link"]): "https://example.org/occupation/1",
+        str(whole.rows["alignment merged"]): f"https://example.org/concept/{whole.rows['concept merged']}",
     })  # fmt: skip
     pages.add_document(asked(DOCUMENT))
     pages.add_specifications(asked(SPECIFICATIONS))
@@ -198,25 +161,36 @@ def turtle(client: TestClient, whole: Whole, path: str, header: Header) -> str:
     return answer.text
 
 
+def listed(kinds: Mapping[str, str], fact: Fact) -> tuple[str, str]:
+    """A fact as the lists above name it: of an alignment's relation, which it is."""
+    holder, name, value = fact
+    return kinds[holder], f"{name} {value.rpartition('_')[2]}" if name == "relation" else name
+
+
 def test_the_export_holds_what_the_page_shows(client: TestClient, filled: Whole, stranger: Header) -> None:
     pages = told(client, filled, stranger)
-    alone = set()
+    alone, otherwise = set(), set()
     for path, shown in ((KERN, pages.kern), (CONCEPTS, pages.concepts)):
         text = turtle(client, filled, path, stranger)
-        file = stated(Graph().parse(data=text, format="turtle"))
+        graph = Graph().parse(data=text, format="turtle")
+        file = stated(graph)
         kinds = {holder: kind.removeprefix(CUR) for holder, name, kind in file if name == "type"}
 
-        # nothing the pages tell is missing, and each fact as often as there
-        assert dict(shown - file) == {}, path
+        # nothing the pages tell is missing, and each fact as often as there, but what is listed
+        otherwise |= {listed(kinds, fact) for fact in shown - file}
+        assert otherwise <= STATED_OTHERWISE.keys(), path
         # and nothing is there that they do not tell, but what is listed
-        more = {(kinds[holder], name) for holder, name, _ in file - shown}
+        more = {listed(kinds, fact) for fact in file - shown}
+        if any(isinstance(value, Literal) and value.language for value in graph.objects()):
+            more.add(("any text", "language"))
         assert more <= IN_THE_FILE_ALONE.keys(), path
         alone |= more
 
         for word in (*HIDDEN_WORDS, UNTOLD, ADDRESS, "reviewedBy", *UNTOLD_PROPERTIES.split()):
             assert word not in text, (path, word)
         assert "Wortlaut" in text
-    assert alone == IN_THE_FILE_ALONE.keys()  # the list holds nothing that is no more so
+    # the lists hold nothing that is no more so
+    assert alone == IN_THE_FILE_ALONE.keys() and otherwise == STATED_OTHERWISE.keys()
 
 
 def test_no_field_of_the_pages_is_left_out_of_the_files_unsaid(
@@ -225,9 +199,15 @@ def test_no_field_of_the_pages_is_left_out_of_the_files_unsaid(
     pages = told(client, filled, stranger)
 
     listed = {name for names in ON_THE_PAGE_ALONE.values() for name in names.split()}
-    assert sorted(pages.there - pages.read - listed) == [], "state it in the file, or say here why not"
-    assert sorted(listed & pages.read) == []
-    assert sorted(listed - pages.there) == []
+    assert sorted(pages.seen.there - pages.seen.read - listed) == [], (
+        "state it in the file, or say here why not"
+    )
+    assert sorted(listed & pages.seen.read) == []
+    assert sorted(listed - pages.seen.there) == []
+    # a field that is empty here is not compared: it is filled, or listed
+    empty = pages.seen.met - pages.seen.there - EMPTY_FIELDS.keys()
+    assert not empty, f"fill them in tests/filled_document.py: {sorted(empty)}"
+    assert sorted(EMPTY_FIELDS.keys() - (pages.seen.met - pages.seen.there)) == []
 
 
 @pytest.mark.parametrize("status", ["unklar", "geschuetzt"])

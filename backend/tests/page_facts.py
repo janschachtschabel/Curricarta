@@ -9,6 +9,7 @@ as well.
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -23,24 +24,34 @@ Fact = tuple[str, str, Any]
 Facts = Counter[Fact]
 
 
+@dataclass
+class Seen:
+    """The fields of the answers, by the kind of the row they are in: those met, those that held something,
+    and those read."""
+
+    met: set[str] = field(default_factory=set)
+    there: set[str] = field(default_factory=set)
+    read: set[str] = field(default_factory=set)
+
+
 class Page:
     """An answer read field by field: each read is remembered by the kind of the row it is in."""
 
-    def __init__(self, kind: str, held: Mapping[str, Any], read: set[str], there: set[str]) -> None:
-        self.kind, self._held, self._read = kind, held, read
-        there |= {f"{kind}.{name}" for name, value in held.items() if value not in (None, [], {}, "")}
-        self._there = there
+    def __init__(self, kind: str, held: Mapping[str, Any], seen: "Seen") -> None:
+        self.kind, self._held, self._seen = kind, held, seen
+        seen.met |= {f"{kind}.{name}" for name in held}
+        seen.there |= {f"{kind}.{name}" for name, value in held.items() if value not in (None, [], {}, "")}
 
     def __getitem__(self, name: str) -> Any:
-        self._read.add(f"{self.kind}.{name}")
+        self._seen.read.add(f"{self.kind}.{name}")
         return self._held[name]
 
     def one(self, name: str, kind: str) -> "Page | None":
         held = self[name]
-        return None if held is None else Page(kind, held, self._read, self._there)
+        return None if held is None else Page(kind, held, self._seen)
 
     def each(self, name: str, kind: str) -> list["Page"]:
-        return [Page(kind, held, self._read, self._there) for held in self[name]]
+        return [Page(kind, held, self._seen) for held in self[name]]
 
 
 def plain(value: Any) -> Any:

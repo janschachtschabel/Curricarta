@@ -14,6 +14,7 @@ from tests.page_facts import (
     REGION,
     Facts,
     Page,
+    Seen,
     anchor,
     level,
     plain,
@@ -32,12 +33,11 @@ class Told:
         self.iris = dict(iris)
         self.kern: Facts = Counter()
         self.concepts: Facts = Counter()
-        self.read: set[str] = set()
-        self.there: set[str] = set()
+        self.seen = Seen()
         self.document = ""
 
     def page(self, kind: str, answer: Any) -> Page:
-        return Page(kind, answer, self.read, self.there)
+        return Page(kind, answer, self.seen)
 
     def _say(self, holder: str, facts: Iterable[tuple[str, Any]]) -> None:
         for name, value in facts:
@@ -83,11 +83,17 @@ class Told:
 
     def add_tree(self, answer: Any, root_of: str) -> None:
         """``root_of``: what a node at the top is a part of - the one specification."""
+        open_ = list(answer["nodes"])
+        while open_:  # each by its id first: a placement may name a node further down
+            node = open_.pop()
+            self.iris[node["id"]] = node["iri"]
+            open_ += node["children"]
         for node in self.page("Tree", answer).each("nodes", "Node"):
             self._node(node, root_of)
 
     def _node(self, row: Page, parent: str) -> None:
-        iri = self.iris[row["id"]] = row["iri"]
+        iri = row["iri"]
+        assert iri == self.iris[row["id"]]
         fields, held = row.one("fields", "Node.fields"), row.one("values", "Values")
         assert fields is not None and held is not None
         self._say(iri, [
@@ -223,12 +229,12 @@ class Told:
         for each in row.each("alignments", "Alignment"):
             target = each.one("target", "Alignment.Target")
             assert target is not None
-            self._said(alignment_iri(source, UUID(each["id"])), [
+            self._said(alignment_iri(self.iris.get(each["id"], source), UUID(each["id"])), [
                 ("type", CUR + "Alignment"), ("source", source), ("target", target["iri"]),
                 ("targetVersion", target["version"]), ("relation", each["relation"]),
                 ("origin", each["origin"]), status(each),
             ])  # fmt: skip
-            self.read.add("Alignment.system")  # as targetSystem says it, in words
+            self.seen.read.add("Alignment.system")  # as targetSystem says it, in words
 
     def add_occupations(self, answer: Any) -> None:
         for row in self.page("Occupations", answer).each("specifications", "Trained"):

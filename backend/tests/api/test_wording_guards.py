@@ -117,18 +117,40 @@ def test_nothing_reads_the_document_s_copy_of_the_rights() -> None:
     written = {"app/db/documents.py", "app/db/draft_copy.py"}
     readers, unnamed = set(), set()
     for path in Path("app").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and _QUERY.search(node.value):
-                if re.search(r"\bd\.rights_status\b", node.value):
-                    readers.add(path.as_posix())
-                # of no table by its name: it is the document's wherever the query is of one
-                if re.search(r"(?<![.\w])(?<!AS )rights_status\b", node.value) and re.search(
-                    r"\b(FROM|INTO|UPDATE|JOIN) document\b", node.value
-                ):
-                    unnamed.add(path.as_posix())
+        said, unsaid = _of_the_copy(path.read_text("utf-8"))
+        if said:
+            readers.add(path.as_posix())
+        if unsaid:
+            unnamed.add(path.as_posix())
 
     assert readers == set()
     assert unnamed == written
+
+
+@pytest.mark.parametrize("source", [
+    # as app/db/documents.py had it, no query by itself
+    '_COLUMNS = """d.id, d.iri, d.rights_status, d.title"""',
+    'f"SELECT {IDS}, d.rights_status FROM document d"',
+])  # fmt: skip
+def test_the_copy_of_the_rights_is_found_in_a_part_of_a_query(source: str) -> None:
+    assert _of_the_copy(source) == (True, False)
+
+
+def _of_the_copy(source: str) -> tuple[bool, bool]:
+    """Whether a text in ``source`` names the document's rights status as ``d.rights_status``, and whether a
+    query of the document names it by no table."""
+    named = unnamed = False
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            # in any text: the columns of a query may stand by themselves
+            named |= re.search(r"\bd\.rights_status\b", node.value) is not None
+            # of no table by its name: it is the document's wherever the query is of one
+            unnamed |= bool(
+                _QUERY.search(node.value)
+                and re.search(r"(?<![.\w])(?<!AS )rights_status\b", node.value)
+                and re.search(r"\b(FROM|INTO|UPDATE|JOIN) document\b", node.value)
+            )
+    return named, unnamed
 
 
 def _makes_a_reader(node: ast.AST) -> bool:
