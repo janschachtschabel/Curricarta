@@ -2,8 +2,8 @@
 /**
  * A node's or a statement's detail, as it reads (plan M1 9.7, Paket 9c J8): its fields in the order of the
  * sector's form, by their labels - the required ones always, "nicht angegeben" where empty, the others where
- * they hold a value - a list's values by their labels; where it comes from, its review status, its revision
- * and, once its document is frozen, its IRI; then its anchors, each able to show its page in the source. Beside
+ * they hold a value - a list's values by their labels; where it comes from and its review status; then its anchors,
+ * each able to show its page in the source; last its revision and, once its document is frozen, its IRI. Beside
  * the row's form (RowEditor) it leaves the fields to the form (`fields` false). A statement's wording that is not told
  * is said to be withheld, not missing.
  */
@@ -63,12 +63,6 @@ const origin = computed(() => conceptWord(messages.documents.tree.origins, ORIGI
       <dd>{{ origin }}</dd>
       <dt>{{ t("documents.tree.facts.status") }}</dt>
       <dd>{{ statusWord(item.review_status) }}</dd>
-      <dt>{{ t("documents.tree.facts.revision") }}</dt>
-      <dd>{{ item.revision }}</dd>
-      <template v-if="item.iri">
-        <dt>{{ t("documents.tree.facts.iri") }}</dt>
-        <dd class="row-detail__iri">{{ item.iri }}</dd>
-      </template>
     </dl>
 
     <h3>{{ t("documents.tree.anchors.heading") }}</h3>
@@ -78,6 +72,14 @@ const origin = computed(() => conceptWord(messages.documents.tree.origins, ORIGI
       </li>
     </ul>
     <p v-else>{{ t("documents.tree.anchors.none") }}</p>
+    <dl class="facts row-detail__technical">
+      <dt>{{ t("documents.tree.facts.revision") }}</dt>
+      <dd>{{ item.revision }}</dd>
+      <template v-if="item.iri">
+        <dt>{{ t("documents.tree.facts.iri") }}</dt>
+        <dd class="row-detail__iri">{{ item.iri }}</dd>
+      </template>
+    </dl>
   </div>
 </template>
 

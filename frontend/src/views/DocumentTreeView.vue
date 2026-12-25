@@ -64,7 +64,7 @@ const { leaving, answer } = useLeaveGuard(draftOpen, {
 const heading = computed(() =>
   document_.value
     ? t(document_.value.may_edit ? "documents.tree.heading" : "documents.tree.headingRead", { title: document_.value.title || t("documents.untitled") })
-    : t("app.titles.documentTree"),
+    : t(missing.value || hidden.value ? "documents.tree.headingGone" : "app.titles.documentTree"),
 );
 
 const source = ref<InstanceType<typeof SourcePane> | null>(null);
@@ -78,7 +78,7 @@ const reader = computed(() => document_.value !== null && !document_.value.may_e
 const rowsHeading = computed(() => t(reader.value ? "documents.tree.treeHeadingRead" : "documents.tree.treeHeading"));
 const gone = ref<InstanceType<typeof DocumentAbsent> | null>(null);
 const shownName = computed(() => (document_.value ? heading.value : null));
-const { sourceRefused, sourceRefusedHere } = useTreeLost({
+const { sourceRefused, sourceRefusedHere, sourceClosed } = useTreeLost({
   documentId: toRef(props, "id"), name: shownName, atOwnRoute, tree, missing, hidden, load, said, gone, panel,
 });
 const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && sourceRefusedHere.value));
@@ -195,6 +195,7 @@ watch(
             @created="created"
             @cancel="cancel"
           />
+          <p v-if="sourceClosed" data-test="source-closed">{{ t("documents.tree.source.closed") }}</p>
           <SourcePane
             v-if="hasSource"
             ref="source"

@@ -233,6 +233,7 @@ watch(
         class="document__section"
         :document-id="document_.id"
         :refresh="unitsRead"
+        :frozen="document_.frozen_at !== null"
       />
       <DocumentFindings
         v-if="told.working"

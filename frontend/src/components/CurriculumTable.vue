@@ -53,7 +53,7 @@ const states = computed(() => props.entries.some(isTheirs));
       <!-- roles said outright: stacked on a narrow screen, display: block drops them in some engines -->
       <table role="table" class="curricula__table">
         <caption class="visually-hidden">{{ t("curricula.heading") }}</caption>
-        <thead role="rowgroup" class="visually-hidden-narrow">
+        <thead role="rowgroup" class="visually-hidden-medium">
           <tr role="row">
             <th role="columnheader" scope="col">{{ t("curricula.columns.title") }}</th>
             <th role="columnheader" scope="col">{{ t("curricula.columns.region") }}</th>
@@ -153,8 +153,9 @@ const states = computed(() => props.entries.some(isTheirs));
   font-weight: 500;
 }
 
-/* Narrow, a curriculum is read as a block: its title, then each fact named by its column. */
-@media (max-width: 40rem) {
+/* Narrow, a curriculum is read as a block: its title, then each fact named by its column. From 50rem on already: beside
+   five columns the last, how it stands, was cut off, and nothing said that the box scrolls. */
+@media (max-width: 50rem) {
   .curricula__table tr {
     display: block;
     padding-block: var(--space-1);

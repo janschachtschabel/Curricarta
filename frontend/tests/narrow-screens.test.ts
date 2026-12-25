@@ -11,9 +11,12 @@ import { SRC, cssRules, stylesOf } from "./sources";
  */
 const source = (path: string) => readFileSync(join(SRC, ...path.split("/")), "utf8");
 
-/** The body of the rule for `selector` inside `@media (max-width: 40rem)`. */
+/** Where a table is stacked: at 40rem, that of the curricula, one column wider, at 50rem already (second look, N3). */
+const widthOf = (file: string) => (file.includes("CurriculumTable") ? "50rem" : "40rem");
+
+/** The body of the rule for `selector` where the file's table is stacked. */
 function narrowRule(file: string, selector: string): string | undefined {
-  const narrow = /@media \(max-width: 40rem\) \{([\s\S]*?)\n\}/.exec(stylesOf(source(file)))?.[1] ?? "";
+  const narrow = new RegExp(`@media \\(max-width: ${widthOf(file)}\\) \\{([\\s\\S]*?)\\n\\}`).exec(stylesOf(source(file)))?.[1] ?? "";
   return cssRules(narrow).find(({ selectors }) => selectors.includes(selector))?.body;
 }
 
@@ -38,7 +41,7 @@ describe("a table of prose on a narrow screen", () => {
   ])("keeps its column heads and its table's roles: %s", (file, table) => {
     // its heads clipped below 40rem by the shared rule, not taken out by display: none
     expect(narrowRule(file, `${table} thead`) ?? "").not.toMatch(/display:\s*none/);
-    expect(source(file)).toMatch(/<thead role="rowgroup" class="visually-hidden-narrow">/);
+    expect(source(file)).toContain(`<thead role="rowgroup" class="visually-hidden-${widthOf(file) === "50rem" ? "medium" : "narrow"}">`);
     const roles: Record<string, string> = { table: "table", thead: "rowgroup", tbody: "rowgroup", tr: "row", th: "columnheader", td: "cell" };
     const tags = [...source(file).matchAll(/<(table|thead|tbody|tr|th|td)(?![\w-])((?:[^>"']|"[^"]*"|'[^']*')*)>/g)];
     expect(tags.length).toBeGreaterThan(6);
@@ -55,10 +58,13 @@ describe("a table of prose on a narrow screen", () => {
 });
 
 describe("the column heads of a stacked table", () => {
-  it("are clipped below 40rem as visually-hidden clips, by one rule beside it", () => {
+  it.each([
+    ["40rem", "narrow"],
+    ["50rem", "medium"],
+  ])("are clipped below %s as visually-hidden clips, by one rule beside it", (width, name) => {
     const stylesheet = source("style.css");
     const hidden = cssRules(stylesheet).find(({ selectors }) => selectors.includes(".visually-hidden"))?.body;
-    const narrow = /@media \(max-width: 40rem\) \{\s*\.visually-hidden-narrow \{([^}]*)\}/.exec(stylesheet)?.[1];
+    const narrow = new RegExp(`@media \\(max-width: ${width}\\) \\{\\s*\\.visually-hidden-${name} \\{([^}]*)\\}`).exec(stylesheet)?.[1];
     expect(hidden).toBeDefined();
     expect(narrow?.replace(/\s+/g, " ").trim()).toBe(hidden?.replace(/\s+/g, " ").trim());
   });

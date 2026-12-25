@@ -60,7 +60,7 @@ const releaseOf = ({ occupation }: OccupationLink) => t("occupations.release", {
 const byCode = ({ occupation, mention_text }: OccupationLink) => Boolean(props.withheld) && occupation.name === null && !mention_text;
 /** What it is called: by the directory where that is told, else by the document's words. */
 function nameOf(link: OccupationLink): string {
-  if (byCode(link)) return releaseOf(link);
+  if (byCode(link)) return t("occupations.byCode", { code: link.occupation.code, version: link.occupation.version });
   return link.occupation.name ?? (link.mention_text ? inText(link.mention_text) : t("occupations.unnamed"));
 }
 

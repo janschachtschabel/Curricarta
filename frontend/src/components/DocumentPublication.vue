@@ -86,6 +86,7 @@ const id = useId();
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
 const status = ref("");
+const unknown = ref(false);
 
 function refused(error: unknown, failed: string): Notice {
   const code = error instanceof ApiError ? error.code : undefined;
@@ -114,6 +115,14 @@ async function readRights(): Promise<void> {
   if (focusIsFree()) heading.value?.focus();
 }
 
+/** Neither published nor not: nothing else is said of it, nor offered. */
+async function notKnown(): Promise<void> {
+  unknown.value = true;
+  problem.value = { text: t("documents.page.publication.unknown"), failed: true };
+  await nextTick();
+  if (focusIsFree()) heading.value?.focus();
+}
+
 async function act(event: MouseEvent, what: () => Promise<CurriculumDocument>, done: string, failed: string): Promise<void> {
   if (busy.value || stray(event)) return; // the button stays focusable while busy, so it can be pressed again
   const before = Boolean(published.value);
@@ -123,13 +132,15 @@ async function act(event: MouseEvent, what: () => Promise<CurriculumDocument>, d
   };
   busy.value = true;
   problem.value = null;
+  unknown.value = false;
   try {
     tell(await what());
   } catch (error) {
     // how it stands by now, where the answer was lost; null: not to be read either
     const now = answerLost(error) ? await getDocument(props.document.id).catch(() => null) : undefined;
     if (now && Boolean(now.published_at) !== before) tell(now);
-    else problem.value = refused(error, now === null ? t("documents.page.publication.unknown") : failed);
+    else if (now === null) await notKnown();
+    else problem.value = refused(error, failed);
     if (error instanceof ApiError && error.code === "rights_changed") await readRights();
   }
   busy.value = false;
@@ -177,7 +188,7 @@ onMounted(() => {
   <section v-if="offered" class="publication" aria-labelledby="document-publication">
     <!-- tabindex -1: where the keyboard goes once the button pressed is gone -->
     <h2 id="document-publication" ref="heading" tabindex="-1">{{ t("documents.page.publication.heading") }}</h2>
-    <p :id="`${id}-standing`">{{ standing }}</p>
+    <p v-if="!unknown" :id="`${id}-standing`">{{ standing }}</p>
     <p v-if="!source && unseen">{{ t("documents.page.source.hidden") }}</p>
     <ErrorState
       v-else-if="failure && !source"
@@ -202,7 +213,7 @@ onMounted(() => {
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
     <button
-      v-if="published && document.may_withdraw"
+      v-if="published && document.may_withdraw && !unknown"
       type="button"
       class="btn secondary"
       data-test="withdraw"
@@ -214,7 +225,7 @@ onMounted(() => {
       {{ t("documents.page.publication.withdraw") }}
     </button>
     <button
-      v-else-if="!published && isEditor() && source && !anothers"
+      v-else-if="!published && !unknown && isEditor() && source && !anothers"
       type="button"
       class="btn primary"
       data-test="publish"

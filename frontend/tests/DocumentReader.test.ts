@@ -129,7 +129,7 @@ describe("a published curriculum's page, for who only reads it", () => {
     expect(wrapper.findAll("[data-test=withheld]")).toHaveLength(1);
     // an occupation is told by its code, and by what else is told of it: no wording stands there
     const trained = wrapper.get("[data-test=occupation]");
-    expect(trained.get(".trained__name").text()).toBe(t("occupations.release", { code: "90001", version: "2026" }));
+    expect(trained.get(".trained__name").text()).toBe("Beruf nach KldB 90001, Fassung 2026");
     expect(trained.text().match(/90001/g)).toHaveLength(1);
     for (const at of [".scope", ".rules", ".assessments"]) expect(wrapper.get(at).text(), at).toContain(WITHHELD);
     expect(wrapper.get(".scope").text()).not.toContain(t("documents.page.scope.emptyContext"));
@@ -215,6 +215,17 @@ describe("a published curriculum's page, for who only reads it", () => {
 
   it("promises no wording of the rules", async () => {
     expect((await open(read({ wording: "hidden" }))).get(".rules").text()).not.toContain("im Wortlaut");
+  });
+
+  it("says of a section with nothing in it that alone, not what would stand there", async () => {
+    vi.spyOn(api, "getSpecifications").mockResolvedValue(specificationsOf({ editable: false, closed: "frozen", specifications: [] }));
+    vi.spyOn(api, "getAssessments").mockResolvedValue(assessmentsOf({ editable: false, closed: "frozen", assessments: [] }));
+    const wrapper = await open(read());
+
+    for (const section of ["scope", "rules", "assessments"] as const) {
+      expect(wrapper.get(`.${section}`).text()).not.toContain(t(`documents.page.${section}.intro`));
+    }
+    expect(wrapper.text()).toContain("Zu diesem Lehrplan sind keine Regeln erfasst.");
   });
 
   it("points who finds no document to the curricula", async () => {

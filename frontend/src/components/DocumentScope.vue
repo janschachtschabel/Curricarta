@@ -152,7 +152,7 @@ watch(() => props.refresh, reload);
   <section class="scope" aria-labelledby="document-scope">
     <!-- tabindex -1: where the keyboard goes once a retry's button went with its notice -->
     <h2 id="document-scope" ref="heading" tabindex="-1">{{ t("documents.page.scope.heading") }}</h2>
-    <p class="scope__note">{{ t("documents.page.scope.intro") }}</p>
+    <p v-if="!(reader && scope && !specifications.length)" class="scope__note">{{ t("documents.page.scope.intro") }}</p>
     <template v-if="scope === null">
       <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <ErrorState

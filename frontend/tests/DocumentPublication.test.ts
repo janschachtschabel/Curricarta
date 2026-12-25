@@ -325,7 +325,11 @@ describe("publishing a frozen curriculum", () => {
 
     read.mockRejectedValue(new ApiError("network", 0));
     await click(publish(wrapper));
-    expect(wrapper.get("[role=alert]").text()).toContain("Ob der Lehrplan freigegeben ist, ist nicht bekannt.");
+    expect(wrapper.get("[role=alert]").text()).toBe("Ob der Lehrplan freigegeben ist, ist nicht bekannt. Lade die Seite neu und sieh nach.");
+    // nothing beside it that says it is, or is not
+    expect(wrapper.text()).not.toContain("Der Lehrplan ist nicht freigegeben");
+    expect(publish(wrapper).exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
     expect(wrapper.emitted("changed")).toBeUndefined();
   });
 

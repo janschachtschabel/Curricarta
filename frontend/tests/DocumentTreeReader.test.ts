@@ -115,6 +115,7 @@ describe("a published curriculum's tree, for who only reads it", () => {
     const ways = wrapper.findAll("a").map((one) => one.attributes("href"));
     expect(ways).toContain("/dokumente");
     expect(ways).not.toContain("/dokumente/d1");
+    expect(wrapper.get("h1").text()).toBe("Lehrplan"); // no word of the app
     // heard, named by the tab, and the keyboard at it (browser trial, M1)
     expect(wrapper.get("[data-test=tree-status]").text()).toBe(t("documents.page.notFoundTitle"));
     expect(document.title).toContain(t("documents.page.notFoundTitle"));
@@ -188,6 +189,7 @@ describe("a published curriculum's tree, for who only reads it", () => {
 
     expect(wrapper.find(".source").exists()).toBe(false);
     expect(wrapper.get("[data-test=tree-status]").text()).toBe("Die Quelle zeigen wir hier nicht mehr.");
+    expect(wrapper.get(".document-tree__side [data-test=source-closed]").text()).toBe("Die Quelle zeigen wir hier nicht mehr."); // seen, where it was
     expect(wrapper.text()).not.toContain("Sie messen.");
     expect(wrapper.find("[data-test=withheld]").exists()).toBe(true);
     expect(document.activeElement).toBe(wrapper.get(".row-panel h2").element);

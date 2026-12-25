@@ -81,9 +81,11 @@ describe("a row's detail", () => {
       ["Code", "1 (aus der Position vergeben)"],
       ["Herkunft", "vom Modell"],
       ["Prüfstand", "Noch nicht geprüft"],
-      ["Revision", "1"],
-      ["IRI", "https://example.org/kk/doc/de-nw/msb/klp/2019/1"],
     ]);
+    // what is about the app's own keeping, after all else
+    const technical = wrapper.get(".row-detail__technical");
+    expect(technical.text()).toMatch(/^Revision\s*1\s*IRI\s*https:\/\/example\.org\/kk\/doc\/de-nw\/msb\/klp\/2019\/1$/);
+    expect(wrapper.get(".row-detail").element.lastElementChild).toBe(technical.element);
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -97,7 +99,6 @@ describe("a row's detail", () => {
       ["Niveau im Wortlaut", "Stufe 2"],
       ["Herkunft", "redaktionell"],
       ["Prüfstand", "Bestätigt"],
-      ["Revision", "3"],
     ]);
   });
 
@@ -110,7 +111,6 @@ describe("a row's detail", () => {
       ["Adressaten", "nicht angegeben"],
       ["Herkunft", CV + "orig_gone"],
       ["Prüfstand", "Noch nicht geprüft"],
-      ["Revision", "1"],
     ]);
   });
 
@@ -139,7 +139,7 @@ describe("a row's detail", () => {
       attachTo: document.body,
     });
 
-    expect(facts(shown).map(([term]) => term)).toEqual(["Herkunft", "Prüfstand", "Revision"]);
+    expect(facts(shown).map(([term]) => term)).toEqual(["Herkunft", "Prüfstand"]);
     expect(shown.findAll(".row-detail__anchors > li")).toHaveLength(2);
   });
 });

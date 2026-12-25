@@ -70,6 +70,9 @@ describe("a document's work packages", () => {
 
     expect(wrapper.find("table").exists()).toBe(false);
     expect(wrapper.text()).toContain(t("documents.units.noneTitle"));
+    await wrapper.setProps({ frozen: true }); // nothing is extracted any more
+    expect(wrapper.text()).toContain("Zu diesem Dokument gibt es keine Arbeitspakete.");
+    expect(wrapper.text()).not.toContain("sobald");
     expect(wrapper.find("[data-test=units-summary]").exists()).toBe(false);
   });
 

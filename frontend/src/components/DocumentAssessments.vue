@@ -220,7 +220,7 @@ watch(() => props.refresh, () => void load());
   <section class="assessments" aria-labelledby="document-assessments">
     <!-- tabindex -1: where the keyboard goes once a form, a dialog or a retry's button went -->
     <h2 id="document-assessments" ref="heading" tabindex="-1">{{ t("documents.page.assessments.heading") }}</h2>
-    <p class="assessments__note">{{ t("documents.page.assessments.intro") }}</p>
+    <p v-if="!(reader && listed && !tops.length)" class="assessments__note">{{ t("documents.page.assessments.intro") }}</p>
     <template v-if="listed === null">
       <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <ErrorState v-else-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation"

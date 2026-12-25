@@ -82,7 +82,7 @@ export const messages = {
       documents: "Lies die freigegebenen Lehrpläne und deine eigenen.",
       sources:
         "Lade ein Lehrplandokument hoch oder gib seine Adresse an, und leg daraus einen Lehrplan an. Ihn sehen nur du " +
-        "und die Redaktion, bis er freigegeben ist.",
+        "und die Redaktion.",
     },
     waysOfEditors: {
       documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.",
@@ -1546,6 +1546,8 @@ export const messages = {
     // to who is no editor, of one the document does not say in its own words: its code follows
     unnamed: "Im Dokument nicht wörtlich genannt",
     release: "KldB {code}, Fassung {version}",
+    // in place of its name, where nothing else is told of it
+    byCode: "Beruf nach KldB {code}, Fassung {version}",
     code: "KldB {code}",
     nameAndCode: "{name} ({code})",
     linkedWith: "Verknüpft mit",
@@ -2182,6 +2184,8 @@ export const messages = {
       loadFailed: "Die Arbeitspakete ließen sich nicht laden.",
       noneTitle: "Noch keine Arbeitspakete",
       noneBody: "Sie stehen fest, sobald die Extraktion das Dokument geteilt hat.",
+      frozenNoneTitle: "Keine Arbeitspakete",
+      frozenNoneBody: "Zu diesem Dokument gibt es keine Arbeitspakete.",
       columns: { key: "Paket", path: "Abschnitt", pages: "Seiten", state: "Stand" },
       // E0: what stands before the first heading; a document without headings is one package
       titlePages: "Titelei",
@@ -3083,6 +3087,7 @@ export const messages = {
       heading: "Baum: {title}",
       // to who only reads it
       headingRead: "Lesen: {title}",
+      headingGone: "Lehrplan",
       back: "Zum Dokument",
       treeHeading: "Knoten und Aussagen",
       treeHeadingRead: "Gliederung und Aussagen",

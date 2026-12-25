@@ -167,7 +167,7 @@ watch(() => props.refresh, reload);
   <section class="rules" aria-labelledby="document-rules">
     <!-- tabindex -1: where the keyboard goes once a retry's button went with its notice -->
     <h2 id="document-rules" ref="heading" tabindex="-1">{{ t("documents.page.rules.heading") }}</h2>
-    <p class="rules__note">{{ t("documents.page.rules.intro") }}</p>
+    <p v-if="!(reader && read && !rules.length)" class="rules__note">{{ t("documents.page.rules.intro") }}</p>
     <template v-if="read === null">
       <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <ErrorState

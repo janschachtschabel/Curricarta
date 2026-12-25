@@ -54,15 +54,23 @@ export function useTreeLost({ documentId, name, atOwnRoute, tree, missing, hidde
   /** The document whose blocks were refused. */
   const refusedOf = ref<string | null>(null);
 
+  /** The document whose source was shown before that. */
+  const closedOf = ref<string | null>(null);
+
   /** The source is refused: `shown` before, its rights are others by now, and the tree is read again for its wording. */
   async function sourceRefused(shown: boolean): Promise<void> {
     refusedOf.value = documentId.value;
     if (!shown) return;
+    closedOf.value = documentId.value; // seen in its place, and heard
     said.value = sayAnew(said.value, t("documents.tree.source.closed"));
     await nextTick();
     if (focusIsFree()) panel.value?.focus();
     await load();
   }
 
-  return { sourceRefused, sourceRefusedHere: computed(() => refusedOf.value === documentId.value) };
+  return {
+    sourceRefused,
+    sourceRefusedHere: computed(() => refusedOf.value === documentId.value),
+    sourceClosed: computed(() => closedOf.value === documentId.value),
+  };
 }
