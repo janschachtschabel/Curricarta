@@ -1,13 +1,16 @@
 """``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia] [--pins <file.json>]``:
 the dumps of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list,
-by size and SHA-256; every source of the list where none is named. Run by the operator, with the net and
-without the database or any setting: app/authority/load.py has it the other way round.
+by size and SHA-256; where none is named, every source of the list but the optional one, Wikipedia. Run by the
+operator, with the net and without the database or any setting: app/authority/load.py has it the other way
+round.
 
 It asks the net only for a file that is not as pinned: run again, or after the files were copied into the
 folder by hand, it checks, offline. A file without an address (ESCO's) is never fetched: the log names it, to
 be copied. A fetch is written to ``<name>.part`` and takes the file's name once it is as pinned; until then,
-and where it fails, what was there stays. Exit code 0 when every file is as pinned, 1 when one is not (each
-named on stderr) or a source has none pinned, 2 for a call amiss.
+and where it fails, what was there stays. A redirect is followed to another host too, by https alone: some
+sources keep their files on one, and it is the size and the SHA-256 that say whether it is the file. Exit code
+0 when every file is as pinned, 1 when one is not (each named on stderr) or a source has none pinned, 2 for a
+call amiss.
 
 ``--pins`` names the operator's own list, whose sources take the place of the pinned ones
 (app/authority/pins.py); one that is amiss is a call amiss.
@@ -25,7 +28,7 @@ from typing import Final, get_args
 
 import httpx2
 
-from app.authority.files import DUMPS, NEXT_STEP, Dump, DumpFile
+from app.authority.files import DUMPS, NEXT_STEP, Dump, DumpFile, unasked
 from app.authority.pins import PinsRefused, with_pins
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
@@ -88,7 +91,7 @@ def main(
             log.error("--pins: %s", refused)
             return 2
     folder = Path(args[0])
-    wanted = [source for source in SOURCES if source in (args[1:] or dumps)]
+    wanted = [source for source in SOURCES if source in (args[1:] or unasked(dumps))]
     if not wanted:
         log.error("no dump is pinned in this version")
         return 1
@@ -176,7 +179,7 @@ async def renamed(part: Path, target: Path) -> None:
 async def _download(client: httpx2.AsyncClient, url: str, part: Path, size: int) -> None:
     """The answer of ``url`` written to ``part``, ``size`` bytes at most."""
     try:
-        async with answer_of(client, url) as response:
+        async with answer_of(client, url, elsewhere=True) as response:
             written = 0
             with part.open("wb") as opened:
                 async for chunk in response.aiter_raw():
@@ -194,15 +197,20 @@ def client_of(transport: httpx2.AsyncBaseTransport | None) -> httpx2.AsyncClient
 
 
 @contextlib.asynccontextmanager
-async def answer_of(client: httpx2.AsyncClient, url: str) -> AsyncIterator[httpx2.Response]:
-    """The answer of ``url`` that gives the file, its bytes not read yet; its redirects followed by hand, on
-    its host and by https alone. The caller reads ``aiter_raw``: some servers tell a file's own packing as the
-    answer's, and it would be unpacked."""
+async def answer_of(
+    client: httpx2.AsyncClient, url: str, *, elsewhere: bool = False
+) -> AsyncIterator[httpx2.Response]:
+    """The answer of ``url`` that gives the file, its bytes not read yet; its redirects followed by hand, by
+    https alone, and to another host only with ``elsewhere``: for a caller that knows the file's SHA-256. One
+    that does not trusts the host. The caller reads ``aiter_raw``: some servers tell a file's own packing as
+    the answer's, and it would be unpacked."""
     address = httpx2.URL(url)
     host = address.host
     for _ in range(MAX_REDIRECTS + 1):
-        if address.scheme != "https" or address.host != host:
-            raise Refused("its address leads to another host or away from https")
+        if address.scheme != "https":
+            raise Refused("its address leads away from https")
+        if address.host != host and not elsewhere:
+            raise Refused("its address leads to another host")
         async with client.stream("GET", address) as response:
             if response.has_redirect_location:
                 address = address.join(response.headers["location"])

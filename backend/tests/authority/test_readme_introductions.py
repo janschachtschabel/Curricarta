@@ -11,9 +11,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx2
 import psycopg
 import pytest
 
+from app.authority.files import DUMPS
 from tests.authority.test_load import Ended, articles, command, db, names, outcomes, subjects
 from tests.deploy.files import COMPOSE, HELM, ROOT
 
@@ -90,10 +92,38 @@ def test_the_commands_are_those_of_the_services() -> None:
     assert {"authority-intros", "authority-load"} <= set(services)
     [intros] = [call for call in calls(block("app.authority.intros"))]
     assert intros[1:5] == COMPOSE["services"]["authority-intros"]["command"]
-    [load] = calls(block("app.authority.load"))
+    [load] = calls(block("--pins"))
     # the list beside the volume, read only, and the one source named: the others are not touched
     assert load[-3:] == ["wikipedia", "--pins", "/pins.json"]
     assert any(word.endswith(":/pins.json:ro") for word in load)
+
+
+def test_the_short_way_comes_first_and_needs_no_list() -> None:
+    fetched, loaded = calls(BLOCKS[0])
+
+    for call, name in ((fetched, "authority-fetch"), (loaded, "authority-load")):
+        assert call == [name, *COMPOSE["services"][name]["command"], "wikipedia"]
+    assert SECTION.index("app.authority.fetch") < SECTION.index("app.authority.intros")
+
+
+def test_the_documents_name_the_hosts_the_files_come_from() -> None:
+    # their names are a firewall's rules: the one of the address, and the suffix of those it redirects to
+    [first] = {httpx2.URL(each.url or "").host for each in DUMPS["wikipedia"].files}
+    handed_over = (ROOT / "docs/uebergabe/anforderungen.md").read_text(encoding="utf-8")
+    [row] = [line for line in handed_over.splitlines() if line.startswith("| Einleitungen der Wikipedia?")]
+
+    for text in (SECTION, row, " ".join(HELM["networkPolicy"]["egress"]["authorityLoad"])):
+        assert first in text and "us.aws.cdn.hf.co" in text and "us.gcp.cdn.hf.co" in text
+    for text in (SECTION, row):
+        assert "ohne Konto" in text and "505 MB" in text
+
+
+def test_the_dataset_is_named_with_its_licence() -> None:
+    notice = " ".join((ROOT / "NOTICE").read_text(encoding="utf-8").split())
+    dataset = "https://huggingface.co/datasets/JanSchachtschabel/wikipedia-de-einleitungen"
+
+    assert dataset in notice and dataset in SECTION
+    assert "CC BY-SA 4.0" in SECTION
 
 
 def test_the_list_is_read_out_of_a_job_s_log(tmp_path: Path) -> None:

@@ -370,7 +370,7 @@ def test_the_authority_data_is_fetched_without_a_secret_before_it_is_loaded() ->
     volume = job["volumes"]["authority"]
 
     # the same sources, named: one that is not complete ends the fetch with 1, and no source is loaded. So not
-    # ESCO, whose files are copied by hand first
+    # ESCO, whose files are copied by hand first, and not Wikipedia, whose introductions are optional
     sources = ["wikidata", "gnd", "kldb"]
     assert fetch["command"] == ["python", "-m", "app.authority.fetch", volume["mountPath"], *sources]
     assert job["command"] == ["python", "-m", "app.authority.load", volume["mountPath"], *sources]
