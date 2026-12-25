@@ -54,6 +54,19 @@ def test_each_subject_is_told_by_its_own_name() -> None:
         ("Phy\u00adsik", "physik"),
         ("Latein als 3. Fremdsprache", "latein"),
         ("Physik Lehrplan Physik", "physik"),
+        ("Arbeitsplan Mathematik, vorläufige Fassung", "mathematik"),
+        ("Kerninhalte Chemie, in Kraft seit 2020", "chemie"),
+        ("Biologie für alle Schulformen", "biologie"),
+        ("Lehrplan Physik für die weiterführenden Schulen", "physik"),
+        ("Hessisches Kultusministerium: Lehrplan Latein", "latein"),
+        ("Richtlinien für Unterricht und Erziehung, Deutsch", "deutsch"),
+        ("Moderne Fremdsprachen: Englisch", "englisch"),
+        ("Fachlehrplan Mathematik M8", "mathematik"),
+        ("Fachlehrplan Physik 8 (NTG)", "physik"),
+        ("Lehrplan Deutsch 5G bis 9G", "deutsch"),
+        ("Ethik als Ersatzfach für Religion", "ethik"),
+        ("Lehrplan Förderschule mit dem Bildungsgang Grundschule, Musik", "musik"),
+        ("Kerncurriculum Physik, Gymnasium, Abendgymnasium, Kolleg", "physik"),
     ],
 )
 def test_a_name_is_read_as_curricula_write_it(text: str, subject: str) -> None:
@@ -79,6 +92,17 @@ def test_what_is_no_whole_name_is_no_subject(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
+    ["Richtlinien für den Sport in der Schule", "Rahmenplan Schule und Musik", "Geschichte des Landes Hessen",
+     "Geschichte in Bayern", "Geschichte des Freistaats Sachsen", "Geographie des Landes Hessen",
+     "Deutsch, Moderne Fremdsprachen", "Moderne Fremdsprachen: Englisch, Spanisch",
+     "Anpassung an die Bildungsstandards Physik", "Orientierungsplan Musik"],
+)  # fmt: skip
+def test_a_word_that_carries_the_meaning_is_left_standing(text: str) -> None:
+    assert subject_of(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
     ["Deutsch (als Zweitsprache)", "Deutsch (DaZ)", "Deutsch als zweite Fremdsprache",
      "Geschichte (mit Gemeinschaftskunde)", "Technik (Metalltechnik)", "Naturwissenschaften (Physik)",
      "Naturwissenschaften (Biologie, Sport)", "Naturwissenschaften: Biologie, Chemie"],
@@ -91,6 +115,13 @@ def test_a_direction_of_a_vocational_school_is_no_subject() -> None:
     assert subject_of("Lehrplan Fachoberschule Wirtschaft") is None
     assert subject_of("Lehrplan Fachoberschule Mathematik") == "mathematik"
     assert subject_of("Lehrplan Sekundarschule Wirtschaft") == "wirtschaft"
+    assert subject_of("Eingangsklasse Technik, Bildungsplan 2021") is None
+    assert subject_of("Eingangsklasse Mathematik, Bildungsplan 2021") == "mathematik"
+    assert subject_of("Kolleg Wirtschaft") is None
+    # among the schools of a list the vocational one names no direction
+    for subject, key in (("Musik", "musik"), ("Informatik", "informatik")):
+        title = f"Kerncurriculum {subject}, Gymnasium, Gesamtschule, Berufliches Gymnasium, Kolleg"
+        assert subject_of(title) == key
 
 
 def test_no_title_of_a_plan_gives_a_wrong_subject() -> None:

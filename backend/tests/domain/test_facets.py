@@ -8,11 +8,15 @@ from typing import Any
 import pytest
 
 from app.domain.facets import Facets, Hand, Known, RegisterRow, facets_of
+from app.domain.subjects import SEED_KEYS, SUBJECTS, group_of, subject_of
+from tests.domain.plan_titles import TITLES
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 SCHOOL, VOCATIONAL, HIGHER = CV + "sec_school", CV + "sec_vocational", CV + "sec_higher"
 BARE = Known(sector=SCHOOL, region="DE-NW", field_text=None, title="Plan")
 PHYSICS_9 = RegisterRow("physik", 5, 9, "Gymnasium")
+NAMES = {subject.key: subject.name for subject in SUBJECTS}
+SEEDED = {group: key for key, group in SEED_KEYS.items()}  # a key of the seed for each row it knows
 NOTHING = Facets(None, None, (), (), "none", "none", "none", "none", ())
 
 
@@ -93,9 +97,42 @@ def test_a_subject_in_doubt_is_none_whatever_the_register_says(field_text: str |
 
 
 def test_a_wording_that_names_the_register_s_subject_does_not_stop_it() -> None:
-    found = of(title="Einführung in die Physik", register=(PHYSICS_9,))
-
+    found = of(title="Lehrplan", register=(PHYSICS_9,))
     assert (found.subject, found.subject_basis, found.disagrees) == ("physik", "register", ())
+
+    # beside words no list knows it may be another subject: the register's stands, and the editors are told
+    for title in ("Einführung in die Physik", "Physik (für Einsteiger)"):
+        found = of(title=title, register=(PHYSICS_9,))
+        assert (found.subject, found.subject_basis, found.disagrees) == ("physik", "register", ("subject",))
+
+
+def test_a_title_says_its_subject_to_the_end() -> None:
+    for title, subject in TITLES:
+        told = of(title=title)
+        assert told.subject in (None, subject), title
+        assert told.subject == subject_of(title), title  # what is read of it is not lost on the way
+        assert told.disagrees == (), title
+        if subject is None:
+            continue
+        # with the register's word for the same row, and with the bare name in the field
+        beside = of(title=title, register=(RegisterRow(SEEDED.get(group_of(subject)), None, None, None),))
+        assert (beside.subject, beside.disagrees) == (told.subject, ()), title
+        assert of(title=title, field_text=NAMES[subject]).subject == subject, title
+
+
+@pytest.mark.parametrize(
+    ("title", "subject", "key"),
+    [
+        ("Naturwissenschaften (Biologie, Chemie, Physik)", "naturwissenschaften", "naturwissenschaften"),
+        ("Physik (bilingual Englisch)", "physik", "physik"),
+        ("Geschichte, bilingualer Unterricht Französisch", "geschichte", "geschichte"),
+        ("Ethik als Ersatzfach für Religion", "ethik", "ethik"),
+    ],
+)
+def test_a_name_the_title_accounts_for_is_no_second_subject(title: str, subject: str, key: str) -> None:
+    for register in ((), (RegisterRow(key, None, None, None),)):
+        found = of(title=title, register=register)
+        assert (found.subject, found.subject_basis, found.disagrees) == (subject, "wording", ())
 
 
 def test_the_finer_subject_of_the_words_stands_with_the_register_s_group() -> None:
@@ -106,9 +143,14 @@ def test_the_finer_subject_of_the_words_stands_with_the_register_s_group() -> No
     assert (found.subject, found.subject_basis, found.disagrees) == ("politik", "wording", ())
     # where the words name the one and the two together, the two are what is sure
     assert of(field_text="Politik", title="Lehrplan Politik und Wirtschaft").subject == "politik-wirtschaft"
-    # two of one group are two subjects
-    found = of(field_text="Politik", title="Wirtschaft", register=(social,))
-    assert (found.subject, found.disagrees) == (None, ("subject",))
+    # two of one group: the row is certain, which of the two it is the editors say
+    for title in ("Wirtschaft", "Einführung in die Wirtschaft"):
+        for register in ((), (social,)):
+            found = of(field_text="Politik", title=title, register=register)
+            assert (found.subject, found.subject_basis) == ("politik-wirtschaft", "wording")
+            assert found.disagrees == ("subject",)
+    assert of(field_text="Philosophie", title="Ethik").subject == "philosophie-ethik"
+    assert of(field_text="Politik", title="Ethik").subject is None
 
 
 @pytest.mark.parametrize(

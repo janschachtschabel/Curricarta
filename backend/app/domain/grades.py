@@ -37,14 +37,20 @@ _NOUN = (
 )
 _NUMBER = r"(?<![0-9])[1-9][0-9]?(?![0-9])\.?"
 _SPAN = r"\s*(?:-|\bbis\b)\s*"
-_LIST = r"\s*(?:,\s*und\b|,|/|\+|&|\bund\b|\bu\.)\s*"
+_COUNT = (  # what is counted beside the grades: "2 bis 3 Stunden"
+    r"\s*(?:u?std|stunden|wochenstunden|unterrichtsstunden|minuten|min|punkte|seiten|wochen|halbjahre?)\b"
+)
+_LIST = rf"\s*(?:,\s*und\b|,(?!\s*[0-9]+\s*(?:-|bis)\s*[0-9]+{_COUNT})|/|\+|&|\bund\b|\bu\.)\s*"
 _NEXT = rf"(?:{_SPAN}|{_LIST})(?:{_NOUN}\s*)?{_NUMBER}"
 _MENTION = re.compile(
     rf"{_NOUN}\s*(?P<after>{_NUMBER}(?:{_NEXT})*)"
     rf"|(?<![0-9.,§/-])(?P<before>{_NUMBER}(?:{_NEXT})*)(?<=\.)\s*(?:{_NOUN}|\bschuljahre?s?\b)"
     rf"(?!\s*{_NUMBER})"  # "Teil 2. Klassen 5-10": the number after the noun is the grade
 )
-_BARE = re.compile(r"(?<![0-9.,/-])(?:[1-9]|1[0-3])\s*(?:-|/|\bbis\b)\s*(?:[1-9]|1[0-3])(?![0-9])")
+_BARE = re.compile(
+    r"(?<![0-9.,/-])(?<!\bheft )(?<!\bband )(?<!\bteil )(?:[1-9]|1[0-3])"
+    rf"\s*(?:-|/|\bbis\b)\s*(?:[1-9]|1[0-3])(?![0-9])(?!{_COUNT})"
+)
 _PART = re.compile(rf"(?P<span>{_SPAN})|(?P<list>{_LIST})|(?P<number>[0-9]+)")
 _DASHES = re.compile("\\s*[\u2010-\u2015\u2212]\\s*")
 # before a grade: it is an end or an exception, not the grades taught

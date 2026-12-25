@@ -38,6 +38,9 @@ SCHOOL = CV + "sec_school"
         ("Jg 9/10", (9, 10)),
         ("Jgst 7", (7, 7)),
         ("Klassen 5, 6 Gymnasium", (5, 6)),
+        ("Klassen 5\u201310, Heft 3/4", (5, 10)),
+        ("Klassenstufe 5/6, 2 bis 3 Stunden", (5, 6)),
+        ("Klassen 5\u201310 (2\u20133 Wochenstunden)", (5, 10)),
     ],
 )
 def test_ranges_as_curricula_write_them(text: str, grades: tuple[int, int]) -> None:

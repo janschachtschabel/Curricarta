@@ -5,9 +5,11 @@ Each fact by itself, of the first source that says it: set by hand (``human``), 
 in the second layer (``value``), the words of its specification (``wording``), the register's seed
 (``register``). A source that says two things of a fact leaves it in doubt: then nothing is said of it,
 whatever a later source knows, since a wrong one would hide a gap on the map or make one (``none``). Of the
-subject the wording may say more than one name does: where it names another subject than the one found, that
-is a doubt too. A subject and the group it belongs to are no two (app/domain/subjects.py): the finer one of
-the words stands with the register's group.
+subject the wording may say more than one name does: where a text that is not the title of one subject names
+another than the one found, that is a doubt too, and where it names the one the register says beside words no
+list knows, the editors are told (``disagrees``). A subject and the group it belongs to are no two
+(app/domain/subjects.py): the finer one of the words stands with the register's group, and of two of one group
+the group is sure.
 
 Grades of the first four years are none where the words speak of an upper level, a vocational school or a
 certificate: there the counting begins anew.
@@ -94,7 +96,7 @@ class Facets:
     grades_basis: Basis
     stages_basis: Basis
     forms_basis: Basis
-    disagrees: tuple[Fact, ...]  # of which what is known says different things, and no hand has settled it
+    disagrees: tuple[Fact, ...]  # that the editors should look at: the sources differ, and no hand settled it
 
 
 def facets_of(known: Known, hand: Hand) -> Facets:
@@ -151,15 +153,19 @@ def _subject(known: Known, texts: Sequence[str], hand: Hand) -> tuple[str | None
     # named beside other words, a subject is none by itself: only the register's word may stand with it
     basis: Basis = "wording" if whole else "register"
     said = whole or register
-    named = [subjects_named(text) for text in texts]
-    alone = {key for keys in named if len(keys) == 1 for key in keys}
-    differs = not _agree(whole | alone | register)
-    if not said or not _agree(said):
-        return None, "none", differs
-    subject = group_of(next(iter(said))) if len(said) > 1 else next(iter(said))
-    if not all(meet(subject, other) for keys in named for other in keys):
+    # a text that is for one subject names no other: what stands beside is accounted for
+    beside = [subjects_named(text) for text in texts if subject_of(text) is None]
+    named = {key for keys in beside for key in keys}
+    alone = {key for keys in beside if len(keys) == 1 for key in keys}
+    if not said:
+        return None, "none", not _agree(alone)
+    if len({group_of(key) for key in said | named}) > 1:
         return None, "none", True
-    return subject, basis, differs
+    # beside words no list knows the subject may be another: the editors are told
+    differs = not _agree(said | named | register) or (not whole and bool(named))
+    subject = next(iter(said))
+    sure = len(said) == 1 and all(meet(subject, other) for other in named)
+    return subject if sure else group_of(subject), basis, differs
 
 
 def _agree(keys: AbstractSet[str]) -> bool:
