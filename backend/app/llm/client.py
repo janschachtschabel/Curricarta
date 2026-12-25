@@ -157,11 +157,11 @@ def cost_weights(settings: LLMSettings) -> Weights:
 
 def price_of(settings: LLMSettings) -> str:
     """What a weighed token is a token of: the provider's interface, the model, its weights. A batch is
-    released for one; another is a price nobody released (app/db/batch_budget.py)."""
+    released for one; another is a price nobody released (app/db/batch_budget.py). A weight has one form,
+    however it is written: 5 and 5.0 are one price."""
     weights = cost_weights(settings)
-    return "|".join(
-        (settings.llm_provider, settings.openai_model, str(weights.cached_input), str(weights.output))
-    )
+    cached, output = (format(weight.normalize(), "f") for weight in (weights.cached_input, weights.output))
+    return "|".join((settings.llm_provider, settings.openai_model, cached, output))
 
 
 def _known[T](table: dict[str, T], model_name: str) -> T | None:
