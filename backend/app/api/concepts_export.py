@@ -6,7 +6,8 @@ reads its entry's content, to other accounts what the pages show them of a publi
 alone, and no count of what is not (404 ``no_document``, 403 ``wording_hidden``, ``file_hidden``) -, frozen
 (409 ``export_not_frozen``: only then do its statements have their IRIs), counted with the other exports (429
 ``too_many_exports``), built in a child process in its time (503 ``export_unavailable``), its rows read once
-there is a place to build it: one for who edits the document, another for all others.
+there is a place to build it, within the time of the wait for that: one for who edits the document, another
+for all others.
 
 It is made anew each time and kept nowhere, as every review changes it: of one snapshot of the database, as
 are the counts of what is generated and not reviewed in the header ``Curricarta-Generated``. A document nobody
@@ -14,6 +15,7 @@ interpreted gives an empty graph, its counts 0. With the interpretation switched
 what is there is given as before: no model is asked.
 """
 
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -65,9 +67,10 @@ async def export_concepts(document_id: UUID, request: Request, who: Account) -> 
     exporter: KernExporter = request.app.state.kern_exporter
     try:
         async with exporter.slot(account) as deadline:  # no rows are held while it waits
-            rows = await rows_to_export(request, who, document_id, read_concepts)
+            async with asyncio.timeout_at(deadline):  # nor the place for rows that do not come
+                rows = await rows_to_export(request, who, document_id, read_concepts)
             turtle = await exporter.build(build_child, rows, document_id, deadline)
-    except ExportUnavailable:
+    except (ExportUnavailable, TimeoutError):
         raise unavailable("The export was not built in its time: try again.") from None
     await still_told(request, who, document_id, for_others=rows.for_others)
     headers = {

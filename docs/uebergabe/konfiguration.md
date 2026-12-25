@@ -224,7 +224,10 @@ ein Test schlägt an, wenn sie veraltet.
   und 280 MiB. Den Bau begrenzt `KERN_EXPORT_TIMEOUT_S`
   (Standard 30 s, höchstens 45 s); das Warten davor teilt sich mit ihm dieselben 55 s wie beim MEM-Export.
   Die Datei bleibt unter `exports/<Dokument>/` wie dort. Die Fassung für Konten, die das freigegebene Dokument
-  lesen, aber nicht bearbeiten, liegt daneben unter eigenem Schlüssel (`kern-others-…`). Den Export der Konzepte
+  lesen, aber nicht bearbeiten, liegt daneben unter eigenem Schlüssel (`kern-others-…`). Beide bleiben auch
+  liegen, wenn die Freigabe zurückgenommen oder der Rechtestatus geändert wird; ausgeliefert werden sie dann
+  niemandem mehr, der das Dokument nur liest. Wer einen Wortlaut löschen muss, leert auch
+  `exports/<Dokument>/`. Den Export der Konzepte
   (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben Kindprozesse unter derselben Frist; er wird
   nirgends abgelegt. Von den zwei Kindprozessen belegen die Konten, die nur lesen, höchstens einen, für beide
   Exporte zusammen, und jedes dieser Konten wartet auf höchstens eine Datei; wer bearbeitet, hat für den
