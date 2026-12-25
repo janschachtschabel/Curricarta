@@ -250,6 +250,7 @@ describe("what waits for a decision", () => {
     const [item] = items(wrapper);
     expect(item.text()).toContain("Nicht mehr im Abzug");
     expect(item.text()).toContain("nahezu gleichwertig");
+    expect(item.find("select").exists()).toBe(false);
     expect(buttonNames(item)).toEqual([REJECT, OTHER]);
   });
 
@@ -956,7 +957,8 @@ describe("a decision", () => {
     expect(first.text()).toContain("Strom");
     await press(first, UNDO);
 
-    expect(first.text()).toContain("inzwischen von jemand anderem geändert");
+    expect(first.text()).toContain("nicht zurückgenommen, inzwischen anderswo geändert");
+    expect(said(wrapper)).toBe("Nicht zurückgenommen: „Strom“ und „Strom (Eintrag)“ wurden inzwischen anderswo geändert.");
     expect(buttonNames(first)).toEqual([]);
     expect(first.element.contains(document.activeElement)).toBe(true);
     // the later one can still be taken back

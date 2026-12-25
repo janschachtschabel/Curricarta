@@ -6,8 +6,9 @@
  * the same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
  * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected, or
  * there no more, stands here while the entry to take its place is not linked yet. The page is told while something
- * chosen is not saved, and while a decision is sent. On the concept's own page (ConceptAlignmentEditor) a confirmed
- * one stands here as well, and a system nothing was looked up in.
+ * chosen is not saved, and while a decision is sent, and when its concept's page is gone to. On that page itself
+ * (ConceptAlignmentEditor) a confirmed one stands here as well, whose relation can be changed, and a system nothing was
+ * looked up in.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -76,14 +77,15 @@ const entryTitle = computed(() => {
 });
 const emptied = computed(() => isEmptied(props.item));
 const confirmable = computed(() => deciding.value && !emptied.value && status.value === "proposed");
+/** Its relation can be changed by itself. */
+const relatable = computed(() => deciding.value && !emptied.value && status.value === "confirmed" && !props.item.target_gone);
+const related = computed(() => (confirmable.value || relatable.value) && relation.value !== alignment.value?.relation);
 const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
 const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
 
 /** Whether the last decision was saved is not known; a relation confirmed with it is no longer merely chosen. */
 const unsure = computed(() => !props.closed && refused.value?.again !== undefined);
-const unsaved = computed(
-  () => !props.closed && (choosing.value || (confirmable.value && !unsure.value && relation.value !== alignment.value?.relation)),
-);
+const unsaved = computed(() => !props.closed && (choosing.value || (related.value && !unsure.value)));
 watch(unsaved, (now) => emit("choosing", now));
 watch(busy, (now) => emit("sending", now));
 watch(unsure, (now) => emit("unsure", now));
@@ -105,17 +107,25 @@ async function act(todo: () => Promise<AlignmentRefused | null>): Promise<boolea
   return refused.value === null;
 }
 
-const confirm = (row: Alignment) => act(() => props.acts.confirm(props.item, row, relation.value));
-const reject = (row: Alignment) => act(() => props.acts.reject(props.item, row));
-
-/** The choice is made once its entry is linked, also where that is found out later. */
-function chosenUnless(answer: AlignmentRefused | null): AlignmentRefused | null {
+/** What was chosen is saved once its decision went through, also where that is found out later: the row may stay. */
+function savedUnless(answer: AlignmentRefused | null): AlignmentRefused | null {
   const again = answer?.again;
-  if (!answer) choosing.value = false;
-  return answer && again ? { ...answer, again: async () => chosenUnless(await again()) } : answer;
+  if (!answer) {
+    choosing.value = false;
+    chosen.value = null;
+  }
+  return answer && again ? { ...answer, again: async () => savedUnless(await again()) } : answer;
 }
 
-const link = (entry: AuthorityEntry, as: string) => act(async () => chosenUnless(await props.acts.set(props.item, entry, as)));
+const confirm = (row: Alignment) => act(async () => savedUnless(await props.acts.confirm(props.item, row, relation.value)));
+const relate = (row: Alignment) => act(async () => savedUnless(await props.acts.relate(props.item, row, relation.value)));
+const reject = (row: Alignment) => act(() => props.acts.reject(props.item, row));
+const link = (entry: AuthorityEntry, as: string) => act(async () => savedUnless(await props.acts.set(props.item, entry, as)));
+
+/** The router takes the press, and not the browser for another tab. */
+function follow(event: MouseEvent): void {
+  if (event.defaultPrevented) emit("followed");
+}
 
 async function close(): Promise<void> {
   asking.value = false;
@@ -135,10 +145,6 @@ async function letGo(): Promise<void> {
   refused.value = null;
   await nextTick();
   opener.value?.focus();
-}
-/** The router takes the press, and not the browser for another tab. */
-function follow(event: MouseEvent): void {
-  if (event.defaultPrevented) emit("followed");
 }
 </script>
 
@@ -182,7 +188,7 @@ function follow(event: MouseEvent): void {
         </span>
       </p>
       <p v-if="item.target_gone && !emptied" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
-      <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" :heading="heading" />
+      <AlignmentRelation v-if="confirmable || relatable" v-model="relation" :facts="facts" :heading="heading" />
       <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
     </template>
     <p v-else class="alignment-item__text">{{ closable ? t("alignments.item.open") : t("conceptPage.notLinked") }}</p>
@@ -217,6 +223,18 @@ function follow(event: MouseEvent): void {
           @click="confirm(alignment)"
         >
           {{ t("alignments.item.confirm") }}
+        </button>
+        <button
+          v-if="relatable && related"
+          :id="`${heading}-relate`"
+          ref="submit"
+          type="button"
+          class="btn btn-sm primary"
+          :aria-disabled="busy || undefined"
+          :aria-labelledby="`${heading}-relate ${heading}`"
+          @click="relate(alignment)"
+        >
+          {{ t("alignments.item.relate") }}
         </button>
         <button
           v-if="!emptied"

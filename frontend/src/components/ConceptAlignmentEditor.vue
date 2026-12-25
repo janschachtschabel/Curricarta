@@ -72,7 +72,7 @@ onMounted(() => list.begin(props.concept));
     <LoadingState v-if="items === null && !failure" :label="t('conceptPage.linkLoading')" />
     <!-- in the page from the start, so a later failure is heard -->
     <PartialState :notice="failure" :retry="!closed" @retry="list.retry()" />
-    <AlignmentDecisions v-if="decisions.length" :decisions="decisions" :acts="acts" :closed="closed" />
+    <AlignmentDecisions v-if="decisions.length" :decisions="decisions" :labels="facts.labels" :acts="acts" :closed="closed" />
     <AlignmentSaid
       :said="said"
       :revocable="revocable"

@@ -181,7 +181,7 @@ onMounted(readAgain);
       <!-- in the page from the start, so a later failure is heard -->
       <PartialState :notice="partial?.notice" :retry="!closed" @retry="partial?.retry()" />
     </section>
-    <AlignmentDecisions v-if="decisions.length" :decisions="decisions" :acts="acts" :closed="closed" />
+    <AlignmentDecisions v-if="decisions.length" :decisions="decisions" :labels="facts.labels" :acts="acts" :closed="closed" />
     <section class="alignment-review__sources" aria-labelledby="alignment-sources" data-test="alignment-sources">
       <h2 id="alignment-sources">{{ t("alignments.sources.heading") }}</h2>
       <EscoNotice />

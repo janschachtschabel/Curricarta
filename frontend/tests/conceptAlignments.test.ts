@@ -642,6 +642,123 @@ describe("a decision on a concept's page", () => {
     });
   });
 
+  describe("overtaken by a later one of one's own", () => {
+    const entries = (wrapper: VueWrapper) => decided(wrapper).findAll("ol > li");
+
+    it("is offered to be taken back no more, and says why", async () => {
+      const wrapper = await chosen();
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await press(rowOf(wrapper, "Wikidata"), REJECT);
+
+      expect(entries(wrapper).map((one) => buttonNames(one))).toEqual([[UNDO], []]);
+      expect(words(entries(wrapper)[1])).toContain("durch eine spätere Entscheidung von dir überholt");
+
+      // another entry's decision is another matter, and what was taken back stays told as that
+      await press(entries(wrapper)[0], UNDO);
+      await press(rowOf(wrapper, "Wikidata"), REJECT);
+      expect(words(entries(wrapper)[1])).toContain("zurückgenommen");
+      expect(words(entries(wrapper)[1])).not.toContain("überholt");
+    });
+
+    it("leaves the way back of a decision on another entry", async () => {
+      concepts.k1.alignments = [alignmentOf("1", "Spannung (alt)"), alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+      const wrapper = await open();
+      await press(rowOf(wrapper, "GND"), CONFIRM);
+      await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+      expect(entries(wrapper).map((one) => buttonNames(one))).toEqual([[UNDO], [UNDO]]);
+    });
+  });
+
+  describe("on the relation of a confirmed link alone", () => {
+    const SAVE = "Beziehung speichern";
+    const sent = (relation: string, revision: number) => ["7", { status: "confirmed", revision, concept: { id: "k1", revision: 3 }, relation }];
+
+    async function related(relation: string): Promise<VueWrapper> {
+      concepts.k1.alignments = [linked("7", "Spannung (Eintrag)", { relation: BROAD, revision: 4 }), alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+      const wrapper = await open();
+      await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(relation);
+      return wrapper;
+    }
+
+    it("is saved from its row, told with the relation, and taken back", async () => {
+      const wrapper = await related(EXACT);
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+
+      expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([sent(EXACT, 4)]);
+      expect(said(wrapper)).toBe("Beziehung geändert: „Spannung“ bleibt mit „Spannung (Eintrag)“ verknüpft.");
+      expect(words(decided(wrapper))).toContain("Beziehung jetzt: gleichwertig");
+      expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+      expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+
+      await press(decided(wrapper), UNDO);
+      expect(vi.mocked(api.reviewAlignment).mock.lastCall).toEqual(sent(BROAD, 5));
+      expect(field(rowOf(wrapper, "Wikidata"), "Beziehung").element.value).toBe(BROAD);
+      expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+    });
+
+    it("tells two changes apart, the last alone to be taken back", async () => {
+      const wrapper = await related(EXACT);
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+      await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(CLOSE);
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+
+      const entries = decided(wrapper).findAll("ol > li");
+      expect(entries.map((one) => /Beziehung jetzt: ([^)–]*?)\s*(–|Zurück)/.exec(words(one))?.[1])).toEqual(["nahezu gleichwertig", "gleichwertig"]);
+      expect(entries.map((one) => buttonNames(one))).toEqual([[UNDO], []]);
+    });
+
+    it("has no button until another is chosen, and is asked about before the page is left", async () => {
+      const wrapper = await related(EXACT);
+      void router.push("/konzepte");
+      await flushPromises();
+      expect(wrapper.get("[role=dialog]").text()).toContain(t("alignments.leave.chosen"));
+      await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.cancel"));
+
+      await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(BROAD);
+      expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+      void router.push("/konzepte");
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/konzepte");
+    });
+
+    it("refused keeps what was chosen, and does not go over another's change", async () => {
+      const wrapper = await related(EXACT);
+      Object.assign(concepts.k1.alignments[0], { relation: CLOSE, revision: 5 });
+      vi.mocked(api.reviewAlignment).mockRejectedValueOnce(refusal("stale_revision"));
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+
+      expect(rowOf(wrapper, "Wikidata").get("[role=alert]").text()).toContain(t("conceptReview.failed.meanwhile"));
+      expect(field(rowOf(wrapper, "Wikidata"), "Beziehung").element.value).toBe(EXACT);
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+      expect(vi.mocked(api.reviewAlignment).mock.lastCall).toEqual(sent(EXACT, 5));
+    });
+
+    it("without an answer is looked up on the reader's word, and nothing stays chosen once it is found saved", async () => {
+      const wrapper = await related(EXACT);
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+        Object.assign(concepts.k1.alignments[0], { relation: EXACT, revision: 5 });
+        return Promise.reject(new ApiError("network", 0));
+      });
+      await press(rowOf(wrapper, "Wikidata"), SAVE);
+      await press(rowOf(wrapper, "Wikidata"), t("conceptReview.failed.lookAgain"));
+
+      expect(api.reviewAlignment).toHaveBeenCalledTimes(1);
+      await press(decided(wrapper), UNDO);
+      expect(field(rowOf(wrapper, "Wikidata"), "Beziehung").element.value).toBe(BROAD);
+    });
+
+    it("is a reader's to read alone", async () => {
+      signIn("nutzer");
+      concepts.k1.alignments = [linked("7", "Spannung (Eintrag)", { relation: BROAD })];
+      const wrapper = await open();
+
+      expect(wrapper.find("select").exists()).toBe(false);
+      expect(wrapper.text()).toContain(LABELS[BROAD]);
+    });
+  });
+
   describe("shows what tells one entry from another", () => {
     it("the id, linked and chosen, and before linking that it only lists what a word may mean", async () => {
       vi.mocked(api.findEntries).mockResolvedValue([entryOf("Q900000009", "Gefunden", { ambiguous: true })]);

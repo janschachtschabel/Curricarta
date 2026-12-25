@@ -541,11 +541,11 @@ ungültig.
   Zusammenführen sonst verborgen ist.
   In der Oberfläche startet die Redaktion den Lauf auf der Seite „Verknüpfungen prüfen“ (`/verknuepfungen`) und
   entscheidet dort über Vorschläge und offene Fälle; zurücknehmen lässt sich das, bis die Seite verlassen wird,
-  nur das Schließen eines Falls nicht. Danach lässt sich die Verknüpfung eines Konzepts noch auf dessen Seite
+  nur das Schließen eines Falls nicht, und nicht, was sie über denselben Eintrag schon neu entschieden hat. Danach lässt sich die Verknüpfung eines Konzepts noch auf dessen Seite
   verwerfen oder neu setzen, die eines Berufs nicht: Er hat keine Seite.
   Auf der Seite eines Konzepts (`/konzepte/{id}`, für jedes Konto lesbar)
   verknüpft sie jedes bestätigte Konzept von Hand, auch ohne Vorschlag, und bestätigt, ändert oder verwirft dort,
-  was verknüpft oder vorgeschlagen ist.
+  was verknüpft oder vorgeschlagen ist, auch die Beziehung einer Verknüpfung allein.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;

@@ -1,15 +1,23 @@
 <script setup lang="ts">
 /**
  * What was decided on this visit, the last first (plan M3c D4; alignmentDecisions.ts), each with the button that takes
- * it back; a case closed has none.
+ * it back; a case closed has none, nor one decided on again. Where the relation was changed, it is named.
  */
 import { ref } from "vue";
 
+import type { Labels } from "@/api";
 import { decisionId, type AlignmentActs, type AlignmentDecision } from "@/alignmentDecisions";
 import ConceptRefusal from "@/components/ConceptRefusal.vue";
 import { t } from "@/i18n/de";
 
-defineProps<{ decisions: AlignmentDecision[]; acts: AlignmentActs; /** The account decides on nothing (any more). */ closed: boolean }>();
+defineProps<{
+  decisions: AlignmentDecision[];
+  /** The relations by their German labels. */
+  labels: Labels;
+  acts: AlignmentActs;
+  /** The account decides on nothing (any more). */
+  closed: boolean;
+}>();
 
 /** How often something was taken back, or tried to be: each refusal is said anew. */
 const tries = ref(0);
@@ -32,7 +40,8 @@ async function run(act: () => Promise<unknown> | undefined): Promise<void> {
             <bdi class="alignment-decisions__name">{{ decision.name }}</bdi>
             {{ t(`alignments.decisions.${decision.kind}`) }}
             <bdi v-if="decision.target" class="alignment-decisions__name">{{ decision.target }}</bdi>
-            ({{ t(`alignments.systems.${decision.system}`) }})<template v-if="decision.undone">
+            ({{ t(`alignments.systems.${decision.system}`) }})<template v-if="decision.relation">
+              – {{ t("alignments.decisions.relation", { relation: labels[decision.relation] ?? decision.relation }) }}</template><template v-if="decision.undone">
               – {{ t(`alignments.decisions.${decision.undone}`) }}</template>
           </p>
           <button

@@ -46,9 +46,12 @@ export interface AlignmentDecision {
   system: AlignmentSystem;
   /** The entry's label; none of a case closed. */
   target: string | null;
+  /** What the entry is to the concept now, where that was changed with it. */
+  relation: string | null;
   /** None where nothing takes it back, or it was. */
   back: WayBack | null;
-  undone: "undone" | "elsewhere" | null;
+  /** Taken back; or not to be any more: changed elsewhere, or decided on again here. */
+  undone: "undone" | "elsewhere" | "overtaken" | null;
   busy: boolean;
   problem: Refused | null;
 }
@@ -120,13 +123,24 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
 
   const nameOf = (item: AlignmentRow) => isolate(conceptName(item.concept));
 
-  function keep(kind: AlignmentDecision["kind"], item: AlignmentRow, target: string | null, back: WayBack | null): number {
+  function keep(
+    kind: AlignmentDecision["kind"], item: AlignmentRow, target: string | null, back: WayBack | null, relation: string | null = null,
+  ): number {
     const id = ++serial;
     const { system, concept } = item;
     decisions.value.unshift(
-      reactive({ id, kind, name: conceptName(concept), system, target, back, undone: null, busy: false, problem: null }),
+      reactive({ id, kind, name: conceptName(concept), system, target, relation, back, undone: null, busy: false, problem: null }),
     );
     return id;
+  }
+
+  /** What was decided on the alignment before it came to stand as `now` can be taken back no more: the server takes no old revision. */
+  function overtake(now: AtRevision): void {
+    for (const decision of decisions.value) {
+      if (decision.back?.alignment.id !== now.id || decision.back.alignment.revision >= now.revision) continue;
+      decision.back = decision.problem = null;
+      decision.undone = "overtaken";
+    }
   }
 
   /** The row goes, and what is left is read again behind the reader. */
@@ -151,23 +165,46 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
     return send(`${verdict.status} ${id}`, () => reviewAlignment(id, verdict), look, lookOnly);
   }
 
+  /** Judges as a decision of its own, not as the way back of one. */
+  async function decide(id: string, verdict: AlignmentVerdict, concept: string, lookOnly: boolean): Promise<AtRevision> {
+    const now = await judge(id, verdict, concept, lookOnly);
+    overtake(now);
+    return now;
+  }
+
+  /** Gives a confirmed link another relation, as it is shown: refused where another changed it meanwhile. */
+  const relateTo = ({ id, revision }: Alignment, relation: string, concept: AtRevision, lookOnly: boolean) =>
+    decide(id, { status: "confirmed", revision, concept, relation }, concept.id, lookOnly);
+
   /** `relation`: the one chosen. The one it has is not named, so that the proposal stays whose it is. */
   function confirm(item: AlignmentRow, alignment: Alignment, relation: string): Promise<AlignmentRefused | null> {
     const concept = seen(item.concept);
     const chosen = relation === alignment.relation ? {} : { relation };
     return attempt(t("alignments.failed.confirm"), item, async (lookOnly) => {
       const verdict: AlignmentVerdict = { status: "confirmed", revision: alignment.revision, concept, ...chosen };
-      const now = await judge(alignment.id, verdict, concept.id, lookOnly);
+      const now = await decide(alignment.id, verdict, concept.id, lookOnly);
       const { label } = alignment.target;
-      const id = keep("confirmed", item, label, { alignment: now, status: "proposed", concept });
+      const id = keep("confirmed", item, label, { alignment: now, status: "proposed", concept }, chosen.relation);
       say(t("alignments.said.linked", { name: nameOf(item), target: isolate(label) }), id);
+      await done(item, true);
+    });
+  }
+
+  /** The relation of the row's own confirmed link, changed there. */
+  function relate(item: AlignmentRow, alignment: Alignment, relation: string): Promise<AlignmentRefused | null> {
+    const concept = seen(item.concept);
+    return attempt(t("alignments.failed.relation"), item, async (lookOnly) => {
+      const now = await relateTo(alignment, relation, concept, lookOnly);
+      const { label } = alignment.target;
+      const id = keep("set", item, label, wayBack(now, alignment, relation, concept), relation);
+      say(t("alignments.said.relationSet", { name: nameOf(item), target: isolate(label) }), id);
       await done(item, true);
     });
   }
 
   /** What rejects an alignment read at the concept `at`, and keeps it: its place among the decisions. */
   async function turnDown(item: AlignmentRow, alignment: Alignment, at: string, lookOnly: boolean): Promise<number> {
-    const now = await judge(alignment.id, { status: "rejected", revision: alignment.revision }, at, lookOnly);
+    const now = await decide(alignment.id, { status: "rejected", revision: alignment.revision }, at, lookOnly);
     const status = statusOf(alignment.review_status) ?? "proposed";
     // confirmed again, it is at the concept shown: the one it was read at may be merged into that
     return keep("rejected", item, alignment.target.label, { alignment: now, status, concept: seen(item.concept) });
@@ -252,6 +289,7 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
       (one) => one.concept.id === concept.id && one.system === system && one.alignment && !isEmptied(one) && isTo(one.alignment, entry),
     )?.alignment;
     const link = before && isConfirmed(before) ? before : null;
+    const changed = before ? before.relation !== relation : false;
     // what is done already where the answer to one of the two was lost, and is looked for
     let row = item;
     let rejected: number | null = null;
@@ -262,21 +300,22 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
       }
       let made: AtRevision;
       try {
-        if (link && link.relation !== relation) {
+        if (link && changed) {
           const again = lookOnly && sent;
           sent = true;
-          made = await judge(link.id, { status: "confirmed", revision: link.revision, concept: seen(concept), relation }, concept.id, again);
+          made = await relateTo(link, relation, seen(concept), again);
         } else {
           made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
+          overtake(made);
         }
       } catch (error) {
         if (isEmptied(row)) await stillEmpty(row, error, rejected);
         throw error;
       }
-      const id = keep("set", item, entry.label, wayBack(made, link, relation, seen(concept)));
+      const id = keep("set", item, entry.label, wayBack(made, link, relation, seen(concept)), changed ? relation : null);
       const words = { name: nameOf(item), target: isolate(entry.label) };
       if (!alignment || alignment.id === made.id || isEmptied(item)) {
-        say(t("alignments.said.linked", words), id);
+        say(t(link && changed ? "alignments.said.relationSet" : "alignments.said.linked", words), id);
         return done(item, true);
       }
       const both = { ...words, other: isolate(alignment.target.label) };
@@ -315,16 +354,18 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
     decision.busy = true;
     decision.problem = null;
     const { id, revision } = back.alignment;
+    const words = { name: isolate(decision.name), target: isolate(decision.target ?? "") };
     const verdict: AlignmentVerdict = { status: back.status, revision, ...(back.status === "confirmed" ? { concept: back.concept, relation: back.relation } : {}) };
     try {
       await judge(id, verdict, back.concept.id, lookOnly);
       decision.undone = "undone";
-      const words = { name: isolate(decision.name), target: isolate(decision.target ?? "") };
       if (decision.kind !== "set") say(t("alignments.said.undone", words));
       else say(t(back.status === "confirmed" ? "alignments.said.relationUndone" : "alignments.said.setUndone", words));
     } catch (error) {
-      if (codeOf(error) === "stale_revision" || codeOf(error) === "no_alignment") decision.undone = "elsewhere";
-      else {
+      if (codeOf(error) === "stale_revision" || codeOf(error) === "no_alignment") {
+        decision.undone = "elsewhere";
+        say(t("alignments.said.notUndone", words));
+      } else {
         decision.problem = refusedBy(error, t("alignments.failed.undo"));
         if (error instanceof UnknownOutcome) decision.problem.again = () => undo(decision, true).then(() => null);
         if (notEditor(error)) list.shut();
@@ -339,7 +380,7 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
     if (focusIsFree()) document.getElementById(decisionId(decision))?.focus();
   }
 
-  return { decisions, said, revocable, paired, say, acts: { confirm, reject, set, close, undo } };
+  return { decisions, said, revocable, paired, say, acts: { confirm, relate, reject, set, close, undo } };
 }
 
 export type AlignmentActs = ReturnType<typeof useAlignmentDecisions>["acts"];
