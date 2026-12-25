@@ -61,11 +61,11 @@ describe("a batch whose costs cannot be released yet", () => {
   });
 });
 
-it("held for the language model says whose fault it is not, what stays and what to do", async () => {
+it("held for the language model says what stays, what to do and the way out where it holds again", async () => {
   const wrapper = await openBatch(heldOf({ held_code: "model_failing" }));
   expect(wrapper.get(state).text()).toBe("angehalten, Sprachmodell gestört");
   const words = wrapper.get(".standing").text();
-  for (const part of ["An dir oder den Quellen liegt es nicht", "was ausgelesen ist, bleibt", "können trotzdem angerechnet", "Administration"]) {
+  for (const part of ["bei einer oder mehreren Quellen", "was ausgelesen ist, bleibt", "können trotzdem angerechnet", "Administration", "brich den Stapel ab"]) {
     expect(words).toContain(part);
   }
   expect(wrapper.find("[data-test=release]").exists()).toBe(true);

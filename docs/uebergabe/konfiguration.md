@@ -150,7 +150,9 @@ ein Test schlägt an, wenn sie veraltet.
   warten mit ihrem Dokument, und eine neue Freigabe setzt den Stapel fort, zuerst mit den übrigen Quellen. Vorher Schlüssel,
   Guthaben und Status des Anbieters prüfen. Hängt der Anbieter, zählt jede Anfrage ohne Antwort mit ihrer vollen
   Reservierung als ausgegeben: bis zum Anhalten höchstens drei Versuche je Quelle, die gerade ausgelesen wird
-  (`BATCH_JOBS_AT_ONCE`), mit je bis zu `EXTRACT_CONCURRENCY` Anfragen. Ein Stapel, der mit weniger als drei solchen Quellen
+  (`BATCH_JOBS_AT_ONCE`), mit je bis zu `EXTRACT_CONCURRENCY` Anfragen. Sind nach einer neuen Freigabe nur noch schon
+  einmal zurückgestellte Quellen übrig, hält er erst nach drei von ihnen. Scheitern immer dieselben, hilft nur, den
+  Stapel abzubrechen und ohne sie einen neuen anzulegen. Ein Stapel, der mit weniger als drei solchen Quellen
   zu Ende geht, wird fertig; sie sind gescheitert und lassen sich wieder aufnehmen.
 - Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
   kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
