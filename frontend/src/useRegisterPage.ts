@@ -166,8 +166,9 @@ export function useRegisterPage<Entry extends { id: string }, Asked extends obje
       if (mine !== generation || page.value !== current) return;
       // newest first: an entry added meanwhile pushed one already shown onto this page, and itself
       // lies before the first - read the register from its start, a page more than it showed
+      // so too where the total is another: one taken away moved the rest up, and this page leaves one out
       const shown = new Set(current.entries.map((entry) => entry.id));
-      if (next.entries.some((entry) => shown.has(entry.id))) {
+      if (next.total !== current.total || next.entries.some((entry) => shown.has(entry.id))) {
         return void (await load({ extra: PAGE_SIZE, focus: firstAddedRow, from }));
       }
       focusRequest = { target: firstAddedRow, from };

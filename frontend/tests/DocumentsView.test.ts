@@ -82,6 +82,22 @@ describe("the page of curricula", () => {
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
+  it("reads the list from its start where one was withdrawn meanwhile: the next page would leave one out", async () => {
+    const list = vi
+      .spyOn(api, "pageDocuments")
+      .mockResolvedValueOnce(page([published("d1", "A"), published("d2", "B")], 4))
+      .mockResolvedValueOnce(page([published("d4", "D")], 3, 2))
+      .mockResolvedValueOnce(page([published("d2", "B"), published("d3", "C"), published("d4", "D")]));
+    const wrapper = await open();
+
+    await wrapper.get("[data-test=more]").trigger("click");
+    await flushPromises();
+
+    expect(list).toHaveBeenLastCalledWith({}, { limit: 52 });
+    expect(rows(wrapper).map((row) => row.get("a").text())).toEqual(["B", "C", "D"]);
+    expect(document.activeElement).toBe(rows(wrapper)[1].element);
+  });
+
   it("says to the owner and the editors alone whether one is published", async () => {
     vi.spyOn(api, "pageDocuments").mockResolvedValue(
       page([
