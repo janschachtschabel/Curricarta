@@ -1,7 +1,7 @@
-"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [--pins <file.json>]``: the dumps
-of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list, by size
-and SHA-256; every source of the list where none is named. Run by the operator, with the net and without the
-database or any setting: app/authority/load.py has it the other way round.
+"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia] [--pins <file.json>]``:
+the dumps of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list,
+by size and SHA-256; every source of the list where none is named. Run by the operator, with the net and
+without the database or any setting: app/authority/load.py has it the other way round.
 
 It asks the net only for a file that is not as pinned: run again, or after the files were copied into the
 folder by hand, it checks, offline. A file without an address (ESCO's) is never fetched: the log names it, to
@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import logging
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, get_args
@@ -39,6 +39,9 @@ READ_TIMEOUT_S = 30.0
 # that needs longer is copied by hand
 TOTAL_TIMEOUT_S = 3600.0
 MAX_REDIRECTS = 3
+# On Windows a virus scanner may hold a new file for a moment, and it cannot take its name meanwhile
+REPLACE_TRIES: Final = 10
+REPLACE_PAUSE_S = 0.5
 # The name alone: whose installation asks is none of a source's business. And the file as it lies there:
 # packed for the way, its bytes would not be those pinned
 HEADERS: Final = {"User-Agent": "Curricarta", "Accept-Encoding": "identity"}
@@ -49,6 +52,14 @@ _OTHER: Final = f": the source may have a newer edition there; {NEXT_STEP}"
 
 class Refused(Exception):
     """An answer that is not the pinned file, in words without its address: that may be a signed one."""
+
+
+class NotGiven(Refused):
+    """An answer without a file, by its status."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"the server answered {status}")
+        self.status = status
 
 
 def main(
@@ -121,7 +132,7 @@ def _fetched(folder: Path, file: DumpFile, transport: httpx2.AsyncBaseTransport 
     except Refused as refused:
         log.error("%s was not fetched: %s", file.path, refused)
     except Exception as error:  # the net down, the disk full: the next file is tried too
-        log.error("%s was not fetched: %s", file.path, type(error).__name__)
+        log.error("%s was not fetched: %s", file.path, cause_of(error))
     else:
         return True
     return False
@@ -133,22 +144,61 @@ async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.Async
     try:
         async with (
             asyncio.timeout(TOTAL_TIMEOUT_S),
-            # trust_env: no proxy, and no password from a .netrc
-            httpx2.AsyncClient(
-                transport=transport, headers=HEADERS, timeout=READ_TIMEOUT_S, trust_env=False
-            ) as client,
+            client_of(transport) as client,
         ):
-            await _download(client, httpx2.URL(url), folder / part, file.size)
+            await _download(client, url, folder / part, file.size)
         if not _as_pinned(folder, part, file):  # read back: what counts is what the disk holds
             raise Refused(f"its size or SHA-256 is not the one pinned{_OTHER}")
-        (folder / part).replace(folder / file.path)
+        await renamed(folder / part, folder / file.path)
     finally:
         (folder / part).unlink(missing_ok=True)
 
 
-async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path, size: int) -> None:
-    """The answer of ``address`` written to ``part``, ``size`` bytes at most; its redirects followed by hand,
-    on its host and by https alone."""
+def cause_of(error: Exception) -> str:
+    """The error's class, and the system's words where it has some ("No space left on device"): never the
+    whole of it, which names a path or an address."""
+    words = error.strerror if isinstance(error, OSError) else None
+    return f"{type(error).__name__} ({words})" if words else type(error).__name__
+
+
+async def renamed(part: Path, target: Path) -> None:
+    """``part`` in the place of ``target``, tried again for some seconds where another program holds it."""
+    for left in reversed(range(REPLACE_TRIES)):
+        try:
+            part.replace(target)
+            return
+        except PermissionError:
+            if not left:
+                raise
+        await asyncio.sleep(REPLACE_PAUSE_S)
+
+
+async def _download(client: httpx2.AsyncClient, url: str, part: Path, size: int) -> None:
+    """The answer of ``url`` written to ``part``, ``size`` bytes at most."""
+    try:
+        async with answer_of(client, url) as response:
+            written = 0
+            with part.open("wb") as opened:
+                async for chunk in response.aiter_raw():
+                    written += len(chunk)
+                    if written > size:
+                        raise Refused(f"the answer is longer than the file pinned{_OTHER}")
+                    opened.write(chunk)
+    except NotGiven as refused:
+        raise Refused(f"{refused}{_GONE if refused.status in (404, 410) else ''}") from refused
+
+
+def client_of(transport: httpx2.AsyncBaseTransport | None) -> httpx2.AsyncClient:
+    # trust_env: no proxy, and no password from a .netrc
+    return httpx2.AsyncClient(transport=transport, headers=HEADERS, timeout=READ_TIMEOUT_S, trust_env=False)
+
+
+@contextlib.asynccontextmanager
+async def answer_of(client: httpx2.AsyncClient, url: str) -> AsyncIterator[httpx2.Response]:
+    """The answer of ``url`` that gives the file, its bytes not read yet; its redirects followed by hand, on
+    its host and by https alone. The caller reads ``aiter_raw``: some servers tell a file's own packing as the
+    answer's, and it would be unpacked."""
+    address = httpx2.URL(url)
     host = address.host
     for _ in range(MAX_REDIRECTS + 1):
         if address.scheme != "https" or address.host != host:
@@ -158,16 +208,8 @@ async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path,
                 address = address.join(response.headers["location"])
                 continue
             if response.status_code != 200:
-                gone = _GONE if response.status_code in (404, 410) else ""
-                raise Refused(f"the server answered {response.status_code}{gone}")
-            written = 0
-            with part.open("wb") as opened:
-                # raw: some servers tell a .gz file's own packing as the answer's, and it would be unpacked
-                async for chunk in response.aiter_raw():
-                    written += len(chunk)
-                    if written > size:
-                        raise Refused(f"the answer is longer than the file pinned{_OTHER}")
-                    opened.write(chunk)
+                raise NotGiven(response.status_code)
+            yield response
             return
     raise Refused("too many redirects")
 

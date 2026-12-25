@@ -18,6 +18,10 @@ from app.domain.text import storable
 # As many unreadable ones a file may have whatever its size: one in a thousand from 10,000 on, and in a small
 # file more than a single bad one
 FLOOR: Final = 10
+# Of a line, in bytes, its end among them: packed a thousand to one, a small file could take all memory. Far
+# above any line expected, a statement of Wikimedia's dumps among them
+LINE_LIMIT: Final = 32 << 20
+_PIECE: Final = 1 << 20
 
 
 @dataclass
@@ -52,13 +56,20 @@ def named(folder: Path, dump: Dump, part: str) -> Path:
     return folder / found[0]
 
 
-def lines(path: Path) -> Iterator[tuple[int, bytes]]:
-    """The lines of a packed file with their numbers, as they are unpacked."""
+def lines(path: Path) -> Iterator[tuple[int, bytes | None]]:
+    """The lines of a packed file with their numbers, as they are unpacked. None for one past LINE_LIMIT,
+    which is passed over in pieces and never held: the reader says what is lost with it."""
     number = 0
     try:
         with gzip.open(path) as unpacked:
-            for number, line in enumerate(unpacked, 1):
-                yield number, line
+            while line := unpacked.readline(LINE_LIMIT + 1):
+                number += 1
+                if len(line) <= LINE_LIMIT:
+                    yield number, line
+                    continue
+                while line and not line.endswith(b"\n"):
+                    line = unpacked.readline(_PIECE)
+                yield number, None
     except (EOFError, gzip.BadGzipFile, zlib.error) as error:
         raise DumpUnreadable(f"{path.name} cannot be unpacked after line {number}") from error
 

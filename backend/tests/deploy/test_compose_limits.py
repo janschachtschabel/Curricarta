@@ -26,6 +26,7 @@ MEMORY = {
     "vocab": "512m",
     "retention": "512m",
     "authority-fetch": "512m",
+    "authority-intros": "512m",  # the dump of December 2026 took 82 MB; one line of it may have 32 MiB
     "authority-load": "1g",  # reading Wikidata's dump of December 2026 took 778 MB
     "api": "768m",
     "worker": "1g",

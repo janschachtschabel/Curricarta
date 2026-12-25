@@ -10,8 +10,11 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import alignment_answers
+from app.db.authority import Entry
+from app.db.introductions import introductions_of
 from tests.api.interpreted import Interpreted, admin, editor, interpreting, made, refusal, stranger
-from tests.api.test_alignments import FIRST, SECOND, load
+from tests.api.test_alignments import CITED, FIRST, SAID, SECOND, load
 from tests.api.test_documents import client, rows, url
 from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.authority_rows import entry
@@ -38,6 +41,11 @@ def db(url: str) -> Iterator[psycopg.Connection]:
 @pytest.fixture
 def concept(db: psycopg.Connection) -> UUID:
     return add_concept(db, None, "Folge", qualifier="Mathematik", definition="Erfundene Reihung.")
+
+
+def article(item: str) -> Entry:
+    """What Wikipedia says of the item, as CITED tells it."""
+    return entry(item, CITED["title"], kind="article", description=SAID)
 
 
 def looked_up(db: psycopg.Connection, concept: UUID, system: str = "wikidata", outcome: str = "open") -> None:
@@ -91,6 +99,7 @@ def test_the_list_tells_what_it_takes_to_judge(
     assert page["items"] == [
         {
             "system": "wikidata", "concept": told, "description": "Erfundenes Ding.", "target_gone": False,
+            "introduction": None,
             "alignment": {
                 "id": str(proposed), "revision": 1, "system": "wikidata",
                 "target": {"iri": ITEM, "label": "Erfundene Folge", "version": "2026-12-01"},
@@ -98,12 +107,60 @@ def test_the_list_tells_what_it_takes_to_judge(
                 "review_status": CV + "rev_proposed",
             },
         },
-        {"system": "gnd", "concept": told, "alignment": None, "description": None, "target_gone": False},
+        {
+            "system": "gnd", "concept": told, "alignment": None, "description": None, "target_gone": False,
+            "introduction": None,
+        },
     ]  # fmt: skip
     assert page["next"] is None
     # what a confirmation may name, in words
     assert {CLOSE, EXACT, BROAD} <= set(page["relations"])
     assert set(page["labels"]) == set(page["relations"])
+
+
+def test_an_item_to_judge_tells_the_introduction_of_its_article(
+    client: TestClient, url: str, editor: dict[str, str], db: psycopg.Connection, concept: UUID
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge", description="Erfundenes Ding."), entry(SECOND, "Reihe"))
+    load(url, "wikipedia", article(FIRST))
+    add_alignment(db, concept, confidence=0.7)
+    add_alignment(db, concept, target_iri=OTHER_ITEM)
+    add_alignment(db, concept, system="gnd", target_iri=f"https://d-nb.info/gnd/{FIRST}")
+    looked_up(db, concept, "esco")
+
+    items = client.get(REVIEW, headers=editor).json()["items"]
+
+    told = [(each["system"], each["description"], each["introduction"]) for each in items]
+    assert sorted(told, key=str) == sorted(
+        [("wikidata", "Erfundenes Ding.", CITED), ("wikidata", None, None), ("gnd", None, None),
+         ("esco", None, None)], key=str,
+    )  # fmt: skip
+
+
+def test_a_page_asks_for_all_its_introductions_at_once(
+    client: TestClient,
+    url: str,
+    editor: dict[str, str],
+    db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    items = [f"Q9000001{number:02}" for number in range(50)]
+    load(url, "wikipedia", *map(article, items))
+    concepts = [add_concept(db, None, f"Folge {number}") for number in range(50)]
+    for each, item in zip(concepts, items, strict=True):
+        add_alignment(db, each, target_iri=f"http://www.wikidata.org/entity/{item}")
+    asked: list[set[str]] = []
+
+    async def counted(connection: psycopg.AsyncConnection, named: Any) -> Any:
+        asked.append(set(named))
+        return await introductions_of(connection, named)
+
+    monkeypatch.setattr(alignment_answers, "introductions_of", counted)
+
+    page = client.get(REVIEW, headers=editor, params={"limit": 50}).json()
+
+    assert [each["introduction"]["text"] for each in page["items"]] == [SAID] * 50
+    assert asked == [set(items)]
 
 
 def test_the_list_goes_on_by_pages(
@@ -354,6 +411,80 @@ def test_a_concept_tells_the_editors_which_entries_are_gone(
     assert told(stranger) == dict.fromkeys(map(str, (kept, gone, unknown)))
 
 
+def test_a_concept_tells_the_introduction_of_its_confirmed_item(
+    client: TestClient, url: str, editor: dict[str, str], stranger: dict[str, str], db: psycopg.Connection,
+    concept: UUID,
+) -> None:  # fmt: skip
+    load(url, "wikipedia", article(FIRST), article(SECOND))
+    confirmed = add_alignment(db, concept, review_status_iri=CONFIRMED)
+    add_alignment(
+        db, concept, system="gnd", target_iri=f"https://d-nb.info/gnd/{FIRST}", review_status_iri=CONFIRMED
+    )
+    # the link of one merged into it is told with its own
+    before = add_concept(db, None, "Reihung")
+    merge(db, before, concept, uuid4())
+    brought = add_alignment(db, before, target_iri=OTHER_ITEM, review_status_iri=CONFIRMED)
+
+    for header in (stranger, editor):
+        told = client.get(f"/api/v1/concepts/{concept}", headers=header).json()
+        assert told["introductions"] == {str(confirmed): CITED, str(brought): CITED}
+        assert told["definition"] == "Erfundene Reihung."
+
+
+def test_a_reader_gets_no_introduction_of_a_proposal(
+    client: TestClient, url: str, editor: dict[str, str], admin: dict[str, str], stranger: dict[str, str],
+    db: psycopg.Connection, concept: UUID,
+) -> None:  # fmt: skip
+    load(url, "wikipedia", article(FIRST), article(SECOND))
+    proposed = add_alignment(db, concept)
+    add_alignment(db, concept, target_iri=OTHER_ITEM, review_status_iri=REJECTED)
+
+    def read(header: dict[str, str]) -> Any:
+        return client.get(f"/api/v1/concepts/{concept}", headers=header)
+
+    for header in (editor, admin):
+        assert read(header).json()["introductions"] == {str(proposed): CITED}
+    assert read(stranger).json()["introductions"] == {}
+    assert "wikipedia" not in read(stranger).text and SAID not in read(stranger).text
+
+
+def test_without_a_release_nothing_is_told_and_nothing_fails(
+    client: TestClient, url: str, editor: dict[str, str], db: psycopg.Connection, concept: UUID
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge", description="Erfundenes Ding."))
+    add_alignment(db, concept, review_status_iri=CONFIRMED)
+
+    for path in (f"/api/v1/concepts/{concept}", f"/api/v1/concepts/{concept}/alignments"):
+        answer = client.get(path, headers=editor)
+        assert (answer.status_code, answer.json()["introductions"]) == (200, {})
+
+
+def test_an_item_with_no_article_any_more_has_none(
+    client: TestClient, url: str, stranger: dict[str, str], db: psycopg.Connection, concept: UUID
+) -> None:
+    confirmed = add_alignment(db, concept, review_status_iri=CONFIRMED)
+
+    def told() -> Any:
+        return client.get(f"/api/v1/concepts/{concept}", headers=stranger).json()["introductions"]
+
+    load(url, "wikipedia", article(FIRST), article(SECOND))
+    assert told() == {str(confirmed): CITED}
+    load(url, "wikipedia", article(SECOND), version="2027-06-01")
+    assert told() == {}
+
+
+def test_what_a_concept_is_aligned_to_is_told_with_the_introductions(
+    client: TestClient, url: str, editor: dict[str, str], db: psycopg.Connection, concept: UUID
+) -> None:
+    load(url, "wikipedia", article(FIRST), article(SECOND))
+    shown = add_alignment(db, concept)
+    add_alignment(db, concept, target_iri=OTHER_ITEM, review_status_iri=REJECTED)
+
+    told = client.get(f"/api/v1/concepts/{concept}/alignments", headers=editor).json()
+
+    assert told["introductions"] == {str(shown): CITED}
+
+
 def test_an_occupation_is_decided_on_as_a_concept_is(
     client: TestClient, url: str, editor: dict[str, str], db: psycopg.Connection
 ) -> None:
@@ -413,6 +544,7 @@ def test_what_a_concept_or_an_occupation_is_aligned_to_is_read_alike(
         return client.get(f"/api/v1/concepts/{of}/alignments", headers=header)
 
     told = read(occupation).json()
+    assert told.pop("introductions") == {}
     assert [each["id"] for each in told.pop("alignments")] == [str(confirmed)]
     assert told == {
         "id": str(occupation), "revision": 1, "concept_class": "occupation", "label": "Glimmerfalter/in",

@@ -323,6 +323,27 @@ def test_a_file_that_cannot_be_read_is_told_and_the_next_source_fetched(
     assert str(tmp_path / "wikidata" / "page.bin") in caplog.text and "PermissionError" in caplog.text
 
 
+def test_a_file_another_program_holds_is_named_a_moment_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    replace, tried = Path.replace, []
+
+    def held(path: Path, target: Path) -> Path:  # as a virus scanner does on Windows
+        tried.append(path)
+        if len(tried) != 3:
+            raise PermissionError(13, "Permission denied", str(path))
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", held)
+    monkeypatch.setattr(fetch, "REPLACE_PAUSE_S", 0.001)
+
+    assert run(tmp_path, "gnd", net=Net()) == 0
+    (tmp_path / "gnd" / "subjects.bin").unlink()
+    assert run(tmp_path, "gnd", net=Net()) == 1
+    assert "gnd/subjects.bin was not fetched: PermissionError (Permission denied)" in caplog.text
+    assert str(tmp_path) not in caplog.text
+
+
 @pytest.mark.parametrize("arguments", [[], ["folder", "lexicon"], ["wikidata"], ["gnd", "wikidata"]])
 def test_a_call_amiss_fetches_nothing_and_says_how(
     arguments: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -332,7 +353,10 @@ def test_a_call_amiss_fetches_nothing_and_says_how(
 
     assert fetch.main(arguments, dumps=PINNED, transport=httpx2.MockTransport(net)) == 2
     assert net.asked == []
-    assert "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]" in caplog.text
+    assert (
+        "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia]"
+        in caplog.text
+    )
 
 
 @pytest.mark.parametrize("status", [404, 410])

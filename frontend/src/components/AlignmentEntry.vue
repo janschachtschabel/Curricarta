@@ -2,16 +2,18 @@
 /**
  * An entry of the authority data (plan M3c D4): its name - a link to where its system shows it, in a new tab, where its
  * address is one of the system's own -, its id, by which it is told from others of that name, the release it is from and
- * its description. All of it is shown as text.
+ * its description, and what Wikipedia's article about it says, as that one's words (ArticleIntroduction). All of it is
+ * shown as text.
  */
 import { computed } from "vue";
 
-import type { AlignmentSystem } from "@/api";
+import type { AlignmentSystem, Introduction } from "@/api";
 import { entryAddress, entryId } from "@/alignmentWords";
 import AppIcon from "@/components/AppIcon.vue";
+import ArticleIntroduction from "@/components/ArticleIntroduction.vue";
 import { t } from "@/i18n/de";
 
-const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** What it is told by where its address says no id. */ code?: string | null; /** The id of its name, to name a button by. */ nameId?: string }>();
+const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** What it is told by where its address says no id. */ code?: string | null; /** The id of its name, to name a button by. */ nameId?: string; introduction?: Introduction | null; /** What it is to the concept, as far as its introduction goes by that. */ relation?: string }>();
 
 const address = computed(() => entryAddress(props.system, props.iri));
 const release = computed(() => {
@@ -31,6 +33,7 @@ const release = computed(() => {
     </p>
     <p class="alignment-entry__fact">{{ release }}</p>
     <p v-if="description"><bdi>{{ description }}</bdi></p>
+    <ArticleIntroduction v-if="introduction" :introduction="introduction" :relation="relation" />
   </div>
 </template>
 

@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args
@@ -19,7 +20,7 @@ from psycopg.conninfo import conninfo_to_dict
 from app.api.app import create_app
 from app.api.internal import INTERNAL_PATHS
 from app.core.storage import FileSystemStorage
-from app.db.authority import Source
+from app.db.authority import Searched
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED
 from app.db.occupations import review_occupation
@@ -46,9 +47,10 @@ INTERNAL = "http://testserver:9000"
 # is in no empty answer
 DOCUMENT = "/api/v1/documents/{document_id}"
 ALIGNED = {
+    "/api/v1/concepts/{concept_id}": "wikipedia.org/wiki/Strom_%28Physik%29",
     "/api/v1/alignments/run": '"kldb"',
     "/api/v1/alignments/counts": '"wikidata"',
-    "/api/v1/alignments/review": "Strom (Technik)",
+    "/api/v1/alignments/review": "wikipedia.org/wiki/Strom_%28Technik%29",
     "/api/v1/concepts/{concept_id}/alignments": "Strom (Physik)",
     "/api/v1/authority/{system}": '"version"',
     f"{DOCUMENT}/occupations": "Stromfalter/in",
@@ -154,9 +156,10 @@ def test_the_reading_path_asks_no_third_party(
     empty = []
     told = dict.fromkeys(ALIGNED, "")
     with selector_client(app, base_url=PUBLIC) as client:
+        until_ready(client)
         for path, query in reading_routes(app):
             base = INTERNAL if path in INTERNAL_PATHS else PUBLIC
-            for system in get_args(Source) if "{system}" in path else [""]:
+            for system in get_args(Searched) if "{system}" in path else [""]:
                 given = values | {"system": system}
                 answer = client.get(
                     base + path.format_map(given), headers=admin, params={name: given[name] for name in query}
@@ -173,6 +176,15 @@ def test_the_reading_path_asks_no_third_party(
     assert empty == []  # nor does one that has nothing to tell
     assert told == {}
     assert asked == {}
+
+
+def until_ready(client: Any) -> None:
+    """The pool opens beside the app's start, and /ready gives its first connection 2 s: on a busy server
+    that is not enough, and no route is to blame for it."""
+    ends = time.monotonic() + 30
+    while (answer := client.get(f"{INTERNAL}/ready")).status_code != 200:
+        assert time.monotonic() < ends, answer.text
+        time.sleep(0.2)
 
 
 def reading_routes(app: Any) -> list[tuple[str, list[str]]]:
@@ -239,9 +251,13 @@ def vocational(url: str, owner: UUID) -> str:
 
 
 def aligned(url: str, link: UUID) -> UUID:
-    """A release of each source beside the KldB with an entry for "Strom", and the concept ``link`` leads to
-    aligned to one item for certain and to another as a proposal; its id."""
+    """A release of each source beside the KldB with an entry for "Strom", their introductions,
+    and the concept ``link`` leads to aligned to one item for certain and to another as a proposal; its id."""
     load(url, "wikidata", entry(ITEMS[0], "Strom (Physik)"), entry(ITEMS[1], "Strom (Technik)"))
+    load(url, "wikipedia", *(
+        entry(item, label, kind="article", description="Erfunden.")
+        for item, label in zip(ITEMS, ("Strom (Physik)", "Strom (Technik)"), strict=True)
+    ))  # fmt: skip
     load(url, "gnd", entry("900000001", "Strom"))
     load(url, "esco", entry(iri(1), "Strom messen", kind="skill"), of_esco(2, "Stromfalter"))
     with psycopg.connect(url, autocommit=True) as connection:

@@ -11,10 +11,12 @@ of Wikipedia, or an entry of ESCO that is no skill. Of what is left the first ``
 in this order: an entry named as the concept is, its qualifier with it; then those found by a name of the
 concept, the best of each name in turn - its label's first, then its alternatives' - as the search ranks them
 (app/db/authority_search.py); and for ESCO, behind them, those alike by words, the best fitting first.
+An item goes with the introduction of its article in Wikipedia, where the active release has one
+(app/db/introductions.py). A new release of these asks nothing again.
 """
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
@@ -26,6 +28,7 @@ from app.db.alignment_open import OpenCase, open_cases
 from app.db.authority import active_release
 from app.db.authority_search import Found, skills_like, titled
 from app.db.decompose_notes import Asker
+from app.db.introductions import introductions_of
 from app.db.occupation_search import esco_occupations
 from app.db.occupations import kldb_names
 from app.domain.alignment import System, same_name, target_iri
@@ -89,8 +92,21 @@ async def offers_of(connection: psycopg.AsyncConnection, asker: Asker, batch: Se
     still = await open_cases(connection, system, asker, [case.source.id for case in batch])
     refused = {case.source.id: case.refused for case in still}
     candidates = await candidates_of(connection, system, [case.source for case in still], refused)
+    if system == "wikidata":
+        candidates = await _introduced(connection, candidates)
     offered = [Offered(case, some) for case, some in zip(still, candidates, strict=True) if some]
     return Offers(offered, len(batch) - len(still), len(still) - len(offered))
+
+
+async def _introduced(
+    connection: psycopg.AsyncConnection, candidates: Sequence[tuple[Found, ...]]
+) -> list[tuple[Found, ...]]:
+    """The items with what their articles say, read once for all of them."""
+    said = await introductions_of(connection, {each.id for some in candidates for each in some})
+    return [
+        tuple(replace(each, introduction=said[each.id].text) if each.id in said else each for each in some)
+        for some in candidates
+    ]
 
 
 def question_of(batch: Sequence[Offered], llm: LLMSettings) -> tuple[list[ChoiceItem], str]:

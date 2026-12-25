@@ -16,13 +16,14 @@ from app.db.alignment_open import any_open, count_open, note_asked, open_cases
 from app.db.decompositions import REJECTED
 from app.db.snapshot import snapshot
 from app.jobs.context import JobContext
+from app.llm.budget import count_tokens
 from app.pipeline import n2_batches
 from app.pipeline.n1_requests import asker_for
 from app.pipeline.n2_reckoned import choice_estimate
 from app.pipeline.prompts import n2
 from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_competency, add_concept, merge
-from tests.db.test_authority_search import load, skill
+from tests.db.test_authority_search import entry, load, skill
 from tests.pipeline.n1_link_support import sync
 from tests.pipeline.n1_support import n1_context
 from tests.pipeline.n2_support import Chooser, chosen, homonyms, ruled
@@ -77,6 +78,27 @@ async def test_the_reckoned_requests_are_the_ones_asked(
     assert found["left_needed"] == found["charged_expected"] + found["room"]
     assert (found["tokens_left"], found["job_ends_as"]) == (10**6, None)
     assert found["assumptions"] == {"answer_tokens_per_entry": 60, "reasoning_tokens_per_request": 800}
+
+
+async def test_the_estimate_counts_the_introductions(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, reserved: Reserved
+) -> None:
+    pool, db = setup
+    context = n1_context(pool, tmp_path, Chooser(), database_url)
+    await homonyms(db, sync, context, "Folge")
+    account = await an_account(db)
+    before = (await estimated(context, account, database_url))["input_tokens"]
+    said = "Eine erfundene Reihung, die nacheinander glimmt und danach wieder erlischt."
+    await load(
+        db, "wikipedia",
+        *(entry(f"Q90000000{n}", "Folge", kind="article", description=said) for n in (1, 2)),
+    )  # fmt: skip
+
+    found = await estimated(context, account, database_url)
+    await chosen(db, context, account)
+
+    assert found["input_tokens"] >= before + 2 * count_tokens(said)
+    assert found["input_tokens"] == sum(asked for _, asked, _ in reserved)
 
 
 async def test_count_estimate_and_job_agree_on_what_is_open(

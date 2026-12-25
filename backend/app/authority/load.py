@@ -1,8 +1,8 @@
-"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [--accept-fewer] [--again] [--pins
-<file.json>]``: the dumps of authority data (app/authority/files.py) read from ``<folder>`` into PostgreSQL,
-each source's release swapped for the one before (app/db/authority.py); every source of the list where none
-is named. Run by the operator with the database and without the net: app/authority/fetch.py has it the other
-way round, and nothing it found is relied on here.
+"""``python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia] [--accept-fewer]
+[--again] [--pins <file.json>]``: the dumps of authority data (app/authority/files.py) read from ``<folder>``
+into PostgreSQL, each source's release swapped for the one before (app/db/authority.py); every source of the
+list where none is named. Run by the operator with the database and without the net: app/authority/fetch.py
+has it the other way round, and nothing it found is relied on here.
 
 One load at a time, under a session's advisory lock on its own direct connection, never a pooler's
 transaction mode: the lock and the settings of the session would stay behind on one that others get next. No
@@ -69,6 +69,7 @@ from app.authority.gnd import read_gnd
 from app.authority.kldb import read_kldb
 from app.authority.pins import PinsRefused, with_pins
 from app.authority.wikidata import read_wikidata
+from app.authority.wikipedia import read_wikipedia
 from app.conversion.models import ModelFile, differing
 from app.core.logging import configure_logging
 from app.core.settings import Settings
@@ -88,6 +89,7 @@ READERS: Final[dict[Source, Reader]] = {
     "gnd": lambda folder, dump: (read_gnd(folder, dump), ()),
     "esco": lambda folder, dump: (read_esco(folder, dump), ()),
     "kldb": read_kldb,
+    "wikipedia": lambda folder, dump: (read_wikipedia(folder, dump), ()),
 }
 
 # No timeout, though its role may have some (docs/uebergabe/konfiguration.md): the session idles while files

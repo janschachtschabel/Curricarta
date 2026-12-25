@@ -3,11 +3,13 @@ and item here is invented."""
 
 import gzip
 import logging
+import re
 from pathlib import Path
 
 import psycopg
 import pytest
 
+from app.authority import dump_lines
 from app.authority.files import DumpUnreadable
 from app.authority.wikidata import read_wikidata
 from app.db.authority import Entry, replace_release
@@ -249,3 +251,14 @@ async def test_the_tables_take_what_is_read(tmp_path: Path, database_url: str) -
         )  # fmt: skip
 
     assert made.entries == 3
+
+
+def test_a_line_past_the_limit_refuses_the_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a statement in one line may hold any number of rows: nobody could say how much is lost with it
+    monkeypatch.setattr(dump_lines, "LINE_LIMIT", 1000)
+    props = [item(1, 900000001), item(2, 900000002), item(3, 900000003)]
+    pages = [page(1, "Eins"), sql_row((2, 0, "Zwei", 0, "9" * 1000)), page(3, "Drei")]
+    pinned = wikidata(tmp_path, props, pages, row_a_line=True)
+
+    with pytest.raises(DumpUnreadable, match=rf"^{re.escape(PAGE)}: line [0-9]+ is past the limit$"):
+        list(read_wikidata(tmp_path, pinned))

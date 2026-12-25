@@ -123,7 +123,9 @@ def _rows(
     places: list[int] = []
     creating = inserting = False
     for number, line in lines(path):
-        if creating:
+        if line is None:  # a statement of any number of rows: nobody could say how much is lost with it
+            raise DumpUnreadable(f"{path.name}: line {number} is past the limit")
+        elif creating:
             if column := _COLUMN.match(line):
                 columns.append(column[1])
             elif line.startswith(b")"):

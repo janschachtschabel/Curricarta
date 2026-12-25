@@ -70,7 +70,7 @@ def test_only_the_web_server_is_published_and_only_on_loopback() -> None:
     assert published == {"web": ["127.0.0.1:18080:8080"]}
 
 
-@pytest.mark.parametrize("name", [*APP, "authority-fetch", "web"])
+@pytest.mark.parametrize("name", [*APP, "authority-fetch", "authority-intros", "web"])
 def test_a_service_of_ours_runs_without_privileges_on_a_read_only_root(name: str) -> None:
     service = SERVICES[name]
 
@@ -232,19 +232,22 @@ AUTHORITY = "/authority"
 
 
 def test_the_authority_data_is_fetched_and_loaded_only_when_asked() -> None:
-    # `run --rm authority-fetch`, then `run --rm authority-load`: `up` starts neither (their profile)
+    # `run --rm authority-fetch`, then `run --rm authority-load`: `up` starts none of them (their profile)
     fetch, load = SERVICES["authority-fetch"], SERVICES["authority-load"]
+    intros = SERVICES["authority-intros"]
 
     assert fetch["command"] == ["python", "-m", "app.authority.fetch", AUTHORITY]
     assert load["command"] == ["python", "-m", "app.authority.load", AUTHORITY]
-    for service in (fetch, load):
+    # without the day it ends with its usage: nobody but the operator can say which
+    assert intros["command"] == ["python", "-m", "app.authority.intros", AUTHORITY]
+    for service in (fetch, load, intros):
         assert service["profiles"] == ["authority"]
         assert service["image"] == SERVICES["api"]["image"]
         assert service["healthcheck"] == {"disable": True}
         assert "restart" not in service and "replicas" not in service.get("deploy", {})
     # beside the running service: never the migration or the bucket's step again
     assert set(load["depends_on"]) == {"postgres"}
-    assert "depends_on" not in fetch
+    assert "depends_on" not in fetch and "depends_on" not in intros
 
 
 def test_the_authority_data_s_fetch_holds_no_secret_and_its_load_the_database_s_alone() -> None:
@@ -256,7 +259,13 @@ def test_the_authority_data_s_fetch_holds_no_secret_and_its_load_the_database_s_
     assert [name for name in load["environment"] if name.endswith("_FILE")] == ["DATABASE_URL_FILE"]
 
 
-def test_the_authority_data_s_fetch_alone_writes_the_volume() -> None:
+def test_the_introductions_command_holds_no_secret() -> None:
+    intros = SERVICES["authority-intros"]
+
+    assert (intros["secrets"], intros["environment"]) == ([], {})
+
+
+def test_the_commands_that_ask_the_net_alone_write_the_authority_data_s_volume() -> None:
     mounts = {
         name: volume
         for name, service in SERVICES.items()
@@ -267,5 +276,6 @@ def test_the_authority_data_s_fetch_alone_writes_the_volume() -> None:
     assert "authority" in COMPOSE["volumes"]
     assert mounts == {
         "authority-fetch": f"authority:{AUTHORITY}",
+        "authority-intros": f"authority:{AUTHORITY}",
         "authority-load": f"authority:{AUTHORITY}:ro",
     }

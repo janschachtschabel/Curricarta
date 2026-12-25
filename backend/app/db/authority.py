@@ -1,7 +1,8 @@
 """Releases of authority data (plan M3c A1; migration authority): what Wikidata, GND, ESCO and KldB name,
-read from files and looked up here alone. A release is written beside the active one and takes its place in
-one transaction (``replace_release``): whoever reads through ``authority_source`` in one statement sees one of
-the two, whole. What it took the place of goes afterwards, in short transactions (``drop_inactive``).
+and what Wikipedia says of an item (migration introductions), read from files and looked up here alone. A
+release is written beside the active one and takes its place in one transaction (``replace_release``): whoever
+reads through ``authority_source`` in one statement sees one of the two, whole. What it took the place of goes
+afterwards, in short transactions (``drop_inactive``).
 
 Nothing here says what an entry is called but the tables: the log has counts.
 """
@@ -26,13 +27,17 @@ from app.domain.text import storable
 
 log = logging.getLogger(__name__)
 
-Source = Literal["wikidata", "gnd", "esco", "kldb"]
-Kind = Literal["item", "subject", "place", "skill", "occupation", "isco", "kldb"]
+# What is searched, by name or words (app/db/authority_search.py). Wikipedia's articles are neither searched
+# nor linked to: their introductions are read by the item they are of
+Searched = Literal["wikidata", "gnd", "esco", "kldb"]
+Source = Literal[Searched, "wikipedia"]
+SearchedKind = Literal["item", "subject", "place", "skill", "occupation", "isco", "kldb"]
+Kind = Literal[SearchedKind, "article"]
 Row = tuple[object, ...]
 # What a source's entries are; to ESCO's groups nothing is aligned (app/db/alignment_review.py)
 KINDS: Final[dict[Source, tuple[Kind, ...]]] = {
     "wikidata": ("item",), "gnd": ("subject", "place"), "esco": ("skill", "occupation", "isco"),
-    "kldb": ("kldb",),
+    "kldb": ("kldb",), "wikipedia": ("article",),
 }  # fmt: skip
 BATCH: Final = 10_000  # entries held at a time: a connection copies into one table after the other
 
@@ -76,7 +81,8 @@ _DROP: Final = tuple(
 @dataclass(frozen=True)
 class Entry:
     """What a source names; ``id`` is its QID, GND number, ESCO IRI, ISCO or KldB code, ``same_as`` the QID a
-    GND record gives, ``ambiguous`` says that it is a disambiguation page."""
+    GND record gives, ``ambiguous`` says that it is a disambiguation page. Of an article ``id`` is the QID it
+    is about, ``label`` its title and ``description`` its introduction."""
 
     id: str
     kind: str
@@ -132,9 +138,9 @@ async def replace_release(
     """Write a release of ``source`` and make it the active one, in one transaction: until it commits, and
     where anything fails, the one before is read. ``entries`` is read as it is written, ``BATCH`` at a time.
 
-    A label no key can be made of, or one the table does not take, is left out and counted in the log: its
-    entry stays, with its other names. Anything else the tables refuse fails the whole release, and the reader
-    of the files answers for it:
+    An article gets no label, as it is not searched. A label no key can be made of, or one the table does not
+    take, is left out and counted in the log: its entry stays, with its other names. Anything else
+    the tables refuse fails the whole release, and the reader of the files answers for it:
 
     - an id that comes twice, or a relation that does (UniqueViolation);
     - a text that is blank - None says that there is none - or past its limit, in signs: id and own label 500,
@@ -198,7 +204,10 @@ async def drop_inactive(connection: psycopg.AsyncConnection, source: Source, bat
 
 
 def _names(entry: Entry) -> Iterator[tuple[str, str, str, str, str] | None]:
-    """The names of ``entry`` as rows of their table, None for each that is left out."""
+    """The names of ``entry`` as rows of their table, None for each that is left out; an article has
+    none."""
+    if entry.kind == "article":
+        return
     for role, label in (("pref", entry.label), *(("alt", other) for other in entry.alternatives)):
         keys = _keys(label)
         yield None if keys is None else (entry.id, label, *keys, role)

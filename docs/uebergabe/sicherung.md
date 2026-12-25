@@ -36,7 +36,7 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
   sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
   Konzepten nur über die Wörter. Ihr Verlust kostet Rechenzeit, kein Geld.
 
-Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB). Sie entstehen aus den Dateien neu,
+Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB, Einleitungen der Wikipedia). Sie entstehen aus den Dateien neu,
 und keine andere Tabelle zeigt auf sie. `pg_dump` lässt ihre Zeilen mit
 `--exclude-table-data='authority_*'` weg, die leeren Tabellen kommen mit; das Skript unten nimmt sie mit, wer
 sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen erst `python -m app.authority.fetch`,
@@ -45,6 +45,11 @@ leer, und die von ESCO kommen vorher wieder von Hand hinein. Bis dahin findet di
 Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Volume mit ihren Dateien (`authority`)
 ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
 die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.
+
+Wer die **Einleitungen der Wikipedia** geladen hat, sichert ihren Auszug (rund 505 MB, Ordner `wikipedia/<Tag>` im
+Volume `authority`) und die Liste dazu, die der Betrieb außerhalb des Volumes hält, am besten nebeneinander: Der
+Suchabzug eines Tages verschwindet bei Wikimedia nach rund vier Wochen, und ohne ihn entsteht weder der Auszug noch die
+Liste ein zweites Mal. Fehlt eines von beiden, bleibt nur ein neuerer Tag. Befehle: README, „Einleitungen der Wikipedia“.
 
 Die Verknüpfungen selbst (`alignment`, mit `alignment_lookup` und `alignment_run`) gehören in **jede**
 Sicherung: In ihnen stehen die Entscheidungen der Redaktion, und kein Laden bringt sie zurück.
@@ -129,6 +134,10 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 - **Berufe (Migration 0048)** stören ein Image davor nicht: Es liest und schreibt ihre Tabellen nicht. Ihre
   Verknüpfungen mit ESCO zählt es unter den Normdaten mit, zeigt sie aber nicht in der Liste; entscheiden lassen
   sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
+- **Einleitungen der Wikipedia (Migration 0049): nicht einspielen, während Normdaten geladen werden.** Sie sperrt
+  deren Tabellen und liest die Einträge einmal durch; wer Normdaten liest, wartet so lange, und eine Anfrage kann
+  dabei scheitern. Gemessen am 25.12.2026 mit 3,7 Mio. Einträgen: 14 s. Auf ein Laden wartet sie höchstens 10 s und gibt dann auf; danach noch einmal starten. Ein Image
+  davor läuft daneben weiter, zu löschen ist nichts.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine

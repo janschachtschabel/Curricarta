@@ -16,7 +16,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AfterValidator, BaseModel
 
-from app.api.alignment_answers import AlignmentOut, alignment_out
+from app.api.alignment_answers import AlignmentOut, IntroductionOut, alignment_out, introductions_to
 from app.api.concept_answers import NO_CONCEPT, ConceptBrief, brief, no_concept
 from app.api.deps import require_account
 from app.api.document_access import readable_document
@@ -79,6 +79,8 @@ class ConceptOut(ConceptBrief):
     # to authority data, with those of all that was merged into it: the confirmed ones, to the editors those
     # proposed, too
     alignments: list[ConceptAlignmentOut]
+    # what Wikipedia says of the items they lead to, by the id of the alignment told above
+    introductions: dict[UUID, IntroductionOut]
     labels: dict[str, str]  # each value of a list named above by its German label
 
 
@@ -189,5 +191,6 @@ async def concept_out(connection: psycopg.AsyncConnection, who: Principal, found
         broader=[brief(each) for each in broader],
         merged_into=None if found.merged_into is None else brief(found.merged_into),
         alignments=aligned,
+        introductions=await introductions_to(connection, aligned),
         labels=await labels(connection, {iri for iri in named if iri}),
     )

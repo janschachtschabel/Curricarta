@@ -10,7 +10,7 @@ import { t } from "@/i18n/de";
 import { router as appRouter } from "@/router";
 import ConceptView from "@/views/ConceptView.vue";
 
-import { CLOSE, LABELS, alignmentOf, proposalOf } from "./alignmentFixtures";
+import { BROAD, CLOSE, LABELS, alignmentOf, introductionOf, proposalOf } from "./alignmentFixtures";
 import { describeViolations, violations } from "./axe";
 import { conceptRead } from "./conceptReviewFixtures";
 import { conceptOf } from "./interpretationFixtures";
@@ -88,6 +88,26 @@ describe("a concept's page", () => {
     for (const words of ["Spannung (Eintrag)", t("alignments.systems.wikidata"), LABELS[CLOSE], t("interpretation.marks.machine.confirmed")]) {
       expect(entry).toContain(words);
     }
+  });
+
+  it("shows what Wikipedia says of a linked entry under that entry, open, and nothing at the others", async () => {
+    const alignments = [alignmentOf("1", "Spannung (Eintrag)", { ...CONFIRMED, relation: BROAD }), alignmentOf("2", "Spannung (GND)", { ...CONFIRMED, system: "gnd" })];
+    vi.spyOn(api, "getConcept").mockImplementation(() => Promise.resolve(linked({ alignments, introductions: { "1": introductionOf("Spannung") } })));
+    const wrapper = await open();
+
+    const [first, second] = wrapper.findAll("[data-test=concept-alignments] li");
+    expect(first.get("blockquote").text()).toBe("Spannung ist ein erfundenes Wort.");
+    expect(first.text()).toContain("erklärt den Eintrag, nicht das Konzept");
+    expect(second.find("figure").exists()).toBe(false);
+  });
+
+  it("shows the links where the server, older than the page, tells of no introductions", async () => {
+    const older = linked({ alignments: [alignmentOf("1", "Spannung (Eintrag)", CONFIRMED)], introductions: undefined });
+    vi.spyOn(api, "getConcept").mockImplementation(() => Promise.resolve(older));
+    const wrapper = await open();
+
+    expect(wrapper.get("[data-test=concept-alignments] li").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.find("figure").exists()).toBe(false);
   });
 
   describe("in the browser's title", () => {
