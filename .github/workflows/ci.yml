@@ -62,7 +62,7 @@ jobs:
       matrix:
         include:
           - part: 1
-            paths: tests/pipeline tests/db
+            paths: tests/pipeline
           - part: 2
             paths: >-
               tests/api tests/batches tests/core tests/vocab tests/conversion tests/embedding tests/deploy tests/sources
@@ -71,7 +71,7 @@ jobs:
               tests/test_preloaded_vocabulary_guard.py
           - part: 3
             paths: >-
-              tests/jobs tests/exports tests/authority tests/quality tests/test_retention.py
+              tests/db tests/jobs tests/exports tests/authority tests/quality tests/test_retention.py
               tests/test_retention_store.py tests/test_retention_command.py tests/test_chain.py
               tests/test_chain_concepts.py tests/test_chain_alignments.py tests/test_chain_introductions.py
               tests/test_reading_path.py tests/test_third_party_reading.py tests/test_third_party_import.py
