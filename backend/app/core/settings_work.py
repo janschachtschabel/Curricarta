@@ -34,8 +34,8 @@ class LimitSettings(BaseModel):
     third_party_markdown: Literal["hidden", "accounts", "public"] = "hidden"
     # What other accounts are told of the wording of a published document at most (app/db/access.py): full
     # - as far as the rights of its entry allow -, quote, or hidden: its outline alone. Below full it closes
-    # the file, the conversion and the blocks of every entry to all who may not edit it, whatever
-    # THIRD_PARTY_MARKDOWN says
+    # the file, the conversion and the blocks of an entry of no account to all but the editors - also to who
+    # made a draft of it -, whatever THIRD_PARTY_MARKDOWN says
     third_party_verbatim: Literal["full", "quote", "hidden"] = "full"
     # Imports by URL an account may start per minute; more are answered 429
     url_imports_per_minute: Annotated[int, Field(ge=1)] = 20

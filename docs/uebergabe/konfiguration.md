@@ -387,6 +387,6 @@ Eintrags angeht; eine neue Route ohne Eintrag in `backend/tests/third_party.py` 
 **Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann das Web-Image. Die
 neue Oberfläche fragt `/api/v1/documents/page`; eine API des vorigen Images liest `page` als Kennung eines Dokuments und
 antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort noch nicht: Sie gibt Datei und Blöcke eines
-Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, und den Status eines Dokuments nennt ihr Export so, wie er
-beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Einen Status, der etwas sperren soll, also erst senken
-oder danach noch einmal prüfen, wenn die letzte alte Replica weg ist.
+Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den
+Status eines Dokuments nennt ihr Export so, wie er beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Was
+sofort gesperrt sein muss, sperrt bis dahin `THIRD_PARTY_MARKDOWN=hidden`.
