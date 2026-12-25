@@ -75,7 +75,7 @@ async def test_signs_of_a_pattern_are_plain_signs(connection: psycopg.AsyncConne
 
 async def test_a_name_goes_on_with_any_sign(connection: psycopg.AsyncConnection) -> None:
     # whatever order the server's locale has them in
-    going_on = [" 1", "-x", "ß", "z", "ž", "ω", "я", "ש", "一", "龥", "한", "😀", "'s"]
+    going_on = [" 1", "-x", "ß", "z", "ž", "ω", "я", "ש", "一", "龥", "龥x", "한", "😀", "'s"]
     named = {f"Q9{n:08}": f"Folg{sign}" for n, sign in enumerate(going_on)}
     await load(connection, "wikidata", *(entry(id, label) for id, label in named.items()))
 

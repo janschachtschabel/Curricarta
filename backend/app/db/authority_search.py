@@ -31,8 +31,11 @@ LIKENED: Final = 12
 # the shortest, for each entry asked for: one may have several of them, and each is looked up
 BEGINNING: Final = 3
 _NAMES_READ: Final = 5
-# What comes after all that a name goes on with: the last sign as glibc's locales, C and ICU order them
-_LAST: Final = {"in_glibc": "\u9fa5", "in_c": "\U0010ffff", "in_icu": "\uffff"}
+# What comes after all that a name goes on with: the last sign as glibc's locales, C and ICU order them; that
+# of glibc, a letter, twice, as a name may go on with it and more. Right in German, English, C and ICU's root;
+# a locale that sorts two letters as one (Czech "ch", Danish "aa", Hungarian "sz") may miss names whose
+# beginning ends between the two
+_LAST: Final = {"in_glibc": "\u9fa5" * 2, "in_c": "\U0010ffff", "in_icu": "\uffff"}
 
 # The names in the source's active release that fit, as ``match`` says it of the label l. Joined LATERAL, and
 # with OFFSET 0 a query of its own, so that each key and each word is looked up by itself: joined freely, the
