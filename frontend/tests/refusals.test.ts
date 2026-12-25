@@ -69,7 +69,7 @@ describe("the refusals the page says in its own words", () => {
     ["private_entry", /gehört einem anderen Konto/],
     ["rights_changed", /Rechtestatus der Quelle hat sich geändert/],
     ["mem_not_published", /MEM-Schule/],
-    ["wording_hidden", /Wortlaut.*nicht freigegeben/],
+    ["wording_hidden", /Wortlaut.*zeigen wir hier nicht/],
   ])("%s, of a published document or one to publish, is worded", (code, words) => {
     expect(backendCodes()).toContain(code);
     expect(refusalText(code)).toMatch(words);

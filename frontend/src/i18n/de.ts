@@ -85,7 +85,7 @@ export const messages = {
         "und die Redaktion, bis er freigegeben ist.",
     },
     waysOfEditors: {
-      documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei.",
+      documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.",
       sources:
         "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
         "Wortlaut lesen.",
@@ -1356,7 +1356,7 @@ export const messages = {
     no_pages:
       "Dein Konto hat kein Seitenkontingent mehr für die Umwandlung mit Docling. Bitte die Administration um mehr Seiten.",
     // an entry's content: its file and what the conversion read from it
-    wording_hidden: "Der Wortlaut dieses Lehrplans ist nicht freigegeben.",
+    wording_hidden: "Den Wortlaut dieses Lehrplans zeigen wir hier nicht.",
     file_hidden: "Die Datei dieses Eintrags und was aus ihr gelesen wurde, sieht nur die Redaktion.",
     no_file: "Der Eintrag hat noch keine Datei. Sie kommt mit dem Hochladen oder dem Abruf seiner Adresse.",
     not_pdf:

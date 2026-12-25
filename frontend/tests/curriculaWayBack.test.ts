@@ -78,6 +78,15 @@ describe("back to the curricula", () => {
     expect(document.activeElement).toBe(rows(wrapper)[64].element);
   });
 
+  it("not where a curriculum was opened in a tab of its own: the list was not left", async () => {
+    const wrapper = await open("/dokumente");
+    await rows(wrapper)[3].get("a").trigger("click", { ctrlKey: true });
+    expect(window.history.state.curriculumRow).toBeUndefined();
+    await rows(wrapper)[3].get("a").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/dokumente/d4");
+  });
+
   it("no more than one reading gives, however many were loaded", async () => {
     const wrapper = await open("/dokumente");
     await more(wrapper, 4);

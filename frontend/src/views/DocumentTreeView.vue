@@ -27,7 +27,7 @@
  * (treeLost.ts).
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import DocumentAbsent from "@/components/DocumentAbsent.vue";
@@ -43,14 +43,12 @@ import { ROW_PARAM, useDocumentTree } from "@/documentTree";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
-import { pageTitle } from "@/pageTitle";
 import { useTreeAdding } from "@/treeAdding";
 import { useTreeAddress } from "@/treeAddress";
 import { useTreeJumps } from "@/treeJumps";
 import { useTreeLost } from "@/treeLost";
 
 const props = defineProps<{ id: string }>();
-const route = useRoute();
 const curricula = curriculaBack(useRouter());
 const { document: document_, tree, form, rows, loading, missing, hidden, failure, load } = useDocumentTree(
   toRef(props, "id"),
@@ -79,7 +77,10 @@ const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
 const reader = computed(() => document_.value !== null && !document_.value.may_edit);
 const rowsHeading = computed(() => t(reader.value ? "documents.tree.treeHeadingRead" : "documents.tree.treeHeading"));
 const gone = ref<InstanceType<typeof DocumentAbsent> | null>(null);
-const { lost, sourceRefused, sourceRefusedHere } = useTreeLost({ documentId: toRef(props, "id"), tree, missing, hidden, load, said, gone, panel });
+const shownName = computed(() => (document_.value ? heading.value : null));
+const { sourceRefused, sourceRefusedHere } = useTreeLost({
+  documentId: toRef(props, "id"), name: shownName, atOwnRoute, tree, missing, hidden, load, said, gone, panel,
+});
 const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && sourceRefusedHere.value));
 
 const { creating, pending, picking, discardWords: discard, createAtTop, create, answer: answerPending, created, cancel } =
@@ -145,11 +146,6 @@ watch(
     void load();
   },
 );
-// The tab names the document once it is known; until then the router's name for the page stands. The
-// router names the page alone on each move, the query's too (router.afterEach): named again after it.
-watch([() => lost.value ?? (document_.value ? heading.value : null), () => route.fullPath], ([name]) => {
-  if (atOwnRoute() && name) document.title = pageTitle(name);
-});
 </script>
 
 <template>

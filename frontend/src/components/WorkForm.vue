@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * A document's work, set by an editor while the document has none and no IRI (plan M1 9.10, Paket 9d1 N5;
- * documentMeta.ts): one there is, looked up by its title as it is typed (SearchPicker; plan M4v A5), or a
- * new one, its title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot
- * take is said at its field before anything is sent - the keyboard taken there from the button or from nothing,
- * else the problem said where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the work, the
- * section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that field; a document named or frozen meanwhile is
- * said and read again (`changed`), another refusal said.
+ * documentMeta.ts): one there is, looked up by its title as it is typed (SearchPicker; plan M4v A5), or a new one, its
+ * title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot take is said at
+ * its field before anything is sent - the keyboard taken there from the button or from nothing, else the problem said
+ * where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the
+ * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that
+ * field; a document named or frozen meanwhile is said and read again (`changed`), another refusal said.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
 

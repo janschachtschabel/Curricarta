@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * The occupations one specification of a document trains for (plan M3c F2; DocumentOccupation): each by its name and
- * code, the document's words for it - to who is no editor these alone -, how it is reviewed and what it is linked with in ESCO. The editors confirm and
- * reject one, take that back, and choose another in its place or one more, by its name (OccupationPicker) or among
- * those the text leaves open. Decided, the keyboard goes to the occupation; let go, to the button that opened the search.
+ * code, the document's words for it - to who is no editor these alone -, how it is reviewed and what it is linked with
+ * in ESCO. The editors confirm and reject one, take that back, and choose another in its place or one more, by its
+ * name (OccupationPicker) or among those the text leaves open. Decided, the keyboard goes to the occupation; let go,
+ * to the button that opened the search.
  */
 import { computed, nextTick, ref, useId } from "vue";
 

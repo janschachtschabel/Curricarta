@@ -2,8 +2,9 @@
 /**
  * The curricula an account may read, as a table (plan M4v A5; DocumentsView): each by its title, the way to its page,
  * with its Land, sector and edition. How it stands - frozen when, or a draft, and whether it is published - is said
- * where one of them is the reader's to change; among those another's is said to be published, no more. How many of all there are it shows stands below, with the way
- * to the next page. Drawn as the register is (SourceTable): scrolled where it is too wide, stacked on a narrow screen.
+ * where one of them is the reader's to change; among those another's is said to be published, no more. How many of all
+ * there are it shows stands below, with the way to the next page. Drawn as the register is (SourceTable): scrolled
+ * where it is too wide, stacked on a narrow screen.
  */
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -14,7 +15,12 @@ import { useOverflowing } from "@/overflowing";
 import { word } from "@/registerWords";
 
 const props = defineProps<{ entries: CurriculumDocument[]; total: number; loadingMore?: boolean }>();
-defineEmits<{ more: []; /** Gone to the page of this one. */ leave: [id: string] }>();
+const emit = defineEmits<{ more: []; /** Gone to the page of this one. */ leave: [id: string] }>();
+
+/** Opened in a tab or window of its own, the list is not left. */
+function leave(event: MouseEvent, id: string): void {
+  if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) emit("leave", id);
+}
 
 const body = ref<HTMLTableSectionElement | null>(null);
 /** The row at `index`, as drawn: where the keyboard goes after "Weitere laden". */
@@ -60,7 +66,7 @@ const states = computed(() => props.entries.some(isTheirs));
           <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
           <tr v-for="one in entries" :key="one.id" role="row" tabindex="-1">
             <td role="cell">
-              <RouterLink class="curricula__title" :to="{ name: 'document', params: { id: one.id } }" @click="$emit('leave', one.id)"><bdi>{{ nameOf(one) }}</bdi></RouterLink>
+              <RouterLink class="curricula__title" :to="{ name: 'document', params: { id: one.id } }" @click="leave($event, one.id)"><bdi>{{ nameOf(one) }}</bdi></RouterLink>
             </td>
             <td role="cell" :data-label="t('curricula.columns.region')">{{ regionsOf(one) }}</td>
             <td role="cell" :data-label="t('documents.page.facts.sector')">{{ word(messages.documents.sectors, one.sector) }}</td>

@@ -2,11 +2,13 @@
 // itself, withdrawn or closed while it is read, or its source alone. Each is said by the page's region, the tab names
 // it no more, and the keyboard goes where the reader reads on, what it rested on having gone.
 import { computed, nextTick, ref, watch, type Ref } from "vue";
+import { useRoute } from "vue-router";
 
 import type { Tree } from "@/api";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
+import { pageTitle } from "@/pageTitle";
 
 interface Focusable {
   focus: () => void;
@@ -14,6 +16,9 @@ interface Focusable {
 
 export interface TreeShown {
   documentId: Ref<string>;
+  /** The document's name for the tab, once it is known. */
+  name: Ref<string | null>;
+  atOwnRoute: () => boolean;
   tree: Ref<Tree | null>;
   missing: Ref<boolean>;
   hidden: Ref<boolean>;
@@ -25,7 +30,7 @@ export interface TreeShown {
   panel: Ref<Focusable | null>;
 }
 
-export function useTreeLost({ documentId, tree, missing, hidden, load, said, gone, panel }: TreeShown) {
+export function useTreeLost({ documentId, name, atOwnRoute, tree, missing, hidden, load, said, gone, panel }: TreeShown) {
   /** What stands in the tree's place; null while none was lost. */
   const lost = computed(() => {
     if (missing.value) return t("documents.page.notFoundTitle");
@@ -37,6 +42,13 @@ export function useTreeLost({ documentId, tree, missing, hidden, load, said, gon
     await nextTick();
     // first come here, the page's opening places the keyboard
     if (before && focusIsFree()) gone.value?.focus();
+  });
+
+  // The tab names the document once it is known, or that it is gone; until then the router's name for the page stands.
+  // The router names the page alone on each move, the query's too (router.afterEach): named again after it.
+  const route = useRoute();
+  watch([() => lost.value ?? name.value, () => route.fullPath], ([words]) => {
+    if (atOwnRoute() && words) document.title = pageTitle(words);
   });
 
   /** The document whose blocks were refused. */
@@ -52,5 +64,5 @@ export function useTreeLost({ documentId, tree, missing, hidden, load, said, gon
     await load();
   }
 
-  return { lost, sourceRefused, sourceRefusedHere: computed(() => refusedOf.value === documentId.value) };
+  return { sourceRefused, sourceRefusedHere: computed(() => refusedOf.value === documentId.value) };
 }

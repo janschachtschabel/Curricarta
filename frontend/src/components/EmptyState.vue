@@ -12,15 +12,15 @@ const props = defineProps<{
   level?: 2 | 3;
 }>();
 
-const title_ = ref<HTMLElement | null>(null);
-defineExpose({ /** Brings the keyboard to the title, where this came in place of what it rested on. */ focus: () => title_.value?.focus() });
+const titleElement = ref<HTMLElement | null>(null);
+defineExpose({ /** Brings the keyboard to the title, where this came in place of what it rested on. */ focus: () => titleElement.value?.focus() });
 
 const heading = computed(() => (props.level === 3 ? "h3" : "h2"));
 </script>
 
 <template>
   <div class="empty">
-    <component :is="heading" ref="title_" class="empty__title" tabindex="-1">{{ title }}</component>
+    <component :is="heading" ref="titleElement" class="empty__title" tabindex="-1">{{ title }}</component>
     <p v-if="body" class="empty__body">{{ body }}</p>
     <slot />
   </div>

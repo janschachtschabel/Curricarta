@@ -1,11 +1,11 @@
 <script setup lang="ts" generic="Hit extends { id: string }">
 /**
- * Something to choose by its name (plan M3b H1; ConceptPicker, AuthorityPicker): a combobox with a list below it, after
- * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked, says what
- * is to be done where none is, and submits nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
- * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
- * and where the choice was refused (`problem`) what was typed stays. What else may be done with the words (`beside`)
- * stands below the hits, no entry of the list.
+ * Something to choose by its name (plan M3b H1; ConceptPicker, AuthorityPicker): a combobox with a list below it,
+ * after the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked, says
+ * what is to be done where none is, and submits nothing, Escape closes the list, and once more lets the choice go. How
+ * many were found is said (`status`). What is searched, and how a hit reads (the slot), is the caller's
+ * (wordSearch.ts): while it is `busy` nothing more is taken, and where the choice was refused (`problem`) what was
+ * typed stays. What else may be done with the words (`beside`) stands below the hits, no entry of the list.
  *
  * As a `field` of a form that stands in the page (WorkForm) it is required there, takes no keyboard as it appears, has
  * no way out of its own, and closes its list once something was chosen.

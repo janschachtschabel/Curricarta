@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * What the page of curricula shows (plan M4v A5): those that hold a search, of one Land and one sector. As in the
- * register (RegisterFilter) the search goes when sent, or when the field's own button empties it, and each change hands
- * on a new value. The editors, who see all, choose among the published and the others. A Land finds what is marked for it alone: where those for all Länder are, its hint says.
+ * register (RegisterFilter) the search goes when sent, or when the field's own button empties it, and each change
+ * hands on a new value. The editors, who see all, choose among the published and the others. A Land finds what is
+ * marked for it alone: where those for all Länder are, its hint says.
  */
 import { ref, watch } from "vue";
 
