@@ -26,7 +26,7 @@
  * it is read, a row or a page of the source finds it gone: the tree is read again, which says so and leads on.
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -39,6 +39,7 @@ import TreeSideWays from "@/components/TreeSideWays.vue";
 import TreeTools from "@/components/TreeTools.vue";
 import TreeView from "@/components/TreeView.vue";
 import WithheldNote from "@/components/WithheldNote.vue";
+import { curriculaBack } from "@/curriculaPlace";
 import { ROW_PARAM, useDocumentTree } from "@/documentTree";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -50,6 +51,7 @@ import { useTreeJumps } from "@/treeJumps";
 
 const props = defineProps<{ id: string }>();
 const route = useRoute();
+const curricula = curriculaBack(useRouter());
 const { document: document_, tree, form, rows, loading, missing, hidden, failure, load } = useDocumentTree(
   toRef(props, "id"),
 );
@@ -152,11 +154,11 @@ watch([heading, () => route.fullPath], ([name]) => {
 <template>
   <div class="page document-tree">
     <p class="document-tree__back">
-      <RouterLink v-if="missing" class="back-link" :to="{ name: 'documents' }">{{ t("documents.page.backToCurricula") }}</RouterLink>
+      <RouterLink v-if="missing" class="back-link" :to="curricula">{{ t("documents.page.backToCurricula") }}</RouterLink>
       <RouterLink v-else class="back-link" :to="{ name: 'document', params: { id } }">{{ t("documents.tree.back") }}</RouterLink>
     </p>
     <h1>
-      <bdi>{{ heading }}</bdi>
+      <bdi class="document-tree__title">{{ heading }}</bdi>
     </h1>
 
     <LoadingState v-if="loading && !tree" />
@@ -248,6 +250,11 @@ watch([heading, () => route.fullPath], ([name]) => {
 </template>
 
 <style scoped>
+/* A long word breaks rather than pushing the page sideways at 320px. */
+.document-tree__title {
+  overflow-wrap: anywhere;
+}
+
 .document-tree__back,
 .document-tree__not-held {
   margin: 0;

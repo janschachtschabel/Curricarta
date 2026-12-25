@@ -14,7 +14,7 @@ import { useOverflowing } from "@/overflowing";
 import { word } from "@/registerWords";
 
 const props = defineProps<{ entries: CurriculumDocument[]; total: number; loadingMore?: boolean }>();
-defineEmits<{ more: [] }>();
+defineEmits<{ more: []; /** Gone to the page of this one. */ leave: [id: string] }>();
 
 const body = ref<HTMLTableSectionElement | null>(null);
 /** The row at `index`, as drawn: where the keyboard goes after "Weitere laden". */
@@ -58,7 +58,7 @@ const isTold = (one: CurriculumDocument) => one.own || one.may_edit;
           <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
           <tr v-for="one in entries" :key="one.id" role="row" tabindex="-1">
             <td role="cell">
-              <RouterLink class="curricula__title" :to="{ name: 'document', params: { id: one.id } }"><bdi>{{ nameOf(one) }}</bdi></RouterLink>
+              <RouterLink class="curricula__title" :to="{ name: 'document', params: { id: one.id } }" @click="$emit('leave', one.id)"><bdi>{{ nameOf(one) }}</bdi></RouterLink>
             </td>
             <td role="cell" :data-label="t('curricula.columns.region')">{{ regionsOf(one) }}</td>
             <td role="cell" :data-label="t('curricula.columns.edition')"><bdi>{{ one.edition || t("curricula.none") }}</bdi></td>

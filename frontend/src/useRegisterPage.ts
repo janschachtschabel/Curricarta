@@ -101,6 +101,7 @@ export function useRegisterPage<Entry extends { id: string }, Asked extends obje
    * focus in it stay, and `extra` more. `focus` is where the focus goes once it shows them - the
    * register's heading after the notice's retry button went with the notice. `from` is where the
    * action began - the press of "Weitere laden", when a further page turned into this reading.
+   * `shown`: how many it showed when it was left, on the way back to it.
    *
    * A page read with another filter than the one now set is no part of this filter's, whichever
    * reading asks - a new filter's, or a reload that overtakes it: the reading is one page, and
@@ -108,13 +109,14 @@ export function useRegisterPage<Entry extends { id: string }, Asked extends obje
    */
   async function load({
     extra = 0,
+    shown = 0,
     focus,
     from = document.activeElement,
-  }: { extra?: number; focus?: FocusRequest["target"]; from?: Element | null } = {}): Promise<void> {
+  }: { extra?: number; shown?: number; focus?: FocusRequest["target"]; from?: Element | null } = {}): Promise<void> {
     const mine = ++generation;
     const query = asked();
     const kept = page.value && sameAsked(readWith.value, query) ? page.value : null;
-    const limit = Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, (kept?.entries.length ?? 0) + extra));
+    const limit = Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, shown, (kept?.entries.length ?? 0) + extra));
     loading.value = true;
     failure.value = null;
     try {

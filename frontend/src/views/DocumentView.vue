@@ -20,7 +20,7 @@
  * shown what is told it (documentReading.ts), and nothing else is asked for: the document comes first, for it says so.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import { ApiError, getDocument, getRuns, type CurriculumDocument, type Run } from "@/api";
 import DocumentEdition from "@/components/DocumentEdition.vue";
@@ -45,6 +45,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import RevisionNotice from "@/components/RevisionNotice.vue";
 import WithheldNote from "@/components/WithheldNote.vue";
+import { curriculaBack } from "@/curriculaPlace";
 import { toldOf } from "@/documentReading";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -53,6 +54,7 @@ import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
 
 const props = defineProps<{ id: string }>();
+const curricula = curriculaBack(useRouter());
 
 const document_ = ref<CurriculumDocument | null>(null);
 const runs = ref<Run[]>([]);
@@ -177,7 +179,7 @@ watch(
 <template>
   <div class="page document">
     <p v-if="document_" class="document__back">
-      <RouterLink v-if="!document_.may_edit" class="back-link" data-test="document-back" :to="{ name: 'documents' }">
+      <RouterLink v-if="!document_.may_edit" class="back-link" data-test="document-back" :to="curricula">
         {{ t("documents.page.backToCurricula") }}
       </RouterLink>
       <RouterLink v-else-if="sourceHidden" class="back-link" data-test="document-back" :to="{ name: 'sources' }">

@@ -78,6 +78,17 @@ describe("a document's occupation on a narrow screen", () => {
   });
 });
 
+// a long word of the title pushed the page sideways at 320 px (browser trial, I3)
+describe("a curriculum's name on a narrow screen", () => {
+  it.each([
+    ["views/DocumentView.vue", ".document__title"],
+    ["views/DocumentTreeView.vue", ".document-tree__title"],
+  ])("breaks anywhere rather than widen the page: %s", (file, selector) => {
+    expect(source(file)).toContain(`<bdi class="${selector.slice(1)}">`);
+    expect(cssRules(stylesOf(source(file))).find(({ selectors }) => selectors.includes(selector))?.body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
 describe("a deep tree row on a narrow screen", () => {
   // Levels 4 to 7 shared one indent at 320 px (browser check 2, defect 3): every level is told apart by a step of
   // at least 6 px, and a level-7 row (depth 6) keeps 60 % of 320 px for its text. Measured at 320 px, the text

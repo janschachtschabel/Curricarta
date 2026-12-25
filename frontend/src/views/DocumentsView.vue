@@ -2,7 +2,9 @@
 /**
  * The curricula an account may read (plan M4v A5): the published ones, its own, and to the editors all - a page at a
  * time, as far as the filter lets them through, the filter in the address. Read and told as the register is
- * (SourcesView.vue, useRegisterPage.ts).
+ * (SourcesView.vue, useRegisterPage.ts). Come back to by the browser, it shows as many as when it was left, as far as
+ * one reading goes, the keyboard at the one gone to; the way back of the curricula's own pages keeps the filter
+ * (curriculaPlace.ts).
  */
 import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -14,6 +16,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
+import { keepCurricula, leaveBy, takeLeft } from "@/curriculaPlace";
 import { askedOf, filtersFromQuery, queryOf, type CurriculumFilters } from "@/curriculumFilters";
 import { t } from "@/i18n/de";
 import { sameAsked } from "@/registerFilters";
@@ -58,7 +61,24 @@ watch(
   },
 );
 
-onMounted(() => void load());
+watch(
+  () => route.fullPath,
+  (path) => {
+    if (route.name === ownRoute) keepCurricula(path);
+  },
+  { immediate: true },
+);
+
+function leave(id: string): void {
+  leaveBy({ id, shown: page.value?.entries.length ?? 0 });
+}
+
+onMounted(() => {
+  const left = takeLeft();
+  if (!left) return void load();
+  const row = () => table.value?.row(page.value?.entries.findIndex((one) => one.id === left.id) ?? -1);
+  void load({ shown: left.shown, focus: row });
+});
 </script>
 
 <template>
@@ -97,7 +117,7 @@ onMounted(() => void load());
           :body="t('curricula.noMatchBody')"
         />
         <EmptyState v-else-if="page && !page.entries.length" :level="3" :title="t('curricula.emptyTitle')" :body="t('curricula.emptyBody')" />
-        <CurriculumTable v-else-if="page" ref="table" :entries="page.entries" :total="page.total" :loading-more="loadingMore || loading" @more="more" />
+        <CurriculumTable v-else-if="page" ref="table" :entries="page.entries" :total="page.total" :loading-more="loadingMore || loading" @more="more" @leave="leave" />
       </div>
       <!-- always in the page, so its first notice is read out -->
       <PartialState :notice="partial?.notice ?? null" :retry="partial !== null" @retry="partial?.retry()" />

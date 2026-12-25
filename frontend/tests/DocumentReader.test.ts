@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError, type CurriculumDocument } from "@/api";
+import { keepCurricula } from "@/curriculaPlace";
 import { t } from "@/i18n/de";
 import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
@@ -97,10 +98,11 @@ describe("a published curriculum's page, for who only reads it", () => {
     expect(ways).toEqual(sections(wrapper).filter((id) => id !== "document-rules"));
   });
 
-  it("leads back to the curricula, and to the original", async () => {
+  it("leads back to the curricula as they were filtered, and to the original", async () => {
+    keepCurricula("/dokumente?suche=Physik");
     const wrapper = await open(read());
 
-    expect(wrapper.get("[data-test=document-back]").attributes("href")).toBe("/dokumente");
+    expect(wrapper.get("[data-test=document-back]").attributes("href")).toBe("/dokumente?suche=Physik");
     const original = wrapper.findAll("a").filter((one) => one.attributes("href") === ORIGINAL);
     expect(original.map((one) => one.attributes("rel"))).toEqual(["noopener noreferrer"]);
     expect(wrapper.text()).not.toContain("Entwurfskopie"); // theirs to make is none
