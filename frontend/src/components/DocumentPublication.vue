@@ -32,7 +32,7 @@ import { useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
 
 const props = defineProps<{ document: CurriculumDocument }>();
-const emit = defineEmits<{ changed: [document: CurriculumDocument] }>();
+const emit = defineEmits<{ changed: [document: CurriculumDocument]; /** The entry's rights are others than the page was told. */ rights: [] }>();
 
 const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 
@@ -109,6 +109,7 @@ function keyed(event: KeyboardEvent): void {
 /** The rights are others than those told: read again, what was told gone meanwhile and the button with it. */
 async function readRights(): Promise<void> {
   source.value = null;
+  emit("rights");
   await load();
   changedAt = performance.now();
   await nextTick();

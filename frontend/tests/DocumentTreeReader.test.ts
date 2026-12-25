@@ -115,6 +115,10 @@ describe("a published curriculum's tree, for who only reads it", () => {
     const ways = wrapper.findAll("a").map((one) => one.attributes("href"));
     expect(ways).toContain("/dokumente");
     expect(ways).not.toContain("/dokumente/d1");
+    // heard, named by the tab, and the keyboard at it (browser trial, M1)
+    expect(wrapper.get("[data-test=tree-status]").text()).toBe(t("documents.page.notFoundTitle"));
+    expect(document.title).toContain(t("documents.page.notFoundTitle"));
+    expect(document.activeElement?.textContent).toContain(t("documents.page.notFoundTitle"));
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -169,6 +173,38 @@ describe("a published curriculum's tree, for who only reads it", () => {
     expect(wrapper.text()).not.toContain(t("documents.tree.jump.toSource"));
   });
 
+  // the source went without a word, the rows kept their wording until the page was loaded again (browser trial, M2)
+  it("says that the source is closed where it was shown before, reads the tree again and keeps the keyboard near", async () => {
+    const wrapper = await open("full", { query: { zeile: "statement:s1" } });
+    vi.mocked(api.getDocumentBlocks).mockRejectedValue(new ApiError("forbidden", 403, "file_hidden"));
+    vi.mocked(api.getTree).mockResolvedValue(told("hidden"));
+    vi.mocked(api.getDocument).mockResolvedValue(documentOf({ own: false, may_edit: false, wording: "hidden", origin_url: ORIGINAL, frozen_at: "2026-11-03T10:00:00Z", published_at: "2026-11-04T10:00:00Z" }));
+
+    const next = wrapper.findAll(".source button").find((one) => one.text() === t("conversionPage.pager.next"));
+    (next?.element as HTMLElement).focus();
+    await next?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".source").exists()).toBe(false);
+    expect(wrapper.get("[data-test=tree-status]").text()).toBe("Die Quelle zeigen wir hier nicht mehr.");
+    expect(wrapper.text()).not.toContain("Sie messen.");
+    expect(wrapper.find("[data-test=withheld]").exists()).toBe(true);
+    expect(document.activeElement).toBe(wrapper.get(".row-panel h2").element);
+  });
+
+  it("promises a place in the source only where there is one", async () => {
+    const without = await open("hidden");
+    expect(without.get(".row-panel").text()).toContain("Hier stehen dann ihre Felder und Fundstellen.");
+    without.unmount();
+    expect((await open("full")).get(".row-panel").text()).toContain("darunter ihre Stelle in der Quelle.");
+  });
+
+  it("puts no quotation marks around wording it does not show", async () => {
+    expect((await open("hidden", { query: { zeile: "statement:s1" } })).get("[data-test=row-interpretation-row]").text()).toBe(WITHHELD);
+    shown?.unmount();
+    expect((await open("full", { query: { zeile: "statement:s1" } })).get("[data-test=row-interpretation-row]").text()).toMatch(/^„.*Sie messen\..*“$/);
+  });
+
   it("shows the wording and the source where both are told", async () => {
     const wrapper = await open("full", { query: { zeile: "statement:s1" } });
 
@@ -194,7 +230,7 @@ describe("a published curriculum's tree, for who only reads it", () => {
     const link = linkOf("l1", conceptOf("k1", "Lichtbrechung"));
     vi.spyOn(api, "getStatementInterpretation").mockResolvedValue({
       statement_id: "s1",
-      decompositions: [decompositionOf("z1", { action_text: null, object_text: null, links: [link] })],
+      decompositions: [decompositionOf("z1", { action_text: null, object_text: null, links: [link], checks: ["object_not_verbatim"] })],
       links: [],
       labels: {},
     });
@@ -202,6 +238,8 @@ describe("a published curriculum's tree, for who only reads it", () => {
 
     const section = wrapper.get(".row-interpretation");
     expect(section.text()).toContain("Lichtbrechung");
+    // what the back check found is a hint to who works on it
+    expect(section.text()).not.toContain(t("interpretation.decomposition.notes"));
     expect(section.get("dl").text()).toContain(WITHHELD);
     expect(section.findAll("button")).toHaveLength(0);
     expect(await violations(wrapper.html())).toEqual([]);

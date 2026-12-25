@@ -114,6 +114,7 @@ describe("publishing a frozen curriculum", () => {
     await flushPromises();
 
     expect(wrapper.get("[role=alert]").text()).toContain(t("documents.page.publication.publishFailed"));
+    expect(wrapper.emitted("rights")).toHaveLength(1); // the page's other word on them is old too
     expect(points(wrapper)[0]).toContain("und Wortlaut");
     expect(document.activeElement).toBe(wrapper.get("h2").element);
     await click(publish(wrapper), 2); // the rest of a double click

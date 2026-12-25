@@ -23,15 +23,14 @@
  * An account that only reads the document (plan M4v A5) is told once, at the top, where its wording is withheld
  * (WithheldNote). The source is left out where its blocks are not told - not asked for with the wording withheld, taken
  * away where they are refused -, and with it every way to it; nothing is asked for that is the editors'. Withdrawn while
- * it is read, a row or a page of the source finds it gone: the tree is read again, which says so and leads on.
+ * it is read, a row or a page of the source finds it gone: the tree is read again, which says so and leads on
+ * (treeLost.ts).
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
-import EmptyState from "@/components/EmptyState.vue";
-import ErrorState from "@/components/ErrorState.vue";
-import LoadingState from "@/components/LoadingState.vue";
+import DocumentAbsent from "@/components/DocumentAbsent.vue";
 import PartialState from "@/components/PartialState.vue";
 import RowPanel from "@/components/RowPanel.vue";
 import SourcePane from "@/components/SourcePane.vue";
@@ -48,6 +47,7 @@ import { pageTitle } from "@/pageTitle";
 import { useTreeAdding } from "@/treeAdding";
 import { useTreeAddress } from "@/treeAddress";
 import { useTreeJumps } from "@/treeJumps";
+import { useTreeLost } from "@/treeLost";
 
 const props = defineProps<{ id: string }>();
 const route = useRoute();
@@ -78,9 +78,9 @@ const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
 
 const reader = computed(() => document_.value !== null && !document_.value.may_edit);
 const rowsHeading = computed(() => t(reader.value ? "documents.tree.treeHeadingRead" : "documents.tree.treeHeading"));
-/** The document whose blocks were refused to a reader. */
-const refusedOf = ref<string | null>(null);
-const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && refusedOf.value === props.id));
+const gone = ref<InstanceType<typeof DocumentAbsent> | null>(null);
+const { lost, sourceRefused, sourceRefusedHere } = useTreeLost({ documentId: toRef(props, "id"), tree, missing, hidden, load, said, gone, panel });
+const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && sourceRefusedHere.value));
 
 const { creating, pending, picking, discardWords: discard, createAtTop, create, answer: answerPending, created, cancel } =
   useTreeAdding({
@@ -147,8 +147,8 @@ watch(
 );
 // The tab names the document once it is known; until then the router's name for the page stands. The
 // router names the page alone on each move, the query's too (router.afterEach): named again after it.
-watch([heading, () => route.fullPath], ([name]) => {
-  if (atOwnRoute() && document_.value) document.title = pageTitle(name);
+watch([() => lost.value ?? (document_.value ? heading.value : null), () => route.fullPath], ([name]) => {
+  if (atOwnRoute() && name) document.title = pageTitle(name);
 });
 </script>
 
@@ -162,30 +162,8 @@ watch([heading, () => route.fullPath], ([name]) => {
       <bdi class="document-tree__title">{{ heading }}</bdi>
     </h1>
 
-    <LoadingState v-if="loading && !tree" />
-    <EmptyState
-      v-else-if="missing"
-      :level="2"
-      :title="t('documents.page.notFoundTitle')"
-      :body="t('documents.page.notFoundBody')"
-    >
-      <RouterLink :to="{ name: 'documents' }">{{ t("documents.page.toCurricula") }}</RouterLink>
-    </EmptyState>
-    <!-- no retry: none changes whose content it is -->
-    <EmptyState
-      v-else-if="hidden"
-      :level="2"
-      :title="t('conversionPage.hiddenTitle')"
-      :body="t('refusals.file_hidden')"
-    />
-    <ErrorState
-      v-else-if="failure && !tree"
-      :message="failure.text"
-      :reason="failure.reason"
-      :explanation="failure.explanation"
-      @retry="load()"
-    />
-    <template v-else-if="tree && form">
+    <DocumentAbsent v-if="!tree || !form" ref="gone" :loading="loading" :missing="missing" :closed="hidden" :failure="failure" @retry="load()" />
+    <template v-else>
       <PartialState class="document-tree__partial" :notice="failure" retry @retry="readAgain" />
       <p v-if="notHeld" class="document-tree__not-held">{{ t("documents.tree.notHeld") }}</p>
       <WithheldNote v-if="document_" :document="document_" />
@@ -230,7 +208,7 @@ watch([heading, () => route.fullPath], ([name]) => {
             :picking="picking"
             :take-anchor="(code) => panel?.addAnchor(code) ?? 'refused'"
             @go="showPage"
-            @hidden="refusedOf = id"
+            @hidden="(shown) => reader && sourceRefused(shown)"
             @lost="load()"
           />
         </div>

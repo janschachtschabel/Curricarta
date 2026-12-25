@@ -23,6 +23,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 
 import { ApiError, getDocument, getRuns, type CurriculumDocument, type Run } from "@/api";
+import DocumentAbsent from "@/components/DocumentAbsent.vue";
 import DocumentEdition from "@/components/DocumentEdition.vue";
 import DocumentEditors from "@/components/DocumentEditors.vue";
 import DocumentExport from "@/components/DocumentExport.vue";
@@ -40,8 +41,6 @@ import DocumentMemOrigin from "@/components/DocumentMemOrigin.vue";
 import DocumentUnits from "@/components/DocumentUnits.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import ErrorState from "@/components/ErrorState.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import RevisionNotice from "@/components/RevisionNotice.vue";
 import WithheldNote from "@/components/WithheldNote.vue";
@@ -76,6 +75,8 @@ const said = ref("");
 const unitsRead = ref(0);
 // bumped as a step of the interpretation ended
 const interpreted = ref(0);
+// bumped as the publication found the entry's rights changed
+const rightsRead = ref(0);
 // a job of the document waits or runs, as DocumentExtraction follows it
 const jobOpen = ref(false);
 // a repair was started, the document not read again since
@@ -194,23 +195,8 @@ watch(
     <!-- the main next step and a way to each of the page's sections, ahead of them -->
     <DocumentWays v-if="document_ && !missing" :document="document_" />
 
-    <LoadingState v-if="loading && !document_" />
-    <EmptyState
-      v-else-if="missing"
-      :level="2"
-      :title="t('documents.page.notFoundTitle')"
-      :body="t('documents.page.notFoundBody')"
-    >
-      <RouterLink :to="{ name: 'documents' }">{{ t("documents.page.toCurricula") }}</RouterLink>
-    </EmptyState>
-    <ErrorState
-      v-else-if="failure && !document_"
-      :message="failure.text"
-      :reason="failure.reason"
-      :explanation="failure.explanation"
-      @retry="load()"
-    />
-    <template v-else-if="document_ && told">
+    <DocumentAbsent v-if="!document_" :loading="loading" :missing="missing" :failure="failure" @retry="load()" />
+    <template v-else-if="told">
       <PartialState :notice="failure" retry @retry="load()" />
       <RevisionNotice v-if="told.working || document_.own" ref="notice" :key="document_.id" :document="document_" :copied="copied" @changed="load()" />
       <WithheldNote v-if="told.content" class="document__withheld" :document="document_" />
@@ -221,6 +207,7 @@ watch(
         :key="document_.source_id"
         class="document__section"
         :document="document_"
+        :refresh="rightsRead"
         @hidden="sourceHidden = true"
       />
       <!-- an import: the plan it was made of, its attribution and licence -->
@@ -265,7 +252,7 @@ watch(
       <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
       <DocumentFreeze v-if="told.working" :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="stands" @changed="load()" />
-      <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" />
+      <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" @rights="rightsRead++" />
       <DocumentKernExport
         v-if="told.graph"
         :key="document_.id"

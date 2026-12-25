@@ -3134,6 +3134,8 @@ export const messages = {
         pickLabel: "Als Fundstelle wählen",
         pickNote: "Wähle die Blöcke, in denen die Aussage steht, und übernimm sie als Fundstelle.",
         take: "{count|Gewählten Block|Gewählte Blöcke} als Fundstelle übernehmen ({count})",
+        // to who read it when its rights were closed (treeLost.ts)
+        closed: "Die Quelle zeigen wir hier nicht mehr.",
         notFound: "Seite {page} als „nicht gefunden“ übernehmen",
         // how an anchor taken went (AnchorTaking)
         taken: "Fundstelle übernommen – {anchor}.",

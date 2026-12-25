@@ -10,6 +10,8 @@ import { jobFailureText } from "@/jobMessages";
 import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 import DocumentEdition from "@/components/DocumentEdition.vue";
+import DocumentPublication from "@/components/DocumentPublication.vue";
+import DocumentSource from "@/components/DocumentSource.vue";
 import RevisionNotice from "@/components/RevisionNotice.vue";
 import DocumentView from "@/views/DocumentView.vue";
 
@@ -420,6 +422,19 @@ describe("a document's page", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(extraction(wrapper).get("[role=alert]").text()).toBe(t("states.startUnknown"));
     expect(wrapper.find("[data-test=extraction-resume]").exists()).toBe(true);
+  });
+
+  it("has the origin read again where the publication found the entry's rights changed", async () => {
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_());
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    const wrapper = await open();
+    const origin = wrapper.getComponent(DocumentSource);
+    const before = origin.props("refresh");
+
+    wrapper.getComponent(DocumentPublication).vm.$emit("rights");
+    await flushPromises();
+
+    expect(origin.props("refresh")).toBe((before ?? 0) + 1);
   });
 
   it("shows the document's work packages and its findings between its extraction and its runs", async () => {

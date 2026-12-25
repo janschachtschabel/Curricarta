@@ -44,7 +44,7 @@ const props = withDefaults(
   }>(),
   { picking: null, takeAnchor: (): AnchorTaking => "refused" },
 );
-const emit = defineEmits<{ go: [page: number]; hidden: []; lost: [] }>();
+const emit = defineEmits<{ go: [page: number]; /** Refused; `shown`: a page of it was shown before. */ hidden: [shown: boolean]; lost: [] }>();
 // the content is not the reader's: its file, or its wording
 const REFUSED: ReadonlySet<string | undefined> = new Set(["file_hidden", "wording_hidden"]);
 
@@ -87,7 +87,7 @@ async function load({ moved = false } = {}): Promise<void> {
   } catch (error) {
     if (mine !== generation) return;
     hidden.value = error instanceof ApiError && REFUSED.has(error.code);
-    if (hidden.value) emit("hidden");
+    if (hidden.value) emit("hidden", pages.value !== null);
     if (error instanceof ApiError && error.code === "no_document") emit("lost");
     if (error instanceof ApiError && error.code === "no_such_page") pastEnd.value = true;
     else if (!hidden.value) failure.value = failureNotice(error, t("documents.tree.source.loadFailed"));
