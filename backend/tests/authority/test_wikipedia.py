@@ -11,7 +11,7 @@ import pytest
 
 from app.authority import dump_lines
 from app.authority.files import DUMPS, DumpUnreadable
-from app.authority.wikipedia import read_wikipedia
+from app.authority.wikipedia import ENDING, read_wikipedia
 from app.db.authority import Entry
 from app.domain.introductions import INTRODUCTION_SIGNS
 from tests.authority.dumps import dump, extract, wikipedia
@@ -146,9 +146,10 @@ def test_a_file_that_is_no_extract_is_refused_before_any_is_read(tmp_path: Path)
         next(read_wikipedia(tmp_path, listed))
 
 
-def test_the_introductions_are_pinned_by_nobody_but_the_operator() -> None:
-    # to load them is asked for by name and a list of one's own: that is their switch (plan M3d V4)
-    assert "wikipedia" not in DUMPS
+def test_the_reader_takes_every_file_pinned_and_nobody_loads_them_unasked() -> None:
+    # to name the source is their switch (plan M3d V4)
+    assert DUMPS["wikipedia"].optional
+    assert all(each.path.endswith(ENDING) for each in DUMPS["wikipedia"].files)
 
 
 def test_the_extract_is_of_plain_lines(tmp_path: Path) -> None:

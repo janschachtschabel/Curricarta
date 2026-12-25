@@ -1,6 +1,7 @@
 """``python -m app.authority.intros <folder> <YYYYMMDD>``: the introductions of the German Wikipedia's
 articles, taken out of the search dump of that day into ``<folder>/wikipedia/<YYYYMMDD>/``. Run by the
-operator, with the net and without the database or any setting.
+operator, with the net and without the database or any setting, for a newer day than the one pinned in
+app/authority/files.py, whose extract app.authority.fetch has ready made.
 
 The dump has some 20 parts of 600 MB, asked for one after the other. Each is unpacked as it comes and never
 lies on the disk; what stays of it is a packed file of the lines app/authority/wikipedia.py reads. It is

@@ -1632,7 +1632,7 @@ Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
 Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
 keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:
 
-- `python -m app.authority.fetch <Ordner> [wikidata] [gnd] [esco] [kldb]` holt die Dateien, die
+- `python -m app.authority.fetch <Ordner> [wikidata] [gnd] [esco] [kldb] [wikipedia]` holt die Dateien, die
   `backend/app/authority/files.py` festlegt, und prüft Größe und SHA-256; mit Netz, ohne Datenbank und ohne
   Geheimnis. Was schon stimmt, holt er nicht noch einmal. Exit-Code 0, 1 bei einer Datei, die fehlt oder
   abweicht, 2 bei falschem Aufruf.
@@ -1642,7 +1642,8 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
   schon ein Laden läuft.
 
 Festgelegt sind Wikidata (Abzug der deutschen Wikipedia vom 01.12.2026), GND (13.10.2026) und KldB (Fassung 2020,
-Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Die Adressen gelten nicht für immer:
+Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Freiwillig und eigens zu nennen sind die
+Einleitungen der Wikipedia (`wikipedia`, eigener Abschnitt unten). Die Adressen gelten nicht für immer:
 Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf,
 mit 404 oder, wo die Adresse keine Fassung nennt (BA), weil die Datei dort eine andere ist als die festgelegte. Darum
 die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
@@ -1651,8 +1652,8 @@ mehr hat, nennt in beiden Befehlen nur die übrigen Quellen oder legt eine neuer
 Platz: neben den Dateien braucht PostgreSQL für diese drei Quellen 1,7 GB, ab dem ersten Tausch dauerhaft 3,4 GB, dazu
 während des Ladens bis zu 1 GB WAL.
 
-Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
-genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
+Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt, außer
+`wikipedia`. Eine genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
 gilt als gescheitert und schlägt Alarm. Wer etwa ohne ESCO auskommt, nennt es also nicht:
 
 ```bash
@@ -1747,15 +1748,43 @@ dieser Daten liegt im Repository oder in einem Image; Bedingungen und Adressen n
 
 Freiwillig: Neben einem Wikidata-Eintrag steht dann, wovon sein Artikel in der deutschsprachigen Wikipedia handelt, für die
 Redaktion beim Entscheiden und für alle auf der Seite des Konzepts. Auch das Sprachmodell sieht bei `align.choose` den Anfang.
-**Wer sie nicht will, lässt diesen Abschnitt aus.** `wikipedia` ist in `files.py` nicht festgelegt; die Befehle
-oben berühren die Quelle nicht, und kein Alarm meldet, dass sie fehlt.
+**Wer sie nicht will, lässt diesen Abschnitt aus.** Beide Befehle nehmen `wikipedia` nur, wo man es nennt oder eine eigene
+Liste (`--pins`) es enthält; ohne Namen lassen sie es aus, auch nach einem Update, und kein Alarm meldet, dass es fehlt.
+
+**Holen und laden.** Vorher das API-Image bauen (`docker compose -f deploy/docker-compose.yml build api`) und die Migration
+laufen lassen (`run --rm migrate`). Laden zu ruhiger Zeit wie die anderen Quellen, und bevor `align.choose` läuft. Unter Git
+Bash vorher `export MSYS_NO_PATHCONV=1`:
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch python -m app.authority.fetch /authority wikipedia
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load python -m app.authority.load /authority wikipedia
+```
+
+- Der erste Befehl holt rund 505 MB in 20 Teilen, ohne Konto und ohne Token, und prüft Größe und SHA-256. Es ist der fertige
+  Auszug aus dem Suchabzug vom 20.12.2026, veröffentlicht unter
+  <https://huggingface.co/datasets/JanSchachtschabel/wikipedia-de-einleitungen>; `files.py` nennt den genauen Commit.
+  Bricht er ab, holt derselbe Aufruf nur, was noch fehlt.
+- Firewall, alles Port 443: `huggingface.co` und der Host, zu dem es weiterleitet, am 25.12.2026 `us.aws.cdn.hf.co`.
+  Hugging Face nennt daneben `us.gcp.cdn.hf.co`, `cdn-lfs-us-1.hf.co` und `cdn-lfs-eu-1.hf.co`, behält sich Änderungen vor und
+  rät, `huggingface.co` und `hf.co` mit allen Subdomains freizugeben
+  ([Liste](https://huggingface.co/docs/hub/models-downloading#downloading-behind-a-proxy-or-firewall)). Dem Abruf ist der
+  Host gleich: Was gilt, entscheidet die Prüfsumme.
+- Das Laden, gemessen am 25.12.2026: 6 bis 8 Minuten (unter fremder Last bis 22), 347 MB Spitze, 2,75 Mio. Einträge;
+  PostgreSQL wuchs um 1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
+- Liegt der Auszug schon im Volume, selbst hergestellt oder von Hand kopiert (Ordner `wikipedia/20261220`), prüft der erste
+  Befehl ihn nur, ohne Netz. Weicht er ab, etwa weil eine andere Fassung der App ihn hergestellt hat, holt er die Dateien neu
+  und überschreibt sie: Wer seinen eigenen behalten will, nennt `--pins` mit der eigenen Liste.
+- Im Cluster kommt `wikipedia` in beide Befehle von `authorityLoad` (`deploy/helm-values.example.yaml`).
+
+**Der andere Weg: selbst aus dem Abzug**, für einen neueren Tag oder ohne Hugging Face. Er liest 12 GB und braucht eine eigene
+Liste (`--pins`), die den festgelegten Auszug ersetzt.
 
 **1. Tag wählen.** Unter <https://dumps.wikimedia.org/other/cirrus_search_index/> liegt je Tag ein Ordner, rund vier Wochen
 lang. Einen nehmen, dessen Ordner `index_name=dewiki_content` die Datei `_SUCCESS` enthält, und dort die Teile
 `…-00000.json.bz2` bis zum letzten zählen (am 20.12.2026 waren es 20).
 
-**2. Auszug holen.** Vorher das API-Image bauen (`docker compose -f deploy/docker-compose.yml build api`) und die Migration laufen
-lassen (`run --rm migrate`): Ein älteres Image kennt den Befehl nicht und endet mit 1, was die Schleife fünfmal wiederholt.
+**2. Auszug herstellen.** Auch hier vorher Image und Migration wie oben: Ein älteres Image kennt den Befehl nicht und endet mit
+1, was die Schleife fünfmal wiederholt.
 
 12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 505 MB. Gemessen am
 25.12.2026 mit dem Abzug vom 20.12.2026: 1 h 25 min an einem Hausanschluss, rund eine Stunde Rechenzeit eines Kerns, 82 MB
@@ -1784,18 +1813,18 @@ if [ "$code" -eq 0 ]; then mv "wikipedia-$day.new" "wikipedia-$day.json"; else e
 - Im Cluster ist es der Job `authorityIntros` (`deploy/helm-values.example.yaml`). Sein Log enthält auch die Liste:
   `kubectl logs -l job-name=<Job> --tail=-1 | sed -n '/^{$/,/^}$/p' > wikipedia-<Tag>.json`
 
-**3. Laden**, zu ruhiger Zeit wie die anderen Quellen, und bevor `align.choose` läuft:
+**3. Laden** mit dieser Liste, sonst wie oben:
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Liste, absolut>:/pins.json:ro" authority-load python -m app.authority.load /authority wikipedia --pins /pins.json
 ```
 
-Dieselbe Liste gehört zu jedem späteren Laden, das `wikipedia` nennt. Wer die Quelle dort weglässt, berührt sie nicht.
-Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: 6 bis 8 Minuten (unter fremder Last bis 22), 347 MB Spitze, 2,75 Mio. Einträge; PostgreSQL wuchs um
-1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
+Dieselbe Liste gehört zu jedem späteren Abruf und Laden, das `wikipedia` nennt: Ohne sie gilt der festgelegte Auszug. Einen
+neueren geladenen Stand lässt das Laden dann stehen (`kept`), einen älteren oder einen vom
+selben Tag ersetzt es. Wer die Quelle weglässt, berührt sie nicht.
 
-**4. Auszug und Liste aufheben**, zusammen und außerhalb des Rechners: Nach vier Wochen kann niemand sie noch einmal herstellen,
-und ein Laden auf einem neuen Rechner braucht beide.
+**4. Selbst hergestellten Auszug und Liste aufheben**, zusammen und außerhalb des Rechners: Nach vier Wochen
+kann niemand sie noch einmal herstellen, und ein Laden auf einem neuen Rechner braucht beide.
 
 ```bash
 day=20261220   # der geholte Tag
@@ -1813,7 +1842,8 @@ day=20261220
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros tar -x -C /authority < "wikipedia-$day.tar"
 ```
 
-**Neuer Stand:** dasselbe mit einem neueren Tag; `CurricartaAuthorityStale` erinnert nach 400 Tagen. Er ändert, was
+**Neuer Stand:** ein Release, das einen neueren Auszug festlegt, dann die beiden ersten Befehle noch einmal; oder selbst aus
+einem neueren Abzug. `CurricartaAuthorityStale` erinnert nach 400 Tagen. Er ändert, was
 angezeigt wird, und lässt keinen Fall noch einmal fragen. Der alte Auszug bleibt im Volume, je Tag rund 505 MB. Dieser Befehl
 zeigt, welche älter sind als der geladene Tag, den er aus der Datenbank liest: Ein geholter, noch nicht geladener zählt nicht,
 und ohne geladenen zeigt und löscht er nichts. Stimmt die Liste, denselben Befehl noch einmal mit `rm` dahinter, dann

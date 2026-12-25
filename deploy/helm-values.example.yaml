@@ -290,6 +290,9 @@ retention:
 # deleted afterwards (kubectl cp makes no folder):
 #   kubectl exec <pod> -- mkdir -p /authority/<folder>
 #   kubectl cp <file> <pod>:/authority/<path>
+# Wikipedia's introductions (README, "Einleitungen der Wikipedia") are left out here: who wants them adds
+# wikipedia to both commands - 505 MB more fetched from Hugging Face, without an account or a token, 1.06 GB
+# more in PostgreSQL at the first load.
 # Another edition than the pinned one (README, "Normdaten"): the list goes into a ConfigMap,
 #   kubectl create configmap curricarta-authority-pins --from-file=pins.json
 # mounted read-only at /pins in both containers, and both commands end with: --pins, /pins/pins.json
@@ -329,8 +332,9 @@ authorityLoad:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL]
 
-# The introductions of Wikipedia's articles (README, "Einleitungen der Wikipedia"), where they are wanted: a Job
-# to be started by hand, no timer, for the day of the dump is to be named. It needs restartPolicy: Never, as the
+# The other way to the introductions of Wikipedia's articles (README, "Einleitungen der Wikipedia"), for a newer
+# day than the pinned one or without Hugging Face: a Job that takes them out of Wikimedia's dump. It is to be
+# started by hand, no timer, for the day of the dump is to be named. It needs restartPolicy: Never, as the
 # podFailurePolicy does. Exit code 1 says that the same call may help and goes on behind the parts finished; 2 and
 # 3 say that it does not. Never two at a time. Its log has the list for --pins, which goes into the ConfigMap
 # above; then authorityLoad gets "wikipedia" and --pins in BOTH commands: the fetch asks nothing for it and
@@ -406,6 +410,9 @@ networkPolicy:
       - dns
       - postgresql
       - "443 to Wikimedia, DNB and BA (dumps.wikimedia.org, data.dnb.de, statistik.arbeitsagentur.de)"
+      # only where wikipedia is named; the second is where the first redirects to, and may change: Hugging Face
+      # advises to allow both suffixes, huggingface.co and hf.co, with all subdomains
+      - "443 to Hugging Face (huggingface.co; us.aws.cdn.hf.co, us.gcp.cdn.hf.co or another host of hf.co)"
     authorityIntros: [dns, "443 to Wikimedia (dumps.wikimedia.org)"]
     worker:
       - dns
