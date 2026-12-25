@@ -159,6 +159,21 @@ describe("back from a concept", () => {
     expect(focused()).toBe("nothing");
   });
 
+  it("a decision after it makes the row no more the place to come back to", async () => {
+    serve(many(12));
+    vi.spyOn(api, "reviewAlignment").mockImplementation((id, { revision }) => Promise.resolve({ id, revision: revision + 1 }));
+    const wrapper = await opened();
+    await follow(wrapper, "Wort 3");
+    await go(wrapper, -1);
+    expect(focused()).toBe("Wort 3");
+    await press(items(wrapper)[7], t("alignments.item.reject"));
+
+    leavePage();
+    history.destroy();
+    await opened(window.location.pathname + window.location.search);
+    expect(focused()).toBe("nothing");
+  });
+
   it("a link opened in another tab leaves no trace", async () => {
     serve(many(3));
     const wrapper = await opened();

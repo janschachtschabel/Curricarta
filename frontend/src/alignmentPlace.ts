@@ -49,6 +49,12 @@ export function leaveBy(left: LeftRow): void {
   window.history.replaceState({ ...window.history.state, [LEFT]: { ...left } }, "");
 }
 
+/** The reader has gone on in the list: the row is not where they are any more. */
+export function forgetLeft(): void {
+  const state = window.history.state as HistoryState | null;
+  if (state?.[LEFT]) window.history.replaceState({ ...state, ...NONE_LEFT }, "");
+}
+
 /** What the state of a history entry says of it, in the list of `system`; anything else says nothing. */
 export function leftBy(state: HistoryState, system: AlignmentSystem | null): LeftRow | null {
   const left = state[LEFT];

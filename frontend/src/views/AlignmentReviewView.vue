@@ -18,7 +18,7 @@ import { getAlignmentCounts, type AlignmentCounts, type AlignmentSystem } from "
 import { useAlignmentDecisions } from "@/alignmentDecisions";
 import { useAlignmentLeave } from "@/alignmentLeave";
 import { LIST_ID, useAlignmentList } from "@/alignmentList";
-import { NONE_LEFT, leaveBy, leftBy, placeOf, withPlace } from "@/alignmentPlace";
+import { NONE_LEFT, forgetLeft, leaveBy, leftBy, placeOf, withPlace } from "@/alignmentPlace";
 import { keyOf, twinsOf } from "@/alignmentRows";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
 import AlignmentFilter from "@/components/AlignmentFilter.vue";
@@ -74,6 +74,7 @@ const shut = computed(() => {
 // list as it was before
 const writeAddress = () => void router.replace({ query: withPlace(route.query, { key: place.value, system: system.value }), state: NONE_LEFT });
 watch([place, system], writeAddress);
+watch(() => decisions.value.length, forgetLeft);
 // a link to this page - the navigation's names the start of all systems -, or the way back or on; the address written
 // here names what the list has already
 watch([() => route.query.ab, () => route.query.system], () => {
