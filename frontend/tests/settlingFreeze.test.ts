@@ -75,6 +75,14 @@ describe("a row frozen and published", () => {
     expect(api.publishDocument).not.toHaveBeenCalled();
   });
 
+  it("does not send again where the row stands otherwise by now, with the same check", async () => {
+    vi.mocked(api.freezeDocument).mockRejectedValue(LOST);
+    vi.mocked(api.listSettling).mockResolvedValue(pageOf([{ ...ROW, state: "check_owed" }]));
+
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", frozen: false, notice: { text: t("settling.pass.changed") } });
+    expect(api.freezeDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("stops where the row is on the list no more", async () => {
     vi.mocked(api.freezeDocument).mockRejectedValue(LOST);
     vi.mocked(api.listSettling).mockResolvedValue(pageOf([]));

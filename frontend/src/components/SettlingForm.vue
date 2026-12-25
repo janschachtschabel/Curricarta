@@ -15,7 +15,7 @@ import { slugs } from "@/documentRevision";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
 import { COUNTRIES, MAX_SEARCH_SIGNS } from "@/registerFilters";
-import { isUnfinished, lacks, lacksWork, newWorkOf, type SettlingDraft, type WorkChoice } from "@/settlingDraft";
+import { hasBeginning, isUnfinished, lacks, lacksWork, newWorkOf, type SettlingDraft, type WorkChoice } from "@/settlingDraft";
 import { useWorkSearch } from "@/workSearch";
 
 const props = defineProps<{ row: SettlingRow; draft: SettlingDraft }>();
@@ -65,6 +65,10 @@ function setNew(field: "title" | "region" | "short_title", event: Event): void {
   if (fresh.value) setWork({ ...fresh.value, [field]: valueOf(event) });
 }
 
+function setComplete(event: Event): void {
+  if (fresh.value) setWork({ ...fresh.value, complete: (event.target as HTMLInputElement).checked });
+}
+
 type Field = "title" | "region" | "short_title" | "issuer" | "edition";
 const left = ref(new Set<Field>());
 const leave = (field: Field): void => void (left.value = new Set([...left.value, field]));
@@ -78,7 +82,7 @@ const PROBLEMS: Record<Field, () => string> = {
 const problems = computed(() => {
   const at = (field: Field): string => {
     // said at once: the field is filled, and looks as if it were done
-    const begun = (field === "title" || field === "short_title") && fresh.value !== null && isUnfinished(props.row, field, fresh.value[field]);
+    const begun = (field === "title" || field === "short_title") && fresh.value !== null && !fresh.value.complete && isUnfinished(props.row, field, fresh.value[field]);
     if (begun) return t("settling.form.unfinished");
     return left.value.has(field) ? PROBLEMS[field]() : "";
   };
@@ -150,6 +154,9 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
         <p v-if="problems.short_title" :id="`${id}-short_title-error`" class="field__error"><AppIcon name="warning" /> {{ problems.short_title }}</p>
         <p :id="`${id}-short_title-hint`" class="field__hint">{{ t("documents.page.edition.workShortTitleHint") }}</p>
       </div>
+      <label v-if="hasBeginning(row, fresh)" class="settling-form__complete">
+        <input type="checkbox" :checked="fresh.complete" @change="setComplete" /> {{ t("settling.form.complete") }}
+      </label>
     </template>
     <template v-for="{ part, label, hint } in NAMED" :key="part">
       <div v-if="lacks(row, part)" class="field">
@@ -193,6 +200,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
   font-weight: 600;
 }
 
+.settling-form__complete,
 .settling-form__works label {
   display: flex;
   align-items: start;
@@ -202,6 +210,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
 }
 
 /* The radio beside its name, as .work-form__choice has it (WorkForm.vue). WCAG 2.5.8: 24px at least. */
+.settling-form__complete input[type="checkbox"],
 .settling-form__works input[type="radio"] {
   flex: none;
   inline-size: 1.5rem;

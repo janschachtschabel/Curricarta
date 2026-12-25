@@ -8,7 +8,8 @@ import { slugs } from "@/documentRevision";
 export type WorkChoice =
   | { kind: "none" }
   | { kind: "known"; work: SettlingWork }
-  | ({ kind: "new" } & NewWork);
+  /** `complete`: the editor says that the name the server only began is the whole one. Never sent. */
+  | ({ kind: "new"; complete?: boolean } & NewWork);
 
 export interface SettlingDraft {
   work: WorkChoice;
@@ -45,9 +46,14 @@ export function isUnfinished({ proposal }: SettlingRow, field: "title" | "short_
   return proposal?.unfinished_work?.[field] === value.trim();
 }
 
+/** Whether the server's beginning is still there for the editor to finish, or to call complete. */
+export function hasBeginning(row: SettlingRow, work: NewWork): boolean {
+  return isUnfinished(row, "title", work.title) || isUnfinished(row, "short_title", work.short_title);
+}
+
 function workIsOpen(row: SettlingRow, work: WorkChoice): boolean {
   if (work.kind === "known") return work.work.id === null;
-  if (work.kind === "new" && (isUnfinished(row, "title", work.title) || isUnfinished(row, "short_title", work.short_title))) return true;
+  if (work.kind === "new" && !work.complete && hasBeginning(row, work)) return true;
   return work.kind === "none" || !work.title.trim() || !work.region || !shortTitleOk(work.short_title);
 }
 

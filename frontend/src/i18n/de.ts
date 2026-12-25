@@ -2068,6 +2068,7 @@ export const messages = {
       editionHint: "Zum Beispiel das Jahr, in dem er erschienen ist.",
       // the server began a name that another curriculum may have as well
       unfinished: "Ergänze, was diesen Lehrplan von den anderen unterscheidet, zum Beispiel die Konfession oder den Kurs.",
+      complete: "Der Name ist so vollständig, kein anderer Lehrplan heißt so.",
       signs: "Gib mindestens einen lateinischen Buchstaben oder eine Ziffer ein.",
       close: "Fertig",
       reset: "Zurück zum Vorschlag",

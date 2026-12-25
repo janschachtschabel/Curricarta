@@ -56,6 +56,15 @@ describe("what is to be sent for a row", () => {
     expect(open({ title: " Religion Gymnasium 5-10 ", short_title: "religion-evangelisch" })).toEqual(["work"]);
     expect(open({ title: "Religion evangelisch" })).toEqual(["work"]);
     expect(open({ title: "Religion evangelisch", short_title: "religion-evangelisch" })).toEqual([]);
+    // or until the editor says that the name is complete
+    expect(open({ complete: true })).toEqual([]);
+    expect(open({ complete: true, title: " " })).toEqual(["work"]);
+  });
+
+  it("does not send that the name was said to be complete", () => {
+    const row = gapsOf("a", { missing: ["work"] });
+    const work = { kind: "new" as const, title: "Physik", region: "DE-NW", short_title: "physik" };
+    expect(workToSend(row, { ...draftOf(row), work: { ...work, complete: true } })).toEqual({ title: "Physik", region: "DE-NW", short_title: "physik" });
   });
 
   it("sends a known work by its id, a new one by its name, and none for a row that has one", () => {

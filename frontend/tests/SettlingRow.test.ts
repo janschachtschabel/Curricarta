@@ -194,10 +194,18 @@ describe("the form of a row's gaps", () => {
       expect(wrapper.get(`[id="${field.attributes("id")}-error"]`).text()).toBe(t("settling.form.unfinished"));
     }
     expect(await violations(wrapper.html())).toEqual([]);
+
+    // the editor may say that the name is complete as it stands
+    await labelled(wrapper, t("settling.form.complete")).setValue(true);
+    expect(drafts(wrapper).at(-1)?.work).toEqual({ ...work, complete: true });
+    await wrapper.setProps({ bound: { ...boundOf(of), draft: { ...draftOf(of), work: { ...work, complete: true } } } });
+    expect(wrapper.text()).not.toContain(t("settling.form.unfinished"));
+    expect(labelled(wrapper, t("settling.form.complete")).element).toMatchObject({ checked: true });
   });
 
   it("gives the keyboard to the form, and back to its button", async () => {
     const wrapper = await open(gapsOf("a"));
+    expect(wrapper.text()).not.toContain(t("settling.form.complete")); // asked of a begun name alone
     expect(wrapper.get("[data-test=row-form]").element.contains(document.activeElement)).toBe(true);
     await button(wrapper, t("settling.form.close")).trigger("click");
     await flushPromises();

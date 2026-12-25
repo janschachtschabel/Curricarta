@@ -51,6 +51,12 @@ describe("a row's gaps filled and its check started", () => {
     expect(api.startDocumentCheck).toHaveBeenCalledTimes(2);
   });
 
+  it("says which work it was shown where that names nothing", async () => {
+    const work = { ...MADE, id: "w0", short_title: null };
+    await run(gapsOf("a", { missing: ["short_title"], work }));
+    expect(api.setWork).toHaveBeenCalledWith("a", expect.objectContaining({ title: NEW_WORK.title }), "w0");
+  });
+
   it("takes the work another row of the pass has made", async () => {
     await run(ROW, DRAFT, "w7");
     expect(api.setWork).toHaveBeenCalledWith("a", { work_id: "w7" }, null);

@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError } from "@/api";
+import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 import { router } from "@/router";
 
 import { documentOf } from "./documentFixtures";
 import { deferred } from "./registerEntries";
-import { gapsOf, rowOf } from "./settlingFixtures";
+import { gapsOf, proposalOf, rowOf } from "./settlingFixtures";
 import { beginSettling, change, checkAxe, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, server, settle, wait } from "./settlingPage";
 
 const frozenIds = () => vi.mocked(api.freezeDocument).mock.calls.map(([id]) => id);
@@ -188,6 +189,36 @@ describe("the question before the second pass", () => {
     expect(said(wrapper)).toContain(t("settling.questionClosed"));
     expect(api.freezeDocument).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("der Rechtestatus");
+  });
+});
+
+// the server takes the name it only began as it is: the page alone keeps two courses from one short title
+describe("rows with a name the server only began", () => {
+  const begun = { title: "Religion Gymnasium 5-10", short_title: "religion-gymnasium-5-10" };
+  const proposal = proposalOf({ work: null, unsure: ["variant"], unfinished_work: begun });
+  const complete = async (wrapper: Awaited<ReturnType<typeof openSettling>>, title: string) => {
+    await wrapper.get(`[aria-label="${t("settling.row.editOf", { title: isolate(title) })}"]`).trigger("click");
+    const form = wrapper.get("[data-test=row-form]");
+    await form.findAll("input[type=radio]").at(-1)!.setValue();
+    expect(rowBox(wrapper, title).attributes("aria-disabled")).toBe("true");
+    await form.get("input[type=checkbox]").setValue(true);
+    await form.findAll("button")[0].trigger("click");
+  };
+
+  it("are not chosen as they came, and asked about once two are said to be complete", async () => {
+    server.rows = ["a", "b"].map((id) => gapsOf(id, { missing: ["work"], issuer: "MSB", edition: id, proposal }));
+    const wrapper = await openSettling();
+    await press(wrapper, "all-check");
+    await choose(wrapper, "Lehrplan a", "Lehrplan b");
+    await press(wrapper, "start-check");
+    expect(api.setWork).not.toHaveBeenCalled();
+
+    await complete(wrapper, "Lehrplan a");
+    await complete(wrapper, "Lehrplan b");
+    await choose(wrapper, "Lehrplan a", "Lehrplan b");
+    await press(wrapper, "start-check");
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.twice.title"));
+    expect(api.setWork).not.toHaveBeenCalled();
   });
 });
 
