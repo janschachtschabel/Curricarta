@@ -1185,14 +1185,15 @@ describe("a document's revision on its page", () => {
 
   it("keeps the keyboard on the notice where a reading finds the document frozen and its work set at once", async () => {
     setSession(EDITOR);
-    vi.spyOn(api, "listDocuments").mockResolvedValue([document_({ id: "d7", work: WORK })]);
+    vi.spyOn(api, "findWorks").mockResolvedValue({ works: [WORK], truncated: false });
     const frozen = document_({ work: WORK, iri: "https://example.org/kk/doc/x", frozen_at: "2026-10-31T10:00:00Z" });
     vi.spyOn(api, "getDocument").mockResolvedValueOnce(document_()).mockResolvedValue(frozen);
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
     vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "frozen"));
     const wrapper = await open();
-    const choose = wrapper.findAll(".work-form select")[0];
-    await choose.setValue("w1");
+    await wrapper.get(".work-form [role=combobox]").setValue("Physik");
+    await vi.waitFor(() => expect(wrapper.find(".work-form [role=option]").exists()).toBe(true), { timeout: 3000 });
+    await wrapper.get(".work-form [role=option]").trigger("click");
     const button = wrapper.get(".work-form button[type=submit]");
     (button.element as HTMLElement).focus();
 

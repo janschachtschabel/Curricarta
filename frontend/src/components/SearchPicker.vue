@@ -6,6 +6,9 @@
  * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
  * and where the choice was refused (`problem`) what was typed stays. What else may be done with the words (`beside`)
  * stands below the hits, no entry of the list.
+ *
+ * As a `field` of a form that stands in the page (WorkForm) it is required there, takes no keyboard as it appears, has
+ * no way out of its own, and closes its list once something was chosen.
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 
@@ -30,6 +33,8 @@ const props = defineProps<{
   problem?: Notice | null;
   /** The id of what else describes the field. */
   note?: string;
+  /** It is a field of a form: the id its label and its fault go by, and whether it has one. */
+  field?: { id: string; invalid: boolean };
   /** What is said of a hit at more length, below what names it: read out after its name, as its description. */
   about?: (hit: Hit) => string | null;
 }>();
@@ -37,7 +42,8 @@ const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
 defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
 const words = defineModel<string>({ required: true });
 
-const id = useId();
+const own = useId();
+const id = computed(() => props.field?.id ?? own);
 const input = ref<HTMLInputElement | null>(null);
 const box = ref<HTMLElement | null>(null);
 // closed by Escape until an arrow or other words open it again
@@ -48,7 +54,7 @@ const marked = ref(-1);
 const found = computed(() => props.hits ?? []);
 const aboutOf = (hit: Hit) => props.about?.(hit) ?? null;
 const open = computed(() => !closed.value && found.value.length > 0);
-const described = computed(() => [`${id}-hint`, ...(props.note ? [props.note] : []), ...(props.problem ? [`${id}-problem`] : [])].join(" "));
+const described = computed(() => [`${id.value}-hint`, ...(props.note ? [props.note] : []), ...(props.problem ? [`${id.value}-problem`] : [])].join(" "));
 
 watch(
   () => props.hits,
@@ -64,7 +70,7 @@ watch(
   async (problem) => {
     await nextTick();
     if (!problem || !box.value?.contains(document.activeElement)) return;
-    document.getElementById(`${id}-problem`)?.scrollIntoView?.({ block: "nearest" });
+    document.getElementById(`${id.value}-problem`)?.scrollIntoView?.({ block: "nearest" });
   },
 );
 
@@ -74,11 +80,13 @@ function move(by: 1 | -1): void {
   const from = open.value ? marked.value : -1;
   closed.value = false;
   marked.value = from < 0 ? (by > 0 ? 0 : count - 1) : (from + by + count) % count;
-  void nextTick(() => document.getElementById(`${id}-${marked.value}`)?.scrollIntoView?.({ block: "nearest" }));
+  void nextTick(() => document.getElementById(`${id.value}-${marked.value}`)?.scrollIntoView?.({ block: "nearest" }));
 }
 
 function take(hit: Hit | undefined): void {
-  if (hit && !props.busy) emit("choose", hit);
+  if (!hit || props.busy) return;
+  if (props.field) closed.value = true;
+  emit("choose", hit);
 }
 
 function escape(): void {
@@ -88,7 +96,9 @@ function escape(): void {
 }
 
 const focus = () => input.value?.focus();
-onMounted(focus);
+onMounted(() => {
+  if (!props.field) focus();
+});
 defineExpose({ /** Brings the keyboard to the field. */ focus });
 </script>
 
@@ -104,6 +114,8 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
         role="combobox"
         autocomplete="off"
         aria-autocomplete="list"
+        :aria-required="field ? 'true' : undefined"
+        :aria-invalid="field?.invalid || undefined"
         :maxlength="MOST_SEARCHED"
         :aria-expanded="open ? 'true' : 'false'"
         :aria-controls="`${id}-list`"
@@ -142,7 +154,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
       <button type="button" class="btn btn-sm secondary" @click="input?.focus(), emit('again')">{{ t("states.retry") }}</button>
     </div>
-    <button type="button" class="btn btn-sm secondary search-picker__cancel" @click="emit('cancel')">
+    <button v-if="!field" type="button" class="btn btn-sm secondary search-picker__cancel" @click="emit('cancel')">
       {{ t("interpretation.picker.cancel") }}
     </button>
   </div>

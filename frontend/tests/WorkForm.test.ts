@@ -7,13 +7,32 @@ import WorkForm from "@/components/WorkForm.vue";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
-import { violations } from "./axe";
+import { violations as axeViolations } from "./axe";
 import { documentOf } from "./documentFixtures";
 
 let shown: VueWrapper | null = null;
 
+/** axe waits by the clock: the real one, from here on. */
+function violations(html: string): Promise<unknown[]> {
+  vi.useRealTimers();
+  return axeViolations(html);
+}
+
 const KLP: DocumentWork = { id: "w1", title: "Kernlehrplan Physik", region: "DE-NW", short_title: "klp-physik", iri: null };
-const OTHERS = [documentOf({ id: "d7", work: KLP }), documentOf({ id: "d8", work: null })];
+
+/** Types the words and lets the search rest. */
+async function search(wrapper: VueWrapper, words: string): Promise<void> {
+  await wrapper.get("[role=combobox]").setValue(words);
+  await vi.advanceTimersByTimeAsync(300);
+  await flushPromises();
+}
+
+/** Looks the work up and takes it by the keyboard alone. */
+async function choose(wrapper: VueWrapper): Promise<void> {
+  await search(wrapper, "Physik");
+  await wrapper.get("[role=combobox]").trigger("keydown", { key: "ArrowDown" });
+  await wrapper.get("[role=combobox]").trigger("keydown", { key: "Enter" });
+}
 
 async function form(): Promise<VueWrapper> {
   shown = mount(WorkForm, { props: { document: documentOf() }, attachTo: document.body });
@@ -48,31 +67,61 @@ async function fillNew(wrapper: VueWrapper, shortTitle = "klp-physik"): Promise<
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  vi.spyOn(api, "listDocuments").mockResolvedValue(OTHERS);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(api, "findWorks").mockImplementation(() => Promise.resolve({ works: [KLP], truncated: false }));
 });
 
 afterEach(() => {
   shown?.unmount();
   shown = null;
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
 describe("the form of a document's work", () => {
-  it("offers the works of the documents the caller sees, and a new one", async () => {
+  it("finds a work by its title among many", async () => {
     const wrapper = await form();
+    expect(api.findWorks).not.toHaveBeenCalled(); // nothing before a word is typed
+    expect(globalThis.document.activeElement).toBe(globalThis.document.body); // the page opens with it: it takes no keyboard
 
-    const chosen = control<HTMLSelectElement>(wrapper, t("documents.page.edition.workChosen"));
-    expect(chosen.findAll("option").map((one) => one.element.value)).toEqual(["", "w1"]);
-    expect(chosen.findAll("option")[1].text()).toContain("Kernlehrplan Physik");
-    expect(control(wrapper, t("documents.page.edition.workNew")).attributes("type")).toBe("radio");
-    expect(await violations(wrapper.html())).toEqual([]);
+    vi.mocked(api.findWorks).mockResolvedValueOnce({
+      works: [KLP, { ...KLP, id: "w2", title: "Kernlehrplan Physik Oberstufe" }],
+      truncated: true,
+    });
+    await search(wrapper, " Physik ");
+
+    expect(api.findWorks).toHaveBeenCalledExactlyOnceWith("Physik", 20);
+    expect(wrapper.findAll("[role=option]").map((one) => one.text())).toEqual([
+      "Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)",
+      "Kernlehrplan Physik Oberstufe (Nordrhein-Westfalen, klp-physik)",
+    ]);
+    expect(wrapper.text()).toContain(t("documents.page.edition.workFoundMost", { count: 2 }));
+    expect(control(wrapper, t("documents.page.edition.workChosen")).attributes("aria-required")).toBe("true");
+    const listed = wrapper.html();
+
+    await wrapper.findAll("[role=option]")[1].trigger("click");
+    expect(wrapper.text()).toContain("Gewählt: Kernlehrplan Physik Oberstufe (Nordrhein-Westfalen, klp-physik)");
+    expect(wrapper.get("[role=combobox]").attributes("aria-expanded")).toBe("false");
+    expect(await violations(listed)).toEqual([]);
+  });
+
+  it("lets a choice go once other words are typed", async () => {
+    const sent = vi.spyOn(api, "setWork");
+    const wrapper = await form();
+    await choose(wrapper);
+
+    await wrapper.get("[role=combobox]").setValue("Chemie");
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(wrapper.text()).not.toContain("Gewählt:");
   });
 
   it("sets a work there is", async () => {
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
     const wrapper = await form();
 
-    await control<HTMLSelectElement>(wrapper, t("documents.page.edition.workChosen")).setValue("w1");
+    await choose(wrapper);
     await save(wrapper);
     await flushPromises();
 
@@ -142,7 +191,7 @@ describe("the form of a document's work", () => {
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
     const wrapper = await form();
 
-    await control<HTMLSelectElement>(wrapper, t("documents.page.edition.workChosen")).setValue("w1");
+    await choose(wrapper);
     await save(wrapper);
     await flushPromises();
     await save(wrapper);
@@ -233,7 +282,7 @@ describe("the form of a document's work", () => {
       .mockRejectedValueOnce(new ApiError("network", 0));
     const wrapper = await form();
 
-    await control<HTMLSelectElement>(wrapper, t("documents.page.edition.workChosen")).setValue("w1");
+    await choose(wrapper);
     await save(wrapper);
     await flushPromises();
     expect(wrapper.get("[role=alert]").text()).toContain(refusalText("not_editor"));
@@ -248,7 +297,7 @@ describe("the form of a document's work", () => {
     vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "named"));
     const wrapper = await form();
 
-    await control<HTMLSelectElement>(wrapper, t("documents.page.edition.workChosen")).setValue("w1");
+    await choose(wrapper);
     await save(wrapper);
     await flushPromises();
 
@@ -256,30 +305,16 @@ describe("the form of a document's work", () => {
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
-  it("shows only that the works are read until they are: no field to type in goes from under the user", async () => {
-    let read: (documents: ReturnType<typeof documentOf>[]) => void = () => undefined;
-    vi.mocked(api.listDocuments).mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
-    shown = mount(WorkForm, { props: { document: documentOf() }, attachTo: document.body });
-    await flushPromises();
+  it("says that no work was found, and that the search did not go through, a new one to be made in either case", async () => {
+    vi.mocked(api.findWorks).mockResolvedValueOnce({ works: [], truncated: false });
+    const wrapper = await form();
+    await search(wrapper, "Chemie");
+    expect(wrapper.text()).toContain(t("documents.page.edition.workFoundNone"));
 
-    expect(shown.text()).toContain(t("documents.page.edition.worksLoading"));
-    expect(shown.findAll("input, select, button")).toHaveLength(0);
-    read(OTHERS);
-    await flushPromises();
-
-    expect(control<HTMLSelectElement>(shown, t("documents.page.edition.workChosen")).element.tagName).toBe("SELECT");
-  });
-
-  it("offers only a new work where none is known, and where the works were not read, saying so", async () => {
-    vi.mocked(api.listDocuments).mockResolvedValueOnce([documentOf({ id: "d8" })]);
-    const none = await form();
-    expect(none.findAll("select").length).toBe(1); // the land alone
-    expect(none.text()).toContain(t("documents.page.edition.workNone"));
-    none.unmount();
-
-    vi.mocked(api.listDocuments).mockRejectedValueOnce(new ApiError("network", 0));
-    const failed = await form();
-    expect(failed.findAll("select").length).toBe(1);
-    expect(failed.text()).toContain(t("documents.page.edition.worksFailed"));
+    vi.mocked(api.findWorks).mockRejectedValueOnce(new ApiError("network", 0));
+    await search(wrapper, "Physik");
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.picker.failed"));
+    expect(control(wrapper, t("documents.page.edition.workNew")).attributes("type")).toBe("radio");
+    expect(await violations(wrapper.html())).toEqual([]);
   });
 });

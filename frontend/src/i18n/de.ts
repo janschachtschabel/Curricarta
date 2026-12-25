@@ -2819,15 +2819,17 @@ export const messages = {
         workIntro:
           "Das Werk fasst die Fassungen eines Lehrplans zusammen. Sein Land und sein Kurztitel gehen in die IRI des " +
           "Werks und des Dokuments ein.",
-        worksLoading: "Die bekannten Werke werden geladen …",
-        worksFailed: "Die bekannten Werke wurden nicht geladen; ein neues lässt sich trotzdem anlegen.",
-        workNone: "Noch ist kein Werk bekannt: Lege das erste an.",
         workWhich: "Welches Werk?",
         workExisting: "Ein bekanntes Werk",
         workNew: "Ein neues Werk",
-        workChosen: "Bekanntes Werk",
-        workChoosePlaceholder: "Werk wählen …",
-        workChoose: "Wähle ein Werk.",
+        // looked up as the title is typed (SearchPicker.vue)
+        workChosen: "Bekanntes Werk suchen",
+        workList: "Gefundene Werke",
+        workFound: "{count} {count|Werk|Werke} gefunden.",
+        workFoundMost: "Mehr als {count} {count|Werk|Werke} gefunden. Tippe mehr, um sie einzugrenzen.",
+        workFoundNone: "Kein Werk mit diesem Titel. Such ein anderes Wort, oder leg ein neues Werk an.",
+        workPicked: "Gewählt: {work}",
+        workChoose: "Such ein Werk und wähle es aus der Liste.",
         workTitle: "Titel des Werks",
         workRegion: "Land des Werks",
         workRegionPlaceholder: "Land wählen …",
