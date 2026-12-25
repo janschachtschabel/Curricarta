@@ -9,6 +9,7 @@ import sys
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.vocab.loader import VocabularyError, read_vocabulary
@@ -24,7 +25,7 @@ def main() -> int:
         vocabulary = read_vocabulary(settings.ontology_dir)
         result = load_vocabulary(settings.database_url.get_secret_value(), vocabulary)
     except (VocabularyError, OSError, psycopg.Error) as error:
-        log.error("vocabulary not loaded: %s", " ".join(str(error).split()))
+        log.error("vocabulary not loaded: %s", one_line(error))
         return 1
     if result.changed:
         counts = (

@@ -27,7 +27,7 @@ class UnitReading:
 def read_unit(answer: Mapping[str, Any], context: StatementContext, unit: WorkPackage) -> UnitReading:
     """The unit's statements and what it checked absent; WrongUnit for an answer about another."""
     if answer["unitKey"].strip() != unit.key:
-        raise WrongUnit(f"an answer for {answer['unitKey']!r}, not for {unit.key}")
+        raise WrongUnit(f"an answer for another unit than {unit.key}")
     reading = Reading(context)
     statements = reading.statements(answer["statements"], range(unit.first, unit.last + 1))
     absent = [

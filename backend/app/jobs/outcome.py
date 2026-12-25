@@ -16,6 +16,7 @@ from typing import Any, Literal
 import psycopg
 from psycopg_pool import AsyncConnectionPool
 
+from app.core.error_text import one_line
 from app.core.metrics import observe_reservations
 from app.jobs.queue import Job, LeaseLost, complete, fail, mark_cancelled, release
 from app.usage.ledger import book_abandoned
@@ -40,10 +41,6 @@ class PermanentError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def one_line(error: BaseException) -> str:
-    return " ".join(str(error).split())
 
 
 def say_failure(job: Job, outcome: Outcome, ending: Ending) -> None:

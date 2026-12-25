@@ -21,6 +21,7 @@ from typing import Any
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.cue_review import Decision, decisions
@@ -74,7 +75,7 @@ def main() -> int:
     try:
         made, taken = asyncio.run(_decisions(url), loop_factory=asyncio.SelectorEventLoop)
     except psycopg.Error as error:
-        log.error("no decisions exported: %s", " ".join(str(error).split()))
+        log.error("no decisions exported: %s", one_line(error))
         return 1
     # whatever the console's code page and line ends
     sys.stdout.buffer.write(document(made, taken).encode("utf-8"))

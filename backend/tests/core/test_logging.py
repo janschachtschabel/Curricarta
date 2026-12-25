@@ -211,4 +211,4 @@ def test_the_driver_s_own_line_names_a_database_error_and_not_its_words(format_:
     )
 
     assert "Wortlaut" not in stream.getvalue()
-    assert "error ignored terminating 'a pipeline': CheckViolation 23514" in stream.getvalue()
+    assert "error ignored terminating 'a pipeline': CheckViolation: 23514" in stream.getvalue()
