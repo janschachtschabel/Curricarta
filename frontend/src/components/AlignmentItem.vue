@@ -36,7 +36,7 @@ const props = defineProps<{
   /** The account decides on nothing (any more). */
   closed: boolean;
 }>();
-const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean] }>();
+const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean]; unsure: [now: boolean] }>();
 
 const heading = computed(() => headingId(keyOf(props.item)));
 const alignment = computed(() => props.item.alignment);
@@ -66,12 +66,18 @@ const confirmable = computed(() => deciding.value && status.value === "proposed"
 const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
 const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
 
-const unsaved = computed(() => !props.closed && (choosing.value || (confirmable.value && relation.value !== alignment.value?.relation)));
+/** Whether the last decision was saved is not known; a relation confirmed with it is no longer merely chosen. */
+const unsure = computed(() => !props.closed && refused.value?.again !== undefined);
+const unsaved = computed(
+  () => !props.closed && (choosing.value || (confirmable.value && !unsure.value && relation.value !== alignment.value?.relation)),
+);
 watch(unsaved, (now) => emit("choosing", now));
 watch(busy, (now) => emit("sending", now));
+watch(unsure, (now) => emit("unsure", now));
 onBeforeUnmount(() => {
   emit("choosing", false);
   emit("sending", false);
+  emit("unsure", false);
 });
 
 /** Whether it went through. The keyboard, where what it rested on went, goes to the heading. */

@@ -5,7 +5,8 @@
  * with the way back, and where the data come from. One region says what happened (ConceptSaid), with the last
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
  * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
- * saved, a decision being sent and one that can still be taken back: a confirmed alignment is shown nowhere else.
+ * saved, a decision being sent, one not known to be saved and one that can still be taken back: a confirmed alignment is
+ * shown nowhere else.
  * For the editors alone: the router keeps others off, and the server refuses them.
  */
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
@@ -51,14 +52,16 @@ const waiting = computed(() => {
 
 const { dirty: chosen, holds: holdsChoice } = useUnsavedParts();
 const { dirty: sending, holds: holdsSending } = useUnsavedParts();
+const { dirty: unsure, holds: holdsUnsure } = useUnsavedParts();
 const undoable = computed(() => !closed.value && decisions.value.some(({ back }) => back !== null));
-const { leaving, answer } = useLeaveGuard(() => chosen.value || sending.value || undoable.value);
+const { leaving, answer } = useLeaveGuard(() => chosen.value || sending.value || unsure.value || undoable.value);
 /** As things stood when it was asked: a sending may end while the question is open. */
 const question = ref({ message: "", confirm: "" });
 watch(leaving, (asks) => {
   if (!asks) return;
   const parts = [
     ...(sending.value ? [t("alignments.leave.sending")] : []),
+    ...(unsure.value ? [t("alignments.leave.unknown")] : []),
     ...(chosen.value ? [t("alignments.leave.chosen")] : []),
     ...(undoable.value ? [t("alignments.leave.decided")] : []),
   ];
@@ -134,6 +137,7 @@ onMounted(readAgain);
           :closed="closed"
           @choosing="holdsChoice(keyOf(item), $event)"
           @sending="holdsSending(keyOf(item), $event)"
+          @unsure="holdsUnsure(keyOf(item), $event)"
         />
         <div v-if="items.length" class="alignment-review__more">
           <p>{{ t("alignments.list.shown", { count: items.length }) }}</p>

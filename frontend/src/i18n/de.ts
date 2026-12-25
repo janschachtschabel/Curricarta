@@ -1028,6 +1028,7 @@ export const messages = {
     leave: {
       chosen: "Deine Auswahl ist noch nicht gespeichert. Gehst du weiter, geht sie verloren.",
       sending: "Eine Entscheidung wird gerade gespeichert. Gehst du jetzt, siehst du nicht mehr, ob das geklappt hat.",
+      unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Gehst du jetzt, kannst du hier nicht mehr nachsehen.",
       decided: "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
     },
     // one proposal or open case (AlignmentItem.vue)

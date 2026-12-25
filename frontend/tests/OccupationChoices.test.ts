@@ -76,6 +76,26 @@ describe("a decision under way", () => {
     expect(wrapper.find("[role=combobox]").exists()).toBe(false);
     expect(document.activeElement).toBe(other);
   });
+
+  it("goes to the one chosen also where the page's own reading overtakes the one after it", async () => {
+    const held = serveOccupations([trainedOf("p1", [occupationLinkOf("l1", "Musterberuf")])]);
+    const wrapper = await open();
+    await press(wrapper, OTHER);
+    const [after, overtaking] = [deferred<api.DocumentOccupations>(), deferred<api.DocumentOccupations>()];
+    vi.mocked(api.getOccupations).mockReturnValueOnce(after.promise).mockReturnValueOnce(overtaking.promise);
+    await pick(wrapper, "Mechaniker");
+    await wrapper.setProps({ refresh: 1 });
+    after.resolve(structuredClone(held));
+    await flushPromises();
+    overtaking.resolve(structuredClone(held));
+    await flushPromises();
+
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
+    expect(said(wrapper)).toContain("Mustermechaniker/in");
+    const chosen = links(wrapper).find((one) => one.text().includes("Mustermechaniker/in"));
+    expect(chosen).toBeDefined();
+    expect(document.activeElement).toBe(chosen?.element);
+  });
 });
 
 describe("the search for another occupation", () => {

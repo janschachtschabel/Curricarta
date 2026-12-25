@@ -25,12 +25,21 @@ import { isEditor } from "@/session";
 const props = defineProps<{ documentId: string; refresh: number }>();
 
 const heading = ref<HTMLElement | null>(null);
-const { shown, failure, hidden, load, retry } = useSectionReading<DocumentOccupations>(
+const { shown, failure, hidden, pending, load, retry } = useSectionReading<DocumentOccupations>(
   () => getOccupations(props.documentId),
   t("occupations.loadFailed"),
   heading,
 );
-const { busy, problem, said, acts } = useOccupationDecisions(() => props.documentId, load);
+const { busy, problem, said, acts } = useOccupationDecisions(() => props.documentId, readAfter);
+
+/** Read after a decision: done once that is shown, also where the page's own reading overtook this one. */
+async function readAfter(): Promise<void> {
+  await load();
+  if (!pending.value) return;
+  await new Promise<void>((resolve) => {
+    watch(pending, () => resolve(), { once: true, flush: "sync" });
+  });
+}
 
 const specifications = computed(() => shown.value?.specifications ?? []);
 const editable = computed(() => isEditor() && !hidden.value);

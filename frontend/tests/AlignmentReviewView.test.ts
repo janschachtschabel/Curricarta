@@ -117,6 +117,40 @@ describe("the page left", () => {
     await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.cancel"));
     expect(unloaded()).toBe(false);
   });
+
+  it("asks while it is not known whether a decision was saved, and says so, until that is found out", async () => {
+    serve(three());
+    const wrapper = await page();
+    await relation(items(wrapper)[0]).setValue(EXACT);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("network", 0));
+    const looked = vi.spyOn(api, "getConceptAlignments").mockRejectedValueOnce(new ApiError("network", 0));
+    await press(items(wrapper)[0], CONFIRM);
+    const was = relation(items(wrapper)[1]).element.value;
+
+    expect(unloaded()).toBe(true);
+    const dialog = await leave(wrapper);
+    expect(dialog.text()).toContain(t("alignments.leave.unknown"));
+    expect(dialog.text()).not.toContain(t("alignments.leave.chosen"));
+    await press(dialog, t("conceptReview.leave.cancel"));
+    expect(place(wrapper)).toBe("alignments");
+
+    // rejected by another meanwhile: nothing of it is open any more
+    looked.mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [])));
+    await press(items(wrapper)[0], t("conceptReview.failed.lookAgain"));
+    await relation(items(wrapper)[0]).setValue(was);
+    expect(unloaded()).toBe(false);
+  });
+
+  it("asks of a confirmation not known to be saved with the relation as it was", async () => {
+    serve(three());
+    const wrapper = await page();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("network", 0));
+    vi.spyOn(api, "getConceptAlignments").mockRejectedValueOnce(new ApiError("network", 0));
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(unloaded()).toBe(true);
+    expect((await leave(wrapper)).text()).toContain(t("alignments.leave.unknown"));
+  });
 });
 
 describe("the role gone meanwhile", () => {
