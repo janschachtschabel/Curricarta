@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import logging
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, get_args
@@ -49,6 +49,14 @@ _OTHER: Final = f": the source may have a newer edition there; {NEXT_STEP}"
 
 class Refused(Exception):
     """An answer that is not the pinned file, in words without its address: that may be a signed one."""
+
+
+class NotGiven(Refused):
+    """An answer without a file, by its status."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"the server answered {status}")
+        self.status = status
 
 
 def main(
@@ -133,12 +141,9 @@ async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.Async
     try:
         async with (
             asyncio.timeout(TOTAL_TIMEOUT_S),
-            # trust_env: no proxy, and no password from a .netrc
-            httpx2.AsyncClient(
-                transport=transport, headers=HEADERS, timeout=READ_TIMEOUT_S, trust_env=False
-            ) as client,
+            client_of(transport) as client,
         ):
-            await _download(client, httpx2.URL(url), folder / part, file.size)
+            await _download(client, url, folder / part, file.size)
         if not _as_pinned(folder, part, file):  # read back: what counts is what the disk holds
             raise Refused(f"its size or SHA-256 is not the one pinned{_OTHER}")
         (folder / part).replace(folder / file.path)
@@ -146,9 +151,32 @@ async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.Async
         (folder / part).unlink(missing_ok=True)
 
 
-async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path, size: int) -> None:
-    """The answer of ``address`` written to ``part``, ``size`` bytes at most; its redirects followed by hand,
-    on its host and by https alone."""
+async def _download(client: httpx2.AsyncClient, url: str, part: Path, size: int) -> None:
+    """The answer of ``url`` written to ``part``, ``size`` bytes at most."""
+    try:
+        async with answer_of(client, url) as response:
+            written = 0
+            with part.open("wb") as opened:
+                async for chunk in response.aiter_raw():
+                    written += len(chunk)
+                    if written > size:
+                        raise Refused(f"the answer is longer than the file pinned{_OTHER}")
+                    opened.write(chunk)
+    except NotGiven as refused:
+        raise Refused(f"{refused}{_GONE if refused.status in (404, 410) else ''}") from refused
+
+
+def client_of(transport: httpx2.AsyncBaseTransport | None) -> httpx2.AsyncClient:
+    # trust_env: no proxy, and no password from a .netrc
+    return httpx2.AsyncClient(transport=transport, headers=HEADERS, timeout=READ_TIMEOUT_S, trust_env=False)
+
+
+@contextlib.asynccontextmanager
+async def answer_of(client: httpx2.AsyncClient, url: str) -> AsyncIterator[httpx2.Response]:
+    """The answer of ``url`` that gives the file, its bytes not read yet; its redirects followed by hand, on
+    its host and by https alone. The caller reads ``aiter_raw``: some servers tell a file's own packing as the
+    answer's, and it would be unpacked."""
+    address = httpx2.URL(url)
     host = address.host
     for _ in range(MAX_REDIRECTS + 1):
         if address.scheme != "https" or address.host != host:
@@ -158,16 +186,8 @@ async def _download(client: httpx2.AsyncClient, address: httpx2.URL, part: Path,
                 address = address.join(response.headers["location"])
                 continue
             if response.status_code != 200:
-                gone = _GONE if response.status_code in (404, 410) else ""
-                raise Refused(f"the server answered {response.status_code}{gone}")
-            written = 0
-            with part.open("wb") as opened:
-                # raw: some servers tell a .gz file's own packing as the answer's, and it would be unpacked
-                async for chunk in response.aiter_raw():
-                    written += len(chunk)
-                    if written > size:
-                        raise Refused(f"the answer is longer than the file pinned{_OTHER}")
-                    opened.write(chunk)
+                raise NotGiven(response.status_code)
+            yield response
             return
     raise Refused("too many redirects")
 
