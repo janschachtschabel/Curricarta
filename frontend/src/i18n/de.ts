@@ -1681,10 +1681,10 @@ export const messages = {
         "danach geht es weiter, sobald die Kosten neu freigegeben sind.",
       // refused or unanswered for several sources in a row, or not set up
       model_failing:
-        "Der Stapel hält an: Das Sprachmodell hat bei mehreren Quellen hintereinander nicht geantwortet oder abgelehnt, oder es " +
-        "ist nicht eingerichtet. An dir oder den Quellen liegt es nicht. Die Quellen warten; was ausgelesen ist, bleibt. Anfragen " +
-        "ohne Antwort können trotzdem angerechnet sein. Gib die Kosten später neu frei, dann geht es weiter. Hält der Stapel " +
-        "wieder an, melde es der Administration.",
+        "Der Stapel hält an: Das Sprachmodell hat bei einer oder mehreren Quellen nicht geantwortet oder abgelehnt, oder es " +
+        "ist nicht eingerichtet. Die Quellen warten; was ausgelesen ist, bleibt. Anfragen ohne Antwort können trotzdem " +
+        "angerechnet sein. Gib die Kosten später neu frei, dann geht es weiter. Hält der Stapel wieder an, melde es der " +
+        "Administration. Liegt es an den Quellen selbst, brich den Stapel ab und lege ohne sie einen neuen an.",
     },
     // why no cap is proposed yet (WaitsFor)
     waits: {
