@@ -2,24 +2,27 @@
 /**
  * One concept with all the account may know of it (plan M3d A1; backend GET /api/v1/concepts/{id}): its name, class and
  * how it stands, its definition and other names, what is broader, a competency's content - each a way to its own page -
- * and what it is linked to in the authority data (ConceptAlignments). For every account; what an editor alone may see,
- * the server leaves out. One merged into another says so and leads there: its address was given on, and whoever follows
- * it is told why another name stands there. One that is not there and one the account may not read are told alike, as
- * the server does.
+ * and what it is linked to in the authority data (ConceptAlignments), by hand too where an editor reads a confirmed one
+ * (ConceptAlignmentEditor). For every account; what an editor alone may see, the server leaves out. One merged into
+ * another says so and leads there: its address was given on, and whoever follows it is told why another name stands
+ * there. One that is not there and one the account may not read are told alike, as the server does.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { ApiError, getConcept, type Concept } from "@/api";
+import ConceptAlignmentEditor from "@/components/ConceptAlignmentEditor.vue";
 import ConceptAlignments from "@/components/ConceptAlignments.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
+import { ALIGNED } from "@/conceptAlignments";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign } from "@/interpretationWords";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
+import { isEditor } from "@/session";
 
 const props = defineProps<{ id: string }>();
 
@@ -27,6 +30,8 @@ const concept = ref<Concept | null>(null);
 const missing = ref(false);
 const failure = ref<Notice | null>(null);
 const heading = ref<HTMLElement | null>(null);
+/** It was one to link by hand when the page opened. Merged since, its editor stays to tell what became of a choice. */
+const linkable = ref(false);
 // The latest question counts: an answer for a concept left meanwhile is dropped
 let generation = 0;
 
@@ -46,6 +51,10 @@ const related = computed(() => {
     { key: "content", label: t("conceptPage.content"), concepts: content ? [content] : [] },
   ].filter((group) => group.concepts.length);
 });
+/** An editor could link it, were it confirmed. */
+const unconfirmed = computed(
+  () => isEditor() && concept.value?.state === "proposed" && ALIGNED[concept.value.concept_class].length > 0,
+);
 
 async function load(): Promise<void> {
   const mine = ++generation;
@@ -54,7 +63,9 @@ async function load(): Promise<void> {
   failure.value = null;
   try {
     const found = await getConcept(props.id);
-    if (mine === generation) concept.value = found;
+    if (mine !== generation) return;
+    concept.value = found;
+    linkable.value = found.state === "confirmed" && ALIGNED[found.concept_class].length > 0;
   } catch (error) {
     if (mine !== generation) return;
     // an id that is no UUID (422) is no concept's: trying again could not help either
@@ -132,7 +143,14 @@ watch(concept, (found) => {
           </dd>
         </div>
       </dl>
-      <ConceptAlignments :alignments="concept.alignments" :labels="concept.labels" />
+      <ConceptAlignmentEditor v-if="linkable && isEditor()" :concept="concept" @read="concept = $event" />
+      <template v-else>
+        <ConceptAlignments :alignments="concept.alignments" :labels="concept.labels" />
+        <p v-if="unconfirmed" data-test="concept-unconfirmed">
+          {{ t("conceptPage.confirmFirst") }}
+          <RouterLink class="section-link" :to="{ name: 'concepts' }">{{ t("conceptPage.toReview") }}</RouterLink>
+        </p>
+      </template>
     </template>
   </div>
 </template>

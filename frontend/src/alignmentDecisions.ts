@@ -1,7 +1,8 @@
-// The editors' decisions on alignments (plan M3c D4; AlignmentReviewView.vue): each sent at the revisions the page
-// shows, kept for this visit with what takes it back, and said. What another changed meanwhile is read again before
-// the refusal is told, what was chosen left as it is. A verdict whose answer was lost is looked up at the concept
-// before anything is told (conceptRefusals.ts); setting an entry and closing a case may simply be sent once more.
+// The editors' decisions on alignments (plan M3c D4, M3d A2; AlignmentReviewView.vue, ConceptAlignmentEditor.vue): each
+// sent at the revisions the page shows, kept for this visit with what takes it back, and said. What another changed
+// meanwhile is read again before the refusal is told, what was chosen left as it is. A verdict whose answer was lost is
+// looked up at the concept before anything is told (conceptRefusals.ts); setting an entry and closing a case may simply
+// be sent once more.
 import { computed, reactive, ref } from "vue";
 
 import {
@@ -17,8 +18,9 @@ import {
   type AuthorityEntry,
   type ReviewStatus,
 } from "@/api";
-import { keyOf, notEditor, type AlignmentList } from "@/alignmentList";
+import { notEditor, type AlignmentList } from "@/alignmentList";
 import { isOutdated, isMeanwhile, NoAnswer, repeatable, rivalOf, type AlignmentRefused } from "@/alignmentRefusals";
+import { keyOf } from "@/alignmentRows";
 import { EXACT, entryAddress, entryIri } from "@/alignmentWords";
 import { isolate } from "@/bidi";
 import { UnknownOutcome, codeOf, refusedBy, seen, useSending, type Refused } from "@/conceptRefusals";
@@ -59,8 +61,11 @@ function standsInWay({ system, target, relation, review_status }: Alignment, ent
   return statusOf(review_status) === "confirmed" && relation === EXACT && !same;
 }
 
+/** What the decisions need of the rows they are made in. */
+export type DecisionList = Pick<AlignmentList, "reload" | "remove" | "hold" | "has" | "shut" | "focusOn">;
+
 /** `recount`: what there is to do changed. */
-export function useAlignmentDecisions(list: AlignmentList, recount: () => void) {
+export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
   const decisions = ref<AlignmentDecision[]>([]);
   /** What was done last, read out and shown, and the decision it is of. */
   const said = ref("");
@@ -241,7 +246,9 @@ export function useAlignmentDecisions(list: AlignmentList, recount: () => void) 
           recount();
           await list.reload(); // decided on by another meanwhile, it is gone
           if (error instanceof UnknownOutcome) return say(t("alignments.said.linkedUnsure", both), id);
-          return say(list.has(keyOf(item)) ? t("alignments.said.linkedBeside", both) : t("alignments.said.linked", words), id);
+          if (!list.has(keyOf(item))) return say(t("alignments.said.linked", words), id);
+          const waits = statusOf(alignment.review_status) === "proposed" && codeOf(error) !== "stale_revision";
+          return say(t(waits ? "alignments.said.linkedBeside" : "alignments.said.linkedBoth", both), id);
         }
       }
       // of no single decision: one button would not say which of the two it takes back

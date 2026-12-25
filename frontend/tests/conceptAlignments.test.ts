@@ -1,0 +1,605 @@
+// A confirmed concept linked by hand on its own page (plan M3d A2): the rows an editor decides in, what is kept while
+// they are read again, and who is offered none of it. The decisions themselves are those of the review list, and so
+// is their code (AlignmentReviewView.test.ts).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectScope, ref } from "vue";
+import { createMemoryHistory, createRouter, RouterView, type Router } from "vue-router";
+
+import * as api from "@/api";
+import { ApiError, type Alignment, type Concept, type Role } from "@/api";
+import { ALIGNED, useConceptAlignments } from "@/conceptAlignments";
+import { t } from "@/i18n/de";
+import { refusalText } from "@/refusals";
+import { clearSession, setSession } from "@/session";
+import ConceptView from "@/views/ConceptView.vue";
+
+import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf } from "./alignmentFixtures";
+import { button, buttonNames, field, items, press, said, words } from "./conceptReviewPage";
+import { conceptRead } from "./conceptReviewFixtures";
+import { conceptOf } from "./interpretationFixtures";
+import { deferred } from "./registerEntries";
+import { CV } from "./treeFixtures";
+
+const CONFIRMED = CV + "rev_confirmed";
+const CONFIRM = "Bestätigen";
+const REJECT = "Verwerfen";
+const OTHER = "Anderen Eintrag wählen";
+const CHOOSE = "Eintrag wählen";
+const LINK = "Verknüpfen";
+const CANCEL = "Abbrechen";
+const UNDO = "Zurücknehmen";
+const NONE_FITS = "Kein Eintrag passt";
+
+const BLANK = { template: "<p></p>" };
+let shown: VueWrapper | null = null;
+let router: Router;
+/** The concepts as the server has them: a test changes them as another person would. */
+let concepts: Record<string, Concept>;
+
+const named = (id: string, label: string, changes: Partial<Concept> = {}) => conceptRead(id, label, { labels: LABELS, ...changes });
+const linked = (id: string, label: string, changes: Partial<Alignment> = {}) =>
+  alignmentOf(id, label, { review_status: CONFIRMED, origin: CV + "orig_human", confidence: null, ...changes });
+const refusal = (code: string, details: Record<string, unknown> = {}) => new ApiError("server", 409, code, "English.", details);
+
+function signIn(role: Role): void {
+  setSession({ id: "0190-r", name: "Konto", roles: [role] });
+}
+
+/** The server's side of a decision, as backend app/db/alignment_review.py has it. */
+function serve(): void {
+  const rejected = new Map<string, { of: string; alignment: Alignment }>();
+  vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve(structuredClone(concepts[id])));
+  vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
+    Promise.resolve(structuredClone(conceptWith(id, concepts[id].label, concepts[id].alignments))),
+  );
+  vi.spyOn(api, "listAlignments").mockImplementation(() =>
+    Promise.resolve({ items: [], next: null, relations: [EXACT, CLOSE, BROAD], labels: LABELS }),
+  );
+  vi.spyOn(api, "setAlignment").mockImplementation((id, { system, entry_id, relation, revision }) => {
+    const concept = concepts[id];
+    if (concept.revision !== revision) return Promise.reject(refusal("stale_revision", { stale: [{ kind: "concept", id, current: concept.revision }] }));
+    const made = linked(`new-${entry_id}`, `Eintrag ${entry_id}`, { system, relation });
+    concept.alignments = [...concept.alignments, made];
+    return Promise.resolve({ id: made.id, revision: 1 });
+  });
+  vi.spyOn(api, "reviewAlignment").mockImplementation((id, { status, revision, relation }) => {
+    const back = rejected.get(id);
+    if (back) {
+      rejected.delete(id);
+      concepts[back.of].alignments.push(back.alignment);
+    }
+    const concept = Object.values(concepts).find(({ alignments }) => alignments.some((one) => one.id === id));
+    const row = concept?.alignments.find((one) => one.id === id);
+    if (!concept || !row) return Promise.reject(refusal("stale_revision"));
+    Object.assign(row, { review_status: `${CV}rev_${status}`, revision: revision + 1, relation: relation ?? row.relation });
+    if (status === "rejected") {
+      rejected.set(id, { of: concept.id, alignment: row });
+      concept.alignments = concept.alignments.filter((one) => one !== row);
+    }
+    return Promise.resolve({ id, revision: revision + 1 });
+  });
+  vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000009", "Gefunden")]));
+}
+
+async function open(id = "k1", path = `/konzepte/${id}`): Promise<VueWrapper> {
+  await router.push(path);
+  shown = mount(RouterView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return shown;
+}
+
+/** Searches in the open picker and takes the first entry by keyboard. */
+async function pick(part: Pick<VueWrapper, "get">): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const input = part.get("[role=combobox]");
+  await input.setValue("Gefunden");
+  await vi.advanceTimersByTimeAsync(300);
+  await flushPromises();
+  await input.trigger("keydown", { key: "ArrowDown" });
+  await input.trigger("keydown", { key: "Enter" });
+  await flushPromises();
+  vi.useRealTimers();
+}
+
+const systems = (wrapper: VueWrapper) => wrapper.findAll("article h3").map((one) => one.text());
+/** The rows of a system, by what their headings begin with. */
+const rowsOf = (wrapper: VueWrapper, system: string) => items(wrapper).filter((row) => row.get("h3").text().startsWith(system));
+const rowOf = (wrapper: VueWrapper, system: string): DOMWrapper<Element> => rowsOf(wrapper, system)[0];
+const decided = (wrapper: VueWrapper) => wrapper.get("section[aria-labelledby=alignment-decisions]");
+const holdsKeyboard = (row: DOMWrapper<Element>) => row.element.contains(document.activeElement);
+
+/** Has another editor's work read: a decision in the row of another system reads all rows again. */
+async function readAgain(wrapper: VueWrapper, system = "GND"): Promise<void> {
+  await press(rowOf(wrapper, system), REJECT);
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  concepts = { k1: named("k1", "Spannung", { revision: 3 }), k2: named("k2", "Strom") };
+  serve();
+  signIn("redaktion");
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/konzepte", name: "concepts", component: BLANK },
+      { path: "/konzepte/:id", name: "concept", component: ConceptView, props: true },
+      { path: "/dokumente/:id", name: "document", component: BLANK },
+    ],
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  shown?.unmount();
+  shown = null;
+  clearSession();
+  document.body.innerHTML = "";
+});
+
+describe("the rows of a concept", () => {
+  it("offers each system the concept's class has, once", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    concepts.k2.concept_class = "competency";
+    let wrapper = await open();
+    expect(systems(wrapper)).toHaveLength(2);
+    expect(systems(wrapper)[0]).toContain("Wikidata");
+    expect(systems(wrapper)[1]).toBe("GND");
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CONFIRM, REJECT, OTHER]);
+    expect(rowOf(wrapper, "GND").text()).toContain(t("conceptPage.notLinked"));
+
+    wrapper.unmount();
+    wrapper = await open("k2");
+    expect(systems(wrapper)).toEqual(["ESCO"]);
+  });
+
+  it("knows the systems of each class as the server does", () => {
+    const source = readFileSync(join(process.cwd(), "..", "backend", "app", "db", "alignment_source.py"), "utf8");
+    const table = /^ALIGNED:.*?= \{(.*?)^\}/ms.exec(source)?.[1] ?? "";
+    const pairs = [...table.matchAll(/"(\w+)": \(([^)]*)\)/g)].flatMap(([, system, classes]) =>
+      [...classes.matchAll(/"(\w+)"/g)].map(([, of]) => `${of} ${system}`),
+    );
+    expect(pairs.length).toBeGreaterThan(2);
+
+    const own = Object.entries(ALIGNED).flatMap(([of, known]) => known.map((system) => `${of} ${system}`));
+    // an occupation is no concept: it has no page
+    expect(own.sort()).toEqual(pairs.filter((pair) => !pair.startsWith("occupation")).sort());
+  });
+
+  it("offers no way to close where nothing was looked up", async () => {
+    const wrapper = await open();
+
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CHOOSE]);
+    expect(wrapper.text()).not.toContain(NONE_FITS);
+    expect(wrapper.text()).not.toContain(t("alignments.item.open"));
+  });
+
+  it("names each row by its system, not by the concept the page is of", async () => {
+    concepts.k1.definition = "Erfundene Definition.";
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+
+    expect(wrapper.findAll("article h3 a")).toEqual([]);
+    expect(rowOf(wrapper, "Wikidata").get("h3").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.text().split("Erfundene Definition.")).toHaveLength(2);
+  });
+
+  it("reads the concept once, and the relations it may have from the review's first row", async () => {
+    await open();
+
+    expect(api.getConcept).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.listAlignments).mock.calls).toEqual([[{ after: null, limit: 1, system: null }]]);
+  });
+
+  it("shows what is linked where the relations did not come, and offers the rows on another try", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];
+    vi.mocked(api.listAlignments).mockRejectedValueOnce(new ApiError("server", 503, "service_unavailable"));
+    const wrapper = await open();
+    expect(items(wrapper)).toHaveLength(0);
+    expect(wrapper.get("[data-test=concept-alignments]").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.text()).toContain(t("conceptPage.linkFailed"));
+
+    await press(wrapper, t("states.retry"));
+
+    expect(items(wrapper)).toHaveLength(2);
+    expect(document.activeElement?.id).toBe("concept-alignments");
+  });
+
+  it("follows the id it is given, the rows of the one before gone at once", async () => {
+    const id = ref("k1");
+    const scope = effectScope();
+    const list = scope.run(() => useConceptAlignments(id));
+    await list?.reload();
+    const late = deferred<Concept>();
+    vi.mocked(api.getConcept).mockImplementationOnce(() => late.promise);
+
+    id.value = "k2";
+    await flushPromises();
+    expect(list?.items.value).toBeNull();
+    late.resolve(concepts.k2);
+    await flushPromises();
+
+    expect(list?.items.value?.map(({ concept }) => concept.id)).toEqual(["k2", "k2"]);
+    scope.stop();
+  });
+
+  describe("read while another reading is under way", () => {
+    const row = () => linked("1", "Spannung (alt)", { relation: EXACT });
+
+    it("are those asked for last, whichever answer comes first", async () => {
+      const list = useConceptAlignments(ref("k1"));
+      const late = deferred<Concept>();
+      vi.mocked(api.getConcept).mockImplementationOnce(() => late.promise);
+      const first = list.reload();
+      concepts.k1.alignments = [row()];
+      const second = list.reload();
+      await flushPromises();
+      late.resolve(named("k1", "Spannung"));
+
+      expect(await Promise.all([first, second])).toEqual([true, true]);
+      expect(list.has("1")).toBe(true);
+    });
+
+    it("do not bring back a link rejected since it was asked for", async () => {
+      concepts.k1.alignments = [row()];
+      const list = useConceptAlignments(ref("k1"), () => true);
+      await list.reload();
+      const late = deferred<Concept>();
+      vi.mocked(api.getConcept).mockImplementationOnce(() => late.promise);
+      const reading = list.reload();
+      const [item] = list.items.value ?? [];
+      list.hold({ ...item, alignment: { ...row(), review_status: `${CV}rev_rejected` } });
+      late.resolve(structuredClone(concepts.k1));
+      await reading;
+
+      expect(list.items.value?.[0].alignment?.review_status).toBe(`${CV}rev_rejected`);
+    });
+  });
+});
+
+describe("a decision on a concept's page", () => {
+  it("links a competency nothing was proposed for", async () => {
+    concepts.k1.concept_class = "competency";
+    const wrapper = await open();
+    await press(rowOf(wrapper, "ESCO"), CHOOSE);
+    await pick(wrapper);
+    await field(rowOf(wrapper, "ESCO"), "Beziehung").setValue(BROAD);
+    await press(rowOf(wrapper, "ESCO"), LINK);
+
+    expect(api.findEntries).toHaveBeenCalledWith("esco", "Gefunden", "competency");
+    expect(vi.mocked(api.setAlignment).mock.calls).toEqual([["k1", { system: "esco", entry_id: "Q900000009", relation: BROAD, revision: 3 }]]);
+    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+    // the row has the link now, and the keyboard is still at it
+    expect(items(wrapper)).toHaveLength(1);
+    expect(rowOf(wrapper, "ESCO").text()).toContain("Eintrag Q900000009");
+    expect(buttonNames(rowOf(wrapper, "ESCO"))).toEqual([REJECT, OTHER]);
+    expect(holdsKeyboard(rowOf(wrapper, "ESCO"))).toBe(true);
+  });
+
+  it("confirms a proposal, which stays as confirmed, and takes that back", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls[0]).toEqual(["1", { status: "confirmed", revision: 1, concept: { id: "k1", revision: 3 } }]);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.linked"));
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+    expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+
+    await press(decided(wrapper), UNDO);
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CONFIRM, REJECT, OTHER]);
+    expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+  });
+
+  it("rejects a link, whose system is offered anew, and brings it back", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), REJECT);
+    expect(systems(wrapper)).toEqual(["Wikidata", "GND"]);
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CHOOSE]);
+    expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+
+    await press(wrapper.get(".concept-said"), UNDO);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Spannung (Eintrag)");
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+  });
+
+  it("is not offered again before the row is read as it now stands", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    const late = deferred<Concept>();
+    vi.mocked(api.getConcept).mockImplementationOnce(() => late.promise);
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(button(rowOf(wrapper, "Wikidata"), CONFIRM).attributes("aria-disabled")).toBe("true");
+    late.resolve(structuredClone(concepts.k1));
+    await flushPromises();
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+  });
+
+  it("replaces an exact link by another, one row for the system all the while", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (alt)", { relation: EXACT })];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    await pick(wrapper);
+    await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(EXACT);
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(refusal("no_such_target"));
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    // the old one went first and the new one was refused: the row stays, with the entry chosen
+    expect(systems(wrapper)).toHaveLength(2);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.rejected"));
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    expect(systems(wrapper)).toHaveLength(2);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+    expect(wrapper.text()).not.toContain(t("alignments.item.rejected"));
+  });
+
+  it.each([
+    ["linked, which it stays", linked("1", "Spannung (alt)"), new ApiError("server", 429, "rate_limited")],
+    ["proposed, which another confirmed meanwhile", alignmentOf("1", "Spannung (alt)"), refusal("stale_revision")],
+  ])("does not say that the entry replaced waits for a decision where it could not be rejected: %s", async (_, before, error) => {
+    concepts.k1.alignments = [before];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    await pick(wrapper);
+    vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+      concepts.k1.alignments[0].review_status = CONFIRMED;
+      return Promise.reject(error);
+    });
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft. „Spannung (alt)“ ließ sich nicht verwerfen und steht weiter daneben.");
+    expect(rowsOf(wrapper, "Wikidata").map((row) => buttonNames(row))).toEqual([
+      [REJECT, OTHER],
+      [REJECT, OTHER],
+    ]);
+  });
+
+  it("without an answer looks what became of it before it says anything", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+      Object.assign(concepts.k1.alignments[0], { review_status: CONFIRMED, revision: 2 });
+      return Promise.reject(new ApiError("network", 0));
+    });
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(said(wrapper)).toBe("„Spannung“ ist mit „Spannung (Eintrag)“ verknüpft.");
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("refused for another exact link leads to that one, which can be rejected there", async () => {
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), CHOOSE);
+    await pick(wrapper);
+    // another editor linked it meanwhile
+    concepts.k1.alignments = [linked("7", "Spannung (fremd)", { relation: EXACT })];
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(refusal("exact_match_exists", { alignment_id: "7", concept_id: "k1" }));
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+    expect(wrapper.get("[data-test=alignment-rival]").text()).toContain("Spannung (fremd)");
+
+    await press(wrapper.get("[data-test=alignment-rival]"), t("alignments.rival.reject"));
+    expect(button(rowOf(wrapper, "Wikidata"), LINK).element).toBe(document.activeElement);
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    expect(systems(wrapper)).toHaveLength(2);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+  });
+
+  it("refused for the role ends the editing, and says why", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 403, "not_editor"));
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(rowOf(wrapper, "Wikidata").get("[role=alert]").text()).toContain(refusalText("not_editor"));
+    expect(items(wrapper).flatMap((row) => buttonNames(row))).toEqual([]);
+  });
+});
+
+describe("an entry chosen and not saved", () => {
+  /** An entry chosen for Wikidata, beside a proposal of the GND to decide on. */
+  async function chosen(): Promise<VueWrapper> {
+    concepts.k1.alignments = [...concepts.k1.alignments, alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+    const wrapper = await open();
+    const row = rowOf(wrapper, "Wikidata");
+    await press(row, buttonNames(row).includes(CHOOSE) ? CHOOSE : OTHER);
+    await pick(wrapper);
+    return wrapper;
+  }
+
+  it("keeps the entry chosen when the concept was renamed meanwhile, and says so", async () => {
+    const wrapper = await chosen();
+    Object.assign(concepts.k1, { label: "Elektrische Spannung", revision: 4 });
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    expect(rowOf(wrapper, "Wikidata").get("[role=alert]").text()).toContain(t("conceptReview.failed.meanwhile"));
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Gefunden");
+    expect(wrapper.get("h1").text()).toBe("Elektrische Spannung");
+
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+    expect(vi.mocked(api.setAlignment).mock.lastCall?.[1].revision).toBe(4);
+    expect(said(wrapper)).toBe("„Elektrische Spannung“ ist mit „Gefunden“ verknüpft.");
+  });
+
+  it("stays when the rows are read again and its system was linked by another, whose link stands beside", async () => {
+    const wrapper = await chosen();
+    concepts.k1.alignments.push(linked("7", "Spannung (fremd)"));
+    await readAgain(wrapper);
+
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(2);
+    expect(words(rowsOf(wrapper, "Wikidata")[0])).toContain("Gefunden");
+    expect(rowsOf(wrapper, "Wikidata")[1].text()).toContain("Spannung (fremd)");
+
+    // let go, the row says nothing that is not so
+    await press(rowsOf(wrapper, "Wikidata")[0], CANCEL);
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Spannung (fremd)");
+    expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+  });
+
+  it("stays when the proposal it was to replace was rejected by another, which is said at the row", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await chosen();
+    concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "1");
+    await readAgain(wrapper);
+
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.rejected"));
+    vi.mocked(api.reviewAlignment).mockClear();
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    // nothing is left to reject
+    expect(api.reviewAlignment).not.toHaveBeenCalled();
+    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+  });
+
+  it("stays when the rows did not come, and says that they may be old", async () => {
+    const wrapper = await chosen();
+    vi.mocked(api.getConcept).mockRejectedValue(new ApiError("server", 503, "service_unavailable"));
+    await readAgain(wrapper);
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Gefunden");
+    expect(wrapper.text()).toContain(t("conceptPage.reloadFailed"));
+  });
+
+  it("goes with the concept where that was merged meanwhile: that is said, and the page leads to today's", async () => {
+    const wrapper = await chosen();
+    Object.assign(concepts.k1, { state: "merged", merged_into: conceptOf("k2", "Strom", { state: "confirmed" }) });
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(refusal("concept_not_confirmed"));
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+
+    expect(items(wrapper)).toHaveLength(0);
+    expect(wrapper.get("[data-test=concept-merged] a").attributes("href")).toBe("/konzepte/k2");
+    expect(wrapper.get("[data-test=concept-alignments]").text()).toContain("Spannung (GND)");
+    expect(said(wrapper)).toContain("„Spannung“ steht so nicht mehr in der Liste");
+  });
+
+  it("is asked about before the page of another concept, and stays where the reader stays", async () => {
+    const wrapper = await chosen();
+    void router.push("/konzepte/k2");
+    await flushPromises();
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("alignments.leave.chosen"));
+
+    await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.cancel"));
+    expect(router.currentRoute.value.path).toBe("/konzepte/k1");
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Gefunden");
+
+    void router.push("/konzepte/k2");
+    await flushPromises();
+    await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.confirm"));
+    expect(wrapper.get("h1").text()).toBe("Strom");
+    expect(items(wrapper).map((row) => buttonNames(row))).toEqual([[CHOOSE], [CHOOSE]]);
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+  });
+
+  it("is asked about before any other page and by the browser, and no more once it is let go", async () => {
+    const unloaded = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    const wrapper = await chosen();
+    expect(unloaded()).toBe(true);
+    void router.push("/konzepte");
+    await flushPromises();
+    await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.cancel"));
+    expect(router.currentRoute.value.path).toBe("/konzepte/k1");
+
+    await press(rowOf(wrapper, "Wikidata"), CANCEL);
+    expect(unloaded()).toBe(false);
+    await router.push("/konzepte");
+    expect(router.currentRoute.value.path).toBe("/konzepte");
+  });
+
+  it("let go beside another entry of its system, has nothing read again", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)"), alignmentOf("2", "Spannung (Zweiter)")];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    await press(rowOf(wrapper, "Wikidata"), CANCEL);
+
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(2);
+    expect(button(rowOf(wrapper, "Wikidata"), OTHER).element).toBe(document.activeElement);
+    expect(api.getConcept).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing for a decision made: the link is shown here, and can be rejected here", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    await router.push("/konzepte/k2");
+    await flushPromises();
+    expect(wrapper.get("h1").text()).toBe("Strom");
+    // what was decided at the one before is not listed at this one
+    expect(wrapper.find("section[aria-labelledby=alignment-decisions]").exists()).toBe(false);
+  });
+});
+
+describe("no decision", () => {
+  it("shows a reader no decision", async () => {
+    signIn("nutzer");
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+
+    expect(wrapper.get("[data-test=concept-alignments]").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.findAll("button")).toEqual([]);
+    expect(api.listAlignments).not.toHaveBeenCalled();
+  });
+
+  it("is offered once the account is known to be an editor's", async () => {
+    clearSession();
+    const wrapper = await open();
+    expect(items(wrapper)).toHaveLength(0);
+
+    signIn("admin");
+    await flushPromises();
+    expect(items(wrapper)).toHaveLength(2);
+  });
+
+  it("is offered on a proposal: it is to be confirmed first, and the page leads there", async () => {
+    Object.assign(concepts.k1, { state: "proposed", document_id: "d1" });
+    let wrapper = await open();
+    expect(items(wrapper)).toHaveLength(0);
+    const hint = wrapper.get("[data-test=concept-unconfirmed]");
+    expect(hint.text()).toContain(t("conceptPage.confirmFirst"));
+    expect(hint.get("a").attributes("href")).toBe("/konzepte");
+
+    // the review is the editors'
+    wrapper.unmount();
+    signIn("nutzer");
+    wrapper = await open();
+    expect(wrapper.find("[data-test=concept-unconfirmed]").exists()).toBe(false);
+  });
+
+  it("is offered on a concept merged into another: it shows what it brought along", async () => {
+    Object.assign(concepts.k1, {
+      state: "merged",
+      merged_into: conceptOf("k2", "Strom", { state: "confirmed" }),
+      alignments: [linked("1", "Spannung (Eintrag)")],
+    });
+    const wrapper = await open();
+
+    expect(wrapper.get("[data-test=concept-alignments]").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.findAll("[data-test=concept-alignments] button")).toEqual([]);
+    expect(wrapper.find("[data-test=concept-unconfirmed]").exists()).toBe(false);
+  });
+
+  it("is offered on an area, which no system has entries for", async () => {
+    concepts.k1.concept_class = "area";
+    const wrapper = await open();
+
+    expect(items(wrapper)).toHaveLength(0);
+    expect(api.listAlignments).not.toHaveBeenCalled();
+    concepts.k1.state = "proposed";
+    wrapper.unmount();
+    expect((await open()).find("[data-test=concept-unconfirmed]").exists()).toBe(false);
+  });
+});

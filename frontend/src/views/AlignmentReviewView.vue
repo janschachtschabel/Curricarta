@@ -2,7 +2,7 @@
 /**
  * The editors' review of alignments (plan M3c D4; backend app/api/alignments.py, alignment_decisions.py): the run that
  * looks entries up (AlignmentRun), what waits for a decision (AlignmentItem), below it what was decided on this visit
- * with the way back, and where the data come from. One region says what happened (ConceptSaid), with the last
+ * with the way back, and where the data come from. One region says what happened (AlignmentSaid), with the last
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
  * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
  * saved, a decision being sent, one not known to be saved and one that can still be taken back: a confirmed alignment is
@@ -13,17 +13,17 @@
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem, type AlignmentSystem } from "@/api";
-import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
-import { LIST_ID, keyOf, useAlignmentList } from "@/alignmentList";
+import { getAlignmentCounts, type AlignmentCounts, type AlignmentSystem } from "@/api";
+import { useAlignmentDecisions } from "@/alignmentDecisions";
+import { useAlignmentLeave } from "@/alignmentLeave";
+import { LIST_ID, useAlignmentList } from "@/alignmentList";
 import { placeOf, withPlace } from "@/alignmentPlace";
-import { EXACT } from "@/alignmentWords";
-import { statusOf } from "@/reviewStatus";
+import { keyOf, twinsOf } from "@/alignmentRows";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
 import AlignmentFilter from "@/components/AlignmentFilter.vue";
 import AlignmentItem from "@/components/AlignmentItem.vue";
 import AlignmentRun from "@/components/AlignmentRun.vue";
-import ConceptSaid from "@/components/ConceptSaid.vue";
+import AlignmentSaid from "@/components/AlignmentSaid.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -31,9 +31,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import PartialState from "@/components/PartialState.vue";
 import { t } from "@/i18n/de";
-import { useLeaveGuard } from "@/leaveGuard";
 import { failureNotice, type Notice } from "@/notice";
-import { useUnsavedParts } from "@/unsavedParts";
 
 const route = useRoute();
 const router = useRouter();
@@ -60,23 +58,8 @@ const waiting = computed(() => {
   ];
 });
 
-const { dirty: chosen, holds: holdsChoice } = useUnsavedParts();
-const { dirty: sending, holds: holdsSending } = useUnsavedParts();
-const { dirty: unsure, holds: holdsUnsure } = useUnsavedParts();
 const undoable = computed(() => !closed.value && decisions.value.some(({ back }) => back !== null));
-const { leaving, answer } = useLeaveGuard(() => chosen.value || sending.value || unsure.value || undoable.value);
-/** As things stood when it was asked: a sending may end while the question is open. */
-const question = ref({ message: "", confirm: "" });
-watch(leaving, (asks) => {
-  if (!asks) return;
-  const parts = [
-    ...(sending.value ? [t("alignments.leave.sending")] : []),
-    ...(unsure.value ? [t("alignments.leave.unknown")] : []),
-    ...(chosen.value ? [t("alignments.leave.chosen")] : []),
-    ...(undoable.value ? [t("alignments.leave.decided")] : []),
-  ];
-  question.value = { message: parts.join(" "), confirm: chosen.value ? t("conceptReview.leave.confirm") : t("conceptReview.leave.anyway") };
-});
+const { chosen, sending, unsure, holdsChoice, holdsSending, holdsUnsure, leaving, question, answer } = useAlignmentLeave(() => undoable.value);
 
 /** Why no other system can be chosen: what a row holds, or waits for, would go with it. */
 const shut = computed(() => {
@@ -139,22 +122,6 @@ function readAgain(): void {
   void recount();
 }
 
-/** Not taken back, the page says why at the decision, which may be far off: the keyboard goes there. */
-async function undo(decision: AlignmentDecision): Promise<void> {
-  await acts.undo(decision);
-  if (decision.problem) document.getElementById(decisionId(decision))?.focus();
-}
-
-/** The other entries of the system that are to be the same as the concept: only one can. */
-function twinsOf(item: AlignmentReviewItem): string[] {
-  return (items.value ?? []).flatMap((other) => {
-    const { alignment, concept, system } = other;
-    const beside = keyOf(other) !== keyOf(item) && concept.id === item.concept.id && system === item.system;
-    const exact = alignment?.relation === EXACT && statusOf(alignment.review_status) !== "rejected";
-    return beside && exact ? [alignment.target.label] : [];
-  });
-}
-
 onMounted(readAgain);
 </script>
 
@@ -194,7 +161,7 @@ onMounted(readAgain);
           :item="item"
           :facts="facts"
           :acts="acts"
-          :twins="twinsOf(item)"
+          :twins="twinsOf(item, items)"
           :closed="closed"
           @choosing="holdsChoice(keyOf(item), $event)"
           @sending="holdsSending(keyOf(item), $event)"
@@ -220,20 +187,15 @@ onMounted(readAgain);
       <p>{{ t("alignments.sources.wikidata") }}</p>
       <p>{{ t("alignments.sources.kldb") }}</p>
     </section>
-    <ConceptSaid :said="said" :link="false" @height="saidHeight = $event">
-      <button
-        v-if="revocable && !closed"
-        id="alignment-said-undo"
-        type="button"
-        class="btn btn-sm secondary"
-        :aria-disabled="revocable.busy || undefined"
-        :aria-labelledby="`alignment-said-undo ${decisionId(revocable)}`"
-        @click="undo(revocable)"
-      >
-        {{ t("alignments.decisions.undo") }}
-      </button>
-      <a v-if="decisions.length" class="section-link" href="#alignment-decisions">{{ paired ? t("alignments.decisions.showBoth") : t("alignments.decisions.show") }}</a>
-    </ConceptSaid>
+    <AlignmentSaid
+      :said="said"
+      :revocable="revocable"
+      :paired="paired"
+      :link="decisions.length > 0"
+      :acts="acts"
+      :closed="closed"
+      @height="saidHeight = $event"
+    />
     <ConfirmDialog
       v-if="leaving"
       :title="t('conceptReview.leave.title')"

@@ -197,11 +197,13 @@ describe("an entry of a row's values on a narrow screen", () => {
     for (const [file, block] of [
       ["views/ConceptView.vue", ".concept"],
       ["components/ConceptAlignments.vue", ".concept-alignments"],
+      ["components/ConceptAlignmentEditor.vue", ".concept-alignment-editor"],
     ]) {
       const rule = cssRules(stylesOf(source(file))).find(({ selectors }) => selectors.includes(block))?.body;
       expect(rule, file).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
       expect(rule, file).toMatch(/overflow-wrap:\s*anywhere/);
     }
+    expect(stylesOf(source("components/ConceptAlignmentEditor.vue"))).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
   });
 
   it("lets a value's words and a level's label break anywhere rather than widen the panel", () => {

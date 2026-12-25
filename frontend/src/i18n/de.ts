@@ -986,6 +986,13 @@ export const messages = {
     alignments: "Verknüpfungen",
     // to a reader the server does not tell of proposed ones
     noAlignments: "Zu diesem Konzept ist keine Verknüpfung bestätigt.",
+    // to the editors, who link a confirmed concept here by hand (ConceptAlignmentEditor.vue)
+    confirmFirst: "Verknüpfen kannst du dieses Konzept erst, wenn es bestätigt ist.",
+    toReview: "Konzepte prüfen",
+    notLinked: "Noch kein Eintrag verknüpft.",
+    linkLoading: "Die Auswahl zum Verknüpfen wird geladen …",
+    linkFailed: "Du kannst hier gerade nichts verknüpfen: Was dafür nötig ist, wurde nicht geladen.",
+    reloadFailed: "Die Verknüpfungen wurden nicht neu geladen und sind vielleicht veraltet.",
   },
   // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
   alignments: {
@@ -1139,9 +1146,11 @@ export const messages = {
       linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
       linkedBeside:
         "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      // the other one was confirmed, or decided on by another meanwhile
+      linkedBoth: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und steht weiter daneben.",
       linkedUnsure:
         "„{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort. Steht " +
-        "der Eintrag noch in der Liste, wartet er weiter auf deine Entscheidung.",
+        "der Eintrag noch in der Liste, ist er nicht verworfen.",
       rejected: "„{target}“ ist für „{name}“ verworfen.",
       // the old link went first, as it stood in the way, and the new one was refused
       rejectedAlone: "„{target}“ ist für „{name}“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.",

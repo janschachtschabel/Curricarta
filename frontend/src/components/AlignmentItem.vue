@@ -6,15 +6,17 @@
  * same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
  * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected stands
  * here while the entry to take its place is not linked yet. The page is told while something chosen is not saved, and
- * while a decision is sent.
+ * while a decision is sent. On the concept's own page (ConceptAlignmentEditor) a confirmed one stands here as well, and
+ * a system nothing was looked up in.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
 import type { AlignmentActs } from "@/alignmentDecisions";
-import { headingId, keyOf, type RelationFacts } from "@/alignmentList";
+import type { RelationFacts } from "@/alignmentList";
 import type { AlignmentRefused } from "@/alignmentRefusals";
+import { headingId, keyOf } from "@/alignmentRows";
 import { EXACT, alignmentMade } from "@/alignmentWords";
 import AlignmentChoice from "@/components/AlignmentChoice.vue";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
@@ -28,15 +30,22 @@ import { t } from "@/i18n/de";
 import { byPerson, conceptName, quoted } from "@/interpretationWords";
 import { REVIEW_TONES, statusOf } from "@/reviewStatus";
 
-const props = defineProps<{
-  item: AlignmentReviewItem;
-  facts: RelationFacts;
-  acts: AlignmentActs;
-  /** Other entries of the system proposed or set as the same as this concept. */
-  twins: string[];
-  /** The account decides on nothing (any more). */
-  closed: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    item: AlignmentReviewItem;
+    facts: RelationFacts;
+    acts: AlignmentActs;
+    /** Other entries of the system proposed or set as the same as this concept. */
+    twins: string[];
+    /** The account decides on nothing (any more). */
+    closed: boolean;
+    /** One without an alignment is a case a look-up left open: it can be said that no entry fits. */
+    closable?: boolean;
+    /** It names its concept; not on that one's own page, where the system tells the rows apart. */
+    named?: boolean;
+  }>(),
+  { closable: true, named: true },
+);
 const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean]; unsure: [now: boolean] }>();
 
 const heading = computed(() => headingId(keyOf(props.item)));
@@ -128,7 +137,12 @@ async function letGo(): Promise<void> {
 <template>
   <article class="card alignment-item" :aria-labelledby="heading">
     <!-- tabindex -1: where the keyboard goes once the row before is decided on -->
-    <h3 :id="heading" tabindex="-1">
+    <h3 v-if="!named" :id="heading" tabindex="-1">
+      {{ t(`alignments.systems.${item.system}`) }}
+      <!-- two entries of a system: their buttons are named by this -->
+      <bdi v-if="alignment" class="visually-hidden">{{ alignment.target.label }}</bdi>
+    </h3>
+    <h3 v-else :id="heading" tabindex="-1">
       <!-- an occupation is no concept: it has no page -->
       <bdi v-if="item.concept.concept_class === 'occupation'">{{ conceptName(item.concept) }}</bdi>
       <RouterLink v-else class="section-link" :to="{ name: 'concept', params: { id: item.concept.id } }">
@@ -138,7 +152,7 @@ async function letGo(): Promise<void> {
         {{ t(`interpretation.concepts.classes.${item.concept.concept_class}`) }} · {{ t(`alignments.systems.${item.system}`) }}
       </span>
     </h3>
-    <p v-if="item.concept.definition" class="alignment-item__text"><bdi>{{ item.concept.definition }}</bdi></p>
+    <p v-if="named && item.concept.definition" class="alignment-item__text"><bdi>{{ item.concept.definition }}</bdi></p>
     <template v-if="alignment && status">
       <h4>{{ entryTitle }}</h4>
       <AlignmentEntry
@@ -163,7 +177,7 @@ async function letGo(): Promise<void> {
       <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" :heading="heading" />
       <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
     </template>
-    <p v-else class="alignment-item__text">{{ t("alignments.item.open") }}</p>
+    <p v-else class="alignment-item__text">{{ closable ? t("alignments.item.open") : t("conceptPage.notLinked") }}</p>
     <AlignmentChoice
       v-if="choosing && !closed"
       ref="choice"
@@ -217,7 +231,7 @@ async function letGo(): Promise<void> {
         {{ alignment ? t("alignments.item.other") : t("alignments.item.choose") }}
       </button>
       <button
-        v-if="!alignment"
+        v-if="!alignment && closable"
         :id="`${heading}-none`"
         type="button"
         class="btn btn-sm secondary"

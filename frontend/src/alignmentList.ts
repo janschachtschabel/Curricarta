@@ -2,11 +2,12 @@
 // page at a time past a key, read again after each decision - one on Wikidata takes proposals of the GND along, one
 // rejected leaves a case open. Readings follow one another, and one asked for before a decision is dropped, so what
 // was decided does not come back. An alignment is shown once, by its id, wherever it stands by now, and its row keeps
-// what was chosen in it. The keyboard stays where it is; where its row went, it goes to the next, else to the heading.
+// what was chosen in it.
 // The list begins past the key the address named, and holds one system or all; another system is another list.
 import { computed, nextTick, ref, shallowRef } from "vue";
 
 import { ApiError, listAlignments, type AlignmentReviewItem, type AlignmentReviewPage, type AlignmentSystem, type Labels } from "@/api";
+import { keyOf, useAlignmentRows } from "@/alignmentRows";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
@@ -15,9 +16,6 @@ const PAGE = 20;
 const MOST_ASKED = 50; // rows of one answer, the server's cap
 export const LIST_ID = "alignment-list";
 
-/** What tells a row from another: its alignment, or the concept and system of a case. */
-export const keyOf = ({ alignment, concept, system }: AlignmentReviewItem): string => alignment?.id ?? `${concept.id}.${system}`;
-export const headingId = (key: string): string => `alignment-${key}`;
 export const notEditor = (error: unknown): boolean => error instanceof ApiError && error.code === "not_editor";
 
 /** What a row's words and choices need beside it. */
@@ -37,7 +35,7 @@ function once(rows: AlignmentReviewItem[]): AlignmentReviewItem[] {
  * something is chosen in a row, which would go with it.
  */
 export function useAlignmentList(from: string | null, only: AlignmentSystem | null, kept: () => boolean) {
-  const items = shallowRef<AlignmentReviewItem[] | null>(null);
+  const { items, placeOf, focusAt, focusedAt, show, has, focusOn } = useAlignmentRows(LIST_ID);
   const facts = shallowRef<RelationFacts>({ relations: [], labels: {} });
   const next = ref<string | null>(null);
   const system = ref(only);
@@ -63,27 +61,6 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
   function enqueue(task: () => Promise<void>): Promise<void> {
     queue = queue.then(task);
     return queue;
-  }
-
-  const placeOf = (key: string) => (items.value ?? []).findIndex((item) => keyOf(item) === key);
-
-  function focusAt(at: number): void {
-    const item = items.value?.[at];
-    document.getElementById(item ? headingId(keyOf(item)) : LIST_ID)?.focus();
-  }
-
-  /** The place of the row that holds the keyboard; -1: none does. */
-  function focusedAt(): number {
-    return (items.value ?? []).findIndex((item) =>
-      document.getElementById(headingId(keyOf(item)))?.closest("article")?.contains(document.activeElement),
-    );
-  }
-
-  /** Shows `now`; the keyboard, at the row `at` before, goes on where that went. */
-  async function show(now: AlignmentReviewItem[], at = focusedAt()): Promise<void> {
-    items.value = now;
-    await nextTick();
-    if (at >= 0 && focusIsFree()) focusAt(at);
   }
 
   /**
@@ -239,11 +216,8 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
     place,
     begun: computed(() => shownPast.value !== null),
     further: computed(() => next.value !== null),
-    has: (key: string) => placeOf(key) >= 0,
-    /** The keyboard to the row, where it is shown. */
-    focusOn: (key: string) => {
-      if (placeOf(key) >= 0) focusAt(placeOf(key));
-    },
+    has,
+    focusOn,
     /** A decision was refused for the role: nothing more is offered. */
     shut: () => void (closed.value = true),
     reload,

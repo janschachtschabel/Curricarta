@@ -305,6 +305,33 @@ describe("accessibility of the pages", () => {
     expect(found, describeViolations(found)).toEqual([]);
   });
 
+  it("a concept's page for an editor, with a decision made, an entry searched and one refused, has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });
+    serveAlignments([]);
+    const proposed = [alignmentOf("1", "Spannung (Eintrag)"), alignmentOf("2", "Spannung (Zweiter)")];
+    vi.spyOn(api, "getConcept").mockImplementation(() => Promise.resolve(conceptRead("k1", "Spannung", { alignments: proposed })));
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
+      Promise.resolve(conceptWith(id, "Spannung", [alignmentOf("9", "Spannung (alt)", { relation: EXACT, review_status: TREE_CV + "rev_confirmed" })])),
+    );
+    const wrapper = await show("/konzepte/k1");
+    const press = async (part: Pick<VueWrapper, "findAll">, words: string) => {
+      await part.findAll("button").find((one) => one.text() === words)?.trigger("click");
+      await flushPromises();
+    };
+    await press(wrapper.findAll("article")[1], "Bestätigen");
+    vi.mocked(api.reviewAlignment).mockRejectedValue(
+      new api.ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k1" }),
+    );
+    await press(wrapper.findAll("article")[0], "Bestätigen");
+    await press(wrapper.findAll("article")[2], "Eintrag wählen");
+    expect(wrapper.findAll("[data-test=alignment-rival] a")).toHaveLength(1);
+    expect(wrapper.findAll("[role=combobox]")).toHaveLength(1);
+    expect(wrapper.find("section[aria-labelledby=alignment-decisions]").exists()).toBe(true);
+    const found = await pageViolations();
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
   it("the editors' review of alignments begun at a place, its filter open, has none, nor where nothing waits in a system", async () => {
     api.setToken("curricarta_token");
     setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });

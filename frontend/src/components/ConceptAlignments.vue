@@ -2,12 +2,13 @@
 /**
  * What a concept is linked to in the authority data (plan M3d A1): each entry with its system, what it is to the
  * concept, and who linked it and how far that is reviewed. The entries' addresses are links: nothing is asked of a
- * third party before one is followed.
+ * third party before one is followed. An editor's rows take the list's place (ConceptAlignmentEditor).
  */
 import type { Alignment, Labels } from "@/api";
 import { alignmentMade } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { CONCEPT_ALIGNMENTS_ID } from "@/conceptAlignments";
 import { t } from "@/i18n/de";
 import { byPerson } from "@/interpretationWords";
 import { REVIEW_TONES, statusOf } from "@/reviewStatus";
@@ -22,25 +23,28 @@ const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_stat
 </script>
 
 <template>
-  <section class="concept-alignments" aria-labelledby="concept-alignments" data-test="concept-alignments">
-    <h2 id="concept-alignments">{{ t("conceptPage.alignments") }}</h2>
-    <p v-if="!alignments.length">{{ t("conceptPage.noAlignments") }}</p>
-    <ul v-else class="concept-alignments__list">
-      <li v-for="alignment in alignments" :key="alignment.id" class="concept-alignments__item">
-        <AlignmentEntry
-          :system="alignment.system"
-          :iri="alignment.target.iri"
-          :label="alignment.target.label"
-          :version="alignment.target.version"
-        />
-        <p>{{ t("alignments.item.relation") }}: {{ labels[alignment.relation] ?? alignment.relation }}</p>
-        <p>
-          <span class="status-badge concept-alignments__badge" :class="tone(alignment)">
-            <AppIcon v-if="!byPerson(alignment)" name="machine" /> {{ alignmentMade(alignment) }}
-          </span>
-        </p>
-      </li>
-    </ul>
+  <section class="concept-alignments" :aria-labelledby="CONCEPT_ALIGNMENTS_ID" data-test="concept-alignments">
+    <!-- tabindex -1: where the keyboard goes once a retry's button went -->
+    <h2 :id="CONCEPT_ALIGNMENTS_ID" tabindex="-1">{{ t("conceptPage.alignments") }}</h2>
+    <slot>
+      <p v-if="!alignments.length">{{ t("conceptPage.noAlignments") }}</p>
+      <ul v-else class="concept-alignments__list">
+        <li v-for="alignment in alignments" :key="alignment.id" class="concept-alignments__item">
+          <AlignmentEntry
+            :system="alignment.system"
+            :iri="alignment.target.iri"
+            :label="alignment.target.label"
+            :version="alignment.target.version"
+          />
+          <p>{{ t("alignments.item.relation") }}: {{ labels[alignment.relation] ?? alignment.relation }}</p>
+          <p>
+            <span class="status-badge concept-alignments__badge" :class="tone(alignment)">
+              <AppIcon v-if="!byPerson(alignment)" name="machine" /> {{ alignmentMade(alignment) }}
+            </span>
+          </p>
+        </li>
+      </ul>
+    </slot>
   </section>
 </template>
 
