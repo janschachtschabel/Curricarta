@@ -18,7 +18,7 @@ from app.embedding.base import MOZ
 from app.quality.retrieval_report import Refused, main, ndcg_at, printed, recall_at, retrieval_report
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_decomposition, add_link
-from tests.db.l1 import CV, add_conversion, add_document, add_node, add_statement
+from tests.db.l1 import CV, add_conversion, add_document, add_node, add_run, add_statement
 from tests.db.test_candidates import embed, name
 from tests.db.test_editing import document, one
 from tests.db.test_nodes import connection, node, statement, url
@@ -28,6 +28,7 @@ __all__ = ["connection", "document", "url"]  # the fixtures, shared with test_ed
 
 CONFIRMED, REJECTED = CV + "rev_confirmed", CV + "rev_rejected"
 BY_HAND = {"review_status_iri": CONFIRMED, "origin_iri": CV + "orig_human", "method_iri": CV + "meth_manual"}
+MADE_BY_HAND = {"origin_iri": CV + "orig_human", "method_iri": CV + "meth_manual"}  # the concept itself
 WORDING = "Sie messen."
 FREE, PROPOSAL = "free search", "proposal confirmed"
 SAME = ", same label"
@@ -114,6 +115,59 @@ class TestJudgements:
             FREE: (2, 0.5, 2, 0.5),
             PROPOSAL: (1, 1.0, 1, 1.0),
         }
+
+    async def test_a_concept_a_person_proposed_for_the_text_was_not_found_by_a_search(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND)
+        general = add_concept(sync, None, "Wippe", **MADE_BY_HAND)
+        sought = add_concept(sync, None, "Schaukel")
+        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND)
+        both = says(sync, document, holder, "Wippe und Schaukel am Platz")
+        linked(sync, document, both, general, **BY_HAND)
+        linked(sync, document, both, sought, **BY_HAND)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.by_hand, made.left_out, made.texts, made.holders, made.concepts) == (2, 0, 1, 1, 1)
+        # nor does it stand in the way of the one sought beside it
+        assert await rates(connection, document) == {FREE: (1, 1.0, 1, 1.0)}
+        assert "to concepts proposed by hand: 2" in printed(made)
+
+    async def test_a_person_s_word_on_what_a_run_proposed_is_a_judgement(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        # renamed by the editors, a run's concept reads as a person's but for its run
+        renamed = add_concept(sync, None, "Hebel", run_id=add_run(sync, document.id), **MADE_BY_HAND)
+        by_hand = add_concept(sync, None, "Wippe", **MADE_BY_HAND)
+        linked(sync, document, says(sync, document, holder, "am Hebel"), renamed, **BY_HAND)
+        # the search had offered these two, whoever made the concept
+        linked(sync, document, says(sync, document, holder, "auf der Wippe"), by_hand, candidate_rank=1)
+        again = says(sync, document, holder, "eine Wippe")
+        linked(sync, document, again, by_hand, **BY_HAND, candidate_rank=2)
+        # and this one a rule, by its label
+        linked(sync, document, says(sync, document, holder, "Wippe"), by_hand)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert made.by_hand == 0
+        assert await rates(connection, document) == {
+            FREE: (2, 1.0, 2, 1.0),
+            PROPOSAL: (1, 1.0, 1, 1.0),
+            PROPOSAL + SAME: (1, 1.0, 1, 1.0),
+        }
+
+    async def test_a_concept_made_by_hand_stays_so_once_merged(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND)
+        target = add_concept(sync, None, "Hebelarm")
+        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND)
+        merge(sync, own, target)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.by_hand, made.texts) == (1, 0)
 
     async def test_a_label_the_text_reads_as_counts_apart(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID

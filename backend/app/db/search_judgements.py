@@ -1,8 +1,10 @@
 """What people decided on a document's links to content concepts, as judgements of the search for candidates
 (plan M3b I1, V13): of each text the concepts somebody chose by a search of their own (method manual) and
-those somebody confirmed as they were proposed - from the search's own list, so these favour it. And what the
-statements ask for that no lemma was found for. Reads alone; held against the search in
-app/quality/retrieval_report.py.
+those somebody confirmed as they were proposed - from the search's own list, so these favour it. A concept a
+person proposed for a text (app/db/concept_by_hand.py) is linked with the same method, though no search found
+it: it was not there, and its name is from the text. Such a link is no judgement, unless a search had offered
+the concept. And what the statements ask for that no lemma was found for. Reads alone; held against the search
+in app/quality/retrieval_report.py.
 """
 
 import re
@@ -36,6 +38,9 @@ SELECT c.id, array_agg(l.label_key) FROM concept c CROSS JOIN LATERAL (
 ) AS l
 WHERE c.id = ANY(%s) AND c.review_status_iri <> %s GROUP BY c.id
 """
+# Those a person proposed. One a run did reads the same once the editors changed it, but names its run - until
+# that goes with its document, or in a draft copy: then links to it are left out, too, not counted wrongly
+_BY_HAND: Final = "SELECT id FROM concept WHERE id = ANY(%s) AND method_iri = %s AND run_id IS NULL"
 
 
 @dataclass
@@ -50,6 +55,7 @@ class Judged:
     offered: set[UUID] = field(default_factory=set)  # of the free ones, those with a rank: proposed before
     confirmed: set[UUID] = field(default_factory=set)  # the others
     same_label: set[UUID] = field(default_factory=set)  # of either, those the text reads as
+    by_hand: set[UUID] = field(default_factory=set)  # right as well, but proposed by a person, not found
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,7 @@ class Judgements:
     texts: tuple[Judged, ...]
     # links confirmed that say nothing of the search now: the text was edited or rejected, or the concept
     left_out: int
+    by_hand: int  # links to a concept a person proposed, which no search had offered
 
 
 async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> Judgements:
@@ -72,8 +79,10 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
     ends = await canonical(connection, {link.concept_id for link, _ in said})
     cursor = await connection.execute(_KEYS, (list(set(ends.values())), REJECTED))
     keys: dict[UUID, list[str]] = dict(await cursor.fetchall())
+    cursor = await connection.execute(_BY_HAND, ([link.concept_id for link, _ in said], MANUAL))
+    proposed_by_hand = {concept for (concept,) in await cursor.fetchall()}
     judged: dict[str, Judged] = {}
-    left_out = 0
+    left_out = by_hand = 0
     for link, text in said:
         concept = ends[link.concept_id]
         if text is None or link.stale or not link.applies or concept not in keys:
@@ -81,6 +90,10 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
             continue
         key = _key(text)
         of_text = judged.setdefault(key, Judged(Sought(link.holder.id, text)))
+        if link.concept_id in proposed_by_hand and link.method == MANUAL and link.candidate_rank is None:
+            of_text.by_hand.add(concept)
+            by_hand += 1
+            continue
         of_text.holders.add(link.holder.id)
         (of_text.free if link.method == MANUAL else of_text.confirmed).add(concept)
         if link.method == MANUAL and link.candidate_rank is not None:
@@ -90,7 +103,7 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
     for each_text in judged.values():  # one concept by two links: chosen is chosen
         each_text.offered |= each_text.free & each_text.confirmed
         each_text.confirmed -= each_text.free
-    return Judgements(tuple(judged.values()), left_out)
+    return Judgements(tuple(each for each in judged.values() if each.holders), left_out, by_hand)
 
 
 async def verbs_without_lemma(

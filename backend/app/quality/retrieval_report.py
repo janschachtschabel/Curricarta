@@ -14,6 +14,10 @@ of it; the link stage knows these without a search, so they are left out of the 
 merged concept counts as the one it was merged into; of a text's concepts those of its other groups count
 neither for nor against. A rate of no case is a dash.
 
+A concept a person proposed is in no group where they linked it themselves: no search had found it, and named
+after the text it would be found now, which favours the search. How many such links there are is told. Where a
+search had offered the concept, the link counts as any other.
+
 What reads alike in a document is one text, as the link stage asks for it once; ``holders`` says of how many
 places it was judged. A document and its draft copy hold the same judgements, so they are refused together.
 
@@ -97,6 +101,7 @@ class Report:
     holders: int  # of the texts
     concepts: int  # judged right, each once
     left_out: int
+    by_hand: int  # links to a concept a person proposed, in no group
     with_vector: int  # of the texts
     concepts_with_vector: int
     offered_before: int  # of the cases of a free search, those that had a rank
@@ -135,7 +140,7 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
     texts: list[Judged] = []
     lists: dict[Variant, list[list[UUID]]] = {variant: [] for variant in VARIANTS}
     verbs: Counter[str] = Counter()
-    left_out = other_actions = 0
+    left_out = by_hand = other_actions = 0
     documents = list(dict.fromkeys(document_ids))
     cursor = await connection.execute(_REVISIONS, (documents,))
     if await cursor.fetchone() == (True,):
@@ -146,6 +151,7 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         read = await judgements(connection, document_id)
         texts += read.texts
         left_out += read.left_out
+        by_hand += read.by_hand
         for variant in VARIANTS:
             for some in batched(read.texts, BATCH, strict=False):
                 found = await candidates_for(
@@ -168,6 +174,7 @@ async def retrieval_report(connection: psycopg.AsyncConnection, document_ids: Se
         holders=sum(len(each.holders) for each in texts),
         concepts=len(concepts),
         left_out=left_out,
+        by_hand=by_hand,
         with_vector=texts_with,
         concepts_with_vector=concepts_with,
         offered_before=sum(len(each.offered & _of_group(each, GROUPS[0])) for each in texts),
@@ -198,7 +205,7 @@ def _rate(texts: Sequence[Judged], lists: Sequence[Sequence[UUID]], group: str) 
         if not (sought := _of_group(text, group)):
             continue
         ranks += [found.index(each) + 1 if each in found else None for each in sought]
-        others = (text.free | text.confirmed) - sought
+        others = (text.free | text.confirmed | text.by_hand) - sought
         hits.append([each in sought for each in found if each not in others])
         relevant.append(len(sought))
     return Rate(len(ranks), recall_at(ranks, FIRST), len(hits), ndcg_at(hits, relevant, TOP))
@@ -208,7 +215,7 @@ def printed(made: Report) -> str:
     row = "{:<14}{:<34}{:>8}{:>11}{:>8}{:>10}\n".format
     told = [
         f"documents: {made.documents}, texts judged: {made.texts}, their holders: {made.holders},"
-        f" links left out: {made.left_out}\n",
+        f" links left out: {made.left_out}, to concepts proposed by hand: {made.by_hand}\n",
         f"with a vector: {made.with_vector}/{made.texts} texts,"
         f" {made.concepts_with_vector}/{made.concepts} concepts\n",
         f"{GROUPS[0]}, proposed before: {made.offered_before}/{made.rates['text', GROUPS[0]].judged}\n",
