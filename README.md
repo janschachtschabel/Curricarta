@@ -881,11 +881,11 @@ ungültig.
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
   Herausgeber oder Fassung, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
-  IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), X5 lief nie (eine Kopie:
-  vor ihrem Prüfjob), schuldet eine Prüfung oder eine Fundstelle ist ungeprüft (`check_owed`,
-  `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht), nennt `checked_run` eine andere als die
-  jetzt letzte fertige Prüfung (`changed_since`, `details.checked_run`: jemand hat seit der Anzeige neu
-  geprüft), Verstöße unter den Befunden ohne
+  IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), `checked_run` nennt eine
+  andere als die jetzt letzte fertige Prüfung (`changed_since`, `details.checked_run`: jemand hat seit der
+  Anzeige neu geprüft), X5 lief nie (eine Kopie: vor ihrem Prüfjob), schuldet eine Prüfung oder eine
+  Fundstelle ist ungeprüft (`check_owed`, `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht),
+  Verstöße unter den Befunden ohne
   `accept_violations` (`has_violations`, `details.violations`). Dann bekommen Werk
   (`…/work/<land>/<kurztitel>`), Dokument (`…/doc/<land des Werks>/<herausgeber>/<kurztitel des
   Werks>/<fassung>`), Spezifikationen und Varianten (`<dokument>/spec/<schlüssel>`,
@@ -928,7 +928,8 @@ ungültig.
   `school_forms`. Was der Körper nennt, gilt von Hand, `"none"` bei Fach und Jahrgängen (bei den Listen `[]`)
   heißt: von Hand keins, `null` geht an die Regel zurück, der Rest bleibt. Das Fach kann feiner sein als die
   Zeile der Landkarte (`politik` steht bei `politik-wirtschaft`). Die Stufe folgt den Jahrgängen, auch denen
-  von Hand. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt; sonst 409 `stale_revision` mit
+  von Hand; wo keine bekannt sind, sagen sie die Wörter („Sekundarstufe I“, „gymnasiale Oberstufe“) oder die
+  Grundschule als einzige Schulform. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt; sonst 409 `stale_revision` mit
   dem heutigen Stand. Die Antwort sagt, was heute gilt; die Landkarte zählt, was gespeichert ist, und bei
   einem festgeschriebenen Dokument geht beides nach einem neuen Register oder einem neuen Regelstand
   auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
@@ -956,29 +957,30 @@ ungültig.
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
-- Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt die
-  einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
-  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`, `limit`
-  (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `document` (mehrfach, höchstens
-  200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der Liste steht,
-  fehlt in der Antwort. `state` sagt, woran ein
-  Festschreiben jetzt scheitert, nach denselben Regeln wie dieses: `checking` (ein Job läuft oder wartet),
-  `gaps` (`missing` nennt, was fehlt), `check_owed`, `violations`, sonst `ready`; `frozen` fehlt nur die
-  Freigabe. `iri_base` ist `false`, wo der Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon
-  vergeben ist, zeigt erst das Festschreiben (409 `iri_taken`). `proposal` schlägt Werk, Herausgeber und
-  Ausgabe vor, soweit sie sicher sind, und ändert nichts: Ein Werk entsteht aus Land, Fach, Schulform und
-  Jahrgängen, aber nur, wo die Titel von Dokument, Ausgabe und Lehrplan nichts sagen, was dieses Werk nicht
-  sagt (Konfession, zweite Fremdsprache, Leistungskurs, Förderschwerpunkt, „Teil 2“ …: `unsure` `variant`), und
-  wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten,
-  `same_work` andere Entwürfe der Liste mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu
-  Fach, Jahrgängen, Stufe oder Schulform widersprechen. `proposals=false` lässt die Vorschläge weg, für eine
-  Seite, die nur den Stand verfolgt. `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet,
-  liest es auch unter `GET /api/v1/documents/{id}` –, `check_failed` ist der
-  Fehlercode der zuletzt gestarteten Prüfung, wenn sie scheiterte, `statements` zählt, wie viele Aussagen
-  (`all`) schon jemand entschieden hat (`looked_at`), ohne etwas zu sperren; `later_revision` und
-  `withdrawn_at` nennen eine später festgeschriebene Revision und wann die Freigabe zurückgenommen wurde.
-  Geändert, geprüft, festgeschrieben und freigegeben wird
-  jede Zeile über die Routen des einzelnen Dokuments.
+- Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
+  die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
+  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`,
+  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `document` (mehrfach,
+  höchstens 200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der
+  Liste steht, fehlt in der Antwort. `state` sagt, woran ein Festschreiben jetzt scheitert, nach denselben
+  Regeln wie dieses: `checking` (ein Job läuft oder wartet), `gaps` (`missing` nennt, was fehlt),
+  `check_owed`, `violations`, sonst `ready`; `frozen` fehlt nur die Freigabe. `iri_base` ist `false`, wo der
+  Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon vergeben ist, zeigt erst das Festschreiben
+  (409 `iri_taken`). `proposal` schlägt Werk, Herausgeber und Ausgabe vor, soweit sie sicher sind, und
+  ändert nichts: Ein Werk entsteht aus Land, Fach, Schulform und Jahrgängen – wo keine bekannt sind, der
+  Schulstufe („Sekundarstufe I“, `…-sek-i`) –, aber nur, wo die Titel von Dokument, Ausgabe und Lehrplan
+  nichts sagen, was dieses Werk nicht sagt (Konfession, zweite Fremdsprache, Leistungskurs,
+  Förderschwerpunkt, „Teil 2“ …: `unsure` `variant`; `unfinished_work` ist dann ein Titel mit Kurztitel zum
+  Ergänzen, kein Vorschlag), und wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines
+  vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten, `same_work` andere Entwürfe der Liste
+  mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu Fach, Jahrgängen, Stufe oder Schulform
+  widersprechen. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
+  `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
+  /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie
+  scheiterte, oder `cancelled`, wenn sie abgebrochen wurde, `statements` zählt, wie viele Aussagen (`all`)
+  schon jemand entschieden hat (`looked_at`), ohne etwas zu sperren; `later_revision` und `withdrawn_at`
+  nennen eine später festgeschriebene Revision und wann die Freigabe zurückgenommen wurde. Geändert,
+  geprüft, festgeschrieben und freigegeben wird jede Zeile über die Routen des einzelnen Dokuments.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes

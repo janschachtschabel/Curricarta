@@ -167,7 +167,8 @@ def test_the_finer_subject_of_the_words_stands_with_the_register_s_group() -> No
     ],
 )
 def test_the_first_year_of_a_later_school_is_no_first_grade(title: str) -> None:
-    assert (of(title=title).grades, of(title=title).stages) == (None, ())
+    assert of(title=title).grades is None
+    assert of(title=title).stages == (("upper_secondary",) if "Oberstufe" in title else ())  # by the word
     # it says nothing of the grades: the register is asked
     assert of(title=title, register=(RegisterRow("physik", 11, 12, None),)).grades == (11, 12)
     assert of(field_text="Klasse 1", title=title).grades is None

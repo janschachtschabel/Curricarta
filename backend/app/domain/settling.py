@@ -10,7 +10,9 @@ and no other form or grades. A name without a school form decides nothing, as th
 school's and the other the comprehensive's. Where no such work is there, a new one is proposed.
 
 No work is proposed where a title - the document's, its edition's, a curriculum's - says more than the work
-and the edition would (app/domain/accounted.py): two confessions, two courses are two works. Nor is one that
+and the edition would (app/domain/accounted.py): two confessions, two courses are two works. Of a work told by
+its stage the time says it too: the Einführungsphase is not the Oberstufe. The editors get the name such a
+work would have but for that, ``unfinished``: to be gone on with, never to be taken as it is. Nor is one that
 holds a document of such a title or of another edition: an old plan and a new one may be one curriculum or
 two.
 
@@ -25,7 +27,7 @@ from dataclasses import dataclass, replace
 from typing import Final, Literal
 from uuid import UUID
 
-from app.domain.accounted import Account, names_another_school, says_more
+from app.domain.accounted import Account, names_another_school, says_more, says_part
 from app.domain.facets import Facets
 from app.domain.iris import names_part
 from app.domain.standing import Missing
@@ -48,6 +50,7 @@ class Draft:
     work_id: UUID | None = None  # its own: one that names nothing
     titles: tuple[str, ...] = ()  # its own and its curricula's, with their fields
     schools: tuple[str, ...] = ()  # what else is said of the schools they are for
+    times: tuple[str, ...] = ()  # and of their time
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,7 @@ class Proposal:
     unsure: tuple[Unsure, ...] = ()  # why no work is proposed, where the draft lacks one
     similar_works: tuple[UUID, ...] = ()  # works that may be the draft's
     same_work: tuple[UUID, ...] = ()  # drafts of the list that get the same new work, or may be of one
+    unfinished: WorkProposal | None = None  # what a work of its own is to be called and more: no proposal
 
 
 class Works:
@@ -178,12 +182,14 @@ def _work(draft: Draft, facets: Sequence[Facets], works: Works) -> Proposal:
     )
     # its own names nothing: only another helps, whatever this one is called
     similar = [work for work in works.like(region, name) if work.id != draft.work_id]
-    if any(says_more(title, account) for title in (*draft.titles, edition or "")) or any(
-        names_another_school(said, account.forms) for said in draft.schools
+    new = WorkProposal(None, name.title, region, name.short_title)
+    told = (*draft.titles, edition or "", *(() if name.grades else draft.times))
+    if any(says_more(said, account) for said in told) or any(
+        names_another_school(said, account.forms) or says_part(said, account) for said in draft.schools
     ):
-        return Proposal(unsure=("variant",), similar_works=tuple(work.id for work in similar))
+        return Proposal(unsure=("variant",), similar_works=tuple(work.id for work in similar), unfinished=new)
     if not similar:
-        return Proposal(work=WorkProposal(None, name.title, region, name.short_title))
+        return Proposal(work=new)
     if (
         len(similar) == 1 and name.forms and similar[0].short_title == name.short_title
         and set(similar[0].editions) <= ({edition} if edition else set())

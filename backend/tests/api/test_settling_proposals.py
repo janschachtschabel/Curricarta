@@ -131,6 +131,28 @@ def test_a_word_the_work_would_not_say_leaves_none_wherever_it_stands(
 
     assert (told["work"], told["unsure"], told["edition"]) == (None, ["variant"], "2019")
 
+    assert told["unfinished_work"] == {"title": NEW["title"], "short_title": SHORT}  # to go on with
+
+
+def test_a_stage_is_proposed_where_no_grades_are_known(
+    client: TestClient, url: str, pile: Pile, editor: Header
+) -> None:
+    graded, staged = pile.add(), pile.add(named="Physik Gymnasium, Sekundarstufe II")
+
+    said = proposal_of(client, editor, staged)
+
+    assert (said["work"]["title"], said["work"]["short_title"], said["unfinished_work"]) == (
+        "Physik, Gymnasium, Sekundarstufe II", "physik-gymnasium-sek-ii", None,
+    )  # fmt: skip
+    assert proposal_of(client, editor, graded)["work"] == NEW  # of other grades than the stage has
+    # what X1 read of the time: a part of the stage alone
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE specification SET applicability = %s WHERE document_id = %s",
+            (Jsonb({"timeText": "Einführungsphase der Sekundarstufe II"}), staged),
+        )
+    assert proposal_of(client, editor, staged)["unsure"] == ["variant"]
+
 
 @pytest.mark.parametrize(
     ("held", "offered"),

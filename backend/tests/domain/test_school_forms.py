@@ -16,6 +16,11 @@ from app.domain.school_forms import SCHOOL_FORMS, school_forms_of
         ("Haupt- und Realschule", ("hauptschule", "realschule")),
         ("Haupt-, Real- und Gesamtschulen", ("hauptschule", "realschule", "gesamtschule")),
         ("Realschule plus", ("mehrere-bildungsgaenge",)),
+        ("Realschule+", ("mehrere-bildungsgaenge",)),
+        ("Lehrplan Physik für die Realschule+ (Klassen 5-10)", ("mehrere-bildungsgaenge",)),
+        ("Realschulen+ und Gymnasien", ("mehrere-bildungsgaenge", "gymnasium")),
+        ("Realschule + Gymnasium", ("realschule", "gymnasium")),  # a sign between two
+        ("Realschule+Gymnasium", ("realschule", "gymnasium")),
         ("Regionale Schule", ("mehrere-bildungsgaenge",)),
         ("Integrierte Sekundarschule", ("gesamtschule",)),
         ("Förderschule", ("foerderschule",)),

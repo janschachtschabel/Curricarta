@@ -163,6 +163,24 @@ def test_a_check_that_failed_is_told_until_one_ends_well(
     assert row_of(client, editor, document)["check_failed"] is None
 
 
+@pytest.mark.parametrize("before", ["null", '{"code": "handler_error"}'])
+def test_a_check_somebody_cancelled_is_told(
+    client: TestClient, url: str, pile: Pile, editor: Header, before: str
+) -> None:
+    document = pile.add()
+    settle(client, editor, row_of(client, editor, document))
+    with psycopg.connect(
+        url, autocommit=True
+    ) as connection:  # what an attempt before it failed for is no word
+        connection.execute("UPDATE job SET status = 'cancelled', finished_at = now(), error = %s", (before,))
+
+    row = row_of(client, editor, document)
+    assert (row["state"], row["check_failed"]) == ("check_owed", "cancelled")
+
+    client.post(f"{at(document)}/check", headers=editor)
+    assert row_of(client, editor, document)["check_failed"] is None
+
+
 def test_a_check_that_broke_behind_its_run_did_not_fail(
     client: TestClient, url: str, pile: Pile, editor: Header
 ) -> None:

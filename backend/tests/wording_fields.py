@@ -222,6 +222,7 @@ WORKING_STATE: Final = _of({
     "TermDecisionOut": "content decided_by maps_to note regions role sector term",
     "TermOut": "functions regions sector term",
     "TermsOut": "labels",
+    "UnfinishedWorkOut": "short_title title",
     "UnitOut": "key path",
     "batch_answers.ProposalOut": "price",
     "concept_proposals.ProposalOut": "granularity label language origin qualifier",

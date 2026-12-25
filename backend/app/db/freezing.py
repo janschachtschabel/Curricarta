@@ -5,9 +5,9 @@ Under the tree's lock, in this order, each refused with its own reason and nothi
 (DocumentFrozen), beside its open job (JobOpen), its tree not all there (NotExtracted: X4 has not read every
 package, and it is no draft copy), short of its work, the work's country or short title, its issuer or
 edition, or one with nothing to name the IRI by (``incomplete``), no base to name it under (``no_iri_base``),
-X5 not done on it (a draft copy runs none until its check job), owing it a check or an anchor X5 has not
-checked (``check_owed``), checked again since the caller was shown it (``changed_since``: whoever changes a
-document checks it again, and the run of X5 is another), violations among its findings the editors have not
+checked again since the caller was shown it (``changed_since``: whoever changes a document checks it again,
+and the run of X5 is another), X5 not done on it (a draft copy runs none until its check job), owing it a
+check or an anchor X5 has not checked (``check_owed``), violations among its findings the editors have not
 accepted (``has_violations``). Then the work gets its IRI where it has none, the document its own - the work's
 country, issuer, the work's short title, edition (app/domain/iris.py) - where it has none, its specifications,
 variants, nodes and statements theirs, its rules theirs - numbered on past every number its revisions gave

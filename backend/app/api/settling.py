@@ -35,6 +35,13 @@ class ProposedWorkOut(BaseModel):
     short_title: str | None
 
 
+class UnfinishedWorkOut(BaseModel):
+    """The name a work of the draft's own would have but for what its titles say beyond it."""
+
+    title: str
+    short_title: str
+
+
 class OtherDraftOut(BaseModel):
     id: UUID
     title: str | None
@@ -47,6 +54,9 @@ class ProposedOut(BaseModel):
     issuer: str | None
     edition: str | None
     unsure: list[Unsure]  # why no work is proposed
+    # beside "variant": a name to begin with, which lacks what tells the draft apart. No proposal, never to be
+    # sent as it is
+    unfinished_work: UnfinishedWorkOut | None
     similar_works: list[ProposedWorkOut]  # that may be the draft's: to be looked at
     # drafts of the whole list that get the same new work, or may be of one: once it is made for one of them,
     # the list proposes it to the others
@@ -71,7 +81,8 @@ class ToSettleOut(BaseModel):
     violations: int
     rights_status: str  # its entry's: sent with the publication as it was shown
     checked_run: UUID | None  # its last check: sent with the freeze, which takes no other
-    check_failed: str | None  # why the check started last failed, where no other has ended well since
+    # why the check started last failed, or "cancelled", where no other has ended well since
+    check_failed: str | None
     statements: LookedAtOut
     later_revision: int | None  # a revision frozen after it: what is published of the IRI is that one's to be
     withdrawn_at: datetime | None  # when somebody took its publication back
@@ -159,12 +170,15 @@ def _row(row: SettlingRow, page: SettlingPage) -> ToSettleOut:
 
 
 def _proposal(proposal: Proposal, page: SettlingPage) -> ProposedOut:
-    work = proposal.work
+    work, unfinished = proposal.work, proposal.unfinished
     return ProposedOut(
         work=None if work is None else ProposedWorkOut(
             id=work.work_id, title=work.title, region=work.region, short_title=work.short_title
         ),
         issuer=proposal.issuer, edition=proposal.edition, unsure=list(proposal.unsure),
+        unfinished_work=None if unfinished is None else UnfinishedWorkOut(
+            title=unfinished.title, short_title=unfinished.short_title
+        ),
         similar_works=[_known(page.works[each]) for each in proposal.similar_works],
         same_work=[OtherDraftOut(id=each, title=page.titles[each]) for each in proposal.same_work],
     )  # fmt: skip

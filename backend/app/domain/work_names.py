@@ -19,12 +19,15 @@ _FORMS: Final = {
 _STAGES: Final[dict[Stage, tuple[str, str]]] = {  # each with its part of a short title
     "early": ("elementar", "Elementarbereich"),
     "primary": ("primar", "Primarstufe"),
-    "lower_secondary": ("sek-1", "Sekundarstufe I"),
-    "upper_secondary": ("sek-2", "Sekundarstufe II"),
+    "lower_secondary": ("sek-i", "Sekundarstufe I"),
+    "upper_secondary": ("sek-ii", "Sekundarstufe II"),
     "vocational": ("beruf", "Berufliche Bildung"),
     "higher": ("hochschule", "Hochschule"),
     "continuing": ("weiterbildung", "Weiterbildung"),
 }
+_YEARS: Final[dict[Stage, Grades]] = {  # the grades a stage may have in one Land or another
+    "primary": (1, 6), "lower_secondary": (5, 10), "upper_secondary": (11, 13),
+}  # fmt: skip
 _SUBJECTS: Final = {subject.key: subject.name for subject in SUBJECTS}
 
 
@@ -99,4 +102,16 @@ def may_be_one(one: WorkName, other: WorkName) -> bool:
         return False
     if one.grades and other.grades:
         return one.grades[0] <= other.grades[1] and other.grades[0] <= one.grades[1]
+    if one.grades or other.grades:
+        graded, staged = (one, other) if one.grades else (other, one)
+        return not staged.stages or any(_may_be_of(graded.grades, stage) for stage in staged.stages)
     return not (one.stages and other.stages) or bool(set(one.stages) & set(other.stages))
+
+
+def _may_be_of(grades: Grades | None, stage: Stage) -> bool:
+    """Whether a plan of the grades may be one that is told by the stage; an upper level may begin a year
+    early."""
+    if grades is None or (years := _YEARS.get(stage)) is None:
+        return True
+    early = stage == "upper_secondary" and grades[0] == years[0] - 1
+    return early or (grades[0] <= years[1] and years[0] <= grades[1])

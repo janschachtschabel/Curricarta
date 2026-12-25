@@ -74,10 +74,10 @@ GROUP BY asked.id
 # its run of X5 did what it was for, whatever broke behind it
 _PAST = """
 SELECT d.id, p.withdrawn_at, coalesce(s.looked_at, 0) AS looked_at, coalesce(s.statements, 0) AS statements,
-    CASE WHEN j.kind = %(check)s AND j.status = 'failed' AND NOT EXISTS (
+    CASE WHEN j.kind = %(check)s AND j.status IN ('failed', 'cancelled') AND NOT EXISTS (
         SELECT FROM extraction_run r WHERE r.document_id = d.id AND r.stage_iri = %(x5)s
             AND r.outcome = 'done' AND r.job_id = j.id
-    ) THEN coalesce(j.error ->> 'code', j.status) END AS check_failed,
+    ) THEN coalesce(CASE WHEN j.status = 'failed' THEN j.error ->> 'code' END, j.status) END AS check_failed,
     CASE WHEN d.frozen_at IS NOT NULL THEN (SELECT max(later.revision) FROM document later
         WHERE later.iri = d.iri AND later.frozen_at IS NOT NULL AND later.revision > d.revision
     ) END AS later_revision
@@ -110,7 +110,7 @@ class Told:
 class Past:
     """What became of a row's checks and publication, and how much of it a person has looked at."""
 
-    check_failed: str | None  # why its last job failed, where that was a check
+    check_failed: str | None  # why its last job failed, or "cancelled", where that was a check
     later_revision: int | None  # the last one frozen under its IRI after it
     withdrawn_at: datetime | None  # when its publication was taken back, the last time
     looked_at: int  # of its statements those the review has left "proposed" no more
@@ -226,6 +226,7 @@ def _draft(
         missing=frozenset(missing), regions=tuple(row.regions), title=row.title, valid_from=row.valid_from,
         issued=row.issued, issuers=tuple(issuers), edition=standing.edition, work_id=standing.work_id,
         titles=tuple(said for said in titles if said), schools=tuple(said for said in schools if said),
+        times=tuple(each.known.time_text for each in facets if each.known.time_text),
     )  # fmt: skip
 
 

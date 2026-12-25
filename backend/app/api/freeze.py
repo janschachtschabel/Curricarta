@@ -4,8 +4,8 @@ app/db/draft_copy.py), by the editors (Redaktion, Admin) alone.
 A document is frozen under the service's IRI base (IRI_BASE). Refused as app/api/edit_answers.py says for
 a frozen document, an open job and a tree X4 has not read, and with 409 and its own code where it is not
 ready:
-``incomplete`` (details.missing), ``no_iri_base``, ``check_owed`` (details.unchecked),
-``changed_since`` (details.checked_run: another check than the one the body names), ``has_violations``
+``incomplete`` (details.missing), ``no_iri_base``, ``changed_since`` (details.checked_run: another check
+than the one the body names), ``check_owed`` (details.unchecked), ``has_violations``
 (details.violations; ``accept_violations`` freezes it with them) and ``iri_taken`` (details.iri). Audited with
 the violations it was frozen with; the answer is the document.
 
@@ -42,8 +42,8 @@ FREEZE_RESPONSES: Responses = {
     409: {
         "model": ErrorBody,
         "description": "frozen, job_open (details.job_id to the owner and the admins), not_extracted,"
-        " incomplete (details.missing), no_iri_base, check_owed (details.unchecked),"
-        " changed_since (details.checked_run: the last check now), has_violations"
+        " incomplete (details.missing), no_iri_base, changed_since (details.checked_run: the last"
+        " check now), check_owed (details.unchecked), has_violations"
         " (details.violations), iri_taken (details.iri)",
     },
 }

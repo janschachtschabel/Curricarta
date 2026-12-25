@@ -53,8 +53,8 @@ _BARE = re.compile(
 )
 _PART = re.compile(rf"(?P<span>{_SPAN})|(?P<list>{_LIST})|(?P<number>[0-9]+)")
 _DASHES = re.compile("\\s*[\u2010-\u2015\u2212]\\s*")
-# before a grade: it is an end or an exception, not the grades taught
-_OPEN_BEFORE = re.compile(
+# before a grade or a stage: it is an end or an exception, not the grades taught
+OPEN_BEFORE = re.compile(
     r"(?:§|\b(?:ab|bis|nach|vor|seit|ende|abschluss|ohne|ausser|nicht|ueber|unter|mindestens|hoechstens"
     r"|beginn|anfang|eintritt|uebergang)\b(?:\s+(?:de[rnms]|die|zu[rm]|von|in|einschliesslich))*)\s*$"
 )
@@ -76,7 +76,7 @@ def grades_of(text: str) -> Grades | None:
     plain = _DASHES.sub("-", folded(text))
     found: set[Grades | None] = set()
     for mention in _MENTION.finditer(plain):
-        open_end = _OPEN_BEFORE.search(plain[: mention.start()]) or (
+        open_end = OPEN_BEFORE.search(plain[: mention.start()]) or (
             mention["after"]
             and (
                 _OPEN_AFTER.match(plain, mention.end())
@@ -87,6 +87,11 @@ def grades_of(text: str) -> Grades | None:
     if found and _BARE.search(_MENTION.sub(" ", plain)):
         return None
     return found.pop() if len(found) == 1 else None
+
+
+def grades_in_doubt(text: str) -> bool:
+    """Whether the text names grades and leaves open which."""
+    return grades_of(text) is None and _MENTION.search(_DASHES.sub("-", folded(text))) is not None
 
 
 def _span(said: str) -> Grades | None:
@@ -119,6 +124,11 @@ def joined(spans: Iterable[Grades]) -> Grades | None:
     return whole
 
 
+def of_germany(region: str | None) -> bool:
+    """Whether the stages of Germany are those of the region: an ISO 3166 code of it, or none known."""
+    return region is None or region == "DE" or region.startswith("DE-")
+
+
 def stages_of(
     sector_iri: str, region: str | None, grades: Grades | None, school_forms: tuple[str, ...] = ()
 ) -> tuple[Stage, ...]:
@@ -131,7 +141,7 @@ def stages_of(
     if sector_iri != SCHOOL_SECTOR:
         stage = _OF_SECTOR.get(sector_iri)
         return () if stage is None else (stage,)
-    if grades is None or (region is not None and region != "DE" and not region.startswith("DE-")):
+    if grades is None or not of_germany(region):
         return ()
     first, last = grades
     primary_ends = 6 if region in _LONG_PRIMARY and school_forms != ("gymnasium",) else 4
