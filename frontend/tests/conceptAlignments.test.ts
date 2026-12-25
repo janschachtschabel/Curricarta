@@ -125,6 +125,16 @@ async function readAgain(wrapper: VueWrapper, system = "GND"): Promise<void> {
   await press(rowOf(wrapper, system), REJECT);
 }
 
+/** The page with an entry chosen in the system's row, not linked yet; the GND has a proposal. */
+async function chosen(system = "Wikidata"): Promise<VueWrapper> {
+  if (system !== "ESCO") concepts.k1.alignments = [...concepts.k1.alignments, alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+  const wrapper = await open();
+  const row = rowOf(wrapper, system);
+  await press(row, buttonNames(row).includes(CHOOSE) ? CHOOSE : OTHER);
+  await pick(wrapper);
+  return wrapper;
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   concepts = { k1: named("k1", "Spannung", { revision: 3 }), k2: named("k2", "Strom") };
@@ -314,7 +324,7 @@ describe("a decision on a concept's page", () => {
 
     expect(api.findEntries).toHaveBeenCalledWith("esco", "Gefunden", "competency");
     expect(vi.mocked(api.setAlignment).mock.calls).toEqual([["k1", { system: "esco", entry_id: "Q900000009", relation: BROAD, revision: 3 }]]);
-    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Spannung“ mit „Gefunden“.");
     // the row has the link now, and the keyboard is still at it
     expect(items(wrapper)).toHaveLength(1);
     expect(rowOf(wrapper, "ESCO").text()).toContain("Eintrag Q900000009");
@@ -396,7 +406,7 @@ describe("a decision on a concept's page", () => {
     });
     await press(rowOf(wrapper, "Wikidata"), LINK);
 
-    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft. „Spannung (alt)“ ließ sich nicht verwerfen und steht weiter daneben.");
+    expect(said(wrapper)).toBe("Verknüpft, aber nichts verworfen: „Spannung“ ist mit „Gefunden“ verknüpft. „Spannung (alt)“ ließ sich nicht verwerfen und steht weiter daneben.");
     expect(rowsOf(wrapper, "Wikidata").map((row) => buttonNames(row))).toEqual([
       [REJECT, OTHER],
       [REJECT, OTHER],
@@ -404,7 +414,9 @@ describe("a decision on a concept's page", () => {
   });
 
   describe("on an entry in place of another, which is told as it was read after", () => {
-    const LINKED = "„Spannung“ ist mit „Gefunden“ verknüpft.";
+    const LINKED = "Verknüpft: „Spannung“ mit „Gefunden“.";
+    const NOT_ALL = "Verknüpft, aber nichts verworfen: „Spannung“ ist mit „Gefunden“ verknüpft.";
+    const UNSURE = "Verknüpft, aber vielleicht nichts verworfen: „Spannung“ ist mit „Gefunden“ verknüpft.";
     const lost = new ApiError("network", 0);
 
     /** Another entry linked in place of a proposal; `rejection` is what its rejection comes to. */
@@ -441,7 +453,7 @@ describe("a decision on a concept's page", () => {
         return Promise.reject(new ApiError("server", 403, "not_editor"));
       });
 
-      expect(said(wrapper)).toBe(`${LINKED} „Spannung (alt)“ ließ sich nicht verwerfen.`);
+      expect(said(wrapper)).toBe(`${NOT_ALL} „Spannung (alt)“ ließ sich nicht verwerfen.`);
       expect(wrapper.text()).not.toContain(t("alignments.item.withdrawn"));
     });
 
@@ -449,12 +461,12 @@ describe("a decision on a concept's page", () => {
       vi.mocked(api.getConceptAlignments).mockRejectedValue(lost);
       const wrapper = await replace(() => Promise.reject(lost));
 
-      expect(said(wrapper)).toBe(`${LINKED} „Spannung (alt)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.`);
+      expect(said(wrapper)).toBe(`${NOT_ALL} „Spannung (alt)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.`);
     });
 
     it.each([
-      ["no answer came", lost, "Ob „Spannung (alt)“ verworfen ist, ist nicht bekannt: Es kam keine Antwort."],
-      ["it was refused", new ApiError("server", 429, "rate_limited"), "„Spannung (alt)“ ließ sich nicht verwerfen."],
+      ["no answer came", lost, `${UNSURE} Ob „Spannung (alt)“ verworfen ist, ist nicht bekannt: Es kam keine Antwort.`],
+      ["it was refused", new ApiError("server", 429, "rate_limited"), `${NOT_ALL} „Spannung (alt)“ ließ sich nicht verwerfen.`],
     ])("%s, nor a reading after it: nothing is concluded", async (_, error, words) => {
       vi.mocked(api.getConceptAlignments).mockRejectedValue(lost);
       const wrapper = await replace(() => {
@@ -462,7 +474,7 @@ describe("a decision on a concept's page", () => {
         return Promise.reject(error);
       });
 
-      expect(said(wrapper)).toBe(`${LINKED} ${words}`);
+      expect(said(wrapper)).toBe(words);
     });
   });
 
@@ -473,7 +485,7 @@ describe("a decision on a concept's page", () => {
     vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 404, "no_alignment"));
     await press(rowOf(wrapper, "Wikidata"), CONFIRM);
 
-    expect(said(wrapper)).toContain("„Spannung“ steht so nicht mehr in der Liste");
+    expect(said(wrapper)).toContain("Nicht mehr so in der Liste: „Spannung“");
     expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CHOOSE]);
     expect(rowOf(wrapper, "Wikidata").text().toLowerCase()).not.toContain("verworfen");
   });
@@ -500,7 +512,7 @@ describe("a decision on a concept's page", () => {
 
       expect(api.setAlignment).not.toHaveBeenCalled();
       expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([relationSent(EXACT, 4), relationSent(BROAD, 5)]);
-      expect(said(wrapper)).toBe("„Spannung“ ist wieder so mit „Gefunden“ verknüpft wie zuvor.");
+      expect(said(wrapper)).toBe("Zurückgenommen: „Spannung“ ist wieder so mit „Gefunden“ verknüpft wie zuvor.");
       expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[BROAD]);
       expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
     });
@@ -544,7 +556,7 @@ describe("a decision on a concept's page", () => {
       vi.mocked(api.setAlignment).mockResolvedValueOnce({ id: "0009", revision: 4 });
       await press(rowOf(wrapper, "Wikidata"), LINK);
 
-      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+      expect(said(wrapper)).toBe("Verknüpft: „Spannung“ mit „Gefunden“.");
       expect(buttonNames(decided(wrapper))).toEqual([]);
     });
 
@@ -605,7 +617,7 @@ describe("a decision on a concept's page", () => {
       await press(rowsOf(wrapper, "Wikidata")[0], t("conceptReview.failed.lookAgain"));
 
       expect(vi.mocked(api.reviewAlignment).mock.calls.slice(1)).toEqual([relationSent(EXACT, 4)]);
-      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
+      expect(said(wrapper)).toBe("Ersetzt: „Spannung“ ist jetzt mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
     });
 
     it("in place of another exact link, without an answer: does not say that nothing is linked, nor rejects twice", async () => {
@@ -621,10 +633,10 @@ describe("a decision on a concept's page", () => {
       });
       vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
       await press(rowsOf(wrapper, "Wikidata")[0], LINK);
-      expect(said(wrapper)).toBe("„Spannung (alt)“ ist für „Spannung“ verworfen.");
+      expect(said(wrapper)).toBe("Verworfen: „Spannung (alt)“ für „Spannung“.");
 
       await press(rowsOf(wrapper, "Wikidata")[0], t("conceptReview.failed.lookAgain"));
-      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
+      expect(said(wrapper)).toBe("Ersetzt: „Spannung“ ist jetzt mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
       expect(decided(wrapper).findAll("ol > li")).toHaveLength(2);
       expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
     });
@@ -700,7 +712,7 @@ describe("a decision on a concept's page", () => {
     });
     await press(rowOf(wrapper, "Wikidata"), CONFIRM);
 
-    expect(said(wrapper)).toBe("„Spannung“ ist mit „Spannung (Eintrag)“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Spannung“ mit „Spannung (Eintrag)“.");
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
   });
 
@@ -735,15 +747,6 @@ describe("a decision on a concept's page", () => {
 
 describe("an entry chosen and not saved", () => {
   /** An entry chosen for Wikidata, beside a proposal of the GND to decide on. */
-  async function chosen(): Promise<VueWrapper> {
-    concepts.k1.alignments = [...concepts.k1.alignments, alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
-    const wrapper = await open();
-    const row = rowOf(wrapper, "Wikidata");
-    await press(row, buttonNames(row).includes(CHOOSE) ? CHOOSE : OTHER);
-    await pick(wrapper);
-    return wrapper;
-  }
-
   it("keeps the entry chosen when the concept was renamed meanwhile, and says so", async () => {
     const wrapper = await chosen();
     Object.assign(concepts.k1, { label: "Elektrische Spannung", revision: 4 });
@@ -755,7 +758,7 @@ describe("an entry chosen and not saved", () => {
 
     await press(rowOf(wrapper, "Wikidata"), LINK);
     expect(vi.mocked(api.setAlignment).mock.lastCall?.[1].revision).toBe(4);
-    expect(said(wrapper)).toBe("„Elektrische Spannung“ ist mit „Gefunden“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Elektrische Spannung“ mit „Gefunden“.");
   });
 
   it("stays when the rows are read again and its system was linked by another, whose link stands beside", async () => {
@@ -790,7 +793,7 @@ describe("an entry chosen and not saved", () => {
 
     // nothing is left to reject
     expect(api.reviewAlignment).not.toHaveBeenCalled();
-    expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Spannung“ mit „Gefunden“.");
     expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
     expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
   });
@@ -873,7 +876,7 @@ describe("an entry chosen and not saved", () => {
     expect(items(wrapper)).toHaveLength(0);
     expect(wrapper.get("[data-test=concept-merged] a").attributes("href")).toBe("/konzepte/k2");
     expect(wrapper.get("[data-test=concept-alignments]").text()).toContain("Spannung (GND)");
-    expect(said(wrapper)).toContain("„Spannung“ steht so nicht mehr in der Liste");
+    expect(said(wrapper)).toContain("Nicht mehr so in der Liste: „Spannung“");
   });
 
   it("is asked about before the page of another concept, and stays where the reader stays", async () => {

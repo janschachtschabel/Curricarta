@@ -203,7 +203,7 @@ describe("a merge of many", () => {
     });
     await press(items(wrapper)[0], intoTwin(wrapper));
     await vi.waitFor(() => expect(api.mergeConcept).toHaveBeenCalledTimes(40));
-    await vi.waitFor(() => expect(said(wrapper)).toContain("zusammengeführt"));
+    await vi.waitFor(() => expect(said(wrapper)).toContain("Zusammengeführt"));
     expect(shown).toHaveLength(40);
     expect(shown.every((one) => one.includes("von 40"))).toBe(true);
     expect(heard.length).toBeGreaterThanOrEqual(9);

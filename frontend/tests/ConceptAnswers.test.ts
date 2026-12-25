@@ -48,7 +48,7 @@ describe("an answer that stayed away", () => {
     await press(items(wrapper)[0], "Bestätigen");
 
     expect(names(wrapper)).toEqual(["Strom"]);
-    expect(said(wrapper)).toContain("„Spannung“ ist bestätigt");
+    expect(said(wrapper)).toContain("Bestätigt: „Spannung“");
     expect(words(decisions(wrapper))).toMatch(/Spannung\s*bestätigt/);
   });
 
@@ -85,7 +85,7 @@ describe("an answer that stayed away", () => {
 
     expect(api.reopenProposals).toHaveBeenCalledExactlyOnceWith(at.map((one) => ({ id: uuid(one), revision: 2 })));
     expect(read).toHaveBeenCalledTimes(1);
-    expect(said(wrapper)).toBe("„Spannung“ ist wieder offen.");
+    expect(said(wrapper)).toBe("Wieder offen: „Spannung“.");
   });
 
   it.each([
@@ -108,7 +108,7 @@ describe("an answer that stayed away", () => {
     expect(api.confirmProposals).toHaveBeenCalledTimes(1);
     expect(api.rejectProposals).not.toHaveBeenCalled();
     expect(names(wrapper)).toEqual(["Strom"]);
-    expect(said(wrapper)).toContain("„Spannung“ ist bestätigt");
+    expect(said(wrapper)).toContain("Bestätigt: „Spannung“");
   });
 
   it("still unknown holds the next decision back, and lets it go once known not to have taken effect", async () => {
@@ -125,7 +125,7 @@ describe("an answer that stayed away", () => {
     await press(items(wrapper)[0], intoTwin(wrapper));
 
     expect(api.mergeConcept).toHaveBeenCalledTimes(1);
-    expect(said(wrapper)).toContain("zusammengeführt");
+    expect(said(wrapper)).toContain("Zusammengeführt");
   });
 
   it("of a change is looked up before the next one, which goes on from it", async () => {
@@ -153,7 +153,7 @@ describe("an answer that stayed away", () => {
       [1, { qualifier: "Elektrik" }],
       [2, { qualifier: "Physik" }],
     ]);
-    expect(said(wrapper)).toBe("„Spannung (Physik)“ ist gespeichert.");
+    expect(said(wrapper)).toBe("Gespeichert: „Spannung (Physik)“.");
   });
 
   it("does not make its own second try a colleague's decision", async () => {
@@ -169,7 +169,7 @@ describe("an answer that stayed away", () => {
 
     await press(items(wrapper)[0], "Verwerfen");
 
-    expect(said(wrapper)).toBe("„Spannung“ ist verworfen.");
+    expect(said(wrapper)).toBe("Verworfen: „Spannung“.");
     expect(buttonNames(decisions(wrapper))).toContain("Zurücknehmen");
   });
 
@@ -298,6 +298,6 @@ describe("an answer that stayed away", () => {
 
     await press(items(wrapper)[0], "Speichern");
 
-    expect(said(wrapper)).toBe("„Spannung (Elektrik)“ ist gespeichert.");
+    expect(said(wrapper)).toBe("Gespeichert: „Spannung (Elektrik)“.");
   });
 });

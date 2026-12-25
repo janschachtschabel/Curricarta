@@ -47,7 +47,7 @@ describe("a decision of this visit", () => {
       { id: uuid(2), revision: 2 },
     ]);
     expect(names(wrapper)).toEqual(["Spannung", "Strom"]);
-    expect(said(wrapper)).toBe("„Spannung“ ist wieder offen.");
+    expect(said(wrapper)).toBe("Wieder offen: „Spannung“.");
     expect(buttonNames(decisions(wrapper))).not.toContain("Zurücknehmen");
     // the button went: the keyboard to what it did
     expect(focused()).toContain("zurückgenommen");
@@ -110,7 +110,7 @@ describe("a decision of this visit", () => {
     await press(decisions(wrapper), "Zurücknehmen");
 
     expect(vi.mocked(api.undoMerge).mock.calls).toEqual([[{ id: uuid(2), revision: 2 }], [{ id: uuid(1), revision: 2 }]]);
-    expect(said(wrapper)).toBe("„Spannung“ und „Spannung (Elektrik)“ stehen wieder für sich.");
+    expect(said(wrapper)).toBe("Getrennt: „Spannung“ und „Spannung (Elektrik)“ stehen wieder für sich.");
     expect(words(decisions(wrapper))).toContain("Diese bestätigten Kompetenzen gehören weiter zu „Spannung (Elektrik)“:");
     expect(decisions(wrapper).findAll("ul li").map((one) => one.text())).toEqual(["Spannung messen"]);
     // said before it was taken back, and no use after
@@ -161,7 +161,7 @@ describe("a decision of this visit", () => {
     await press(decisions(wrapper), "Wieder trennen");
 
     expect(api.undoMerge).toHaveBeenLastCalledWith({ id: "k6", revision: 3 });
-    expect(said(wrapper)).toBe("„Strom messen“ und „Spannung messen“ stehen wieder für sich.");
+    expect(said(wrapper)).toBe("Getrennt: „Strom messen“ und „Spannung messen“ stehen wieder für sich.");
   });
 
   it("changed by another since is taken back at the new revision, or not at all where it stands otherwise", async () => {
@@ -227,7 +227,7 @@ describe("a concept changed", () => {
     await press(decisions(wrapper), "Speichern");
 
     expect(api.changeConcept).toHaveBeenCalledExactlyOnceWith(uuid(1), 2, { label: "elektrische Spannung" });
-    expect(said(wrapper)).toBe("„elektrische Spannung“ ist gespeichert.");
+    expect(said(wrapper)).toBe("Gespeichert: „elektrische Spannung“.");
     expect(words(decisions(wrapper))).toMatch(/^.*elektrische Spannung\s*bestätigt/);
     expect(focused()).toBe("Ansehen und ändern");
   });

@@ -936,13 +936,13 @@ export const messages = {
     },
     // said once something is done, and why something was not
     said: {
-      confirmed: "„{name}“ ist bestätigt und gilt jetzt für alle Dokumente.",
-      rejected: "„{name}“ ist verworfen.",
-      merged: "„{name}“ ist mit „{target}“ zusammengeführt.",
-      reopened: "„{name}“ ist wieder offen.",
-      split: "„{name}“ und „{target}“ stehen wieder für sich.",
-      changed: "„{name}“ ist gespeichert.",
-      gone: "„{name}“ steht nicht mehr in der Liste: Jemand anderes hat inzwischen darüber entschieden.",
+      confirmed: "Bestätigt: „{name}“ gilt jetzt für alle Dokumente.",
+      rejected: "Verworfen: „{name}“.",
+      merged: "Zusammengeführt: „{name}“ mit „{target}“.",
+      reopened: "Wieder offen: „{name}“.",
+      split: "Getrennt: „{name}“ und „{target}“ stehen wieder für sich.",
+      changed: "Gespeichert: „{name}“.",
+      gone: "Nicht mehr in der Liste: „{name}“. Jemand anderes hat inzwischen darüber entschieden.",
       contentGone: "Der Inhalt steht nicht mehr in der Liste. Die Liste ist neu geladen.",
       mergeStopped: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt. Die übrigen stehen weiter in der Liste.",
       toDecisions: "Deine Entscheidungen ansehen",
@@ -1149,27 +1149,29 @@ export const messages = {
       showBoth: "Ansehen oder zurücknehmen",
     },
     said: {
-      linked: "„{name}“ ist mit „{target}“ verknüpft.",
+      linked: "Verknüpft: „{name}“ mit „{target}“.",
       // another entry chosen in place of the one proposed: that one rejected with it, or not
-      linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
+      linkedInstead: "Ersetzt: „{name}“ ist jetzt mit „{target}“ verknüpft, „{other}“ ist verworfen.",
       linkedBeside:
-        "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+        "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
       // the other one is confirmed
-      linkedBoth: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und steht weiter daneben.",
-      linkedGone: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ steht nicht mehr daneben.",
+      linkedBoth:
+        "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und steht weiter daneben.",
+      linkedGone: "Verknüpft: „{name}“ mit „{target}“. „{other}“ steht nicht mehr daneben.",
       // refused, and what became of it could not be read
-      linkedRefused: "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen.",
-      linkedUnsure: "„{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort.",
-      rejected: "„{target}“ ist für „{name}“ verworfen.",
+      linkedRefused: "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen.",
+      linkedUnsure:
+        "Verknüpft, aber vielleicht nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort.",
+      rejected: "Verworfen: „{target}“ für „{name}“.",
       // the old link went first, as it stood in the way, and the new one was refused
-      rejectedAlone: "„{target}“ ist für „{name}“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.",
-      closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
-      undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
+      rejectedAlone: "Verworfen, aber noch nichts neu verknüpft: „{target}“ für „{name}“.",
+      closed: "Fall geschlossen: „{name}“, kein Eintrag passt ({system}).",
+      undone: "Entscheidung zurückgenommen: „{name}“ und „{target}“.",
       // a link set by hand: the server keeps the entry, as a proposal
-      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ ist jetzt ein Vorschlag.",
+      setUndone: "Verknüpfung zurückgenommen: „{name}“. „{target}“ ist jetzt ein Vorschlag.",
       // the relation of a link changed, and back to what it was
-      relationUndone: "„{name}“ ist wieder so mit „{target}“ verknüpft wie zuvor.",
-      gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
+      relationUndone: "Zurückgenommen: „{name}“ ist wieder so mit „{target}“ verknüpft wie zuvor.",
+      gone: "Nicht mehr so in der Liste: „{name}“. Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {
       confirm: "Die Verknüpfung wurde nicht bestätigt.",

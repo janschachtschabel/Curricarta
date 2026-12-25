@@ -919,12 +919,12 @@ describe("a decision", () => {
     await press(items(wrapper)[0], CONFIRM);
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
     expect(focused()).toContain("Kraft");
-    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (Eintrag)“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Strom“ mit „Strom (Eintrag)“.");
 
     await press(items(wrapper)[1], REJECT);
     // the last one gone, the list's heading
     expect(document.activeElement?.id).toBe("alignment-list");
-    expect(said(wrapper)).toContain("verworfen");
+    expect(said(wrapper)).toContain("Verworfen");
     expect(api.getAlignmentCounts).toHaveBeenCalledTimes(3);
   });
 
@@ -1055,7 +1055,7 @@ describe("a refusal", () => {
     await press(items(wrapper)[0], CONFIRM);
 
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
-    expect(said(wrapper)).toContain("„Strom“ steht so nicht mehr in der Liste");
+    expect(said(wrapper)).toContain("Nicht mehr so in der Liste: „Strom“");
     expect(focused()).toContain("Kraft");
   });
 
@@ -1143,7 +1143,7 @@ describe("a refusal", () => {
 
     expect(looked).toHaveBeenCalledWith("k1");
     expect(items(wrapper)).toHaveLength(0);
-    expect(said(wrapper)).toContain("„Elektroniker/in“ ist mit „Elektroniker“ verknüpft.");
+    expect(said(wrapper)).toContain("Verknüpft: „Elektroniker/in“ mit „Elektroniker“.");
   });
 
   it("without an answer looks what became of the decision before it says anything", async () => {
@@ -1205,7 +1205,7 @@ describe("an entry chosen by hand", () => {
     expect(vi.mocked(api.setAlignment).mock.calls).toEqual([["k1", { system: "wikidata", entry_id: "Q900000001", relation: BROAD, revision: 3 }]]);
     expect(names(wrapper)).toEqual(["Kraft"]);
     expect(focused()).toContain("Kraft");
-    expect(said(wrapper)).toBe("„Folge“ ist mit „Folge (Mathematik)“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Folge“ mit „Folge (Mathematik)“.");
     await press(wrapper.get(".concept-said"), UNDO);
     expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["new", { status: "proposed", revision: 1 }]]);
     // the case does not come back: the entry is a proposal now
@@ -1224,7 +1224,7 @@ describe("an entry chosen by hand", () => {
     expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["1", { status: "rejected", revision: 1 }]]);
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
     expect(focused()).toContain("Kraft");
-    expect(said(wrapper)).toBe("„Strom“ ist mit „Anderer Strom“ verknüpft, „Strom (Eintrag)“ ist verworfen.");
+    expect(said(wrapper)).toBe("Ersetzt: „Strom“ ist jetzt mit „Anderer Strom“ verknüpft, „Strom (Eintrag)“ ist verworfen.");
     // one button beside two decisions would not say which it takes back: the link leads to both
     expect(buttonNames(wrapper.get(".concept-said"))).toEqual([]);
     expect(wrapper.get(".concept-said a").text()).toBe("Ansehen oder zurücknehmen");
@@ -1249,7 +1249,7 @@ describe("an entry chosen by hand", () => {
     expect(api.setAlignment).toHaveBeenCalledTimes(1);
     expect(names(wrapper)).toEqual(["Strom", "Kraft", "Arbeit"]);
     expect(said(wrapper)).toBe(
-      "„Strom“ ist mit „Anderer Strom“ verknüpft. „Strom (Eintrag)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      "Verknüpft, aber nichts verworfen: „Strom“ ist mit „Anderer Strom“ verknüpft. „Strom (Eintrag)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
     );
     expect(decided(wrapper).findAll("ol > li")).toHaveLength(1);
     expect(items(wrapper)[0].find("[role=combobox]").exists()).toBe(false);
@@ -1273,7 +1273,7 @@ describe("an entry chosen by hand", () => {
     await press(items(wrapper)[0], LINK);
 
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
-    expect(said(wrapper)).toContain("„Strom“ ist mit „Anderer Strom“ verknüpft.");
+    expect(said(wrapper)).toContain("Verknüpft, aber vielleicht nichts verworfen: „Strom“ ist mit „Anderer Strom“ verknüpft.");
     expect(said(wrapper)).toContain("Ob „Strom (Eintrag)“ verworfen ist, ist nicht bekannt");
   });
 
@@ -1292,7 +1292,7 @@ describe("an entry chosen by hand", () => {
 
     expect(api.reviewAlignment).not.toHaveBeenCalled();
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
-    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (Eintrag)“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Strom“ mit „Strom (Eintrag)“.");
     expect(decided(wrapper).findAll("ol > li")).toHaveLength(1);
   });
 
@@ -1389,7 +1389,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
     expect(vi.mocked(api.setAlignment).mock.calls).toEqual([["k1", REPLACED]]);
     expect(names(wrapper)).toEqual(["Kraft", "Arbeit"]);
     expect(focused()).toContain("Kraft");
-    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (neu)“ verknüpft, „Strom (alt)“ ist verworfen.");
+    expect(said(wrapper)).toBe("Ersetzt: „Strom“ ist jetzt mit „Strom (neu)“ verknüpft, „Strom (alt)“ ist verworfen.");
     expect(decided(wrapper).findAll("ol > li")).toHaveLength(2);
   });
 
@@ -1413,7 +1413,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
     expect(item.text()).toContain("Verworfener Eintrag");
     expect(relation(item).element.value).toBe(EXACT);
     expect(item.get("[role=alert]").text()).toContain(t("alignments.failed.set"));
-    expect(said(wrapper)).toBe("„Strom (alt)“ ist für „Strom“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.");
+    expect(said(wrapper)).toBe("Verworfen, aber noch nichts neu verknüpft: „Strom (alt)“ für „Strom“.");
     expect(buttonNames(wrapper.get(".concept-said"))).toEqual([UNDO]);
     // a decision elsewhere reads the list again: the server names the row no more, the page keeps it
     await press(items(wrapper)[1], CONFIRM);
@@ -1424,7 +1424,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
 
     expect(order()).toEqual(["review", "set", "review", "set"]);
     expect(names(wrapper)).toEqual(["Arbeit"]);
-    expect(said(wrapper)).toBe("„Strom“ ist mit „Strom (neu)“ verknüpft.");
+    expect(said(wrapper)).toBe("Verknüpft: „Strom“ mit „Strom (neu)“.");
   });
 
   it("comes back by the rejection's way back, where the new one was refused", async () => {
@@ -1518,7 +1518,7 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
     await press(items(wrapper)[0], LINK);
 
     expect(items(wrapper)[0].get("[role=alert]").text()).toContain(t("alignments.failed.noAnswer"));
-    expect(said(wrapper)).toBe("„Strom (alt)“ ist für „Strom“ verworfen.");
+    expect(said(wrapper)).toBe("Verworfen: „Strom (alt)“ für „Strom“.");
   });
 
   it("is never offered as its own rival, where another made it exact meanwhile", async () => {
