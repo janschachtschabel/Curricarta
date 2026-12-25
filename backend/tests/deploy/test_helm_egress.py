@@ -45,6 +45,7 @@ def test_the_parts_that_run_are_found() -> None:
         "vocab",
         "retention",
         "authorityLoad",
+        "authorityIntros",
     } <= set(RUNNING)
     assert "web" not in RUNNING
 
@@ -82,6 +83,13 @@ def test_the_authority_data_s_pod_reaches_the_database_and_its_sources() -> None
     assert sources.startswith("443 to ")
     for host in ("dumps.wikimedia.org", "data.dnb.de", "statistik.arbeitsagentur.de"):
         assert host in sources
+
+
+def test_the_introductions_job_reaches_wikimedia_alone() -> None:
+    [dns, source] = EGRESS["authorityIntros"]
+
+    assert dns == "dns"
+    assert source.startswith("443 to ") and "dumps.wikimedia.org" in source
 
 
 @pytest.mark.parametrize("part", ["migrate", "vocab"])
