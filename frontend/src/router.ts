@@ -8,6 +8,7 @@ import { RETURN_PARAM } from "@/returnTarget";
 import { clearSession, ensureSession, hasRole } from "@/session";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
 import ConceptReviewView from "@/views/ConceptReviewView.vue";
+import ConceptView from "@/views/ConceptView.vue";
 import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
@@ -88,6 +89,14 @@ export const router = createRouter({
       component: ConceptReviewView,
       // the editors' (backend EDITORS): an admin is one of them
       meta: { title: "app.titles.concepts", requiresRoles: ["redaktion", "admin"] },
+    },
+    {
+      path: "/konzepte/:id",
+      name: "concept",
+      component: ConceptView,
+      props: true,
+      // for every account, not the editors alone; its own name once the concept is loaded (ConceptView)
+      meta: { title: "app.titles.concept", requiresAuth: true, section: "concepts" },
     },
     {
       path: "/verknuepfungen",

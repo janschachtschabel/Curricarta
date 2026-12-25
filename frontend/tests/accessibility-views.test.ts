@@ -286,6 +286,25 @@ describe("accessibility of the pages", () => {
     expect(found, describeViolations(found)).toEqual([]);
   });
 
+  it("a concept's page for a reader, merged and linked, has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+    vi.spyOn(api, "getConcept").mockResolvedValue(
+      conceptRead("k1", "Spannung", {
+        state: "merged",
+        merged_into: conceptOf("k2", "Elektrische Spannung"),
+        broader: [conceptOf("k3", "Elektrizität")],
+        alignments: [alignmentOf("1", "Spannung (Eintrag)")],
+      }),
+    );
+    const wrapper = await show("/konzepte/k1");
+    expect(wrapper.find("[data-test=concept-alignments]").exists()).toBe(true);
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
   it("the register of an admin, filtered to nothing, with the check's question open, has none", async () => {
     api.setToken("curricarta_token");
     setSession({ id: "0190-a", name: "Erste Admin", roles: ["admin"] });

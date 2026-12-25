@@ -107,6 +107,17 @@ describe("the guards", () => {
     expect(tree.meta.section).toBe("sources");
   });
 
+  it("keep a concept's page for accounts, whatever their role, and hand it the concept's id", async () => {
+    await router.push("/konzepte/0190-k1");
+    expect(router.currentRoute.value.query[RETURN_PARAM]).toBe("/konzepte/0190-k1");
+
+    const concept = router.resolve("/konzepte/0190-k1");
+    expect(concept.name).toBe("concept");
+    expect(concept.params).toEqual({ id: "0190-k1" });
+    expect(concept.matched[0].props).toEqual({ default: true });
+    expect([concept.meta.section, concept.meta.requiresRoles]).toEqual(["concepts", undefined]);
+  });
+
   it("keep an account without the role off a page, to the start", async () => {
     // hiding an entry is convenience; the server refuses the route's requests anyway
     router.addRoute({ path: "/nur-admin", name: "nur-admin", component: BLANK, meta: { requiresRoles: ["admin"] } });

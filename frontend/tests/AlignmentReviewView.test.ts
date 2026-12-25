@@ -230,13 +230,14 @@ describe("what waits for a decision", () => {
     const wrapper = await page();
 
     const [first, second] = items(wrapper);
-    expect(first.get("a").attributes()).toMatchObject({
+    expect(first.get("a[target]").attributes()).toMatchObject({
       href: "https://www.wikidata.org/entity/Q900001",
       target: "_blank",
       rel: "noopener noreferrer",
     });
-    expect(first.get("a").text()).toContain("neuer Tab");
-    expect(second.find("a").exists()).toBe(false);
+    expect(first.get("a[target]").text()).toContain("neuer Tab");
+    // but its concept's own page
+    expect(second.findAll("a").map((link) => link.attributes("href"))).toEqual(["/konzepte/k2"]);
     expect(second.text()).toContain("<i>Kraft</i>");
     expect(second.find("i").exists()).toBe(false);
   });
@@ -692,7 +693,7 @@ describe("an entry chosen by hand", () => {
     await pick(wrapper, "Folge");
     const [item] = items(wrapper);
     expect(item.find("[role=combobox]").exists()).toBe(false);
-    expect(item.get("a").attributes("href")).toBe("https://www.wikidata.org/entity/Q900000001");
+    expect(item.get("a[target]").attributes("href")).toBe("https://www.wikidata.org/entity/Q900000001");
     expect(relation(item).element.value).toBe(CLOSE);
     expect(document.activeElement).toBe(button(item, LINK).element);
     await relation(item).setValue(BROAD);

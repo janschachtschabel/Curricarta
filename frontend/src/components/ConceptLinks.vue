@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
  * The concepts a statement, one of its decompositions or a node's title is linked to (plan M3b H1): each by its name
- * and class, how the concept itself stands, the words that name it, who linked it and its review. Another concept is
- * chosen in place of one, or one added (ConceptPicker), at one place below the list: what was typed there stays while
- * the links are read again. The area a node lies in is reviewed alone: a rule reads it off the title, and none is chosen
- * by hand. Linked, the keyboard goes to the link; let go, back to the button that opened it.
+ * - a link to its page - and class, how the concept itself stands, the words that name it, who linked it and its
+ * review. Another concept is chosen in place of one, or one added (ConceptPicker), at one place below the list: what
+ * was typed there stays while the links are read again. The area a node lies in is reviewed alone: a rule reads it off
+ * the title, and none is chosen by hand. Linked, the keyboard goes to the link; let go, back to the button that opened
+ * it.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
+import { RouterLink } from "vue-router";
 
 import type { ConceptHit, ConceptLink, LinkHolder } from "@/api";
 import { isolate } from "@/bidi";
@@ -101,7 +103,9 @@ async function choose(hit: ConceptHit): Promise<void> {
       <!-- tabindex -1: where the keyboard goes once the link was chosen -->
       <li v-for="link in links" :id="`${id}-${link.id}`" :key="link.id" class="concept-links__item" tabindex="-1">
         <p>
-          <bdi class="concept-links__name" :lang="foreign(link.concept)">{{ conceptName(link.concept) }}</bdi>
+          <RouterLink class="section-link concept-links__name" :to="{ name: 'concept', params: { id: link.concept.id } }">
+            <bdi :lang="foreign(link.concept)">{{ conceptName(link.concept) }}</bdi>
+          </RouterLink>
           <span class="concept-links__fact">{{ facts(link) }}</span>
         </p>
         <p v-if="link.mention_text" class="concept-links__fact">

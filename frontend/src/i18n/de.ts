@@ -28,6 +28,7 @@ export const messages = {
       document: "Dokument",
       documentTree: "Baum des Dokuments",
       concepts: "Konzepte prüfen",
+      concept: "Konzept",
       alignments: "Verknüpfungen prüfen",
       lexicon: "Lexikon prüfen",
     },
@@ -967,6 +968,23 @@ export const messages = {
         "Jemand hat das inzwischen geändert. Der neue Stand ist geladen, deine Eingaben stehen noch da. Sieh ihn dir an " +
         "und entscheide dann noch einmal.",
     },
+  },
+  // one concept, for every account (plan M3d A1; ConceptView.vue, ConceptAlignments.vue)
+  conceptPage: {
+    loading: "Das Konzept wird geladen …",
+    loadFailed: "Das Konzept wurde nicht geladen.",
+    // one that is not there and one the account may not read: the server tells them alike, and so does the page
+    missingTitle: "Kein Konzept gefunden",
+    missingBody: "Ein Konzept mit dieser Adresse gibt es nicht, oder es ist nicht für dich lesbar.",
+    merged: "Dieses Konzept wurde mit einem anderen zusammengeführt. An seiner Stelle steht heute:",
+    proposal: "Vorschlag dieses Dokuments:",
+    toDocument: "Zum Dokument",
+    names: "Weitere Namen",
+    former: "Frühere Namen",
+    broader: "Oberbegriffe",
+    content: "Inhalt",
+    alignments: "Verknüpfungen",
+    noAlignments: "Zu diesem Konzept gibt es keine Verknüpfung.",
   },
   // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
   alignments: {

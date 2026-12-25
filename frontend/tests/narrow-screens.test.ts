@@ -191,6 +191,17 @@ describe("an entry of a row's values on a narrow screen", () => {
     expect(stylesOf(source("views/AlignmentReviewView.vue"))).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
   });
 
+  it("keeps a concept's page to its width, a long name breaking anywhere", () => {
+    for (const [file, block] of [
+      ["views/ConceptView.vue", ".concept"],
+      ["components/ConceptAlignments.vue", ".concept-alignments"],
+    ]) {
+      const rule = cssRules(stylesOf(source(file))).find(({ selectors }) => selectors.includes(block))?.body;
+      expect(rule, file).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+      expect(rule, file).toMatch(/overflow-wrap:\s*anywhere/);
+    }
+  });
+
   it("lets a value's words and a level's label break anywhere rather than widen the panel", () => {
     expect(cssRules(stylesOf(source("components/ValueList.vue"))).find(({ selectors }) => selectors.includes(".value-list__words"))?.body).toMatch(
       /overflow-wrap:\s*anywhere/,

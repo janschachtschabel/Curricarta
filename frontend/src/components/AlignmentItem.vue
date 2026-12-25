@@ -9,6 +9,7 @@
  * while a decision is sent.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
 
 import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
 import type { AlignmentActs } from "@/alignmentDecisions";
@@ -128,7 +129,11 @@ async function letGo(): Promise<void> {
   <article class="card alignment-item" :aria-labelledby="heading">
     <!-- tabindex -1: where the keyboard goes once the row before is decided on -->
     <h3 :id="heading" tabindex="-1">
-      <bdi>{{ conceptName(item.concept) }}</bdi>
+      <!-- an occupation is no concept: it has no page -->
+      <bdi v-if="item.concept.concept_class === 'occupation'">{{ conceptName(item.concept) }}</bdi>
+      <RouterLink v-else class="section-link" :to="{ name: 'concept', params: { id: item.concept.id } }">
+        <bdi>{{ conceptName(item.concept) }}</bdi>
+      </RouterLink>
       <span class="alignment-item__kind">
         {{ t(`interpretation.concepts.classes.${item.concept.concept_class}`) }} · {{ t(`alignments.systems.${item.system}`) }}
       </span>

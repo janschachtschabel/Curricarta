@@ -176,6 +176,7 @@ export async function page(): Promise<VueWrapper> {
     history: createMemoryHistory(),
     routes: [
       { path: "/verknuepfungen", name: "alignments", component: AlignmentReviewView },
+      { path: "/konzepte/:id", name: "concept", component: defineComponent({ render: () => h("p", "concept") }) },
       { path: "/elsewhere", name: "elsewhere", component: defineComponent({ render: () => h("p", "elsewhere") }) },
     ],
   });

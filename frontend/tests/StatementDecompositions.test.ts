@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as api from "@/api";
 import { ApiError, type ConceptLink, type StatementInterpretation } from "@/api";
@@ -33,8 +34,14 @@ function reading(...answers: StatementInterpretation[]) {
     .mockImplementation(() => Promise.resolve(structuredClone(answers[Math.min(at++, answers.length - 1)] ?? readOf())));
 }
 
+/** Where a concept's name leads. */
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: "/konzepte/:id", name: "concept", component: { template: "<p></p>" } }],
+});
+
 async function open(row = STATEMENT, editable = true): Promise<VueWrapper> {
-  shown = mount(RowInterpretation, { props: { row, documentId: "d1", editable, onLate: late }, attachTo: document.body });
+  shown = mount(RowInterpretation, { props: { row, documentId: "d1", editable, onLate: late }, global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return shown;
 }
@@ -270,6 +277,19 @@ describe("a statement's decompositions", () => {
     expect(wrapper.find("img").exists()).toBe(false);
     expect(wrapper.find("b").exists()).toBe(false);
     expect(wrapper.get("[lang=en]").text()).toBe("<b>x</b>");
+  });
+});
+
+describe("a concept a row is linked to", () => {
+  it.each([
+    ["to change", true],
+    ["to read alone", false],
+  ])("leads from a row's concept to its page: %s", async (_, editable) => {
+    reading(readOf({ decompositions: [decompositionOf("z1", { links: [linkOf("l1", conceptOf("k1", "Spannung", { qualifier: "Elektrik" }))] })] }));
+    const wrapper = await open(STATEMENT, editable);
+
+    expect(wrapper.get(".concept-links a").text()).toBe("Spannung (Elektrik)");
+    expect(wrapper.get(".concept-links a").attributes("href")).toBe("/konzepte/k1");
   });
 });
 
