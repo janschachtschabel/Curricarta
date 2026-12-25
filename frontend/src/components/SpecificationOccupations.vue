@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The occupations one specification of a document trains for (plan M3c F2; DocumentOccupation): each by its name and
- * code, the document's words for it, how it is reviewed and what it is linked with in ESCO. The editors confirm and
+ * code, the document's words for it - to who is no editor these alone -, how it is reviewed and what it is linked with in ESCO. The editors confirm and
  * reject one, take that back, and choose another in its place or one more, by its name (OccupationPicker) or among
  * those the text leaves open. Decided, the keyboard goes to the occupation; let go, to the button that opened the search.
  */
@@ -50,6 +50,12 @@ const openerId = (link: string | null) => `${id}-opener-${link ?? "more"}`;
 const isOpen = (link: string | null) => picking.value !== null && replaced.value === link;
 /** What a button is named by: its own words, the occupation, and the specification where there are several. */
 const namedBy = (...parts: string[]) => [...parts, ...(props.named ? [titleId] : [])].join(" ");
+
+const inText = (words: string) => t("interpretation.concepts.mention", { words: isolate(words) });
+/** What it is called: by the directory where that is told, else by the document's words. */
+function nameOf({ occupation, mention_text }: OccupationLink): string {
+  return occupation.name ?? (mention_text ? inText(mention_text) : t("occupations.unnamed"));
+}
 
 /** The decisions a link's standing leaves. */
 function offered(link: OccupationLink): { status: ReviewStatus; words: string }[] {
@@ -111,11 +117,11 @@ async function letGo(): Promise<void> {
       <!-- tabindex -1: where the keyboard goes once it was decided on -->
       <li v-for="link in specification.links" :id="linkId(link.id)" :key="link.id" class="trained__item" tabindex="-1" data-test="occupation">
         <p>
-          <bdi :id="`${linkId(link.id)}-name`" class="trained__name">{{ link.occupation.name }}</bdi>
+          <bdi :id="`${linkId(link.id)}-name`" class="trained__name">{{ nameOf(link) }}</bdi>
           <span class="trained__fact">{{ t("occupations.release", { code: link.occupation.code, version: link.occupation.version }) }}</span>
         </p>
-        <p v-if="link.mention_text" class="trained__fact">
-          {{ t("interpretation.concepts.mention", { words: isolate(link.mention_text) }) }}
+        <p v-if="link.occupation.name !== null && link.mention_text" class="trained__fact">
+          {{ inText(link.mention_text) }}
         </p>
         <InterpretationMarks :row="link" />
         <template v-if="link.alignments.length">

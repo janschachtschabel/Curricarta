@@ -78,7 +78,7 @@ export function useOccupationDecisions(documentId: () => string, load: () => Pro
       const now = (await linksNow(at)).find((link) => link.id === id);
       return now && now.review_status === statusIri(status) ? seen(now) : null;
     };
-    return decide(at, t(`occupations.said.${status}`, { name: isolate(occupation.name) }), (lookOnly) =>
+    return decide(at, t(`occupations.said.${status}`, { name: isolate(occupation.name ?? occupation.code) }), (lookOnly) =>
       send(`${status} ${id}`, () => reviewOccupation(documentId(), id, { status, revision }), look, lookOnly),
     );
   }

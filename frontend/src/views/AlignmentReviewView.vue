@@ -4,9 +4,11 @@
  * looks entries up (AlignmentRun), what waits for a decision (AlignmentItem), below it what was decided on this visit
  * with the way back, and where the data come from. One region says what happened (ConceptSaid), with the last
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
- * alignment is read for it. For the editors alone: the router keeps others off, and the server refuses them.
+ * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
+ * saved, a decision being sent and one that can still be taken back: a confirmed alignment is shown nowhere else.
+ * For the editors alone: the router keeps others off, and the server refuses them.
  */
-import { onMounted, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 
 import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem } from "@/api";
 import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
@@ -17,13 +19,16 @@ import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
 import AlignmentItem from "@/components/AlignmentItem.vue";
 import AlignmentRun from "@/components/AlignmentRun.vue";
 import ConceptSaid from "@/components/ConceptSaid.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import PartialState from "@/components/PartialState.vue";
 import { t } from "@/i18n/de";
+import { useLeaveGuard } from "@/leaveGuard";
 import { failureNotice, type Notice } from "@/notice";
+import { useUnsavedParts } from "@/unsavedParts";
 
 const list = useAlignmentList();
 const { items, facts, failure, partial, closed, loadingMore, further } = list;
@@ -32,6 +37,33 @@ const saidHeight = ref(0);
 const counts = shallowRef<AlignmentCounts[] | null>(null);
 const countsFailure = ref<Notice | null>(null);
 let counted = 0;
+
+/** What the list holds, in words, of each kind there is. */
+const waiting = computed(() => {
+  const sum = (of: "unreviewed" | "open" | "target_gone") => (counts.value ?? []).reduce((total, one) => total + one[of], 0);
+  const [unreviewed, open, gone] = [sum("unreviewed"), sum("open"), sum("target_gone")];
+  return [
+    ...(unreviewed ? [t("alignments.list.unreviewed", { count: unreviewed })] : []),
+    ...(open ? [t("alignments.list.open", { count: open })] : []),
+    ...(gone ? [t("alignments.list.targetGone", { count: gone })] : []),
+  ];
+});
+
+const { dirty: chosen, holds: holdsChoice } = useUnsavedParts();
+const { dirty: sending, holds: holdsSending } = useUnsavedParts();
+const undoable = computed(() => !closed.value && decisions.value.some(({ back }) => back !== null));
+const { leaving, answer } = useLeaveGuard(() => chosen.value || sending.value || undoable.value);
+/** As things stood when it was asked: a sending may end while the question is open. */
+const question = ref({ message: "", confirm: "" });
+watch(leaving, (asks) => {
+  if (!asks) return;
+  const parts = [
+    ...(sending.value ? [t("alignments.leave.sending")] : []),
+    ...(chosen.value ? [t("alignments.leave.chosen")] : []),
+    ...(undoable.value ? [t("alignments.leave.decided")] : []),
+  ];
+  question.value = { message: parts.join(" "), confirm: chosen.value ? t("conceptReview.leave.confirm") : t("conceptReview.leave.anyway") };
+});
 
 /** Numbers that may be old go where none came. */
 async function recount(): Promise<void> {
@@ -81,6 +113,9 @@ onMounted(readAgain);
     <section class="alignment-review__list" :aria-labelledby="LIST_ID">
       <!-- tabindex -1: where the keyboard goes once nothing is left below, or a retry's button went -->
       <h2 :id="LIST_ID" tabindex="-1">{{ t("alignments.list.heading") }}</h2>
+      <ul v-if="!closed && waiting.length" class="alignment-review__text" data-test="alignments-waiting">
+        <li v-for="line in waiting" :key="line">{{ line }}</li>
+      </ul>
       <template v-if="items === null">
         <!-- no retry helps an account that is no editor's -->
         <p v-if="failure && closed" class="field__error" role="alert"><NoticeText :notice="failure" /></p>
@@ -97,6 +132,8 @@ onMounted(readAgain);
           :acts="acts"
           :twins="twinsOf(item)"
           :closed="closed"
+          @choosing="holdsChoice(keyOf(item), $event)"
+          @sending="holdsSending(keyOf(item), $event)"
         />
         <div v-if="items.length" class="alignment-review__more">
           <p>{{ t("alignments.list.shown", { count: items.length }) }}</p>
@@ -132,6 +169,15 @@ onMounted(readAgain);
       </button>
       <a v-if="decisions.length" class="section-link" href="#alignment-decisions">{{ paired ? t("alignments.decisions.showBoth") : t("alignments.decisions.show") }}</a>
     </ConceptSaid>
+    <ConfirmDialog
+      v-if="leaving"
+      :title="t('conceptReview.leave.title')"
+      :message="question.message"
+      :confirm-label="question.confirm"
+      :cancel-label="t('conceptReview.leave.cancel')"
+      @confirm="answer(true)"
+      @cancel="answer(false)"
+    />
   </div>
 </template>
 

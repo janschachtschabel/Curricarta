@@ -16,8 +16,8 @@ import DocumentView from "@/views/DocumentView.vue";
 import { assessmentsOf } from "./assessmentFixtures";
 import { violations } from "./axe";
 import { documentOf } from "./documentFixtures";
-import { noInterpretation } from "./interpretationFixtures";
-import { serveOccupations } from "./occupationFixtures";
+import { interpretationOf, noInterpretation } from "./interpretationFixtures";
+import { occupationLinkOf, serveOccupations, trainedOf } from "./occupationFixtures";
 import { detail } from "./registerEntries";
 import { rulesOf } from "./ruleFixtures";
 import { SCOPE_FORM, specificationsOf, valuedSpecification } from "./scopeFixtures";
@@ -111,6 +111,34 @@ afterEach(() => {
 function ledHere(): void {
   window.history.replaceState({ ...window.history.state, ledToRunning: true }, "");
 }
+
+describe("the occupation of a document", () => {
+  it("is read again as the interpretation, which proposes it, has ended", async () => {
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_({ sector: "vocational" }));
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    const step = { kind: "interpret.link", status: "running" as const, error_code: null, job_id: "j9", created_at: "2026-12-24T10:00:00Z" };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let done = false;
+    vi.spyOn(api, "getInterpretation").mockImplementation(() =>
+      Promise.resolve(interpretationOf({ step: { ...step, status: done ? "done" : "running" } })),
+    );
+    vi.spyOn(api, "getJob").mockImplementation(() =>
+      Promise.resolve({ ...job(done ? "done" : "running", "j9"), kind: "interpret.link" }),
+    );
+    const held = serveOccupations([trainedOf("p1")]);
+    const wrapper = await open();
+    const section = () => wrapper.get("section[aria-labelledby=document-occupation]").text();
+    expect(section()).toContain(t("occupations.noLink"));
+
+    done = true;
+    held.specifications[0].links = [occupationLinkOf("l1", "Musterberuf")];
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flushPromises();
+
+    expect(section()).not.toContain(t("occupations.noLink"));
+    expect(section()).toContain("90001");
+  });
+});
 
 const extraction = (wrapper: VueWrapper) => wrapper.get("section[aria-labelledby=document-extraction]");
 const extractionStatus = (wrapper: VueWrapper) => extraction(wrapper).get("[data-test=extraction-status]").text();

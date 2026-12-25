@@ -16,8 +16,8 @@ export interface OccupationLink {
   id: string;
   /** The token of its next change. */
   revision: number;
-  /** As the release `version` had it. */
-  occupation: OccupationName & { id: string; version: string };
+  /** As the release `version` had it; its name is told to the editors alone. */
+  occupation: { id: string; name: string | null; code: string; version: string };
   /** The specification's words for it; none where it does not say it. */
   mention_text: string | null;
   /** A concept of cv:Origins. */

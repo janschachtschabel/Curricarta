@@ -5,7 +5,8 @@
  * found on it with the repair offered to its owner (DocumentFindings) and the runs of its stages (DocumentRuns).
  * The page reads the document again when its extraction has moved on or a repair was started, its work packages
  * and findings at each progress too, and how its interpretation stands (DocumentInterpretation, plan M3b H1).
- * One of vocational education says what occupation it trains for (DocumentOccupation, plan M3c F2).
+ * One of vocational education says what occupation it trains for (DocumentOccupation, plan M3c F2), read again too
+ * as a step of the interpretation, which proposes it, has ended.
  * No repair is offered while a job of the document waits or runs: one followed under the extraction, or one just
  * started and not yet read with the document. Which revision it is stands at
  * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy); where it comes from
@@ -65,6 +66,8 @@ const notice = ref<InstanceType<typeof RevisionNotice> | null>(null);
 const said = ref("");
 // bumped as the extraction moves on: the work packages and the findings are read again
 const unitsRead = ref(0);
+// bumped as a step of the interpretation ended
+const interpreted = ref(0);
 // a job of the document waits or runs, as DocumentExtraction follows it
 const jobOpen = ref(false);
 // a repair was started, the document not read again since
@@ -263,9 +266,10 @@ watch(
         :closed="document_.frozen_at !== null"
         @started="repairing()"
       />
-      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead" />
+      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead"
+        @ended="interpreted++" />
       <DocumentOccupation v-if="document_.sector === 'vocational'" :key="document_.id" class="document__section"
-        :document-id="document_.id" :refresh="unitsRead" />
+        :document-id="document_.id" :refresh="unitsRead + interpreted" />
       <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="frozen" @changed="load()" />
       <DocumentKernExport

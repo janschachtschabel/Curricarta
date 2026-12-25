@@ -5,9 +5,10 @@
  * a question, as nothing takes that back. Refused, it says why and keeps what was chosen; where another entry is the
  * same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
  * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected stands
- * here while the entry to take its place is not linked yet.
+ * here while the entry to take its place is not linked yet. The page is told while something chosen is not saved, and
+ * while a decision is sent.
  */
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
 import type { AlignmentActs } from "@/alignmentDecisions";
@@ -35,6 +36,7 @@ const props = defineProps<{
   /** The account decides on nothing (any more). */
   closed: boolean;
 }>();
+const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean] }>();
 
 const heading = computed(() => headingId(keyOf(props.item)));
 const alignment = computed(() => props.item.alignment);
@@ -63,6 +65,14 @@ const rejected = computed(() => status.value === "rejected");
 const confirmable = computed(() => deciding.value && status.value === "proposed");
 const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
 const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
+
+const unsaved = computed(() => !props.closed && (choosing.value || (confirmable.value && relation.value !== alignment.value?.relation)));
+watch(unsaved, (now) => emit("choosing", now));
+watch(busy, (now) => emit("sending", now));
+onBeforeUnmount(() => {
+  emit("choosing", false);
+  emit("sending", false);
+});
 
 /** Whether it went through. The keyboard, where what it rested on went, goes to the heading. */
 async function act(todo: () => Promise<AlignmentRefused | null>): Promise<boolean> {

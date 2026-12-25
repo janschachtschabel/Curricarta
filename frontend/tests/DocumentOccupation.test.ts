@@ -32,15 +32,20 @@ describe("the page of a document", () => {
 });
 
 describe("a document's occupation", () => {
-  it("is read by who may not decide on it: its name, code, words, standing and source", async () => {
+  it("is read by who may not decide on it: the document's words or none, code, standing and source", async () => {
     reader();
-    serveOccupations([trainedOf("p1", [occupationLinkOf("l1", "Musterberuf", { mention_text: "Musterberufe" })])]);
+    // the server tells the directory's names to the editors alone
+    const nameless = { occupation: { id: "o", name: null, code: "90001", version: "2026" } };
+    const said = occupationLinkOf("l1", "", { ...nameless, mention_text: "Musterberufe" });
+    serveOccupations([trainedOf("p1", [said, occupationLinkOf("l2", "", { ...nameless, mention_text: null })])]);
     const wrapper = await open();
 
     const text = links(wrapper)[0].text();
-    expect(text).toContain("Musterberuf");
+    expect(text.match(/Musterberufe/g)).toHaveLength(1);
     expect(text).toContain("90001");
-    expect(text).toContain("Musterberufe");
+    expect(links(wrapper)[1].text()).toContain(t("occupations.unnamed"));
+    expect(links(wrapper)[1].text()).toContain("90001");
+    expect(wrapper.text()).not.toContain("null");
     expect(text).toContain(t("interpretation.marks.machine.proposed"));
     expect(wrapper.text()).toContain(SOURCE);
     expect(wrapper.findAll("button")).toHaveLength(0);

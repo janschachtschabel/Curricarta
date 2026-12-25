@@ -45,6 +45,125 @@ afterEach(() => {
   leavePage();
 });
 
+describe("the page left", () => {
+  const unloaded = () => {
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    return unload.defaultPrevented;
+  };
+  const leave = async (wrapper: VueWrapper) => {
+    void wrapper.vm.$router.push("/elsewhere");
+    await flushPromises();
+    return wrapper.find("[role=dialog]");
+  };
+  const place = (wrapper: VueWrapper) => wrapper.vm.$router.currentRoute.value.name;
+
+  it("asks while a decision can be taken back, and no more once it is", async () => {
+    serve(three());
+    const wrapper = await page();
+    expect(unloaded()).toBe(false);
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(unloaded()).toBe(true);
+    const dialog = await leave(wrapper);
+    expect(dialog.text()).toContain(t("alignments.leave.decided"));
+    expect(dialog.text()).not.toContain(t("alignments.leave.chosen"));
+    await press(dialog, t("conceptReview.leave.cancel"));
+    expect(place(wrapper)).toBe("alignments");
+
+    await press(decided(wrapper), UNDO);
+    expect(unloaded()).toBe(false);
+    await leave(wrapper);
+    expect(place(wrapper)).toBe("elsewhere");
+  });
+
+  it("asks of an entry being chosen and of a relation chosen, until that is let go", async () => {
+    serve(three());
+    const wrapper = await page();
+    await press(items(wrapper)[0], OTHER);
+    let dialog = await leave(wrapper);
+    expect(dialog.text()).toContain(t("alignments.leave.chosen"));
+    expect(dialog.text()).not.toContain(t("alignments.leave.decided"));
+    await press(dialog, t("conceptReview.leave.cancel"));
+    await press(items(wrapper)[0], "Abbrechen");
+    expect(unloaded()).toBe(false);
+
+    const was = relation(items(wrapper)[0]).element.value;
+    await relation(items(wrapper)[0]).setValue(EXACT);
+    expect(unloaded()).toBe(true);
+    await relation(items(wrapper)[0]).setValue(was);
+    expect(unloaded()).toBe(false);
+
+    await relation(items(wrapper)[0]).setValue(EXACT);
+    dialog = await leave(wrapper);
+    await press(dialog, t("conceptReview.leave.confirm"));
+    expect(place(wrapper)).toBe("elsewhere");
+  });
+
+  it("asks while a decision is sent, also of a case closed, which nothing takes back", async () => {
+    serve([caseOf("1", "Strom"), proposalOf("2", "Kraft")]);
+    const wrapper = await page();
+    const answer = deferred<void>();
+    vi.mocked(api.closeAlignmentCase).mockImplementationOnce(() => answer.promise);
+    await press(items(wrapper)[0], NONE_FITS);
+    await press(wrapper.get("[role=dialog]"), t("alignments.close.confirm"));
+
+    const dialog = await leave(wrapper);
+    expect(dialog.text()).toContain(t("alignments.leave.sending"));
+    answer.resolve();
+    await flushPromises();
+    // what was asked stays to be answered
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("alignments.leave.sending"));
+    await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.cancel"));
+    expect(unloaded()).toBe(false);
+  });
+});
+
+describe("the role gone meanwhile", () => {
+  it("leaves nothing to take back, to save or to do: no question and no numbers", async () => {
+    serve(three());
+    const wrapper = await page();
+    await press(items(wrapper)[0], CONFIRM);
+    await press(items(wrapper)[1], OTHER);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 403, "not_editor"));
+    await press(items(wrapper)[0], REJECT);
+    expect(wrapper.find("[data-test=alignments-waiting]").exists()).toBe(false);
+
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+
+    expect(unload.defaultPrevented).toBe(false);
+  });
+});
+
+describe("how much waits", () => {
+  const waiting = (wrapper: VueWrapper) => wrapper.find("[data-test=alignments-waiting]");
+
+  it("is told in words, of each kind there is", async () => {
+    const gone = proposalOf("4", "Arbeit", { alignment: alignmentOf("4", "Arbeit", { review_status: CONFIRMED }), target_gone: true });
+    const server = serve([proposalOf("1", "Strom"), proposalOf("2", "Kraft"), caseOf("3", "Folge"), gone]);
+    const wrapper = await page();
+
+    expect(waiting(wrapper).findAll("li").map((one) => one.text())).toEqual([
+      t("alignments.list.unreviewed", { count: 2 }),
+      t("alignments.list.open", { count: 1 }),
+      t("alignments.list.targetGone", { count: 1 }),
+    ]);
+    expect(waiting(wrapper).text()).toContain("2 Vorschläge warten");
+
+    server.items = [];
+    await press(items(wrapper)[0], CONFIRM);
+    expect(waiting(wrapper).exists()).toBe(false);
+  });
+
+  it("is not told where the numbers did not come", async () => {
+    serve(three());
+    vi.mocked(api.getAlignmentCounts).mockRejectedValue(new ApiError("network", 0));
+
+    expect(waiting(await page()).exists()).toBe(false);
+  });
+});
+
 describe("what waits for a decision", () => {
   it("names what is proposed in words, not by colour alone", async () => {
     const alignment = alignmentOf("1", "Folge (Mathematik)", { confidence: "low" });

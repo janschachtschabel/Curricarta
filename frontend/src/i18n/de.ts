@@ -1018,6 +1018,17 @@ export const messages = {
       noneBody: "Zurzeit wartet kein Vorschlag und kein offener Fall. Neue kommen dazu, wenn ein Lauf weitere Konzepte nachschlägt.",
       shown: "{count} {count|Zeile|Zeilen} angezeigt.",
       more: "Weitere laden",
+      // how much waits in all, of each kind there is
+      unreviewed: "{count} {count|Vorschlag wartet|Vorschläge warten} auf deine Entscheidung.",
+      open: "{count} {count|Fall hat|Fälle haben} keinen Vorschlag. Den passenden Eintrag suchst du dort selbst.",
+      targetGone:
+        "{count} bestätigte {count|Verknüpfung führt|Verknüpfungen führen} zu einem Eintrag, den der geladene Abzug nicht mehr kennt.",
+    },
+    // asked before the page is left (title and buttons are those of the concepts' review)
+    leave: {
+      chosen: "Deine Auswahl ist noch nicht gespeichert. Gehst du weiter, geht sie verloren.",
+      sending: "Eine Entscheidung wird gerade gespeichert. Gehst du jetzt, siehst du nicht mehr, ob das geklappt hat.",
+      decided: "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
     },
     // one proposal or open case (AlignmentItem.vue)
     item: {
@@ -1198,7 +1209,7 @@ export const messages = {
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
       "(beide mit mindestens einem lateinischen Buchstaben oder einer Ziffer).",
     no_iri_base: "Der Dienst hat keine IRI-Basis (IRI_BASE). Ohne sie lässt sich nichts festschreiben und " +
-      "kein Konzept bestätigen. Bitte die Administration, sie zu setzen.",
+      "kein Konzept und kein Beruf bestätigen. Bitte die Administration, sie zu setzen.",
     check_owed:
       "Die Prüfung steht aus: Das Dokument wurde noch nicht geprüft, nicht seit den letzten Änderungen " +
       "oder nicht seit die Prüfung erweitert wurde. " +
@@ -1316,6 +1327,8 @@ export const messages = {
     noneTitle: "Noch kein Beruf",
     noneBody: "Das Dokument hat noch keine Spezifikation, zu der ein Beruf gehört. Die Extraktion legt sie an.",
     noLink: "Noch kein Beruf zugeordnet.",
+    // to who is no editor, of one the document does not say in its own words: its code follows
+    unnamed: "Im Dokument nicht wörtlich genannt",
     release: "KldB {code}, Fassung {version}",
     code: "KldB {code}",
     nameAndCode: "{name} ({code})",
