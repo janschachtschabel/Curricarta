@@ -232,6 +232,18 @@ describe("a job's progress", () => {
     expect(wrapper.get(".status-badge").text()).toBe(t("jobs.status.running"));
   });
 
+  it("names the host a fetch met at rest", async () => {
+    vi.spyOn(api, "getJob").mockResolvedValue({
+      ...job("failed", "host_resting"),
+      progress: { code: "host_resting", params: { host: "dateien.example" } },
+    });
+    const wrapper = shown();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(wrapper.get(".job__progress").text()).toBe(t("jobs.progress.host_resting", { host: "dateien.example" }));
+  });
+
   it("shows no progress it has no words for, nor one whose numbers are missing", async () => {
     vi.spyOn(api, "getJob")
       .mockResolvedValueOnce({ ...job("running"), progress: { code: "sorting", params: { page: 3 } } })

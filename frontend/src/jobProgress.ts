@@ -7,6 +7,8 @@ import { t, type MessageParams } from "@/i18n/de";
 export const JOB_PROGRESS: Readonly<Record<string, readonly string[]>> = {
   // source.check (backend app/sources/check_job.py)
   checking: ["done", "total"],
+  // source.fetch_listed (backend app/sources/fetch_job.py), as it ends
+  host_resting: ["host"],
   // source.convert (backend app/conversion/job.py)
   converting: [],
   // extract.run (backend app/pipeline/progress.py, ProgressCode)
@@ -31,6 +33,9 @@ export const JOB_PROGRESS: Readonly<Record<string, readonly string[]>> = {
   align_choose: ["done", "total"],
 };
 
+/** The parameters that are words; every other one is a number. */
+const WORDS: ReadonlySet<string> = new Set(["host"]);
+
 /** The progress in the page's words; none for a code it has no words for, or numbers missing. */
 export function progressText(progress: JobProgressNote | null | undefined): string {
   // its own codes only: "constructor" is every object's
@@ -39,7 +44,7 @@ export function progressText(progress: JobProgressNote | null | undefined): stri
   const params: MessageParams = {};
   for (const name of needed) {
     const value = progress.params[name];
-    if (typeof value !== "number") return "";
+    if (typeof value !== "number" && !(WORDS.has(name) && typeof value === "string")) return "";
     params[name] = value;
   }
   return t(`jobs.progress.${progress.code}`, params);

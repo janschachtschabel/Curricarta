@@ -4,7 +4,8 @@
  * comes from and on what terms it may be used - its licence and the evidence
  * where the register has them - and how its file came, each time it came; for a
  * seed's candidate what the dataset or the land's research said of the
- * curriculum, what the check found at its address, and the access notes of its
+ * curriculum, what the check found at its address, for editors the fetch of its
+ * file (CandidateFetch), and the access notes of its
  * land, school form and subject. Where it has a file, its conversion into blocks
  * (ConversionPanel), where an extraction starts, and the documents made of it (SourceDocuments).
  */
@@ -13,6 +14,7 @@ import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { ApiError, getSource, MIB, type SeedFields, type SourceDetail } from "@/api";
 import AcquisitionList from "@/components/AcquisitionList.vue";
+import CandidateFetch from "@/components/CandidateFetch.vue";
 import ConversionPanel from "@/components/ConversionPanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -42,6 +44,9 @@ const source = ref<SourceDetail | null>(null);
 const converted = ref<string | null | undefined>(undefined);
 // the redaktion and the admins import (backend app/api/mem.py); the server refuses everyone else
 const importer = computed(isEditor);
+// whether the server told how the fetch of the entry's file stands (an editor's candidate): the section stays once
+// the file has come, to say so
+const fetching = ref(false);
 const loading = ref(true);
 const missing = ref(false);
 const failure = ref<Notice | null>(null);
@@ -73,6 +78,7 @@ onMounted(load);
 // A watcher stops with the page: an answer that comes after the reader left renames nothing.
 watch(source, (found) => {
   if (found) document.title = pageTitle(entryName(found));
+  if (found?.fetch) fetching.value = true;
 });
 // another entry: the one before is not shown under its address while it loads
 watch(
@@ -80,6 +86,7 @@ watch(
   () => {
     source.value = null;
     converted.value = undefined;
+    fetching.value = false;
     void load();
   },
 );
@@ -160,11 +167,21 @@ function grades(seed: SeedFields): string | null {
             <template v-else>{{ t("sources.register.noFile") }}</template>
           </dd>
         </dl>
-        <!-- no route fetches or checks one candidate: what happens to it, and who does it -->
-        <p v-if="source.seed && !source.file" class="source__lead" data-test="candidate-next">
+        <!-- what happens to a candidate, and who does it, for a reader who cannot have it fetched -->
+        <p v-if="source.seed && !source.file && !fetching" class="source__lead" data-test="candidate-next">
           {{ t("entryPage.candidateNext") }}
         </p>
       </section>
+
+      <CandidateFetch
+        v-if="fetching"
+        :key="source.id"
+        class="source__section"
+        :source-id="source.id"
+        :fetch="source.fetch ?? null"
+        @read="source = $event"
+        @unreadable="load()"
+      />
 
       <section v-if="source.acquisitions.length" class="source__section" aria-labelledby="source-acquisitions">
         <h2 id="source-acquisitions">{{ t("entryPage.acquisitions.heading") }}</h2>

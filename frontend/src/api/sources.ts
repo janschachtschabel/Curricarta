@@ -1,6 +1,7 @@
 // The source register (backend app/api/sources.py and source_register.py):
 // what an account uploads or has fetched, and the entries it reads.
 import { apiFetch } from "./http";
+import type { Job } from "./jobs";
 
 // The register's lists (backend app/sources/register.py)
 export type Provenance =
@@ -97,6 +98,16 @@ export interface UrlCheck {
   checked_at: string;
 }
 
+/** How the fetch of a listed entry's file stands (backend FetchOut). */
+export interface SourceFetch {
+  /** The fetch waiting or running; another editor's perhaps, whose job is not this one's to read. */
+  job_id: string | null;
+  /** Why the last one failed, as a job's code, where none waits or runs. */
+  error_code: string | null;
+  /** From when on the entry's host may be asked again, where it asked to wait. */
+  rests_until: string | null;
+}
+
 export interface Acquisition {
   method: "upload" | "url";
   acquired_at: string;
@@ -112,6 +123,8 @@ export interface SourceDetail extends SourceEntry {
   seed: SeedFields | null;
   access_notes: AccessNote[];
   check: UrlCheck | null;
+  /** For editors, of an entry of no account with an address and no file yet; a server of before names none. */
+  fetch?: SourceFetch | null;
   /**
    * The engines the service offers that read the entry's file, in their order (backend app/conversion/readers.py):
    * none without a file, none for a file of a type no engine offered reads - a conversion is asked for only where one does.
@@ -180,6 +193,14 @@ export function listSources(
 
 export function getSource(id: string): Promise<SourceDetail> {
   return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Has the file of a listed entry fetched (editors): the job, or the one of the entry that waits or runs already.
+ * Refusals: 409 `has_file`, `no_address`, `private_entry`; 429 `too_many_imports`.
+ */
+export function startFetch(id: string): Promise<Job> {
+  return apiFetch<Job>(`/api/v1/sources/${encodeURIComponent(id)}/fetch`, { method: "POST" });
 }
 
 /**

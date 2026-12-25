@@ -22,6 +22,9 @@ export const REFUSAL_CODES = [
   "too_many_imports",
   "uploads_busy",
   "upload_too_slow",
+  // the fetch of a listed entry's file (backend app/api/source_fetch.py)
+  "has_file",
+  "no_address",
   // an entry's content and its conversion (backend app/api/source_content.py, conversions.py)
   "file_hidden",
   "no_file",

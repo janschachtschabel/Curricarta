@@ -14,6 +14,9 @@ export const JOB_FAILURE_CODES = [
   "too_many_redirects",
   "bad_answer",
   "download_throttled",
+  // source.fetch_listed (the same file, and app/sources/polite.py)
+  "robots_forbidden",
+  "host_resting",
   // source.convert (backend app/conversion/job.py, FailureCode in app/db/conversions.py)
   "conversion_gone",
   "unreadable",

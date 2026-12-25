@@ -40,6 +40,7 @@ def make_handlers(context: JobContext) -> dict[str, Handler]:
 
     handlers: dict[str, Handler] = {
         fetch_job.KIND: partial(fetch_job.fetch_source, context),
+        fetch_job.LISTED_KIND: partial(fetch_job.fetch_listed, context),
         check_job.KIND: partial(check_job.check_sources, context),
         mem_catalog.KIND: partial(mem_catalog.read_catalog, context),
         mem_import.KIND: partial(mem_import.import_document, context),

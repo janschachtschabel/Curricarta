@@ -214,6 +214,22 @@ ungültig.
   Ein zweiter Start, solange einer wartet oder läuft, gibt 409 `check_running` mit der Job-ID.
   Der Lauf dauert Stunden (allein ein Host trägt 400 Adressen) und belegt einen Worker; dafür
   einen eigenen Worker mit `WORKER_KINDS=source.check` vorsehen.
+- Datei eines Kandidaten: `POST /api/v1/sources/{id}/fetch` (Redaktion und Admin) startet den Job
+  `source.fetch_listed` für einen Eintrag ohne Konto, der eine Adresse und noch keine Datei hat.
+  - **Höflich wie die Prüfung:** Vor jeder Adresse, auch jedem Weiterleitungsziel, liest er die
+    robots.txt und wartet, bis der Host an der Reihe ist (`CHECK_HOST_INTERVAL_S`, gemeinsam mit der
+    Prüfung). Verbietet robots.txt die Adresse, endet er mit `robots_forbidden`. Bittet der Host um eine
+    Pause (429, 503) oder ist seine robots.txt gerade nicht zu haben, endet er sofort mit
+    `host_resting` und lässt den Eintrag, wie er war; ein `Retry-After` hält den Host für alle Worker
+    zurück.
+  - **Antwort:** 202 mit dem Job; wartet oder läuft schon einer für den Eintrag, 200 mit diesem.
+    Weigerungen: 409 `has_file`, `no_address`, `private_entry` (der Eintrag gehört einem Konto), 429
+    `too_many_imports` (zählt mit den URL-Importen, `URL_IMPORTS_PER_MINUTE`).
+  - **Stand:** Redaktion und Admin lesen ihn am Eintrag (`fetch` in `GET /api/v1/sources/{id}`): der
+    offene Job, warum der letzte scheiterte und ab wann der Host wieder gefragt werden darf
+    (`rests_until`).
+  - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
+    wartet der Job. Am besten bei denen, die `source.fetch` nehmen.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
   `source.mem_catalog`. Er liest aus jedem erlaubten Graphen des Endpunkts `MEM_SPARQL_URL`
   (öffentliche https-Adresse; BY, RP, SN, BE und die KMK-Bildungsstandards) alle Pläne seitenweise
@@ -988,7 +1004,7 @@ ungültig.
   entpackt höchstens 256 MiB in 5.000 Teilen halten (`archive_too_large`). Was ein Upload in
   `/tmp` und im Arbeitsspeicher braucht, steht in `docs/uebergabe/konfiguration.md`.
 - `UPLOADS_PER_MINUTE`, `URL_IMPORTS_PER_MINUTE` und `CONVERSIONS_PER_MINUTE` (Standard je 20):
-  Uploads, URL-Importe bzw. gestartete Konvertierungen je Konto und Minute, gezählt in
+  Uploads, URL-Importe (mit den Abrufen zu Kandidaten) bzw. gestartete Konvertierungen je Konto und Minute, gezählt in
   PostgreSQL für alle Replicas; darüber 429 mit `Retry-After`. Eine Konvertierung, die wartet
   oder fertig ist, noch einmal anzufragen, startet und zählt nichts.
 - `MAX_CONCURRENT_UPLOADS` (Standard 2, höchstens 64): Uploads, die ein API-Prozess zugleich
@@ -1008,8 +1024,8 @@ ungültig.
   Betreiber zu erreichen sind – hier den eigenen Kontakt eintragen (öffentliche Seite oder
   Postfach), denn der Standard nennt nur das Repository. Druckbares ASCII, ohne Leerzeichen am
   Ende. Der Prüfjob sendet fremden Hosts keine Trace-Header. `CHECK_HOST_INTERVAL_S`
-  (Standard 2, mindestens 0,5): der kleinste Abstand zweier Anfragen des Prüfjobs an einen
-  Host, über alle Worker.
+  (Standard 2, mindestens 0,5): der kleinste Abstand zweier Anfragen des Prüfjobs und der Abrufe zu
+  Kandidaten an einen Host, über alle Worker.
 - `THIRD_PARTY_MARKDOWN` (`hidden` | `accounts` | `public`, Standard `hidden`): wer außer
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
   bekommt, später auch seine Blöcke und sein Markdown: niemand, jedes Konto oder auch Besucher,

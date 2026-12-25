@@ -97,13 +97,14 @@ class InterpretationSettings(BaseModel):
 
 
 class SourceSettings(BaseModel):
-    # Who the register's requests say they are (source.fetch, source.check): the product token
-    # robots.txt knows us by, then where to reach the operators; printable ASCII, as a header
+    # Who the register's requests say they are (source.fetch, source.fetch_listed, source.check): the
+    # product token robots.txt knows us by, then where to reach the operators; printable ASCII, as a header
     # holds it - and no space at its end, which h11 refuses in a header's value
     fetch_user_agent: Annotated[
         str, Field(pattern=r"^[A-Za-z0-9._-]+(/[!-~]+)?( [ -~]*[!-~])?$", max_length=200)
     ] = "Curricarta (+https://github.com/janschachtschabel/Curricarta)"
-    # The least time between two requests of the check job to one host, across all workers
+    # The least time between two requests of the check job and the fetches of listed entries to one
+    # host, across all workers
     check_host_interval_s: Annotated[float, Field(ge=0.5, le=60)] = 2.0
     # How long the MEM import looks for its wordings in the document; past it, the rest is anchored as not
     # found on an estimated page (plan M2, Nachtrag M2-4)

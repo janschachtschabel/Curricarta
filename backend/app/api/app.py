@@ -44,6 +44,7 @@ from app.api import (
     review,
     rules,
     source_checks,
+    source_fetch,
     source_register,
     sources,
     specifications,
@@ -168,6 +169,7 @@ def create_app(
     app.include_router(sources.router)
     app.include_router(source_register.router)
     app.include_router(source_checks.router)
+    app.include_router(source_fetch.router)
     app.include_router(mem.router)
     app.include_router(exports.router)
     app.include_router(kern_export.router)

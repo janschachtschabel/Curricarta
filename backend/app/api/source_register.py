@@ -22,6 +22,7 @@ from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_checks import CheckOut
 from app.api.source_content import EDITORS, content_row, refuse_visitor, visitors_may_read
+from app.api.source_fetch import FetchOut, fetch_of
 from app.api.sources import MAX_TITLE_SIGNS, SourceFileOut
 from app.conversion.base import EngineName, offered_engines
 from app.conversion.readers import readers
@@ -138,6 +139,8 @@ class SourceDetail(SourceEntry):
     seed: SeedOut | None
     access_notes: list[AccessNoteOut]
     check: CheckOut | None  # what the check job found at the address
+    # how the fetch of its file stands, for editors: of an entry of no account with an address and no file yet
+    fetch: FetchOut | None
     # the engines the service offers that read the entry's file, in their order: none without a file, none
     # for a type no engine offered reads (app/conversion/readers.py) - where to ask for its conversion
     conversion_engines: list[EngineName]
@@ -209,6 +212,7 @@ async def _detail(
             "seed": seed,
             "access_notes": notes,
             "check": await check_of(connection, row["url"]),
+            "fetch": await fetch_of(connection, row, who),
             "conversion_engines": readers(offered, row["mime"], row["file_name"]),
             "conversion_readable": bool(readers(offered_engines(), row["mime"], row["file_name"])),
         }

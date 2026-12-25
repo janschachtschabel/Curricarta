@@ -269,11 +269,28 @@ export const messages = {
     // the page's heading until the entry names it
     heading: "Registereintrag",
     back: "Zurück zum Register",
-    // a seed's candidate without its file: no route fetches or checks one entry (backend app/api/source_checks.py)
+    // a seed's candidate without its file, for a reader who cannot have it fetched, or one without an address
     candidateNext:
-      "Eine Datei holt die Anwendung für diesen Kandidaten nicht. Ob seine Adresse erreichbar ist, prüft die " +
-      "Administration für alle Kandidaten zugleich im Register („Saat prüfen“). Willst du mit dem Dokument " +
-      "arbeiten, lade es im Register hoch oder gib dort seine Adresse an – daraus entsteht ein eigener Eintrag.",
+      "Zu diesem Kandidaten gibt es noch keine Datei. Hat er eine Adresse, kann die Redaktion sie hier abrufen " +
+      "lassen. Willst du selbst mit dem Dokument arbeiten, lade es im Register hoch oder gib dort seine Adresse " +
+      "an – daraus entsteht ein eigener Eintrag.",
+    // an editor has a candidate's file fetched (CandidateFetch.vue)
+    fetch: {
+      heading: "Datei abrufen",
+      intro:
+        "Der Server ruft die Datei von der Adresse des Eintrags ab, danach kannst du sie umwandeln. Er beachtet " +
+        "robots.txt, fragt den fremden Server höchstens alle paar Sekunden und umgeht keine Sperre.",
+      start: "Datei abrufen",
+      jobLabel: "Abruf der Datei",
+      started: "Die Datei wird abgerufen.",
+      notStarted: "Der Abruf wurde nicht gestartet.",
+      // another editor's fetch: its job is theirs alone to read
+      following: "Jemand aus der Redaktion lässt die Datei gerade abrufen. Die Seite zeigt, sobald sie da ist.",
+      done: "Die Datei ist da.",
+      stopped: "Der Abruf wurde abgebrochen.",
+      failed: "Die Datei wurde nicht abgerufen.",
+      restsUntil: "Der fremde Server hat um eine Pause gebeten. Ein neuer Abruf lohnt sich ab {moment}.",
+    },
     loadFailed: "Der Eintrag wurde nicht geladen.",
     notFoundTitle: "Diesen Eintrag gibt es nicht",
     notFoundBody: "Oder dein Konto sieht ihn nicht. Das Register zeigt alle Einträge, die du sehen darfst.",
@@ -550,6 +567,7 @@ export const messages = {
     // how far a job has come, as it reports it (JobProgress.vue, PROGRESS)
     progress: {
       checking: "{done} von {total} {total|Adresse|Adressen} angesehen",
+      host_resting: "Der Server {host} möchte gerade nicht gefragt werden.",
       converting: "Die Datei wird in Blöcke umgewandelt; bei einer großen Datei dauert das einige Minuten.",
       // extract.run: the stages X1 to X5 of a document
       extract_profile: "Das Sprachmodell liest Titel, Geltung und Begriffe des Dokuments.",
@@ -620,6 +638,11 @@ export const messages = {
       download_throttled:
         "Der fremde Server bittet, ihn seltener anzufragen. Versuch es später noch einmal, oder lade das " +
         "Dokument im Browser herunter und lade es hoch.",
+      robots_forbidden:
+        "Der fremde Server erlaubt den automatischen Abruf dieser Adresse nicht (robots.txt). Lade das Dokument im " +
+        "Browser herunter und lade es im Register hoch.",
+      host_resting:
+        "Der fremde Server möchte gerade nicht gefragt werden oder antwortet nicht. Versuch es später noch einmal.",
       // a conversion into blocks (source.convert)
       conversion_gone: "Diese Umwandlung steht nicht mehr im Register, etwa weil ihre Datei entfernt wurde.",
       unreadable:
@@ -1232,6 +1255,8 @@ export const messages = {
       "und enthält keine Zugangsdaten.",
     too_many_uploads: "Du hast gerade viele Dateien hochgeladen. Warte eine Minute und versuch es dann noch einmal.",
     too_many_imports: "Du hast gerade viele Adressen abgerufen. Warte eine Minute und versuch es dann noch einmal.",
+    has_file: "Der Eintrag hat seine Datei schon. Lade die Seite neu, dann siehst du sie.",
+    no_address: "Der Eintrag hat keine Adresse, die abgerufen werden könnte. Lade die Datei im Register hoch.",
     uploads_busy: "Gerade laden viele gleichzeitig hoch. Versuch es in ein paar Sekunden noch einmal.",
     upload_too_slow:
       "Die Datei kam zu langsam an, der Server hat das Hochladen abgebrochen. Versuch es mit einer " +
