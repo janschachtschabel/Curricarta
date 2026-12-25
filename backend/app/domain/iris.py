@@ -35,7 +35,7 @@ def slug(text: str) -> str:
     ascii_only = unicodedata.normalize("NFKD", composed).encode("ascii", "ignore").decode("ascii")
     made = _OTHER.sub("-", ascii_only).strip("-")
     if not made:
-        raise ValueError(f"no slug in {text!r}: it holds no ASCII letter or digit")
+        raise ValueError("no slug in a text that holds no ASCII letter or digit")
     if len(made) > _LONGEST:
         within = made[: _LONGEST + 1]
         made = within.rsplit("-", 1)[0] if "-" in within else made[:_LONGEST]

@@ -312,10 +312,14 @@ ein Test schlägt an, wenn sie veraltet.
   Daten, mit Platzhaltern für Sprachmodell und Konverter: längste Pause in einer Transaktion 2 s, längste
   Anweisung der API 2 s, beides Sperren, die ein Test absichtlich hält. Das sagt nichts über echte Last
   und echte Dokumente; die Frage nach der längsten Transaktion des Workers beantwortet es nicht (der größte
-  Testplan hat 58 Teile; bei 2.400 Teilen läge die Schreibtransaktion des MEM-Imports linear geschätzt
-  bei rund 27 s). Bevor man den 60 s traut: langsame Anweisungen der Rolle der API beobachten
-  (`log_min_duration_statement` oder `pg_stat_statements`), 500er mit `QueryCanceled` (57014) im Log der
-  API und Jobs, die nach `IdleInTransactionSessionTimeout` wiederholt werden.
+  Testplan hat 58 Teile). Eigens gemessen ist das Schreiben eines großen Baums, wie es der MEM-Import und
+  die Extraktion tun: ein erfundener Plan mit 2.400 Teilen (40 Knoten, 2.360 Aussagen) in einer
+  Transaktion, `write_subtree` allein, Median aus drei Läufen auf einem Entwicklungsrechner ohne nennenswerte
+  Last daneben: 5,7 s, mit 1 ms zusätzlicher Laufzeit je Hin- und Rückweg 5,9 s. Die Zeilen gehen in einer
+  Pipeline zum Server; mit einem Hin- und Rückweg je Zeile waren es 22,9 s und 43,7 s. Der Abstand zum
+  Server zählt also kaum noch, seine Rechenleistung schon. Bevor man den 60 s traut: langsame
+  Anweisungen der Rolle der API beobachten (`log_min_duration_statement` oder `pg_stat_statements`), 500er
+  mit `QueryCanceled` (57014) im Log der API und Jobs, die nach `IdleInTransactionSessionTimeout` wiederholt werden.
   Hinter einem Pooler wie PgBouncer, der `options` beim Verbindungsaufbau ablehnt („unsupported startup
   parameter“): beide Fristen auf 0 setzen, dann schickt der Dienst keine `options` (die Keepalives des
   Clients bleiben), und dieselben Werte an der Datenbank festlegen:
