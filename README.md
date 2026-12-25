@@ -959,7 +959,9 @@ ungültig.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt die
   einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
   Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`, `limit`
-  (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `state` sagt, woran ein
+  (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `document` (mehrfach, höchstens
+  200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der Liste steht,
+  fehlt in der Antwort. `state` sagt, woran ein
   Festschreiben jetzt scheitert, nach denselben Regeln wie dieses: `checking` (ein Job läuft oder wartet),
   `gaps` (`missing` nennt, was fehlt), `check_owed`, `violations`, sonst `ready`; `frozen` fehlt nur die
   Freigabe. `iri_base` ist `false`, wo der Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon
@@ -970,7 +972,8 @@ ungültig.
   wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten,
   `same_work` andere Entwürfe der Liste mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu
   Fach, Jahrgängen, Stufe oder Schulform widersprechen. `proposals=false` lässt die Vorschläge weg, für eine
-  Seite, die nur den Stand verfolgt. `checked_run` geht beim Festschreiben mit, `check_failed` ist der
+  Seite, die nur den Stand verfolgt. `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet,
+  liest es auch unter `GET /api/v1/documents/{id}` –, `check_failed` ist der
   Fehlercode der zuletzt gestarteten Prüfung, wenn sie scheiterte, `statements` zählt, wie viele Aussagen
   (`all`) schon jemand entschieden hat (`looked_at`), ohne etwas zu sperren; `later_revision` und
   `withdrawn_at` nennen eine später festgeschriebene Revision und wann die Freigabe zurückgenommen wurde.
