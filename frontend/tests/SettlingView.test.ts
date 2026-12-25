@@ -158,6 +158,27 @@ describe("the question before the second pass", () => {
     await checkAxe(wrapper.html());
   });
 
+  // the list is long and the result stands above it: who is still at the button is taken there, who went on is not
+  it("brings the keyboard from the button to the result, and leaves it where it went on to", async () => {
+    const wrapper = await openSettling();
+    await choose(wrapper, "Lehrplan r1");
+    wrapper.get<HTMLElement>("[data-test=start-freeze]").element.focus();
+    await press(wrapper, "start-freeze");
+    await press(wrapper, "confirm");
+    expect(document.activeElement?.id).toBe("settling-results");
+
+    await choose(wrapper, "Lehrplan r2");
+    await press(wrapper, "start-freeze");
+    const elsewhere = wrapper.get<HTMLElement>("h4 a").element;
+    const answer = deferred<api.CurriculumDocument>();
+    vi.mocked(api.freezeDocument).mockReturnValueOnce(answer.promise);
+    await press(wrapper, "confirm");
+    elsewhere.focus();
+    answer.resolve(documentOf());
+    await settle();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("closes where a chosen row changed while it stood, and freezes nothing", async () => {
     const wrapper = await openSettling();
     await choose(wrapper, "Lehrplan r1", "Lehrplan r2");
@@ -191,7 +212,7 @@ describe("two chosen rows with the same new work", () => {
     const wrapper = await open();
     expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.twice.title"));
     expect(wrapper.get("[data-test=confirm]").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*Ministerium|Lehrplan a.*fehlt noch/);
+    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*fehlt noch.*Stelle 1 unter/);
     expect(api.setWork).not.toHaveBeenCalled();
     await checkAxe(wrapper.html());
   });
@@ -251,6 +272,7 @@ describe("a pass under way", () => {
   it("shows how far it is, locks the list, and ends after the row when told to", async () => {
     const { wrapper, answer } = await running();
     expect(wrapper.get("progress").attributes("max")).toBe("2");
+    expect(said(wrapper)).toContain(t("settling.pass.freeze", { done: 0, total: 2 }));
     expect(wrapper.text()).toContain(t("settling.row.working"));
     expect(rowBox(wrapper, "Lehrplan o1").attributes("aria-disabled")).toBe("true");
     await checkAxe(wrapper.html());
@@ -279,7 +301,7 @@ describe("a pass under way", () => {
 
   it("is left on yes, the row under way ended and no other begun", async () => {
     const { wrapper, answer } = await running();
-    vi.spyOn(api, "pageDocuments").mockResolvedValue({ entries: [], total: 0, limit: 50, offset: 0 } as never);
+    vi.spyOn(api, "pageDocuments").mockResolvedValue({ entries: [], total: 0, limit: 50, offset: 0 });
     const left = router.push("/dokumente");
     await settle();
     await press(wrapper, "confirm");
@@ -301,6 +323,6 @@ describe("words not sent yet", () => {
     expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.leave.drafts", { count: 1 }));
     await press(wrapper, "cancel");
     expect(router.currentRoute.value.name).toBe("settling");
-    await wrapper.findAll("button").find((one) => one.text() === t("settling.form.reset"))!.trigger("click");
+    await wrapper.findAll("button").find((one) => one.text() === t("settling.form.reset"))?.trigger("click");
   });
 });

@@ -98,6 +98,20 @@ describe("a batch's long titles on a narrow screen", () => {
   });
 });
 
+// seen in a browser: one long word in a row's title widened the page to 557 px at 320
+describe("a curriculum of the editors' list on a narrow screen", () => {
+  it.each([
+    ["components/SettlingRow.vue", ".settling-row h4 a"],
+    ["components/SettlingResults.vue", ".settling-results"],
+    ["components/SettlingFreeze.vue", ".asked"],
+    ["components/SettlingTwice.vue", ".twice"],
+    ["views/SettlingView.vue", ".settling__running"],
+  ])("breaks its title anywhere: %s", (file, selector) => {
+    const body = cssRules(stylesOf(source(file))).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
+    expect(body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
 describe("a document's occupation on a narrow screen", () => {
   it("lets names break anywhere, and its buttons wrap one under another", () => {
     const rules = cssRules(stylesOf(source("components/SpecificationOccupations.vue")));

@@ -54,7 +54,7 @@ describe("the words of the editors' list", () => {
   });
 
   it("tell what is missing, and what changed of a row", () => {
-    expect(missingText(["work", "edition"])).toBe("Es fehlt: das Werk, die Fassung.");
+    expect(missingText(["work", "edition"])).toBe("Im Lehrplan fehlt noch: das Werk, die Fassung.");
     expect(movedText(["checked", "rights"])).toContain("die Prüfung, der Rechtestatus");
   });
 

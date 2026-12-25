@@ -207,7 +207,10 @@ function publish(): void {
 
 .settling-row h4 a {
   display: inline-block;
+  max-inline-size: 100%;
   min-height: 24px;
+  /* a heading breaks words more gently, and its link would keep the longest whole */
+  overflow-wrap: anywhere;
 }
 
 .settling-row__head {

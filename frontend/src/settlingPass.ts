@@ -6,6 +6,7 @@ import { onBeforeUnmount, ref, shallowRef } from "vue";
 
 import { ApiError, type SettlingRow } from "@/api";
 import { t } from "@/i18n/de";
+import { failureNotice } from "@/notice";
 import { fillAndCheck, type CheckEnd } from "@/settlingCheck";
 import type { Pass } from "@/settlingChoice";
 import { newWorkKey, type SettlingDraft } from "@/settlingDraft";
@@ -41,6 +42,11 @@ export interface PassResult {
   left: number;
   /** Why it ended before its last row. */
   why: "signedOut" | "unknown" | "stopped" | null;
+}
+
+/** An error of the page itself: nobody knows how the row stands, and the pass goes no further. */
+function unforeseen(error: unknown): CheckEnd {
+  return { end: "unknown", notice: failureNotice(error, t("settling.pass.unforeseen")) };
 }
 
 export function useSettlingPass(list: SettlingList) {
@@ -80,6 +86,7 @@ export function useSettlingPass(list: SettlingList) {
     list.hold(true);
     const told: PassResult = { pass, done: 0, total: rows.length, stopped: [], left: rows.length, why: null };
     result.value = null;
+    list.say(t(`settling.pass.${pass}`, { done: 0, total: rows.length }));
     for (const row of rows) {
       await unpaused();
       if (gone) return;
@@ -90,7 +97,7 @@ export function useSettlingPass(list: SettlingList) {
       if (pass !== "publish" && !list.chosen.value.has(row.id)) continue;
       running.value = { pass, done: told.done, total: rows.length, now: row, stopping: false };
       told.left -= 1;
-      const end = await turn(row);
+      const end = await turn(row).catch(unforeseen);
       list.choose(row.id, false);
       if (end.end === "done") told.done += 1;
       else told.stopped.push({ row, end });

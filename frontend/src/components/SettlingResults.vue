@@ -52,7 +52,7 @@ const isWarning = ({ stopped, why }: PassResult): boolean => stopped.length > 0 
   display: grid;
   gap: var(--space-1);
   justify-items: start;
-  margin-block-end: var(--space-3);
+  margin-block: var(--space-2) var(--space-3);
   overflow-wrap: anywhere;
 }
 

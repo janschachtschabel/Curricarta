@@ -141,6 +141,17 @@ describe("a pass over the chosen rows", () => {
     expect(pass.result.value).toMatchObject({ done: 0, left: 1, why: "unknown", stopped: [{ end: { end: "unknown" } }] });
   });
 
+  // seen in a browser: an answer of a shape nobody expected left the page locked for good
+  it("ends where a row ended as nobody foresaw, rather than stay locked", async () => {
+    await open();
+    vi.mocked(api.freezeDocument).mockRejectedValue(refusal("iri_taken", { iri: "https://example.org/x" }));
+    vi.spyOn(api, "listWorkDocuments").mockResolvedValue({ entries: [] } as never);
+    await start("freeze", "r1", "r2");
+    expect(pass.running.value).toBeNull();
+    expect(pass.result.value).toMatchObject({ done: 0, left: 1, why: "unknown", stopped: [{ end: { end: "unknown" } }] });
+    expect(frozenIds()).toEqual(["r1"]);
+  });
+
   it("does not begin the next row while the page asks whether to leave", async () => {
     await open();
     const first = deferred<api.CurriculumDocument>();

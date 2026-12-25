@@ -47,8 +47,9 @@ export function useSettlingQuestions(list: SettlingList, pass: SettlingPassState
       if (key === null || !work || !("title" in work)) continue;
       const group = groups.get(key) ?? { key, title: work.title, rows: [] };
       const { looked_at: looked, all } = row.statements;
+      const place = list.group(row.state).findIndex((one) => one.id === row.id) + 1;
       const named = (part: "issuer" | "edition") => isolate((lacks(row, part) ? draft[part] : row[part]) || t("settling.row.openValue"));
-      group.rows.push({ row, facts: t("settling.twice.facts", { issuer: named("issuer"), edition: named("edition"), looked, all }) });
+      group.rows.push({ row, facts: t("settling.twice.facts", { issuer: named("issuer"), edition: named("edition"), looked, all, place }) });
       groups.set(key, group);
     }
     return [...groups.values()].filter((group) => group.rows.length > 1);

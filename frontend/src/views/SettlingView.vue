@@ -86,10 +86,12 @@ watch(
   },
 );
 
-// what the keyboard rested on went with the pass
+// the result stands above the list, out of sight from the button that began the pass: who is still at it, or at a
+// button that went with the pass, is taken there
 watch(result, async (now) => {
+  const atButton = document.activeElement?.closest(".settling__ways, .settling__running") !== null;
   await nextTick();
-  if (now && focusIsFree()) results.value?.focus();
+  if (now && (atButton || focusIsFree())) results.value?.focus();
 });
 
 function press(event: MouseEvent, kind: Pass): void {
@@ -231,6 +233,15 @@ onMounted(() => list.read());
   justify-items: start;
   margin-block: var(--space-2);
   overflow-wrap: anywhere;
+}
+
+/* In sight from every row of a long list; not where it would take most of a low window, as at 400 %. */
+@media (min-height: 40rem) {
+  .settling__running {
+    position: sticky;
+    inset-block-start: var(--space-1);
+    z-index: 1;
+  }
 }
 
 .settling__running p,

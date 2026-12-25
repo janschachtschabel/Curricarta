@@ -1993,7 +1993,7 @@ export const messages = {
       issuer: "der Herausgeber",
       edition: "die Fassung",
     },
-    missingLine: "Es fehlt: {parts}.",
+    missingLine: "Im Lehrplan fehlt noch: {parts}.",
     // by SettlingUnsure: why no work is proposed
     unsure: {
       region: "Kein Werk vorgeschlagen: Das Land ist nicht eindeutig.",
@@ -2164,7 +2164,7 @@ export const messages = {
       message: "Du hast mehrere Lehrpläne ausgewählt, für die dasselbe neue Werk angelegt würde. Meist ist es dann derselbe Lehrplan, zweimal eingelesen. Entscheide für jedes Werk:",
       only: "Dasselbe Dokument. Weiter geht nur: {title}",
       both: "Verschiedene Fassungen eines Werks. Alle gehen weiter und gehören zum selben Werk.",
-      facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}.",
+      facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Steht an Stelle {place} unter „Angaben fehlen“.",
       go: "Weiter",
     },
     freeze: {
@@ -2193,6 +2193,7 @@ export const messages = {
       stopping: "Hält nach diesem Lehrplan an",
       changed: "Jemand hat den Lehrplan inzwischen geändert. Sieh ihn dir noch einmal an.",
       unknown: "Die Verbindung ist abgebrochen. Ob der letzte Schritt noch ankam, ist nicht bekannt.",
+      unforeseen: "Damit hat die Seite nicht gerechnet. Wie weit der Lehrplan ist, ist nicht bekannt.",
       workFailed: "Das Werk wurde nicht gesetzt.",
       namedFailed: "Herausgeber und Fassung wurden nicht gespeichert.",
       checkFailed: "Die Prüfung wurde nicht gestartet.",
