@@ -147,7 +147,8 @@ export interface AlignedConcept {
 export interface ConceptAlignments extends AlignedConcept {
   /** Rejected ones are not among them. */
   alignments: Alignment[];
-  introductions: Introductions;
+  /** Absent where the server is older than the page, as for the moments of an update. */
+  introductions?: Introductions;
 }
 
 /** What a concept or an occupation is aligned to, itself, whatever it was merged into. 404 `no_concept`. */

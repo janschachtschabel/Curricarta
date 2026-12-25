@@ -16,7 +16,7 @@ import { REVIEW_TONES, statusOf } from "@/reviewStatus";
 
 defineProps<{
   alignments: Alignment[];
-  introductions: Introductions;
+  introductions?: Introductions;
   /** The relations by their German labels. */
   labels: Labels;
   /** Entries of ESCO can be searched here. */
@@ -39,7 +39,7 @@ const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_stat
             :iri="alignment.target.iri"
             :label="alignment.target.label"
             :version="alignment.target.version"
-            :introduction="introductions[alignment.id]"
+            :introduction="introductions?.[alignment.id]"
             :relation="alignment.relation"
           />
           <p>{{ t("alignments.item.relation") }}: {{ labels[alignment.relation] ?? alignment.relation }}</p>

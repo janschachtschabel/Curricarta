@@ -62,7 +62,7 @@ onMounted(load);
             :label="one.target.label"
             :version="one.target.version"
             :name-id="`${id}-${one.id}-name`"
-            :introduction="concept.introductions[one.id]"
+            :introduction="concept.introductions?.[one.id]"
             :relation="one.relation"
           />
           <button

@@ -101,6 +101,15 @@ describe("a concept's page", () => {
     expect(second.find("figure").exists()).toBe(false);
   });
 
+  it("shows the links where the server, older than the page, tells of no introductions", async () => {
+    const older = linked({ alignments: [alignmentOf("1", "Spannung (Eintrag)", CONFIRMED)], introductions: undefined });
+    vi.spyOn(api, "getConcept").mockImplementation(() => Promise.resolve(older));
+    const wrapper = await open();
+
+    expect(wrapper.get("[data-test=concept-alignments] li").text()).toContain("Spannung (Eintrag)");
+    expect(wrapper.find("figure").exists()).toBe(false);
+  });
+
   describe("in the browser's title", () => {
     const LOADED = `Spannung (Elektrik) · ${t("app.title")}`;
     const UNKNOWN = `${t("app.titles.concept")} · ${t("app.title")}`;

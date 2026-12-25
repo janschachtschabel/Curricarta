@@ -80,7 +80,8 @@ export interface Concept extends ConceptBrief {
   merged_into: ConceptBrief | null;
   /** To authority data, those of concepts merged into it too: the confirmed ones, and to editors the proposed ones. */
   alignments: Alignment[];
-  introductions: Introductions;
+  /** Absent where the server is older than the page, as for the moments of an update. */
+  introductions?: Introductions;
   /** The lists' values named above by their German labels. */
   labels: Labels;
 }

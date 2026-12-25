@@ -72,7 +72,7 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
       target_gone: alignment?.target_gone ?? false,
       introduction,
     });
-    const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment, found.introductions[alignment.id]));
+    const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment, found.introductions?.[alignment.id]));
     const named = new Set(read.map(keyOf));
     const before = items.value ?? [];
     return SYSTEMS.flatMap((system) => {

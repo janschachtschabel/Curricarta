@@ -898,6 +898,20 @@ describe("a decision on a concept's page", () => {
     expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
   });
 
+  it("goes on, the other entry shown too, where the server is older than the page and tells of no introductions", async () => {
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve({ ...structuredClone(concepts[id]), introductions: undefined }));
+    vi.mocked(api.getConceptAlignments).mockImplementation((id) =>
+      Promise.resolve({ ...conceptWith(id, concepts[id].label, concepts[id].alignments), introductions: undefined }),
+    );
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)"), linked("7", "Spannung (fremd)", { system: "gnd", relation: EXACT })];
+    const wrapper = await open();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(refusal("exact_match_exists", { alignment_id: "7", concept_id: "k1" }));
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(wrapper.get("[data-test=alignment-rival]").text()).toContain("Spannung (fremd)");
+    expect(wrapper.find("figure").exists()).toBe(false);
+  });
+
   it("refused for the role ends the editing, and says why", async () => {
     concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
     const wrapper = await open();
