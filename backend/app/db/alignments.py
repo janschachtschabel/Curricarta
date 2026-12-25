@@ -153,10 +153,10 @@ class AlignmentRow:
 async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[NewAlignment]) -> list[UUID]:
     """Propose ``rows``; the ids of those written, in their order. Left out is a target the source has
     already, rejected or not, and one a person decided on for a concept that is the same since they were
-    merged. First go the proposals nobody has seen that were read from another label than a row here of their
-    source and system; where the new label found nothing there is no row to say so, and they stay. No hash
-    says which of two labels is the older one: the caller gives one hash a source and system, and has compared
-    it with the concept as it is under ``lock_concepts``, in this transaction.
+    merged. First go the proposals read from another label than a row here (``drop_outdated``); where the new
+    label found nothing there is no row to say so: that is for the look-up by rule to see to. No hash says
+    which of two labels is the older one: the caller gives one hash a source and system, and has compared it
+    with the concept as it is under ``lock_concepts``, in this transaction.
     CheckViolation for a source that is not aligned to the row's system: a caller's mistake, and nothing is
     changed. Holds ``lock_concepts``, as whoever decides on an alignment does: take a job's row and a tree's
     lock before, never after."""
@@ -164,13 +164,7 @@ async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[New
         return []
     async with connection.transaction():
         await lock_concepts(connection)
-        await connection.execute(
-            _DROP_OUTDATED,
-            {
-                "sources": [row.source_id for row in rows], "systems": [row.system for row in rows],
-                "hashes": [row.source_hash for row in rows], "human": HUMAN, "proposed": PROPOSED,
-            },
-        )  # fmt: skip
+        await drop_outdated(connection, [(row.source_id, row.system, row.source_hash) for row in rows])
         sources = {row.source_id for row in rows}
         ends = {source: source for source in sources} | await canonical(connection, sources)
         cursor = await connection.execute(
@@ -192,6 +186,18 @@ async def add_alignments(connection: psycopg.AsyncConnection, rows: Sequence[New
             await writing.executemany("INSERT INTO entity (id, kind) VALUES (%(id)s, 'alignment')", made)
             await writing.executemany(_INSERT, made)
         return [row["id"] for row in made]
+
+
+async def drop_outdated(
+    connection: psycopg.AsyncConnection, read: Collection[tuple[UUID, System, str]]
+) -> None:
+    """Take away what rule or model proposed for each source in the system from another label than the one of
+    the hash beside it, and nobody has seen. The caller holds ``lock_concepts``."""
+    values = {
+        "sources": [source for source, _, _ in read], "systems": [system for _, system, _ in read],
+        "hashes": [hashed for _, _, hashed in read], "human": HUMAN, "proposed": PROPOSED,
+    }  # fmt: skip
+    await connection.execute(_DROP_OUTDATED, values)
 
 
 async def drop_unwanted(

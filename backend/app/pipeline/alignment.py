@@ -20,6 +20,7 @@ and never the job's row after that - progress is told behind it. Under the lock 
   nothing is proposed before the next label or release.
 - What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing, and
   where another entry is confirmed as the same thing.
+- What rule or model proposed for another label and nobody has seen goes, whatever is found for this one.
 - Where this look-up in Wikidata changes the outcome or the items, the GND is due again (``gnd_due_again``).
   A merge brings items beside any look-up: neither it nor a new release of Wikidata that says the same makes
   the target's GND due, but another label, a new release of the GND or a decision on an item does.
@@ -61,6 +62,7 @@ from app.db.alignments import (
     NewAlignment,
     add_alignments,
     alignments_of,
+    drop_outdated,
     drop_unwanted,
     end_alignment_run,
     start_alignment_run,
@@ -209,6 +211,7 @@ class _Aligner:
                 counts[decision.outcome] += 1
                 if decision.target is not None:
                     new.append(self._proposal(source, system, decision, decision.target))
+            await drop_outdated(connection, [(each.id, system, each.source_hash) for each, _ in looked])
             await drop_unwanted(connection, system, wanted)
             await add_alignments(connection, new)
             await note_lookups(connection, system, release_id, looked)

@@ -378,7 +378,7 @@ async def test_a_renamed_concept_loses_what_no_one_decided_on(
 ) -> None:
     concept, decided, chosen = (add_concept(sync, None, label) for label in ("Folge", "Reihe", "Kette"))
     await load(db, "wikidata", entry(FIRST, "Folge"), entry(SECOND, "Reihe"))
-    by_model = add_alignment(sync, chosen, target_iri=target_iri("wikidata", "Q900000009"))
+    add_alignment(sync, chosen, target_iri=target_iri("wikidata", "Q900000009"))
     await aligned(db, context)
     sync.execute(
         "UPDATE alignment SET review_status_iri = %s, revision = 2 WHERE source_id = %s",
@@ -391,7 +391,7 @@ async def test_a_renamed_concept_loses_what_no_one_decided_on(
 
     assert await linked(db, concept) == {}
     assert await linked(db, decided) == {target_iri("wikidata", SECOND): "n2.title"}
-    assert [row.id for row in await of(db, chosen)] == [by_model]
+    assert await of(db, chosen) == []
 
 
 async def test_a_word_of_two_titles_takes_its_record_back(
