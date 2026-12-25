@@ -74,9 +74,12 @@ const PROBLEMS: Record<Field, () => string> = {
   issuer: () => (slugs(props.draft.issuer) ? "" : t("settling.form.signs")),
   edition: () => (slugs(props.draft.edition) ? "" : t("settling.form.signs")),
 };
-const problemOf = (field: Field): string => (left.value.has(field) ? PROBLEMS[field]() : "");
+const problems = computed(() => {
+  const at = (field: Field): string => (left.value.has(field) ? PROBLEMS[field]() : "");
+  return { title: at("title"), region: at("region"), short_title: at("short_title"), issuer: at("issuer"), edition: at("edition") };
+});
 const describedBy = (field: Field, hint: boolean): string | undefined =>
-  [hint ? `${id}-${field}-hint` : "", problemOf(field) ? `${id}-${field}-error` : ""].filter(Boolean).join(" ") || undefined;
+  [hint ? `${id}-${field}-hint` : "", problems.value[field] ? `${id}-${field}-error` : ""].filter(Boolean).join(" ") || undefined;
 
 const NAMED = [
   { part: "issuer", label: t("settling.row.issuer"), hint: t("settling.form.issuerHint") },
@@ -124,29 +127,29 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
     <template v-if="lacksWork(row) && fresh">
       <div class="field">
         <label :for="`${id}-title`">{{ requiredLabel(t("documents.page.edition.workTitle")) }}</label>
-        <input :id="`${id}-title`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="fresh.title" :aria-invalid="Boolean(problemOf('title')) || undefined" :aria-describedby="describedBy('title', false)" @input="setNew('title', $event)" @blur="leave('title')" />
-        <p v-if="problemOf('title')" :id="`${id}-title-error`" class="field__error"><AppIcon name="warning" /> {{ problemOf("title") }}</p>
+        <input :id="`${id}-title`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="fresh.title" :aria-invalid="Boolean(problems.title) || undefined" :aria-describedby="describedBy('title', false)" @input="setNew('title', $event)" @blur="leave('title')" />
+        <p v-if="problems.title" :id="`${id}-title-error`" class="field__error"><AppIcon name="warning" /> {{ problems.title }}</p>
       </div>
       <div class="field">
         <label :for="`${id}-region`">{{ requiredLabel(t("documents.page.edition.workRegion")) }}</label>
-        <select :id="`${id}-region`" class="form-select" aria-required="true" :value="fresh.region" :aria-invalid="Boolean(problemOf('region')) || undefined" :aria-describedby="describedBy('region', false)" @change="setNew('region', $event)" @blur="leave('region')">
+        <select :id="`${id}-region`" class="form-select" aria-required="true" :value="fresh.region" :aria-invalid="Boolean(problems.region) || undefined" :aria-describedby="describedBy('region', false)" @change="setNew('region', $event)" @blur="leave('region')">
           <option value="">{{ t("documents.page.edition.workRegionPlaceholder") }}</option>
           <option v-for="code in COUNTRIES" :key="code" :value="code">{{ messages.sources.countries[code] }}</option>
         </select>
-        <p v-if="problemOf('region')" :id="`${id}-region-error`" class="field__error"><AppIcon name="warning" /> {{ problemOf("region") }}</p>
+        <p v-if="problems.region" :id="`${id}-region-error`" class="field__error"><AppIcon name="warning" /> {{ problems.region }}</p>
       </div>
       <div class="field">
         <label :for="`${id}-short_title`">{{ requiredLabel(t("documents.page.edition.workShortTitle")) }}</label>
-        <input :id="`${id}-short_title`" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-required="true" :value="fresh.short_title" :aria-invalid="Boolean(problemOf('short_title')) || undefined" :aria-describedby="describedBy('short_title', true)" @input="setNew('short_title', $event)" @blur="leave('short_title')" />
-        <p v-if="problemOf('short_title')" :id="`${id}-short_title-error`" class="field__error"><AppIcon name="warning" /> {{ problemOf("short_title") }}</p>
+        <input :id="`${id}-short_title`" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-required="true" :value="fresh.short_title" :aria-invalid="Boolean(problems.short_title) || undefined" :aria-describedby="describedBy('short_title', true)" @input="setNew('short_title', $event)" @blur="leave('short_title')" />
+        <p v-if="problems.short_title" :id="`${id}-short_title-error`" class="field__error"><AppIcon name="warning" /> {{ problems.short_title }}</p>
         <p :id="`${id}-short_title-hint`" class="field__hint">{{ t("documents.page.edition.workShortTitleHint") }}</p>
       </div>
     </template>
     <template v-for="{ part, label, hint } in NAMED" :key="part">
       <div v-if="lacks(row, part)" class="field">
         <label :for="`${id}-${part}`">{{ requiredLabel(label) }}</label>
-        <input :id="`${id}-${part}`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="draft[part]" :aria-invalid="Boolean(problemOf(part)) || undefined" :aria-describedby="describedBy(part, true)" @input="emit('draft', { ...draft, [part]: valueOf($event) })" @blur="leave(part)" />
-        <p v-if="problemOf(part)" :id="`${id}-${part}-error`" class="field__error"><AppIcon name="warning" /> {{ problemOf(part) }}</p>
+        <input :id="`${id}-${part}`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="draft[part]" :aria-invalid="Boolean(problems[part]) || undefined" :aria-describedby="describedBy(part, true)" @input="emit('draft', { ...draft, [part]: valueOf($event) })" @blur="leave(part)" />
+        <p v-if="problems[part]" :id="`${id}-${part}-error`" class="field__error"><AppIcon name="warning" /> {{ problems[part] }}</p>
         <p :id="`${id}-${part}-hint`" class="field__hint">{{ hint }}</p>
       </div>
     </template>

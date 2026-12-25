@@ -18,6 +18,7 @@ import DocumentsView from "@/views/DocumentsView.vue";
 import LexiconReviewView from "@/views/LexiconReviewView.vue";
 import LoginView from "@/views/LoginView.vue";
 import SourceDetailView from "@/views/SourceDetailView.vue";
+import SettlingView from "@/views/SettlingView.vue";
 import SourcesView from "@/views/SourcesView.vue";
 import StartView from "@/views/StartView.vue";
 
@@ -82,6 +83,14 @@ export const router = createRouter({
       props: true,
       // its own name once the batch is loaded (BatchView)
       meta: { title: "app.titles.batch", requiresRoles: ["redaktion", "admin"], section: "batches" },
+    },
+    {
+      // the filter in the query (?land=&bereich=, SettlingView)
+      path: "/freigabe",
+      name: "settling",
+      component: SettlingView,
+      // the editors' (backend EDITORS): an admin is one of them
+      meta: { title: "app.titles.settling", requiresRoles: ["redaktion", "admin"] },
     },
     {
       // the filter in the query (?suche=&land=&bereich=, curriculumFilters.ts)

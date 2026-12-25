@@ -157,7 +157,7 @@ function publish(): void {
       <button v-if="row.facets.length" ref="facetsButton" type="button" class="btn secondary btn-sm" :aria-label="t('settling.row.facetsOf', { title: spokenTitle(row) })" :aria-expanded="open === 'facets'" :aria-disabled="locked || undefined" @click="toggle('facets')">
         {{ t("settling.row.facetsEdit") }}
       </button>
-      <button v-if="row.state === 'frozen'" type="button" class="btn secondary btn-sm" :aria-label="t('settling.publish.buttonOf', { title: spokenTitle(row) })" :aria-disabled="locked || undefined" @click="publish">
+      <button v-if="row.state === 'frozen'" type="button" class="btn secondary btn-sm" data-test="publish" :aria-label="t('settling.publish.buttonOf', { title: spokenTitle(row) })" :aria-disabled="locked || undefined" @click="publish">
         {{ t("settling.publish.button") }}
       </button>
     </div>
