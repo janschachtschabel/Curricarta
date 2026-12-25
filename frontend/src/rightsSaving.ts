@@ -117,7 +117,9 @@ export function useRightsSaving({ source, draft, status, faultsAt, clear, change
         // nothing to be shown as it stands where it cannot be read either
         const now = await getSource(before.id).catch(() => null);
         published.value = await count();
-        if (now) stands(now, t("entryPage.rights.changedMeanwhile"));
+        // the browser repeats a request whose answer was lost: what the repeat met may be the editor's own saving
+        if (now && holds(now, changesOf(sent, before))) saved(now, sent);
+        else if (now) stands(now, t("entryPage.rights.changedMeanwhile"));
         else failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
       } else failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
     }
@@ -156,7 +158,13 @@ export function useRightsSaving({ source, draft, status, faultsAt, clear, change
     asked.value = null;
     if (!yes) return;
     busy.value = true;
-    await send(wanted);
+    failure.value = null;
+    try {
+      // the question may have stood for long
+      if (await unchanged()) await send(wanted);
+    } catch (error) {
+      failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
+    }
     busy.value = false;
   }
 

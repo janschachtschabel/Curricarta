@@ -125,6 +125,41 @@ describe("publishing a frozen curriculum", () => {
     expect(sent).toHaveBeenLastCalledWith("d1", "amtlich");
   });
 
+  // the browser's repeat of a lost PUT, the rights changed between the two: the first one published
+  it("says published where the refusal for changed rights is of a repeat, and reads the rights again", async () => {
+    vi.spyOn(api, "publishDocument").mockRejectedValue(new ApiError("server", 409, "rights_changed"));
+    const now = documentOf(PUBLISHED);
+    vi.spyOn(api, "getDocument").mockResolvedValue(now);
+    const wrapper = await section();
+
+    await click(publish(wrapper));
+
+    expect(wrapper.emitted("changed")).toEqual([[now]]);
+    expect(wrapper.emitted("rights")).toHaveLength(1);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.get("[role=status]").text()).toBe(t("documents.page.publication.publishedSaid"));
+  });
+
+  it.each([
+    ["published", FROZEN, "publishDocument", publish, withdraw, "Freigegeben am"],
+    ["not taken back", PUBLISHED, "withdrawDocument", withdraw, withdraw, "Freigegeben am"],
+  ] as const)("says again how it stands once the page has read the document anew: %s", async (_what, before, asked, button, next, words) => {
+    vi.spyOn(api, asked).mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getDocument").mockRejectedValue(new ApiError("network", 0));
+    entryIs({ rights_status: "unklar", provenance: "upload", mine: asked === "publishDocument" });
+    const wrapper = await section(before);
+    await click(button(wrapper));
+    expect(wrapper.get("[role=alert]").text()).toContain("ist nicht bekannt");
+    expect(next(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("danach"); // of a button that is not there
+
+    await wrapper.setProps({ document: documentOf(PUBLISHED) });
+
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.text()).toContain(words);
+    expect(next(wrapper).exists()).toBe(true);
+  });
+
   it("offers no publishing where the changed rights could not be read again", async () => {
     vi.spyOn(api, "publishDocument").mockRejectedValue(new ApiError("server", 409, "rights_changed"));
     const wrapper = await section();

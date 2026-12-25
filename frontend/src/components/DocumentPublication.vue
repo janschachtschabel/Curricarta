@@ -71,7 +71,7 @@ const whose = computed(() => {
 });
 /** Said of taking it back to who could not publish it again. */
 const notAgain = computed(() => {
-  if (!published.value || !props.document.may_withdraw) return null;
+  if (unknown.value || !published.value || !props.document.may_withdraw) return null;
   if (!isEditor()) return t("documents.page.publication.notAgainByYou");
   return anothers.value ? t("documents.page.publication.notAgainByEditors") : null;
 });
@@ -136,12 +136,15 @@ async function act(event: MouseEvent, what: () => Promise<CurriculumDocument>, d
   try {
     tell(await what());
   } catch (error) {
-    // how it stands by now, where the answer was lost; null: not to be read either
-    const now = answerLost(error) ? await getDocument(props.document.id).catch(() => null) : undefined;
+    const lost = answerLost(error);
+    // refused, too, may be the browser's repeat of a request whose answer was lost: the first may have been done
+    const rightsChanged = error instanceof ApiError && error.code === "rights_changed";
+    // how it stands by now; null: not to be read either
+    const now = lost || rightsChanged ? await getDocument(props.document.id).catch(() => null) : undefined;
     if (now && Boolean(now.published_at) !== before) tell(now);
-    else if (now === null) await notKnown();
+    else if (lost && now === null) await notKnown();
     else problem.value = refused(error, failed);
-    if (error instanceof ApiError && error.code === "rights_changed") await readRights();
+    if (rightsChanged) await readRights();
   }
   busy.value = false;
 }
@@ -168,6 +171,16 @@ const withdraw = (event: MouseEvent) =>
     t("documents.page.publication.withdrawFailed"),
   );
 
+// read anew by the page, it is known again
+watch(
+  () => props.document,
+  () => {
+    if (!unknown.value) return;
+    unknown.value = false;
+    problem.value = null;
+    replaced();
+  },
+);
 // the button pressed went with how the document stood
 watch(published, async () => {
   replaced();
