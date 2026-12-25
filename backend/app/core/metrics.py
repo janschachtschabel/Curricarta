@@ -120,6 +120,10 @@ AUTHORITY_LAST_LOAD_FAILED = Gauge(
 BATCH_ITEMS = Gauge(
     "curricarta_batch_items", "Sources of the batches neither done nor cancelled, by state", ["state"]
 )
+BATCH_STANDING = Gauge(
+    "curricarta_batch_standing_seconds",
+    "Since the last step of the batch that has stood still the longest; 0: each goes on or waits",
+)
 # The worker's own, like its jobs': the latest over the workers says when a beat last came through
 BEAT_AT = Gauge(
     "curricarta_beat_timestamp_seconds",
@@ -138,8 +142,10 @@ BUILD_INFO = Gauge(
 BUILD_INFO.labels(__version__, __revision__).set(1)
 
 
-def observe_batches(counts: Mapping[str, int]) -> None:
-    """How many sources of the open batches are in each state; ``counts`` names every state."""
+def observe_batches(counts: Mapping[str, int], standing_s: float) -> None:
+    """How many sources of the open batches are in each state - ``counts`` names every state -, and how long
+    the one standing the longest has (app/db/batch_standing.py)."""
+    BATCH_STANDING.set(standing_s)
     for state, count in counts.items():
         BATCH_ITEMS.labels(state).set(count)
 

@@ -60,6 +60,26 @@ def test_the_sources_of_the_batches_under_way_are_counted_by_state(
         assert (told("waiting"), told("prepared")) == (0, 0)
 
 
+def test_how_long_a_batch_stands_is_told_and_goes_back_to_zero(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(internal_api, "QUEUE_READ_EVERY_S", 0)
+    migrate(database_url)
+    add_batch(database_url, "preparing", ["waiting"])
+    with psycopg.connect(database_url) as connection:
+        connection.execute("UPDATE batch SET created_at = now() - interval '2 hours'")
+        connection.execute("UPDATE batch_item SET changed_at = now() - interval '2 hours'")
+
+    with scraping(database_url) as client:
+        client.get("/metrics")
+        assert 7200 <= sample("curricarta_batch_standing_seconds") < 7300
+
+        with psycopg.connect(database_url) as connection:
+            connection.execute("UPDATE batch SET state = 'cancelled'")
+        client.get("/metrics")
+        assert sample("curricarta_batch_standing_seconds") == 0
+
+
 def test_the_queue_is_told_where_the_batches_cannot_be_read(database_url: str) -> None:
     migrate(database_url)
     add_job(database_url, "source.fetch")

@@ -19,6 +19,7 @@ from app.api.errors import error_response
 from app.api.paths import route_path
 from app.core import metrics
 from app.db.authority import source_states
+from app.db.batch_standing import longest_standing
 from app.db.batches import item_counts
 from app.db.migrate import applied_versions
 from app.jobs.queue import queue_depth
@@ -128,14 +129,14 @@ async def _read_authority(connection: psycopg.AsyncConnection) -> None:
 
 
 async def _read_batches(connection: psycopg.AsyncConnection) -> None:
-    """The batches' gauge; a read that fails leaves its last values, and the queue as read."""
+    """The batches' gauges; a read that fails leaves its last values, and the queue as read."""
     try:
         async with connection.transaction():
-            counts = await item_counts(connection)
+            counts, standing = await item_counts(connection), await longest_standing(connection)
     except psycopg.Error as error:
         log.warning("could not read the batches for the metrics: %s", type(error).__name__)
         return
-    metrics.observe_batches(counts)
+    metrics.observe_batches(counts, standing)
 
 
 def is_internal(path: str) -> bool:

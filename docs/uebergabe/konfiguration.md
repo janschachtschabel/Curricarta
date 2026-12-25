@@ -122,7 +122,15 @@ ein Test schlägt an, wenn sie veraltet.
   `THIRD_PARTY_MARKDOWN` und `THIRD_PARTY_VERBATIM`. Stünde etwa `CONVERSION_ENGINES` nur bei der API,
   würden die PDF eines Stapels ohne Docling umgewandelt, seine HTML- und DOCX-Dateien abgelehnt.
 - `BATCH_JOBS_AT_ONCE` ist, wie viele Jobs alle Stapel zusammen zugleich haben dürfen: höchstens die Zahl der
-  Worker weniger einen, damit den übrigen Konten einer bleibt.
+  Worker weniger einen, damit den übrigen Konten einer bleibt. Mit dem Standard 1 arbeitet ein Stapel seine Quellen
+  einzeln ab; mehr Worker machen ihn erst schneller, wenn auch dieser Wert steigt.
+- **Wie lange ein Stapel dauert**, bestimmt vor allem die Umwandlung. Docling braucht rund 4 s je Seite auf vier
+  Kernen: 50 Lehrpläne mit je 100 Seiten sind 5.000 Seiten, auf einem Konverter also rund fünfeinhalb Stunden. Liest
+  pdfplumber die PDF (ohne `docling` in `CONVERSION_ENGINES`), geht es viel schneller; HTML und DOCX liest nur
+  Docling, und an echten Lehrplänen ist die Dauer nicht gemessen. Der Abruf fällt kaum ins Gewicht: Bei
+  `URL_IMPORTS_PER_MINUTE` 20 sind es für 50 Adressen mindestens zweieinhalb Minuten. Danach wartet der Stapel auf
+  die Freigabe. Die Auslesung kommt erst dann, mit dem Standard ein Dokument nach dem anderen; ihre Dauer hängt am
+  Sprachmodell und ist noch nicht gemessen. Einen großen Stapel deshalb am Abend anlegen und am Morgen freigeben.
 - Stapel führt nur ein Worker weiter, der `batch.extract` nimmt. Mit gesetztem `WORKER_KINDS` brauchen dieselben
   Pods auch `batch.reckon` (die Schätzung vor der Freigabe, ohne Modell). Die Einstellungen des
   Modells (`OPENAI_MODEL`, `LLM_…`) und `EXTRACT_CONCURRENCY` gelten für alle diese Worker gleich: Eine Schätzung
@@ -413,7 +421,21 @@ API (`/openapi.json`). `backend/tests/test_third_party_reading.py` fragt jede le
 Besucher und sucht in Körper und Kopf jeder Antwort nach verborgenem Wortlaut und nach dem, was nur das Konto des
 Eintrags angeht; eine neue Route ohne Eintrag in `backend/tests/third_party.py` lässt ihn scheitern.
 
-**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann das Web-Image. Die
+**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann die Worker, zuletzt
+das Web-Image. Vier Dinge gehören dazu, damit Stapel von Quellen laufen:
+
+1. **Migration in eine ruhige Zeit legen.** Sie baut einen Index auf dem Kostenbuch (`llm_usage`); bis er steht, warten
+   die Buchungen laufender Auslesungen ([sicherung.md](sicherung.md), „Rollback“).
+2. **`WORKER_KINDS` ergänzen**, wo es gesetzt ist: `source.fetch_listed`, `batch.reckon` und `batch.extract`, wie im
+   Helm-Beispiel, alle drei bei den allgemeinen Workern. Fehlt eine Art, bleibt der Stapel ohne Fehlermeldung stehen;
+   nach einer Stunde meldet es der Alarm `CurricartaBatchStuck`. Ein Worker des vorigen Images kennt diese Arten nicht
+   und startet mit ihnen nicht: die Werte zusammen mit dem Image ändern.
+3. **Einstellungen für API und Worker an eine Stelle legen**, falls einzelne bisher nur bei der API standen: die sieben,
+   die ein Start liest (oben, „Für einen Cluster“).
+4. **Den Zeitgeber von `app.retention` anhalten**, solange noch ein Pod oder der Zeitgeber selbst das vorige Image fährt
+   (im Cluster `suspend: true` am CronJob); warum, steht in [sicherung.md](sicherung.md), „Rollback“.
+
+Die Worker des vorigen Images stören dabei nicht: Sie führen keinen Stapel weiter. Das Web-Image kommt zuletzt, denn die
 neue Oberfläche fragt `/api/v1/documents/page`; eine API des vorigen Images liest `page` als Kennung eines Dokuments und
 antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort noch nicht: Sie gibt Datei und Blöcke eines
 Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den

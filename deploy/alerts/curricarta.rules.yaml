@@ -126,6 +126,28 @@ groups:
             in the log is a statement past DB_STATEMENT_TIMEOUT_S, while 500 after a transaction the
             server ended points at DB_IDLE_IN_TRANSACTION_TIMEOUT_S.
 
+      - alert: CurricartaBatchStuck
+        expr: >-
+          max(curricarta_batch_standing_seconds
+            and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
+          ) > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A batch of sources has not gone on for more than an hour"
+          description: >-
+            It has sources left, waits neither for an editor nor for a host that rests, and no job of a batch
+            that could be in its way runs. The commonest cause: no worker takes source.fetch_listed,
+            batch.reckon or batch.extract, because its WORKER_KINDS are from before an update. Compare them
+            with the example (deploy/helm-values.example.yaml) and with the line "takes [...]" in the
+            worker's log. Then look at time() - max(curricarta_beat_timestamp_seconds): the metric is 0 in a
+            process in which no beat came through, and a worker of an older image exports none. An age of
+            decades therefore says that no worker has taken the batches on since it started: only one that
+            takes batch.extract does. If the beat is recent, the job may be waiting for a free worker
+            (curricarta_queue_jobs), or the worker's log names under "refused for now" what keeps the start
+            back. Nothing is lost meanwhile: the batch goes on by itself as soon as a worker takes its job.
+
       - alert: CurricartaPoolSaturated
         expr: max(curricarta_db_pool_requests_waiting) > 0
         for: 5m

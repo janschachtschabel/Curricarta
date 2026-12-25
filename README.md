@@ -264,6 +264,8 @@ ungültig.
   - **Abbrechen:** `POST /api/v1/batches/{id}/cancel` (auch Admin), wiederholbar; 409 `batch_done`. Dateien,
     Umwandlungen und Dokumente bleiben. Audit `batch.create`, `batch.release` (mit Deckel, Schätzung und Preis),
     `batch.retry`, `batch.cancel`.
+  - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dazu `batch.reckon` und `batch.extract`; Reihenfolge
+    und Dauer eines Stapels: `docs/uebergabe/konfiguration.md`.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
   `source.mem_catalog`. Er liest aus jedem erlaubten Graphen des Endpunkts `MEM_SPARQL_URL`
   (öffentliche https-Adresse; BY, RP, SN, BE und die KMK-Bildungsstandards) alle Pläne seitenweise
