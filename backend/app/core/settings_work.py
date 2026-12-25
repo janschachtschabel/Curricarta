@@ -29,10 +29,13 @@ class LimitSettings(BaseModel):
     upload_read_timeout_s: Annotated[int, Field(ge=5, le=3600)] = 120
     # Who gets the file (and later the blocks and Markdown) of an entry of no account - seed,
     # research - beside the editors and admins: nobody, every account, or anyone (visitors only
-    # where PUBLIC_ACCESS is not off)
+    # where PUBLIC_ACCESS is not off) - each only while the rights of the entry and THIRD_PARTY_VERBATIM
+    # let its wording be told whole
     third_party_markdown: Literal["hidden", "accounts", "public"] = "hidden"
     # What other accounts are told of the wording of a published document at most (app/db/access.py): full
-    # - as far as the rights of its entry allow -, quote, or hidden: its outline alone
+    # - as far as the rights of its entry allow -, quote, or hidden: its outline alone. Below full it closes
+    # the file, the conversion and the blocks of every entry to all who may not edit it, whatever
+    # THIRD_PARTY_MARKDOWN says
     third_party_verbatim: Literal["full", "quote", "hidden"] = "full"
     # Imports by URL an account may start per minute; more are answered 429
     url_imports_per_minute: Annotated[int, Field(ge=1)] = 20

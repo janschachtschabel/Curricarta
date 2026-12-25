@@ -53,7 +53,7 @@ from app.api.document_access import (
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
 from app.api.limits import admit_beside
-from app.api.source_content import EDITORS
+from app.api.source_content import viewer
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.db.access import DOCUMENT_READABLE, Level
@@ -545,7 +545,7 @@ async def documents_out(
     named = {row for each in documents for row in (each.supersedes_id, each.copy_of) if row is not None}
     cursor = await connection.execute(
         f"SELECT d.id, d.iri, d.edition FROM document d WHERE d.id = ANY(%(named)s) AND {DOCUMENT_READABLE}",  # noqa: S608 - fixed parts
-        Reader(who.account_id, bool(who.roles & EDITORS)).binds() | {"named": list(named)},
+        viewer(who).binds() | {"named": list(named)},
     )
     others = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
 

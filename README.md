@@ -382,7 +382,7 @@ ungültig.
   einer Seite (`p<Seite>-b<Block>`,
   Tabellenzellen `T<n>:r<i>c<j>`). Wer die Datei eines Eintrags lesen darf (Eigentümer,
   Redaktion, Admin; Einträge ohne Konto nach `THIRD_PARTY_MARKDOWN` und nur mit dem Rechtestatus
-  `amtlich` oder `offen_lizenziert`, sonst 403 `file_hidden`), darf sie umwandeln lassen
+  `amtlich` oder `offen_lizenziert` und unter `THIRD_PARTY_VERBATIM=full`, sonst 403 `file_hidden`), darf sie umwandeln lassen
   und die Blöcke lesen. Die Konvertierung gehört zur Datei (gleiche SHA-256), nicht zum Eintrag:
   Ein Konto, das dieselbe Datei hochlädt, findet die vorhandene und erfährt so, dass die Datei
   schon hier war – der Preis dafür, jede Datei nur einmal umzuwandeln. Die Job-ID nennt die
@@ -1063,12 +1063,14 @@ ungültig.
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
   bekommt, dazu seine Blöcke: niemand, jedes Konto oder auch Besucher, diese nur bei
   `PUBLIC_ACCESS` ≠ `off`; immer nur bei Einträgen mit dem Rechtestatus `amtlich` oder
-  `offen_lizenziert`. Ein Upload bleibt bei seinem Konto. `hidden` hält auch die Blöcke
+  `offen_lizenziert` und unter `THIRD_PARTY_VERBATIM=full`. Ein Upload bleibt bei seinem Konto. `hidden` hält auch die Blöcke
   freigegebener Dokumente zurück.
 - `THIRD_PARTY_VERBATIM` (`full` | `quote` | `hidden`, Standard `full`): was andere Konten vom
   Wortlaut eines freigegebenen Dokuments höchstens lesen. Es gilt immer das Strengere aus dieser
   Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt. Kern- und
-  Konzept-Export bekommen sie nur, wo der Wortlaut danach ganz frei ist.
+  Konzept-Export bekommen sie nur, wo der Wortlaut danach ganz frei ist. `quote` und `hidden` schließen auch
+  Datei, Umwandlung und Blöcke jedes Eintrags ohne Eigentümer für alle außer Redaktion und Admin, was immer
+  `THIRD_PARTY_MARKDOWN` sagt.
 - `FORWARDED_ALLOW_IPS` (Standard `127.0.0.1,::1`): Adressen oder Netze der Proxys, deren
   `X-Forwarded-For` die Client-Adresse nennt; nie `*`, sonst wählt jeder Client seine Adresse
   selbst und umgeht das Limit. Aus demselben Grund wird ein Netz `/0` abgewiesen, und ein Netz

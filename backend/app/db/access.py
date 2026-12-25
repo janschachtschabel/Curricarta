@@ -34,14 +34,21 @@ DOCUMENT_EDITABLE = "(d.owner_id = %(me)s OR %(all)s)"
 DOCUMENT_READABLE = f"({DOCUMENT_EDITABLE} OR d.id IN (SELECT p.document_id FROM publication p))"  # noqa: S608 - fixed parts
 
 
-def content_open(alias: str) -> str:
-    """Whether the reader may read the content of the register entry ``alias``, its file and its conversion:
-    its owner, the editors, and who THIRD_PARTY_MARKDOWN lets in (``opened``) to one of no account - this only
-    while its rights allow its wording to be told whole. Never NULL."""
+def content_of_no_account(alias: str) -> str:
+    """Whether the content of the register entry ``alias``, its file and its conversion, is told to who has no
+    part in it: only of one of no account, where THIRD_PARTY_MARKDOWN lets them in (``opened``), and only
+    while its rights and THIRD_PARTY_VERBATIM (``verbatim``) allow its wording to be told whole - the file is
+    all of it. Never NULL."""
     return (
-        f"(coalesce({alias}.owner_id = %(me)s, false) OR %(all)s OR ({alias}.owner_id IS NULL AND %(opened)s"
-        f" AND wording_level({alias}.rights_status, 'full') = 'full'))"
+        f"({alias}.owner_id IS NULL AND %(opened)s"
+        f" AND wording_level({alias}.rights_status, %(verbatim)s) = 'full')"
     )
+
+
+def content_open(alias: str) -> str:
+    """Whether the reader may read the content of the register entry ``alias``: its owner, the editors, and
+    who is told it without a part in it (``content_of_no_account``). Never NULL."""
+    return f"(coalesce({alias}.owner_id = %(me)s, false) OR %(all)s OR {content_of_no_account(alias)})"
 
 
 CONTENT_EDITABLE = f"""({DOCUMENT_EDITABLE}

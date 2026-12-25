@@ -3,8 +3,8 @@
 Who sees which entry is decided in SQL (app/db/source_queries.py): another account's upload is the
 404 of an entry that does not exist. Visitors read no register. Editors set an entry's terms of use;
 its owner describes it. The file of an entry of no account goes, beside its editors, to whom
-THIRD_PARTY_MARKDOWN names (visitors only where PUBLIC_ACCESS is not off); it goes out as a
-download in pieces, never to be shown in the browser.
+THIRD_PARTY_MARKDOWN names (visitors only where PUBLIC_ACCESS is not off), while its wording may be told
+whole; it goes out as a download in pieces, never to be shown in the browser.
 """
 
 import logging
@@ -21,7 +21,7 @@ from app.api.deps import principal, require_account
 from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_checks import CheckOut
-from app.api.source_content import EDITORS, content_row, refuse_visitor, visitors_may_read
+from app.api.source_content import EDITORS, content_row, refuse_visitor, viewer, visitors_may_read
 from app.api.sources import MAX_TITLE_SIGNS, SourceFileOut
 from app.conversion.base import EngineName, offered_engines
 from app.conversion.readers import readers
@@ -29,7 +29,7 @@ from app.core.auth import Principal, one_spelling, shows_whole, visible_only
 from app.core.logging import current_request_id
 from app.core.storage import ObjectNotFound
 from app.db.accounts import record_audit
-from app.db.source_queries import Filters, Reader, get_source, list_sources, seed_of
+from app.db.source_queries import Filters, get_source, list_sources, seed_of
 from app.db.sources import sector_by_notation, update_source
 from app.db.url_checks import check_of
 from app.sources.register import (
@@ -182,7 +182,7 @@ async def list_register(
 ) -> SourcePage:
     filters = Filters(status=status, provenance=provenance, country=country, text=q, candidates=candidates)
     async with request.app.state.pool.connection() as connection:
-        rows, total = await list_sources(connection, _reader(who), filters, limit=limit, offset=offset)
+        rows, total = await list_sources(connection, viewer(who), filters, limit=limit, offset=offset)
     entries = [SourceEntry.model_validate(_fields(row, who)) for row in rows]
     return SourcePage(entries=entries, total=total, limit=limit, offset=offset)
 
@@ -190,7 +190,7 @@ async def list_register(
 @router.get("/sources/{source_id}", summary="One entry of the register, with how its file came")
 async def get_register_entry(source_id: UUID, request: Request, who: Account) -> SourceDetail:
     async with request.app.state.pool.connection() as connection:
-        found = await get_source(connection, _reader(who), source_id)
+        found = await get_source(connection, viewer(who), source_id)
         if found is None:
             raise HTTPException(404, "No such register entry.")
         return await _detail(connection, *found, who, request.app.state.settings.conversion_engine_list)
@@ -213,11 +213,6 @@ async def _detail(
             "conversion_readable": bool(readers(offered_engines(), row["mime"], row["file_name"])),
         }
     )
-
-
-def _reader(who: Principal) -> Reader:
-    assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    return Reader(account_id=who.account_id, sees_all=bool(who.roles & EDITORS))
 
 
 def _fields(row: dict[str, Any], who: Principal) -> dict[str, Any]:
@@ -255,7 +250,7 @@ async def edit_register_entry(
         raise Refusal(422, "rights_status_missing", "An entry keeps a rights status, unklar at least.")
     async with request.app.state.pool.connection() as connection, connection.transaction():
         # locked: two changes at once would each check the terms against the entry before either
-        found = await get_source(connection, _reader(who), source_id, for_update=True)
+        found = await get_source(connection, viewer(who), source_id, for_update=True)
         if found is None:
             raise HTTPException(404, "No such register entry.")
         row, _ = found
@@ -279,7 +274,7 @@ async def edit_register_entry(
             details,
             current_request_id(),
         )
-        changed = await get_source(connection, _reader(who), source_id)
+        changed = await get_source(connection, viewer(who), source_id)
         assert changed is not None  # noqa: S101 - changed in this transaction
         return await _detail(connection, *changed, who, request.app.state.settings.conversion_engine_list)
 
@@ -325,7 +320,7 @@ async def get_register_file(
     source_id: UUID, request: Request, who: Annotated[Principal, Depends(principal)]
 ) -> ObjectDownload:
     """Its owner and the editors get it, and whom THIRD_PARTY_MARKDOWN names for an entry of no
-    account (app/api/source_content.py)."""
+    account whose wording is told whole (app/api/source_content.py)."""
     if who.anonymous and not visitors_may_read(request.app.state.settings):
         raise refuse_visitor()
     async with request.app.state.pool.connection() as connection:

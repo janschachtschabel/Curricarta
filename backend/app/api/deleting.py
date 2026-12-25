@@ -22,11 +22,11 @@ from app.api.deps import require_account
 from app.api.document_access import EDITED, editable_document
 from app.api.edit_answers import REFUSED, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.source_content import EDITORS
+from app.api.source_content import viewer
 from app.core.auth import Principal
 from app.db.deleting import EntryHeld, drop_document, drop_orphan_file, drop_source
 from app.db.editing import JobOpen, guard_document
-from app.db.source_queries import Reader, get_source
+from app.db.source_queries import get_source
 from app.emptying import sweep_prefixes
 from app.pipeline.interpretation import open_interpretation
 
@@ -90,10 +90,9 @@ async def delete_document(document_id: UUID, request: Request, who: Account) -> 
 )
 async def delete_source(source_id: UUID, request: Request, who: Account) -> Response:
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    editor = bool(who.roles & EDITORS)
     async with request.app.state.pool.connection() as connection:
         async with connection.transaction():
-            found = await get_source(connection, Reader(who.account_id, editor), source_id, for_update=True)
+            found = await get_source(connection, viewer(who), source_id, for_update=True)
             if found is None:
                 raise HTTPException(404, "No such register entry.")
             entry, _ = found

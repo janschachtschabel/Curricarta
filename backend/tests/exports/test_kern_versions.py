@@ -85,10 +85,10 @@ GRAPH_DIGESTS = {
     10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
     # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
     11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
-    # no change of X5's graph: its rows are read as its reader is told them, the service all (plan M4v A2,
-    # A3). 12 is on no main and in no installation yet - main has 11 - and is taken once for the whole of the
+    # no change of X5's graph: its rows are read as its reader is told them, the service all (plan M4v A2, A3,
+    # A6). 12 is on no main and in no installation yet - main has 11 - and is taken once for the whole of the
     # plan's group A: its later tasks pin their digest here again, in place of this one, until 12 is merged
-    12: "539d921a48a79792b86e604b08f66a060fede9829c6865f8c999fea677989929",
+    12: "3c13973f5a618bb8d105aa70a3c3de0539233cb94bd185a9ab6b264d601de4f7",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {
