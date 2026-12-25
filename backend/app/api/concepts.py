@@ -24,6 +24,7 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.core.settings import Settings
+from app.db.alignment_proposals import targets_gone
 from app.db.alignments import alignments_of
 from app.db.candidates import SEARCHED_SIGNS, search_concepts
 from app.db.concept_editing import LabelRole
@@ -56,6 +57,12 @@ class ConceptNameOut(BaseModel):
     language: str
 
 
+class ConceptAlignmentOut(AlignmentOut):
+    # whether the system's present release does not know the entry (any more): told to the editors alone, who
+    # decide on it, else null
+    target_gone: bool | None
+
+
 class ConceptOut(ConceptBrief):
     revision: int
     definition: str | None
@@ -71,7 +78,7 @@ class ConceptOut(ConceptBrief):
     merged_into: ConceptBrief | None  # what stands for it now
     # to authority data, with those of all that was merged into it: the confirmed ones, to the editors those
     # proposed, too
-    alignments: list[AlignmentOut]
+    alignments: list[ConceptAlignmentOut]
     labels: dict[str, str]  # each value of a list named above by its German label
 
 
@@ -144,17 +151,24 @@ async def _readable(
 
 async def concept_out(connection: psycopg.AsyncConnection, who: Principal, found: ConceptRead) -> ConceptOut:
     """The concept as the API tells it to who may read it: what is broader but another document's proposal is
-    told to the editors alone, who read every document, and so are a confirmed concept's former names and the
-    alignments nobody has confirmed."""
+    told to the editors alone, who read every document, and so are a confirmed concept's former names, the
+    alignments nobody has confirmed, and of which the entry is gone."""
     row = found.row
     every = bool(who.roles & EDITORS)
     broader = [
         each for each in found.broader if every or each.home_document_id in (None, row.home_document_id)
     ]
-    aligned = [
-        alignment_out(each)
+    told = [
+        each
         for each in (await alignments_of(connection, [row.id]))[row.id]
         if each.review_status == CONFIRMED or (every and each.review_status == PROPOSED)
+    ]
+    gone = await targets_gone(connection, [each.id for each in told]) if every else None
+    aligned = [
+        ConceptAlignmentOut(
+            **dict(alignment_out(each)), target_gone=None if gone is None else each.id in gone
+        )
+        for each in told
     ]
     named = {row.granularity, row.operator_iri, *(each.relation for each in aligned)}
     return ConceptOut(

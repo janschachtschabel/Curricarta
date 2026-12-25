@@ -109,6 +109,8 @@ export interface Alignment {
   confidence: Confidence | null;
   /** A concept of cv:ReviewStatuses. */
   review_status: string;
+  /** The present release does not know the entry (any more); told with a concept read (getConcept), to editors alone. */
+  target_gone?: boolean | null;
 }
 
 export type AlignedClass = "content" | "competency" | "area" | "occupation";

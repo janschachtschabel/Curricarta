@@ -195,6 +195,15 @@ describe("the rows of a concept", () => {
     expect(wrapper.text()).not.toContain(t("alignments.item.open"));
   });
 
+  it("marks an entry the loaded release does not know any more, as the review list does", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (alt)", { target_gone: true }), linked("2", "Spannung (neu)", { system: "gnd", target_gone: false })];
+    const wrapper = await open();
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.gone"));
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.goneHint"));
+    expect(rowOf(wrapper, "GND").text()).not.toContain(t("alignments.item.gone"));
+  });
+
   it("names each row by its system, not by the concept the page is of", async () => {
     concepts.k1.definition = "Erfundene Definition.";
     concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];

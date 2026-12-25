@@ -512,7 +512,8 @@ ungültig.
   In der Oberfläche prüft die Redaktion die Vorschläge auf der Seite „Konzepte prüfen“ (`/konzepte`); zurücknehmen
   lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
 - Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
-  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge. Alles Weitere dürfen
+  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge und je
+  Verknüpfung, ob der geladene Abzug den Eintrag nicht mehr kennt (`target_gone`, für andere `null`). Alles Weitere dürfen
   nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
   Konzepte (202), ohne Budget oder Zulassung eines Modells; mit `{"model": true}` wählt das Sprachmodell in den

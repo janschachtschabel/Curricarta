@@ -318,8 +318,40 @@ def test_a_reader_sees_confirmed_alignments_alone(
     assert first == {
         "id": str(confirmed), "revision": 1, "system": "wikidata", "relation": CLOSE,
         "target": {"iri": ITEM, "label": "Erfundene Folge", "version": "2026-12-01"},
-        "origin": CV + "orig_model", "confidence": "low", "review_status": CONFIRMED,
+        "origin": CV + "orig_model", "confidence": "low", "review_status": CONFIRMED, "target_gone": None,
     }  # fmt: skip
+
+
+def test_a_concept_tells_the_editors_which_entries_are_gone(
+    client: TestClient, url: str, editor: dict[str, str], admin: dict[str, str], stranger: dict[str, str],
+    db: psycopg.Connection, concept: UUID,
+) -> None:  # fmt: skip
+    kept = add_alignment(db, concept, review_status_iri=CONFIRMED, target_iri=OTHER_ITEM)
+    before = add_concept(db, None, "Reihung")
+    merge(db, before, concept, uuid4())
+    gone = add_alignment(db, before, review_status_iri=CONFIRMED)
+    proposed = add_alignment(db, concept, target_iri=OTHER_ITEM + "0")
+    # no release of the GND is loaded: nobody knows
+    unknown = add_alignment(
+        db, concept, system="gnd", target_iri="https://d-nb.info/gnd/900000001", review_status_iri=CONFIRMED
+    )
+
+    def told(header: dict[str, str]) -> dict[str, bool | None]:
+        found = client.get(f"/api/v1/concepts/{concept}", headers=header).json()["alignments"]
+        return {each["id"]: each["target_gone"] for each in found}
+
+    assert set(told(editor).values()) == {False}
+    load(url, "wikidata", entry(FIRST, "Folge"), entry(SECOND, "Reihe"), entry(SECOND + "0", "Kette"))
+    assert set(told(editor).values()) == {False}
+
+    load(url, "wikidata", entry(SECOND, "Reihe"), version="2027-06-01")
+
+    for header in (editor, admin):
+        assert told(header) == {
+            str(kept): False, str(gone): True, str(proposed): True, str(unknown): False
+        }  # fmt: skip
+    # a reader has nothing to decide on
+    assert told(stranger) == dict.fromkeys(map(str, (kept, gone, unknown)))
 
 
 def test_an_occupation_is_decided_on_as_a_concept_is(

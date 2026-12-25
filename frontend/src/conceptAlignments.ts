@@ -66,9 +66,9 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
       system,
       concept: { id: own, revision, concept_class, label, qualifier, definition },
       alignment,
-      // neither is told of a concept's own alignments
+      // not told of a concept's own alignments
       description: null,
-      target_gone: false,
+      target_gone: alignment?.target_gone ?? false,
     });
     const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment));
     const named = new Set(read.map(keyOf));
