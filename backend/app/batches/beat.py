@@ -28,7 +28,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.api.source_content import EDITORS
 from app.batches.prepare import NoPlace, go_on, prepare_one, take_converted
-from app.batches.spend import Act, Take, hold_for_price, read_next, reckon_next
+from app.batches.spend import Act, Take, end_unpaid, hold_for_price, read_next, reckon_next
 from app.core import metrics
 from app.core.auth import Principal
 from app.core.logging import current_request_id
@@ -137,6 +137,8 @@ async def _look_after(
 
     if moved < _MOVES:
         moved += await take_converted(connection, settings, batch, who, take, _MOVES - moved)
+    if moved < _MOVES:
+        moved += await end_unpaid(connection, batch, take, _MOVES - moved)
     if moved < _MOVES:
         steps, started = await _start_one(connection, settings, llm, batch, who, take, moved)
         tally.started += started

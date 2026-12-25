@@ -31,6 +31,16 @@ _LEFT = f"""{_LEFT_OF}, b.account_id = %(account)s,
 FROM batch_job j JOIN batch b ON b.id = j.batch_id WHERE j.job_id = %(job)s
 """
 _LEFT_NOW = f"{_LEFT_OF} FROM batch b WHERE b.id = %s"
+# The document, NULL where there is none, that takes the place of the one item ``i`` was to have: made of its
+# conversion, no import, and read to its end by another batch or by hand. The beat skips the item for it
+# (app/domain/batches.py HAS_DOCUMENT), so nothing is reckoned or proposed for it, nor held of the cap: this
+# is the one condition for all of them. Who starts a batch is an editor, who reads every document
+READ_INTO = f"""(SELECT d.id FROM conversion c JOIN document d ON d.conversion_id = c.id
+    WHERE i.state IN ('converting', 'prepared') AND i.document_id IS NULL
+        AND c.id = i.conversion_id AND c.status = 'done' AND d.mem_iri IS NULL
+        AND EXISTS (SELECT FROM extraction_run r
+            WHERE r.document_id = d.id AND r.stage_iri = '{stage_iri("X5")}' AND r.outcome = 'done')
+    ORDER BY d.id DESC LIMIT 1)"""  # noqa: S608 - fixed parts
 # Of an item ``i``, how much of its document X4 has still to read: the share of X2's units not done, all of it
 # where X2 is not done. OFFSET 0 keeps it a step of its own: pulled up into the query around it, it would be
 # counted once for each place that names it
@@ -59,22 +69,23 @@ def rest_of(figure: str) -> str:
 # SQL: what the requests of item ``i`` asked at once hold beside: nothing where none is asked any more, its
 # units all read and only the check left
 ROOM = "CASE WHEN o.open = 0 THEN 0 ELSE i.room_tokens END"
-_ENDED = "i.state IN ('done', 'failed', 'skipped')"
-_REST = f"""(sum({rest_of("i.unfavourable_tokens")}) FILTER (WHERE NOT {_ENDED})
-        + max({ROOM}) FILTER (WHERE NOT {_ENDED}))"""
+_REST = f"""(sum({rest_of("i.unfavourable_tokens")}) FILTER (WHERE e.open)
+        + max({ROOM}) FILTER (WHERE e.open))"""
 # ``rest``: what the open units of each source cost at the unfavourable figure, and beside them the most room
-# one of them holds; ``tokens``: that and what each spent. No row where nothing is open, or a figure is
-# missing or was reckoned for something else than another
+# one of them holds; ``tokens``: that and what each spent. No row where nothing is left to pay for, or a
+# figure is missing or was reckoned for something else than another
 PROPOSED = f"""
-SELECT sum(s.spent) + {_REST} AS tokens, {_REST} AS rest, min(i.price) FILTER (WHERE NOT {_ENDED}) AS price
+SELECT sum(s.spent) + {_REST} AS tokens, {_REST} AS rest, min(i.price) FILTER (WHERE e.open) AS price
 FROM batch_item i CROSS JOIN LATERAL (
     SELECT coalesce(sum(u.charged_tokens), 0) AS spent
     FROM batch_job o JOIN llm_usage u ON u.job_id = o.job_id
     WHERE o.batch_id = i.batch_id AND o.position = i.position
-) s CROSS JOIN LATERAL ({OPEN_SHARE}) o
+) s CROSS JOIN LATERAL ({OPEN_SHARE}) o CROSS JOIN LATERAL (
+    SELECT i.state NOT IN ('done', 'failed', 'skipped') AND {READ_INTO} IS NULL AS open OFFSET 0
+) e
 WHERE i.batch_id = %(batch)s
-HAVING count(DISTINCT i.reckoned_for) FILTER (WHERE NOT {_ENDED}) = 1
-    AND bool_and({_ENDED} OR num_nulls(i.unfavourable_tokens, i.room_tokens, i.whole_tokens, i.price,
+HAVING count(DISTINCT i.reckoned_for) FILTER (WHERE e.open) = 1
+    AND bool_and(NOT e.open OR num_nulls(i.unfavourable_tokens, i.room_tokens, i.whole_tokens, i.price,
         i.reckoned_for) = 0)
 """  # noqa: S608 - fixed parts
 _IS_BATCH_S = "SELECT kind = %s FROM job WHERE id = %s"

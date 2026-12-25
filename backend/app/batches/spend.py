@@ -20,7 +20,7 @@ from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.batch_budget import left_of_batch
 from app.db.batch_state import Batch, held_batch, set_state, under_way
-from app.db.batch_steps import ahead_of, note_job, to_reckon
+from app.db.batch_steps import ahead_of, all_read, note_job, to_reckon
 from app.db.batches import Item, item_at, move
 from app.db.documents import get_editable_document
 from app.db.rate_limits import RateLimited
@@ -72,6 +72,26 @@ async def reckon_next(
     return moved, started
 
 
+async def end_unpaid(connection: psycopg.AsyncConnection, batch: Batch, take: Take, limit: int) -> int:
+    """Skip the sources of a batch in which none is left to pay for, released or not: how many. While one is,
+    the others stay as they are until it is released - who made them out may still go."""
+    moved = 0
+    for item in await all_read(connection, batch, limit=limit):
+        moved += await take(item, _skip)
+    return moved
+
+
+async def _skip(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
+    """Whether the source is at its end for the document somebody else read its conversion into."""
+    if item.read_into is None or not item.seen.conversion_fits:
+        return False
+    into = item.read_into
+    await move(
+        connection, batch, item.position, item.seen.state, "skipped", code=HAS_DOCUMENT, document_id=into
+    )
+    return True
+
+
 async def read_next(
     connection: psycopg.AsyncConnection,
     settings: Settings,
@@ -93,12 +113,14 @@ async def read_next(
 
     async def read(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
         nonlocal started, refused
+        if await _skip(connection, batch, item):
+            return True
         try:
             started = await _read(connection, settings, batch, who, item)
         except (NoBudget, TooManyJobs, RateLimited) as error:
             refused = error  # the account's: it would refuse the others as well
             raise
-        return started or item.seen.document_elsewhere
+        return started
 
     for one in [one for one in fitting if one.free][:_TRIES]:
         item = await item_at(connection, batch, one.position)
@@ -121,9 +143,6 @@ async def _read(
     connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, item: Item
 ) -> bool:
     """Whether the source's extraction was begun: of a document made now, or on with the one it has."""
-    if item.seen.document_elsewhere:
-        await move(connection, batch, item.position, "prepared", "skipped", code=HAS_DOCUMENT)
-        return False
     document_id: UUID
     if item.document_id is not None:
         document = await get_editable_document(connection, reader(who, settings), item.document_id)

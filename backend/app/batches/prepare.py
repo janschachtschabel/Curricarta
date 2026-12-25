@@ -14,7 +14,7 @@ from app.db.batch_state import Batch
 from app.db.batches import Item, converted, item_at, move, startable
 from app.db.rate_limits import RateLimited
 from app.db.source_fetches import host_of
-from app.domain.batches import HOST_GIVEN_UP, HOST_RESTING, MAX_RESTS, judge, rest_after
+from app.domain.batches import HAS_DOCUMENT, HOST_GIVEN_UP, HOST_RESTING, MAX_RESTS, judge, rest_after
 from app.sources.convert_start import begin_conversion
 from app.sources.fetch_start import begin_fetch
 
@@ -83,7 +83,10 @@ async def go_on(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -
     if step.code == HOST_RESTING and step.state == "waiting":
         await _refused(connection, batch, item)
     else:
-        await move(connection, batch, item.position, item.seen.state, step.state, code=step.code)
+        into = item.read_into if step.code == HAS_DOCUMENT else None
+        await move(
+            connection, batch, item.position, item.seen.state, step.state, code=step.code, document_id=into
+        )
         await hold_after(connection, batch, step.code)
     return True
 

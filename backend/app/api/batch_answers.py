@@ -37,6 +37,10 @@ class EstimateOut(BaseModel):
     expected_tokens: int
     unfavourable_tokens: int
     sources_without: int = Field(description="Open sources not reckoned yet: neither sum holds them")
+    sources_read_since: int = Field(
+        description="Sources whose conversion another batch or somebody by hand has read since: skipped"
+        " later, nothing is paid for them, and no figure here nor the proposal holds them"
+    )
     sources_begun_before: int = Field(description="Those noted as begun_before, on whatever page")
 
 
@@ -82,7 +86,9 @@ class BatchItemOut(BaseModel):
     wait_until: datetime | None
     source_id: UUID | None = Field(description="Null once the entry is deleted")
     source_title: str | None
-    document_id: UUID | None
+    document_id: UUID | None = Field(
+        description="Its document; of one skipped as read already (has_document) the one there is"
+    )
     job_id: UUID | None = Field(description="Of its open step, for the account that pays and the admins")
     sector: str
     regions: list[str]
@@ -137,6 +143,7 @@ async def batch_detail(
                 "expected_tokens": figures.expected,
                 "unfavourable_tokens": figures.unfavourable,
                 "sources_without": figures.without,
+                "sources_read_since": figures.read_since,
                 "sources_begun_before": await begun_before(connection, asking, batch_id),
             },
             "proposal": proposed and proposal_of(proposed),
