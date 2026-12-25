@@ -15,7 +15,7 @@ from app.batches.beat import beat
 from app.core.settings import Settings
 from app.jobs.queue import Job, enqueue
 from app.jobs.worker import Worker
-from tests.batches.made import World
+from tests.batches.made import LLM, World
 from tests.support import make_settings
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
@@ -57,7 +57,7 @@ class Running:
                     owner=f"w{number}",
                     poll_s=0.05,
                     grace_s=0.1,
-                    beat=lambda: beat(self.pool, settings),
+                    beat=lambda: beat(self.pool, settings, LLM),
                     beat_s=0.05,
                 ).run(self.stop)
             )

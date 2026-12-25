@@ -61,6 +61,14 @@ SEEN = {
     "conversion gone": (replace(CONVERTED, conversion=None, conversion_fits=False), Step("waiting")),
     "reckoned": (replace(RECKONING, job="done", reckoned=True), Step("prepared")),
     "being reckoned": (RECKONING, None),
+    "reckoned in windows": (
+        replace(RECKONING, job="done", reckoned=True, in_windows=True),
+        Step("prepared", "reads_in_windows"),
+    ),
+    "reckoned anew with its document": (
+        replace(RECKONING, job="done", reckoned=True, has_document=True),
+        Step("prepared"),
+    ),
     "not reckoned": (replace(RECKONING, job="failed", job_code="too_long"), Step("failed", "too_long")),
     "reckoning swept away": (replace(RECKONING, job=None), Step("failed", "lost")),
     "prepared": (PREPARED, None),
@@ -70,6 +78,17 @@ SEEN = {
     "read by hand": (replace(HELD, document_read=True), Step("done")),
     "checked by hand again": (replace(HELD, document_read=True, document_busy=True), None),
     "being extracted": (EXTRACTING, None),
+    **{
+        f"stopped by {code}": (
+            replace(EXTRACTING, job="failed", job_code=code, document_busy=False),
+            Step("prepared", code),
+        )
+        for code in ("batch_cap", "budget_exhausted", "run_over_budget")
+    },
+    "stopped by another code": (
+        replace(EXTRACTING, job="failed", job_code="model_unanswered", document_busy=False),
+        Step("failed", "model_unanswered"),
+    ),
     "extracted": (replace(EXTRACTING, job="done", document_busy=False, document_read=True), Step("done")),
     "extracted, the job gone": (
         replace(EXTRACTING, job=None, document_busy=False, document_read=True),

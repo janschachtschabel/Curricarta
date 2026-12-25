@@ -1,0 +1,160 @@
+"""What the beat of the batches begins of a source once it is converted (plan M4v B3): its reckoning, and in a
+batch released its extraction, as far as the cap reaches.
+
+The foresight here is a convenience: a source is begun only where what is still expected of it, beside those
+being read, fits what is left of the cap, so that none is left half paid; a smaller one goes before a larger
+one that does not fit, and where none fits and nothing is under way any more, the batch is held. What holds
+the cap is each paid request's reservation (app/usage/ledger.py, app/db/batch_budget.py), whatever was
+reckoned here.
+"""
+
+from collections.abc import Awaitable, Callable
+from uuid import UUID
+
+import psycopg
+
+from app.api.document_access import reader
+from app.batches.reckon_job import KIND as RECKON_KIND
+from app.batches.reckon_job import payload_of
+from app.core.auth import Principal
+from app.core.settings import Settings
+from app.db.batch_budget import left_of_batch
+from app.db.batch_steps import ahead_of, note_job, to_reckon
+from app.db.batches import Batch, Item, held_batch, item_at, move, set_state, under_way
+from app.db.documents import get_editable_document
+from app.db.rate_limits import RateLimited
+from app.domain.batches import HAS_DOCUMENT, OUT_OF_MONEY
+from app.jobs.queue import account_lane, enqueue
+from app.llm.settings import LLMSettings
+from app.pipeline.extraction import BATCH_KIND
+from app.pipeline.reckon_ahead import reckoned_for
+from app.pipeline.start import ExtractionRefused, begin_document, begin_extraction
+from app.usage.admission import NoBudget, TooManyJobs
+from app.vocab.lookup import current_release
+
+type Act = Callable[[psycopg.AsyncConnection, Batch, Item], Awaitable[bool]]
+# Runs an act on a source in a savepoint, its entry held; whether the source went on (app/batches/beat.py)
+type Take = Callable[[Item, Act], Awaitable[bool]]
+_TRIES = 20  # sources tried for one start
+
+
+async def reckon_next(
+    connection: psycopg.AsyncConnection, llm: LLMSettings, batch: Batch, take: Take
+) -> tuple[int, bool]:
+    """Begin the reckoning of the first source that has none for these settings: how many sources went on,
+    and whether a job was started."""
+    current = reckoned_for(llm, await current_release(connection))
+    moved, started = 0, False
+
+    async def reckon(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
+        nonlocal started
+        if not item.seen.has_document and not item.seen.conversion_fits:
+            return False  # its entry holds another file by now
+        job_id = await enqueue(
+            connection,
+            RECKON_KIND,
+            account_lane(batch.account_id),
+            payload_of(batch.id, item.position),
+            unique_key=f"{RECKON_KIND}:{batch.id}:{item.position}",
+        )
+        await move(connection, batch, item.position, item.seen.state, "reckoning", job_id=job_id)
+        if batch.state == "ready":  # it is so again once the new figures are there
+            await set_state(connection, batch, "preparing")
+        started = True
+        return True
+
+    for item in await to_reckon(connection, batch, current, limit=_TRIES):
+        moved += await take(item, reckon)
+        if started:
+            break
+    return moved, started
+
+
+async def read_next(
+    connection: psycopg.AsyncConnection,
+    settings: Settings,
+    llm: LLMSettings,
+    batch: Batch,
+    who: Principal,
+    take: Take,
+) -> tuple[int, bool]:
+    """Begin the extraction of the first prepared source the cap reaches for, or hold the batch where there
+    is none, and none to come: how many sources went on, and whether a job was started."""
+    waiting, promised = await ahead_of(
+        connection, batch, reckoned_for(llm, await current_release(connection))
+    )
+    if not waiting:
+        return 0, False
+    room = await left_of_batch(connection, batch.id) - promised
+    fitting = [one for one in waiting if not one.stale and room > 0 and one.tokens <= room]
+    moved, started = 0, False
+    refused: Exception | None = None
+
+    async def read(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
+        nonlocal started, refused
+        try:
+            started = await _read(connection, settings, batch, who, item)
+        except (NoBudget, TooManyJobs, RateLimited) as error:
+            refused = error  # the account's: it would refuse the others as well
+            raise
+        return started or item.seen.document_elsewhere
+
+    for one in [one for one in fitting if one.free][:_TRIES]:
+        item = await item_at(connection, batch, one.position)
+        if item is not None:
+            moved += await take(item, read)
+        if started or refused is not None:
+            break
+    if isinstance(refused, NoBudget):
+        await set_state(connection, batch, "held", "no_budget")
+    elif (
+        not fitting
+        and all(one.free and not one.stale for one in waiting)
+        and not await under_way(connection, batch)
+    ):
+        await set_state(connection, batch, "held", "cap_reached")
+    return moved, started
+
+
+async def _read(
+    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, item: Item
+) -> bool:
+    """Whether the source's extraction was begun: of a document made now, or on with the one it has."""
+    if item.seen.document_elsewhere:
+        await move(connection, batch, item.position, "prepared", "skipped", code=HAS_DOCUMENT)
+        return False
+    document_id: UUID
+    if item.document_id is not None:
+        document = await get_editable_document(connection, reader(who, settings), item.document_id)
+        if document is None:
+            raise ExtractionRefused("not_owner", "The document is another's.")
+        document_id = document.id
+        job_id = await begin_extraction(connection, settings, who, document, kind=BATCH_KIND, batch=batch.id)
+    else:
+        if not item.seen.conversion_fits or item.source_id is None or item.conversion_id is None:
+            return False  # its entry holds another file by now: it is converted anew
+        made, job_id = await begin_document(
+            connection,
+            settings,
+            who,
+            source_id=item.source_id,
+            conversion_id=item.conversion_id,
+            sector=item.sector,
+            regions=item.regions,
+            kind=BATCH_KIND,
+            batch=batch.id,
+        )
+        document_id = made.id
+    await note_job(connection, batch, item.position, job_id)
+    await move(
+        connection, batch, item.position, "prepared", "extracting", job_id=job_id, document_id=document_id
+    )
+    return True
+
+
+async def hold_after(connection: psycopg.AsyncConnection, batch: Batch, code: str | None) -> None:
+    """A source ended with ``code`` for want of money: its batch begins no other until it is released anew."""
+    held = OUT_OF_MONEY.get(code or "")
+    now = await held_batch(connection, batch.id)
+    if held is not None and now is not None and now.state == "running":
+        await set_state(connection, now, "held", held)

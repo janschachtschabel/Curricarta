@@ -123,6 +123,14 @@ ein Test schlägt an, wenn sie veraltet.
   würden die PDF eines Stapels ohne Docling umgewandelt, seine HTML- und DOCX-Dateien abgelehnt.
 - `BATCH_JOBS_AT_ONCE` ist, wie viele Jobs alle Stapel zusammen zugleich haben dürfen: höchstens die Zahl der
   Worker weniger einen, damit den übrigen Konten einer bleibt.
+- Stapel führt nur ein Worker weiter, der `batch.extract` nimmt. Mit gesetztem `WORKER_KINDS` brauchen dieselben
+  Pods auch `batch.reckon` (die Schätzung vor der Freigabe, ohne Modell). Modell, Gewichte und Ausgabedeckel des
+  Modells (`LLM_…`) gelten für alle Worker gleich: Eine Schätzung hält nur für die, mit denen sie gerechnet ist,
+  und Worker mit verschiedenen rechneten einander immer wieder neu.
+- Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
+  kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
+  abrechnet, als für sie reserviert war, und dann nur um dieses Mehr der Anfragen, die gerade unterwegs sind: höchstens
+  `BATCH_JOBS_AT_ONCE` × `EXTRACT_CONCURRENCY`.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in

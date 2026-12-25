@@ -20,7 +20,6 @@ import heapq
 import logging
 import traceback
 from collections import Counter
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePath
@@ -30,6 +29,7 @@ import psycopg
 from psycopg_pool import AsyncConnectionPool
 
 from app.api.source_content import EDITORS
+from app.batches.spend import Act, hold_after, read_next, reckon_next
 from app.core import metrics
 from app.core.auth import Principal
 from app.core.logging import current_request_id
@@ -42,6 +42,7 @@ from app.db.batches import (
     cancel_batch,
     converted,
     followed,
+    held_batch,
     item_at,
     jobs_open,
     move,
@@ -56,9 +57,11 @@ from app.db.rate_limits import RateLimited
 from app.db.source_fetches import host_of
 from app.domain.batches import HOST_GIVEN_UP, HOST_RESTING, MAX_RESTS, UNEXPECTED, judge, rest_after
 from app.jobs.queue import OpenJob
+from app.llm.settings import LLMSettings
+from app.pipeline.start import BeingExtracted
 from app.sources.convert_start import begin_conversion
 from app.sources.fetch_start import begin_fetch
-from app.usage.admission import TooManyJobs
+from app.usage.admission import NoBudget, TooManyJobs
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +85,15 @@ class _NoPlace(Exception):
 
 
 # What passes by itself: the source keeps its state and has its turn at the next beat
-_PASSES = (psycopg.OperationalError, RateLimited, TooManyJobs, OpenJob, _NoPlace)
+_PASSES = (
+    psycopg.OperationalError,
+    RateLimited,
+    TooManyJobs,
+    NoBudget,  # its batch is held for it (app/batches/spend.py)
+    OpenJob,
+    BeingExtracted,
+    _NoPlace,
+)
 
 
 @dataclass
@@ -104,17 +115,17 @@ class _Tally:
             )
 
 
-async def beat(pool: AsyncConnectionPool, settings: Settings) -> int:
-    """Take the batches on as far as they go now; how many sources went to another state. Another beat
-    running in the instance does it all: 0."""
+async def beat(pool: AsyncConnectionPool, settings: Settings, llm: LLMSettings) -> int:
+    """Take the batches on as far as they go now, their sources reckoned and read by the model of ``llm``; how
+    many went to another state. Another beat running in the instance does it all: 0."""
     tally = _Tally()
-    if await _go_round(pool, settings, tally):
+    if await _go_round(pool, settings, llm, tally):
         metrics.BEAT_AT.set_to_current_time()
     tally.say()
     return tally.moved
 
 
-async def _go_round(pool: AsyncConnectionPool, settings: Settings, tally: _Tally) -> bool:
+async def _go_round(pool: AsyncConnectionPool, settings: Settings, llm: LLMSettings, tally: _Tally) -> bool:
     """Look after each batch until there is nothing to do for now; False where another beat runs."""
     passing: list[UUID] = []
     while True:
@@ -125,14 +136,14 @@ async def _go_round(pool: AsyncConnectionPool, settings: Settings, tally: _Tally
             batch = await next_batch(connection, passing)
             if batch is None:
                 return True
-            moved, again = await _look_after(connection, settings, batch, tally)
+            moved, again = await _look_after(connection, settings, llm, batch, tally)
         tally.moved += moved
         if not again:
             passing.append(batch.id)
 
 
 async def _look_after(
-    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, tally: _Tally
+    connection: psycopg.AsyncConnection, settings: Settings, llm: LLMSettings, batch: Batch, tally: _Tally
 ) -> tuple[int, bool]:
     """How many of the batch's sources went on, and whether there may be more to do for it at once: a job was
     started, or the transaction took on as many as it may."""
@@ -143,13 +154,14 @@ async def _look_after(
     if batch.state == "cancelled":
         return moved, moved >= _MOVES
     assert who is not None  # noqa: S101 - given up otherwise
+    batch = await held_batch(connection, batch.id) or batch  # held, where a source ended for want of money
     started = False
     if moved < _MOVES:
         moved += await _take_converted(connection, settings, batch, who, tally, _MOVES - moved)
     if moved < _MOVES:
-        steps, started = await _start_one(connection, settings, batch, who, tally)
+        steps, started = await _start_one(connection, settings, llm, batch, who, tally)
         moved += steps
-    await settle(connection, batch)
+    await settle(connection, await held_batch(connection, batch.id) or batch)
     return moved, started or moved >= _MOVES
 
 
@@ -199,12 +211,39 @@ async def _take_converted(
 
 
 async def _start_one(
-    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, tally: _Tally
+    connection: psycopg.AsyncConnection,
+    settings: Settings,
+    llm: LLMSettings,
+    batch: Batch,
+    who: Principal,
+    tally: _Tally,
 ) -> tuple[int, bool]:
-    """Begin the first waiting source that can be begun, where the batches together have room for a job. The
-    limit of a minute met with a fetch holds up no conversion, nor the other way round."""
+    """Begin the next step of one source, where the batches together have room for a job: a reckoning first,
+    then a fetch or a conversion, and at last, in a batch released, an extraction."""
     if await jobs_open(connection) >= settings.batch_jobs_at_once:
         return 0, False
+
+    async def take(item: Item, act: Act) -> bool:
+        return await _in_savepoint(connection, batch, item, act, tally)
+
+    moved, started = await reckon_next(connection, llm, batch, take)
+    if not started:
+        steps, started = await _prepare_one(connection, settings, batch, who, tally)
+        moved += steps
+    if not started and batch.state == "running":
+        steps, started = await read_next(connection, settings, llm, batch, who, take)
+        moved += steps
+    if started:
+        tally.started += 1
+        await note_start(connection, batch)
+    return moved, started
+
+
+async def _prepare_one(
+    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, tally: _Tally
+) -> tuple[int, bool]:
+    """Begin the first waiting source that can be begun. The limit of a minute met with a fetch holds up no
+    conversion, nor the other way round."""
     moved, started = 0, False
     limited: set[bool] = set()  # whether of those with their file, or of those without
 
@@ -225,8 +264,6 @@ async def _start_one(
             continue
         moved += await _in_savepoint(connection, batch, item, begin, tally)
         if started:
-            tally.started += 1
-            await note_start(connection, batch)
             break
     return moved, started
 
@@ -235,7 +272,7 @@ async def _in_savepoint(
     connection: psycopg.AsyncConnection,
     batch: Batch,
     item: Item,
-    act: Callable[[psycopg.AsyncConnection, Batch, Item], Awaitable[bool]],
+    act: Act,
     tally: _Tally,
 ) -> bool:
     """Whether ``act`` took the source on, or its refusal ended it. The entry is held first and the source
@@ -284,6 +321,7 @@ async def _go_on(connection: psycopg.AsyncConnection, batch: Batch, item: Item) 
         await _refused(connection, batch, item)
     else:
         await move(connection, batch, item.position, item.seen.state, step.state, code=step.code)
+        await hold_after(connection, batch, step.code)
     return True
 
 

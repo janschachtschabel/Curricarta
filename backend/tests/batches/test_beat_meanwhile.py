@@ -16,7 +16,7 @@ from app.db.batches import cancel_batch
 from app.db.deleting import EntryHeld, drop_orphan_file, drop_source, take_file_off
 from app.db.source_queries import Reader, get_source
 from app.sources import convert_start
-from tests.batches.made import World
+from tests.batches.made import LLM, World
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 
@@ -48,7 +48,7 @@ async def cancel(pool: AsyncConnectionPool, batch: UUID) -> bool:
 
 async def converted(pool: AsyncConnectionPool, settings: Settings, world: World, batch: UUID) -> None:
     """Every item of the batch, each with its file, at its conversion's end."""
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     for row in world.rows("SELECT conversion_id FROM batch_item WHERE batch_id = %s", batch):
         world.converted(row["conversion_id"])
 
@@ -59,11 +59,11 @@ async def test_a_job_swept_away_does_not_hold_its_batch(
 ) -> None:
     # retention took the job, or a restore lost it, and it left nothing
     batch = world.batch(world.entry(file=file))
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     world.rows("UPDATE conversion SET job_id = NULL")
     world.rows("DELETE FROM job")
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert (world.states(batch), world.state(batch)) == ([("failed", "lost")], "done")
 
@@ -74,13 +74,13 @@ async def test_an_entry_deleted_does_not_hold_its_batch(
     waiting, converting = world.entry(owner_id=world.who), world.entry(owner_id=world.who, file=True)
     batch = world.batch(waiting, converting)
     world.set_item(batch, 1, wait_until="infinity")
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     world.converted(world.item(batch, 2)["conversion_id"])
 
     async with pool.connection() as connection:
         await delete_entry(connection, waiting)
         await delete_entry(connection, converting)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert (world.states(batch), world.state(batch)) == ([("failed", "lost")] * 2, "done")
     assert world.item(batch, 2)["conversion_id"] is None  # the file had no other entry: it went
@@ -97,7 +97,7 @@ async def test_a_file_taken_off_ends_its_source(
         await take_off(connection, source)
         await take_off(connection, exchanged)
     world.file(exchanged)  # and another put in its place
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     # the address would lead to the same wrong file again: an editor's word, and a retry, go on from here
     assert world.states(batch) == [("failed", "file_taken_off"), ("converting", None)]
@@ -113,10 +113,10 @@ async def test_a_document_finished_by_hand_ends_a_held_batch(
     batch = world.batch(world.entry(file=True))
     await converted(pool, settings, world, batch)
     document = world.document(batch)
-    world.set_item(batch, state="prepared", document_id=document, job_id=None)
+    world.reckoned(batch, state="prepared", document_id=document, job_id=None)
     world.rows("UPDATE batch SET state = 'held', held_code = 'cap_reached', cap_tokens = 5")
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert (world.states(batch), world.state(batch)) == ([("prepared", None)], "held")
 
     # its owner has it read: the last check done, but a job of it open still
@@ -126,11 +126,11 @@ async def test_a_document_finished_by_hand_ends_a_held_batch(
         "INSERT INTO job (id, kind, lane, unique_key) VALUES (gen_random_uuid(), 'extract.run', 'hand', %s)",
         f"extract.run:{document}",
     )
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert world.state(batch) == "held"
 
     world.end(world.jobs()[0]["id"])
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert (world.states(batch), world.state(batch)) == ([("done", None)], "done")
 
 
@@ -139,7 +139,7 @@ async def test_a_cancel_starts_nothing_more(
 ) -> None:
     batch = world.batch(world.entry(), world.entry(file=True), world.entry())
     world.set_item(batch, 3, wait_until="infinity")
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     fetch, convert = (world.item(batch, position)["job_id"] for position in (1, 2))
     # a worker is at the conversion: it is asked to stop, and does so later
     world.rows(
@@ -150,16 +150,16 @@ async def test_a_cancel_starts_nothing_more(
 
     assert await cancel(pool, batch)
     assert await cancel(pool, batch)  # again is no fault
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert world.states(batch) == [("skipped", "cancelled"), ("converting", None), ("skipped", "cancelled")]
     assert world.rows("SELECT status FROM job WHERE id = %s", fetch) == [{"status": "cancelled"}]
     assert world.rows("SELECT cancel_requested FROM job WHERE id = %s", convert)[0]["cancel_requested"]
 
     world.end(convert, "cancelled")
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert (world.states(batch)[1], world.state(batch)) == (("skipped", "cancelled"), "cancelled")
-    assert (await beat(pool, settings), world.jobs()) == (0, [])
+    assert (await beat(pool, settings, LLM), world.jobs()) == (0, [])
 
 
 async def test_what_was_done_stays_after_a_cancel(
@@ -171,7 +171,7 @@ async def test_what_was_done_stays_after_a_cancel(
     world.set_item(batch, 1, state="extracting", document_id=document)
 
     await cancel(pool, batch)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert world.states(batch) == [("done", None), ("skipped", "cancelled")]
     [left] = world.rows(
@@ -186,12 +186,12 @@ async def test_a_cancel_leaves_another_s_conversion_alone(
 ) -> None:
     source = world.entry(file=True)
     first = world.batch(source)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     second = world.batch(source)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     await cancel(pool, second)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert (world.states(second), world.states(first)) == ([("skipped", "cancelled")], [("converting", None)])
     assert [job["cancel_requested"] for job in world.jobs()] == [False]
@@ -203,15 +203,15 @@ async def test_a_conversion_followed_and_cancelled_is_begun_anew(
 ) -> None:
     source = world.entry(file=True)
     first = world.batch(source)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     second = world.batch(source)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     if by_hand:
         world.end(world.item(first)["job_id"], "cancelled")
     else:
         await cancel(pool, first)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     # the batch cancelled is over; whoever else needs the conversion goes on with the one begun anew
     assert world.states(first) == [("converting", None) if by_hand else ("skipped", "cancelled")]
@@ -239,7 +239,7 @@ async def test_an_account_no_longer_an_editor_s_starts_nothing(
     batch = world.batch(world.entry(), world.entry(file=True))
     world.rows(change)
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert (world.state(batch), world.states(batch)) == ("cancelled", [("skipped", "cancelled")] * 2)
     assert world.jobs() == []
@@ -258,11 +258,11 @@ async def test_what_is_being_taken_away_is_left_to_the_next_beat(
         async with other.transaction():
             await other.execute("SELECT FROM source WHERE id = %s FOR UPDATE", (source,))
             # it does not wait for the entry: the other source goes on
-            await asyncio.wait_for(beat(pool, settings), 1.5)
+            await asyncio.wait_for(beat(pool, settings, LLM), 1.5)
             assert world.states(batch) == [("waiting", None), ("fetching", None)]
         await taking(other, source)
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     # gone: lost; without its file: fetched again, or - an account's own - refused
     ended = ("failed", "lost") if taking is delete_entry else ("failed", "private_entry")
@@ -289,7 +289,7 @@ async def test_a_conversion_the_beat_begins_keeps_the_entry(
         await record(*arguments, **keywords)
 
     monkeypatch.setattr(convert_start, "record_audit", held)
-    beating = asyncio.create_task(beat(pool, settings))
+    beating = asyncio.create_task(beat(pool, settings, LLM))
     await asyncio.wait_for(began.wait(), 10)
     async with pool.connection() as other:
         removing = asyncio.create_task(taking(other, source))
@@ -334,13 +334,13 @@ async def test_beats_and_deletions_beside_each_other_neither_block_nor_lose(
 
     async def keep_beating() -> None:
         for _ in range(15):
-            await beat(pool, settings)
+            await beat(pool, settings, LLM)
 
     # a deadlock would be an error of either
     await asyncio.wait_for(
         asyncio.gather(remove(order[::2]), remove(order[1::2]), keep_beating(), keep_beating()), 60
     )
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     # each source has its conversion with the entry that keeps it, or an end with its reason
     for item in world.rows("SELECT * FROM batch_item WHERE batch_id = %s", batch):

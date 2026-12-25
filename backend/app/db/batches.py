@@ -24,7 +24,9 @@ from app.domain.batches import (
     FILE_TAKEN_OFF,
     ITEM_NEXT,
     LOST,
+    READS_IN_WINDOWS,
     BatchState,
+    HeldCode,
     ItemState,
     Seen,
 )
@@ -53,12 +55,13 @@ _READ = (
 )
 _FITS = "coalesce(c.source_file_id = s.file_id, false)"
 # A document read of the item's conversion, no import, that who started the batch may read
-_ELSEWHERE = f"""(i.state = 'converting' AND c.status = 'done' AND EXISTS (
-        SELECT FROM document d WHERE d.conversion_id = c.id AND d.mem_iri IS NULL AND {DOCUMENT_READABLE}
-            AND EXISTS {_READ.format("d.id")}
+_ELSEWHERE = f"""(i.state IN ('converting', 'prepared') AND i.document_id IS NULL AND c.status = 'done'
+        AND EXISTS (SELECT FROM document d WHERE d.conversion_id = c.id AND d.mem_iri IS NULL
+            AND {DOCUMENT_READABLE} AND EXISTS {_READ.format("d.id")}
     ))"""
-_ITEMS = f"""
-SELECT i.position, i.source_id, i.state, i.rests, s.url, s.file_id IS NOT NULL AS has_file,
+ITEMS = f"""
+SELECT i.position, i.source_id, i.document_id, i.conversion_id, i.sector, i.regions, i.code, i.state,
+    i.rests, s.url, s.file_id IS NOT NULL AS has_file,
     j.status AS job, j.error->>'code' AS job_code, i.job_id IS NULL AS follows,
     j.progress->'params'->>'host' AS refused_by,
     c.status AS conversion, c.error_code AS conversion_code, {_FITS} AS conversion_fits,
@@ -78,7 +81,7 @@ WHERE i.batch_id = %(batch)s AND i.state <> ALL(%(ended)s)
 # Those of whom there may be something new to see: not one whose own job is open, nor one that waits to be
 # started, nor one converted or prepared that nothing happened to - a batch waiting for its release costs no
 # more than that
-_FOLLOWED = f"""{_ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN {_OPEN}, true) AND CASE
+_FOLLOWED = f"""{ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN {_OPEN}, true) AND CASE
     WHEN %(cancelled)s OR (i.source_id IS NULL AND i.document_id IS NULL) THEN true
     WHEN i.state = 'waiting' THEN false
     WHEN i.state = 'prepared' AND i.document_id IS NULL THEN NOT {_FITS}
@@ -89,7 +92,7 @@ _FOLLOWED = f"""{_ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN
     ELSE true END
 ORDER BY i.position LIMIT %(limit)s
 """
-_STARTABLE = f"""{_ITEMS} AND i.state = 'waiting' AND i.source_id IS NOT NULL
+_STARTABLE = f"""{ITEMS} AND i.state = 'waiting' AND i.source_id IS NOT NULL
     AND (s.file_id IS NOT NULL OR i.wait_until IS NULL OR i.wait_until <= now())
     AND (s.file_id IS NOT NULL) = %(file)s
 """
@@ -103,18 +106,20 @@ _CONVERTED = f"""{_STARTABLE} AND EXISTS (
     )
 )
 """  # noqa: S608 - fixed parts
-_ONE = f"{_ITEMS} AND i.position = %(position)s"
-# What was reckoned is of the conversion the source stands on: it goes with it
+_ONE = f"{ITEMS} AND i.position = %(position)s"
+# What was reckoned is of the conversion the source stands on: it goes with it, and where it is reckoned anew.
+# A document once made stays the source's
 _MOVE = """
 UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
     wait_until = CASE WHEN %(rest)s::interval IS NOT NULL
         THEN greatest(%(until)s::timestamptz, now() + %(rest)s) END,
     rests = coalesce(%(rests)s::integer, rests), changed_at = now(),
+    document_id = coalesce(%(document)s, document_id),
     conversion_id = CASE WHEN %(keep)s THEN conversion_id ELSE %(conversion)s END,
-    expected_tokens = CASE WHEN %(keep)s THEN expected_tokens END,
-    unfavourable_tokens = CASE WHEN %(keep)s THEN unfavourable_tokens END,
-    reckoned_for = CASE WHEN %(keep)s THEN reckoned_for END,
-    reckoned_at = CASE WHEN %(keep)s THEN reckoned_at END
+    expected_tokens = CASE WHEN %(figures)s THEN expected_tokens END,
+    unfavourable_tokens = CASE WHEN %(figures)s THEN unfavourable_tokens END,
+    reckoned_for = CASE WHEN %(figures)s THEN reckoned_for END,
+    reckoned_at = CASE WHEN %(figures)s THEN reckoned_at END
 WHERE batch_id = %(batch)s AND position = %(position)s AND state = %(was)s
 """
 # A source whose file is there waits for no host
@@ -166,6 +171,10 @@ class Item:
     url: str | None  # its entry's
     rests: int  # refusals by a host that served nobody between them
     refused_by: str | None  # the host its fetch met at rest: its entry's, or one a redirect led to
+    document_id: UUID | None
+    conversion_id: UUID | None
+    sector: str
+    regions: tuple[str, ...]
     seen: Seen
 
 
@@ -195,7 +204,7 @@ async def followed(
     connection: psycopg.AsyncConnection, batch: Batch, *, after: int, limit: int
 ) -> list[Item]:
     """A page, by position, of the sources something may have become of."""
-    return await _items(connection, _FOLLOWED, batch, after=after, limit=limit)
+    return await items_of(connection, _FOLLOWED, batch, after=after, limit=limit)
 
 
 async def startable(
@@ -203,7 +212,7 @@ async def startable(
 ) -> list[Item]:
     """The first sources that wait for nothing but their start: those whose ``file`` is there, or those whose
     is not and whose host may be asked."""
-    return await _items(connection, _STARTABLE + _IN_TURN, batch, file=file, limit=limit)
+    return await items_of(connection, _STARTABLE + _IN_TURN, batch, file=file, limit=limit)
 
 
 async def converted(
@@ -211,16 +220,19 @@ async def converted(
 ) -> list[Item]:
     """The first waiting sources whose conversion by one of ``engines`` is there or under way."""
     values = {"file": True, "engines": list(engines), "limit": limit}
-    return await _items(connection, _CONVERTED + _IN_TURN, batch, **values)
+    return await items_of(connection, _CONVERTED + _IN_TURN, batch, **values)
 
 
 async def item_at(connection: psycopg.AsyncConnection, batch: Batch, position: int) -> Item | None:
     """The source as it is now; None where it is at its end."""
-    found = await _items(connection, _ONE, batch, position=position)
+    found = await items_of(connection, _ONE, batch, position=position)
     return found[0] if found else None
 
 
-async def _items(connection: psycopg.AsyncConnection, query: str, batch: Batch, **values: Any) -> list[Item]:
+async def items_of(
+    connection: psycopg.AsyncConnection, query: str, batch: Batch, **values: Any
+) -> list[Item]:
+    """What ``query`` finds of the batch's sources not at their end: ``ITEMS`` and a condition more."""
     cancelled = batch.state == "cancelled"
     cursor = connection.cursor(row_factory=dict_row)
     await cursor.execute(
@@ -243,6 +255,10 @@ async def _items(connection: psycopg.AsyncConnection, query: str, batch: Batch, 
             row["url"],
             row["rests"],
             row["refused_by"],
+            row["document_id"],
+            row["conversion_id"],
+            row["sector"],
+            tuple(row["regions"]),
             _seen(row, cancelled),
         )
         for row in await cursor.fetchall()
@@ -263,6 +279,7 @@ def _seen(row: Mapping[str, Any], cancelled: bool) -> Seen:
         conversion_code=code,
         conversion_fits=row["conversion_fits"],
         reckoned=row["reckoned"],
+        in_windows=row["code"] == READS_IN_WINDOWS,
         document_elsewhere=row["document_elsewhere"],
         has_document=row["has_document"],
         document_read=row["document_read"],
@@ -290,15 +307,18 @@ async def move(
     code: str | None = None,
     job_id: UUID | None = None,
     conversion_id: UUID | None = None,
+    document_id: UUID | None = None,
     rest: timedelta | None = None,
     until: datetime | None = None,
     rests: int | None = None,
 ) -> None:
-    """The source goes from ``was`` to ``state``, which must follow it: with the job of its new step, where
-    that has one, and the conversion it stands on from "converting" on. It waits
-    ``until`` its host may be asked, for ``rest`` at the least; ``rests`` is their new count."""
+    """The source goes from ``was`` to ``state``, which must follow it: with the job of its new step,
+    where that has one, the conversion it stands on from "converting" on, and the document made for it.
+    It waits ``until`` its host may be asked, for ``rest`` at the least; ``rests`` is their new
+    count."""
     if state not in ITEM_NEXT[was]:
         raise ValueError(f"no source of a batch goes from {was!r} to {state!r}")
+    keep = state not in ("waiting", "converting") and code != FILE_TAKEN_OFF
     await connection.execute(
         _MOVE,
         {
@@ -312,7 +332,9 @@ async def move(
             "rest": rest,
             "rests": rests,
             "conversion": conversion_id,
-            "keep": state not in ("waiting", "converting") and code != FILE_TAKEN_OFF,
+            "document": document_id,
+            "keep": keep,
+            "figures": keep and state != "reckoning",
         },
     )
 
@@ -332,23 +354,34 @@ async def settle(connection: psycopg.AsyncConnection, batch: Batch) -> BatchStat
     assert found is not None  # noqa: S101 - an aggregate always has its row
     going_on, prepared, under_way = found
     if not going_on:
-        return await _set_state(connection, batch, "done")
+        return await set_state(connection, batch, "done")
     if batch.state == "preparing" and prepared and not under_way:
-        return await _set_state(connection, batch, "ready")
+        return await set_state(connection, batch, "ready")
     return batch.state
 
 
-async def _set_state(connection: psycopg.AsyncConnection, batch: Batch, state: BatchState) -> BatchState:
+async def set_state(
+    connection: psycopg.AsyncConnection, batch: Batch, state: BatchState, held: HeldCode | None = None
+) -> BatchState:
+    """The batch goes on to ``state``, which must follow its own; ``held``: what for."""
     if state not in BATCH_NEXT[batch.state]:
         raise ValueError(f"no batch goes from {batch.state!r} to {state!r}")
     await connection.execute(
-        "UPDATE batch SET state = %s, held_code = NULL WHERE id = %s AND state = %s",
-        (state, batch.id, batch.state),
+        "UPDATE batch SET state = %s, held_code = %s WHERE id = %s AND state = %s",
+        (state, held, batch.id, batch.state),
     )
     return state
 
 
-async def _held(connection: psycopg.AsyncConnection, batch_id: UUID) -> Batch | None:
+async def under_way(connection: psycopg.AsyncConnection, batch: Batch) -> bool:
+    """Whether anything is being done for a source of the batch, or may be begun now."""
+    cursor = await connection.execute(_SETTLED, {"batch": batch.id, "ended": list(ENDED)})
+    found = await cursor.fetchone()
+    return bool(found and found[2])
+
+
+async def held_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> Batch | None:
+    """The batch as it is now, its row held."""
     cursor = await connection.execute(
         "SELECT id, account_id, state FROM batch WHERE id = %s FOR UPDATE", (batch_id,)
     )
@@ -361,11 +394,11 @@ async def cancel_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> b
     waiting sources are skipped, its open jobs asked to stop; the beat takes the rest to its end as those do.
     Files, conversions and documents stay. False where there is no such batch or it is done; one cancelled
     already is cancelled."""
-    batch = await _held(connection, batch_id)
+    batch = await held_batch(connection, batch_id)
     if batch is None or batch.state == "done":
         return False
     if batch.state != "cancelled":
-        await _set_state(connection, batch, "cancelled")
+        await set_state(connection, batch, "cancelled")
     cursor = await connection.execute(_OPEN_JOBS_OF, (batch.id, list(ENDED)))
     for (job_id,) in await cursor.fetchall():
         await request_cancel(connection, job_id, None)
@@ -380,11 +413,11 @@ async def cancel_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> b
 async def retry_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> bool:
     """Take the batch's failed sources up again, each from the last step it finished, its rests counted anew;
     the cap goes with it: a new release follows. False where the batch is in no state for it."""
-    batch = await _held(connection, batch_id)
+    batch = await held_batch(connection, batch_id)
     if batch is None or "preparing" not in BATCH_NEXT[batch.state]:
         return False
     await connection.execute(_RETRY, {"batch": batch.id})
-    await _set_state(connection, batch, "preparing")
+    await set_state(connection, batch, "preparing")
     await connection.execute("UPDATE batch SET cap_tokens = NULL WHERE id = %s", (batch.id,))
     return True
 

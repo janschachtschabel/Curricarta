@@ -3,6 +3,7 @@ uploaded source, its file converted (a job asked for it, the conversion recorded
 the document created of that conversion."""
 
 from collections.abc import Sequence
+from uuid import UUID
 
 import psycopg
 
@@ -14,18 +15,23 @@ from app.db.source_queries import Reader
 from app.jobs.queue import enqueue
 
 
-async def document_of(
-    connection: psycopg.AsyncConnection,
-    blocks: Sequence[Block],
-    *,
-    sector: str = "school",
-    regions: Sequence[str] = ("DE-NW",),
-    printed_pages: Sequence[str | None] | None = None,
-) -> Document:
-    owner, file_id, source, conversion_id = new_id(), new_id(), new_id(), new_id()
+async def an_owner(connection: psycopg.AsyncConnection) -> UUID:
+    owner = new_id()
     await connection.execute(
         "INSERT INTO account (id, name) VALUES (%s, %s)", (owner, f"konto-{owner.hex[-12:]}")
     )
+    return owner
+
+
+async def converted_source(
+    connection: psycopg.AsyncConnection,
+    owner: UUID,
+    blocks: Sequence[Block],
+    *,
+    printed_pages: Sequence[str | None] | None = None,
+) -> tuple[UUID, UUID]:
+    """An upload of ``owner``'s and its finished conversion."""
+    file_id, source, conversion_id = new_id(), new_id(), new_id()
     await connection.execute(
         "INSERT INTO source_file (id, sha256, size_bytes, storage_key) VALUES (%s, %s, 1, %s)",
         (file_id, new_id().bytes * 2, f"sources/{file_id.hex}"),
@@ -55,6 +61,19 @@ async def document_of(
         findings=(),
     )
     assert await record_conversion(connection, conversion_id, job_id, conversion, "", billable=False)
+    return source, conversion_id
+
+
+async def document_of(
+    connection: psycopg.AsyncConnection,
+    blocks: Sequence[Block],
+    *,
+    sector: str = "school",
+    regions: Sequence[str] = ("DE-NW",),
+    printed_pages: Sequence[str | None] | None = None,
+) -> Document:
+    owner = await an_owner(connection)
+    source, conversion_id = await converted_source(connection, owner, blocks, printed_pages=printed_pages)
     return await create_document(
         connection,
         Reader(owner, sees_all=False),

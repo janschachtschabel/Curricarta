@@ -45,8 +45,17 @@ FILE_TAKEN_OFF = "file_taken_off"  # an editor took the entry's file off: the ad
 HAS_DOCUMENT = "has_document"  # its conversion was read before
 HOST_RESTING = "host_resting"  # the fetch's own (app/sources/fetch_job.py)
 HOST_GIVEN_UP = "host_given_up"  # not asked: its host had refused another of the batch MAX_RESTS times
+READS_IN_WINDOWS = "reads_in_windows"  # on a source prepared: its estimate is less sure (reckon_ahead.py)
 LOST = "lost"  # its entry is gone, or its job without a trace of what it made
 UNEXPECTED = "unexpected"
+# How a job that reads a source ends for want of money (app/pipeline/asking.py, watch.py), and what its batch
+# is held for. The source goes back to "prepared" with its document: what is done is not paid again
+HeldCode = Literal["cap_reached", "no_budget"]
+OUT_OF_MONEY: Final[Mapping[str, HeldCode]] = {
+    "batch_cap": "cap_reached",
+    "budget_exhausted": "no_budget",
+    "run_over_budget": "no_budget",
+}
 # A host at rest is asked again after it said, but after this long at the least: one that names no time is
 # held off by the gate for a moment alone. Each refusal while the host serves nobody doubles that, so that one
 # back within the hour loses nothing; after so many the source ends, two and a half hours after the first
@@ -77,6 +86,7 @@ class Seen:
     conversion_code: str | None = None
     conversion_fits: bool = False
     reckoned: bool = False
+    in_windows: bool = False  # as its reckoning says
     document_elsewhere: bool = False  # a document read of that conversion, which who started may read
     has_document: bool = False  # its own
     document_read: bool = False  # checked by X5
@@ -112,9 +122,19 @@ def judge(seen: Seen) -> Step | None:
 
 
 def _of_its_document(seen: Seen) -> Step | None:
+    if seen.state == "reckoning":
+        return _reckoned(seen)
     if seen.state != "extracting" or seen.document_busy:
         return None  # held, it goes on once there is room, or by its owner's hand
+    if seen.job == "failed" and seen.job_code in OUT_OF_MONEY:
+        return Step("prepared", seen.job_code)
     return _without_result(seen)
+
+
+def _reckoned(seen: Seen) -> Step:
+    if not seen.reckoned:
+        return _without_result(seen)
+    return Step("prepared", READS_IN_WINDOWS if seen.in_windows else None)
 
 
 def _fetched(seen: Seen) -> Step:
@@ -142,7 +162,7 @@ def _of_its_file(seen: Seen) -> Step | None:
             return Step("skipped", HAS_DOCUMENT)
         return None  # done: its reckoning is to be started
     if seen.state == "reckoning":
-        return Step("prepared") if seen.reckoned else _without_result(seen)
+        return _reckoned(seen)
     return _without_result(seen) if seen.state == "extracting" else None
 
 

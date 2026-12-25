@@ -1,5 +1,5 @@
-"""A batch through the handlers themselves (plan M4v B2): a worker with its beat fetches from mock hosts and
-converts with pdfplumber, from waiting to the finished conversion. What the other tests write by hand - the
+"""A batch through the handlers themselves (plan M4v B2): a worker with its beat fetches from mock hosts,
+converts with pdfplumber and reckons, from waiting to ready. What the other tests write by hand - the
 end of a job, the host it met at rest - is written by the jobs here."""
 
 import asyncio
@@ -17,7 +17,7 @@ from app.jobs.context import JobContext
 from app.jobs.handlers import make_handlers
 from app.jobs.worker import Worker
 from app.sources.fetch_job import LISTED_KIND, fetch_listed
-from tests.batches.made import World
+from tests.batches.made import LLM, World
 from tests.jobs.test_source_check import Network, Sleeps, reply
 from tests.support import make_settings
 
@@ -26,12 +26,12 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 PROSE = Path(__file__).parents[1] / "conversion" / "fixtures" / "prose.pdf"
 
 
-async def test_a_batch_goes_from_waiting_to_its_conversion_by_the_real_jobs(
+async def test_a_batch_goes_from_waiting_to_ready_by_the_real_jobs(
     pool: AsyncConnectionPool, world: World, tmp_path: Path
 ) -> None:
     settings = make_settings(database_url=world.url, convert_timeout_s=60)
     context = JobContext(
-        pool=pool, storage=AsyncStorage(FileSystemStorage(tmp_path / "store")), settings=settings
+        pool=pool, storage=AsyncStorage(FileSystemStorage(tmp_path / "store")), settings=settings, llm=LLM
     )
     pdf = reply(200, PROSE.read_bytes(), **{"content-type": "application/pdf"})
     network = Network({"a.example/lp.pdf": pdf, "ruht.example/lp.pdf": reply(429)})
@@ -41,24 +41,23 @@ async def test_a_batch_goes_from_waiting_to_its_conversion_by_the_real_jobs(
         *(world.entry(url=f"https://{host}/lp.pdf") for host in ("a.example", "ruht.example", "weg.example"))
     )
     stop = asyncio.Event()
-    worker = Worker(pool, handlers, owner="w", poll_s=0.05, beat=lambda: beat(pool, settings), beat_s=0.05)
+    worker = Worker(
+        pool, handlers, owner="w", poll_s=0.05, beat=lambda: beat(pool, settings, LLM), beat_s=0.05
+    )
     running = asyncio.create_task(worker.run(stop))
 
-    def through() -> bool:
-        found = world.rows("SELECT status FROM conversion")
-        return found == [{"status": "done"}] and not world.jobs() and not world.jobs(status="running")
-
     async with asyncio.timeout(60):
-        while not through() or world.states(batch)[2][0] != "failed":
+        while world.state(batch) != "ready":
             await asyncio.sleep(0.1)
     stop.set()
     await running
 
     assert world.states(batch) == [
-        ("converting", None),  # done: its reckoning is the next step
+        ("prepared", None),
         ("waiting", "host_resting"),
         ("failed", "download_refused"),
     ]
+    assert world.item(batch)["expected_tokens"] > 0
     [blocks] = world.rows(
         "SELECT count(*) AS count FROM document_block WHERE conversion_id = %s",
         world.item(batch)["conversion_id"],

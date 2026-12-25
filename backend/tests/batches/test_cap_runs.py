@@ -10,7 +10,8 @@ from uuid import UUID
 import psycopg
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.usage import RequestUsage
 
 from app.core.ids import new_id
@@ -18,13 +19,16 @@ from app.db.documents import Document
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job
 from app.pipeline.run import extract_document
-from tests.pipeline.test_run import Model, a_document, a_job, context_of, rows, setup
+from tests.pipeline.test_estimate import flattened
+from tests.pipeline.test_run import BODY, Model, a_document, a_job, block, context_of, rows, setup
 from tests.pipeline.test_watch import reckoned_now
 from tests.pipeline.test_x4_statements import FIELDS, units_done, with_concurrency
 from tests.support import unwatched
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio, pytest.mark.usefixtures("in_process_shacl")]
 __all__ = ["setup"]  # the fixture, shared with test_run
+
+type Answers = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 
 
 async def in_batch(connection: psycopg.AsyncConnection, document: Document, cap: int) -> UUID:
@@ -57,7 +61,7 @@ async def spent(connection: psycopg.AsyncConnection) -> int:
 
 
 def telling(
-    connection: psycopg.AsyncConnection, model: Model, usage: Callable[[int], RequestUsage]
+    connection: psycopg.AsyncConnection, model: Answers, usage: Callable[[int], RequestUsage]
 ) -> Callable[[list[ModelMessage], AgentInfo], Any]:
     """``model``, its answers costing what ``usage`` says of the input the last reservation holds."""
 
@@ -83,14 +87,22 @@ async def test_the_first_paid_request_asks_the_cap(setup: Any, tmp_path: Path, d
 
 
 async def test_the_cap_holds_when_the_cache_drops(setup: Any, tmp_path: Path, database_url: str) -> None:
+    # a model that takes a cache breakpoint: each unit but the first is expected to read the prefix, some
+    # 8,000 tokens, at a tenth
     pool, connection = setup
-    document, model = await a_document(connection, blocks=FIELDS), Model()
-    batch = await in_batch(connection, document, 40_000)
+    long = [FIELDS[0], block("p1-b2", BODY * 350), *FIELDS[1:]]
+    document, model = await a_document(connection, blocks=long), Model()
+    batch = await in_batch(connection, document, 50_000)
 
     def uncached(held: int) -> RequestUsage:
         return RequestUsage(input_tokens=held, cache_read_tokens=0, output_tokens=1_358)
 
-    context = context_of(pool, tmp_path, telling(connection, model, uncached), database_url)
+    caching = FunctionModel(
+        telling(connection, flattened(model), uncached),
+        profile=OpenAIModelProfile(openai_supports_prompt_cache_breakpoints=True),
+        settings={"max_tokens": 4_000},
+    )
+    context = replace(context_of(pool, tmp_path, None, database_url), model=lambda: caching)
     context = with_concurrency(context, database_url, 1)
 
     # X1 fits, the rest does not: the watch looks at the cap where the account has no limit
@@ -107,7 +119,7 @@ async def test_the_cap_holds_when_the_cache_drops(setup: Any, tmp_path: Path, da
     assert ended.value.code == "batch_cap"
     done = [key for key, _, _ in await units_done(connection, document)]
     assert 0 < len(done) < units  # what is done stays
-    assert cap - 30_000 < await spent(connection) <= cap
+    assert cap - 40_000 < await spent(connection) <= cap
 
     # raised, the same document goes on: X1 and X3 are asked no second time, nor a unit that is done
     await connection.execute("UPDATE batch SET cap_tokens = %s", (cap + 100_000,))

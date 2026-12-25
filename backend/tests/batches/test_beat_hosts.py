@@ -11,7 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 from app.batches.beat import beat
 from app.core.settings import Settings
 from app.db.batches import retry_batch
-from tests.batches.made import HOST, World
+from tests.batches.made import HOST, LLM, World
 from tests.support import make_settings
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
@@ -30,16 +30,20 @@ async def window(
     pool: AsyncConnectionPool, settings: Settings, world: World, serves: int, minutes: int = 11
 ) -> int:
     """Some minutes of a host that answers ``serves`` requests, then asks to wait; how many it was asked for.
-    Conversions end as they are begun."""
+    Conversions and reckonings end as they are begun."""
     asked = 0
     while True:
-        await beat(pool, settings)
+        await beat(pool, settings, LLM)
         jobs = world.jobs()
         if not jobs:
             break
         for job in jobs:
             if job["kind"] == "source.convert":
                 world.converted(UUID(job["payload"]["conversion_id"]))
+                continue
+            if job["kind"] == "batch.reckon":
+                world.reckoned(UUID(job["payload"]["batch_id"]), job["payload"]["position"])
+                world.end(job["id"])
                 continue
             asked += 1
             if asked <= serves:
@@ -67,7 +71,7 @@ async def test_a_host_that_serves_two_a_window_loses_none_of_twenty(
         await window(pool, settings, world, serves=2)
         assert "failed" not in {state for state, _ in world.states(batch)}
 
-    assert world.states(batch) == [("converting", None)] * 20
+    assert world.states(batch) == [("prepared", None)] * 20
 
 
 @pytest.mark.parametrize("slots", [1, 50])
@@ -81,7 +85,7 @@ async def test_a_file_served_now_and_then_counts_the_rests_anew(
         for serves, minutes in ((0, 11), (0, 21), (0, 41), (1, 11)):  # each rest twice the one before
             await window(pool, settings, world, serves=serves, minutes=minutes)
 
-    assert world.states(batch) == [("converting", None)] * 4
+    assert world.states(batch) == [("prepared", None)] * 4
 
 
 async def test_an_address_refused_is_an_answer_too(pool: AsyncConnectionPool, world: World) -> None:
@@ -105,12 +109,12 @@ async def test_a_host_given_up_that_answers_again_is_asked_again(
     pass_time(world)
     world.set_item(batch, 3, wait_until="infinity")
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert world.states(batch)[1] == ("failed", "host_given_up")  # with the first: not asked
 
     world.fetched(world.entry())
     world.set_item(batch, 3, wait_until=None)
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert world.states(batch)[2] == ("fetching", None)
 
 
@@ -121,7 +125,7 @@ async def test_the_source_refused_before_is_the_one_asked_again(
     batch = world.batch(world.entry(), world.entry(), world.entry())
     world.set_item(batch, 2, rests=1)
 
-    await beat(pool, with_slots(world, 1))
+    await beat(pool, with_slots(world, 1), LLM)
 
     assert [state for state, _ in world.states(batch)] == ["waiting", "fetching", "waiting"]
 
@@ -167,7 +171,7 @@ async def test_a_host_away_for_an_hour_and_more_loses_no_source(
 
     for _ in range(4):
         await window(pool, settings, world, serves=20)
-    assert world.states(batch) == [("converting", None)] * 20
+    assert world.states(batch) == [("prepared", None)] * 20
 
 
 async def test_a_host_is_not_given_up_for_the_one_its_address_led_to(
@@ -180,11 +184,11 @@ async def test_a_host_is_not_given_up_for_the_one_its_address_led_to(
     world.fetched(led_on, code="host_resting", host="cdn.example")
     world.set_item(batch, 1, state="failed", code="host_resting", rests=5)
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
 
     assert world.states(batch)[1:] == [("fetching", None), ("waiting", None)]
     world.end(world.jobs()[0]["id"], "failed", code="download_refused")
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert world.states(batch)[2] == ("failed", "host_given_up")  # the one that did refuse
 
 
@@ -194,17 +198,17 @@ async def test_a_file_put_there_meanwhile_does_not_wait_for_the_host(
     source = world.entry()
     batch = world.batch(source, world.entry(file=True))
     world.set_item(batch, 1, code="host_resting", wait_until=datetime.now(UTC) + timedelta(hours=20))
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     world.converted(world.item(batch, 2)["conversion_id"])
     world.set_item(batch, 2, state="prepared", job_id=None, expected_tokens=1)
     one = make_settings(database_url=world.url)
     world.batch(world.entry(host="anderswo.example"), created_at=datetime(2026, 1, 1, tzinfo=UTC))
     world.file(source)
 
-    await beat(pool, one)  # another batch has the only place
+    await beat(pool, one, LLM)  # another batch has the only place
     # its conversion is still to come: the batch is not ready without it
     assert (world.state(batch), world.states(batch)[0][0]) == ("preparing", "waiting")
 
-    await beat(pool, settings)
+    await beat(pool, settings, LLM)
     assert world.states(batch)[0] == ("converting", None)
     assert world.item(batch)["wait_until"] is None

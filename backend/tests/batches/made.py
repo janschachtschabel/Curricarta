@@ -11,9 +11,12 @@ from psycopg.types.json import Jsonb
 
 from app.core.ids import new_id
 from app.db.runs import stage_iri
+from app.pipeline.reckon_ahead import reckoned_for
 from tests.db.l1 import add_document, add_run
+from tests.llm.test_client import llm_settings
 
 HOST = "lehrplaene.example"
+LLM = llm_settings()  # what a source is reckoned for
 
 
 @dataclass
@@ -146,6 +149,50 @@ class World:
         )
         if row["job_id"]:
             self.end(row["job_id"], status, code=code)
+
+    def reckoned(self, batch: UUID, position: int = 1, *, expected: int = 100, **columns: Any) -> None:
+        """The figures of the item's reckoning, as its job writes them, for the settings of ``LLM``."""
+        [release] = self.rows("SELECT max(id) AS id FROM vocab_release")
+        figures = {"expected_tokens": expected, "unfavourable_tokens": 2 * expected}
+        figures["reckoned_for"] = reckoned_for(LLM, release["id"])  # type: ignore[assignment]
+        self.set_item(batch, position, **figures | columns)
+
+    def prepared(self, *expected: int, **columns: Any) -> UUID:
+        """A batch of sources converted and reckoned, one for each of ``expected``."""
+        batch = self.batch(*(self.entry(file=True) for _ in expected), **columns)
+        for position, tokens in enumerate(expected, start=1):
+            conversion = new_id()
+            self.rows("INSERT INTO entity (id, kind) VALUES (%s, 'conversion')", conversion)
+            self.rows(
+                "INSERT INTO conversion (id, source_file_id, engine, status, account_id)"
+                " SELECT %s, file_id, 'pdfplumber', 'pending', %s FROM source WHERE id = %s",
+                conversion,
+                self.who,
+                self.item(batch, position)["source_id"],
+            )
+            self.converted(conversion)
+            self.reckoned(batch, position, expected=tokens, state="prepared", conversion_id=conversion)
+        return batch
+
+    def spend(self, job_id: UUID, tokens: int) -> None:
+        self.rows(
+            "INSERT INTO llm_usage (account_id, job_id, purpose, model, input_tokens, cached_input_tokens,"
+            " output_tokens, requests, unanswered_requests, estimated)"
+            " VALUES (%s, %s, 'x4.unit', 'gpt-6-luna', %s, 0, 0, 1, 0, false)",
+            self.who,
+            job_id,
+            tokens,
+        )
+
+    def held(self, batch: UUID) -> str | None:
+        [found] = self.rows("SELECT held_code FROM batch WHERE id = %s", batch)
+        return None if found["held_code"] is None else str(found["held_code"])
+
+    def raise_cap(self, batch: UUID, cap: int) -> None:
+        """As a new release does it."""
+        self.rows(
+            "UPDATE batch SET state = 'running', held_code = NULL, cap_tokens = %s WHERE id = %s", cap, batch
+        )
 
     def document(self, batch: UUID, position: int = 1, *, read: bool = False, **columns: Any) -> UUID:
         """A document of the item's entry and conversion, checked to its end where ``read``."""

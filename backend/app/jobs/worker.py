@@ -312,7 +312,7 @@ async def _serve() -> int:
     from app.core.storage_async import AsyncStorage
     from app.db.pool import worker_pool
     from app.jobs.context import JobContext
-    from app.jobs.handlers import handlers_for
+    from app.jobs.handlers import beat_for, handlers_for
     from app.jobs.probes import probe_server, start_serving
     from app.llm.booking import hand_backs_done
     from app.llm.client import LazyModel
@@ -342,6 +342,7 @@ async def _serve() -> int:
             lease_s=settings.job_lease_s,
             poll_s=settings.job_poll_s,
             grace_s=settings.job_shutdown_grace_s,
+            beat=beat_for(context, handlers),
         )
         # /health and /metrics on the internal port, answering before the worker says it takes jobs
         probes = probe_server(settings.host, settings.internal_port, pool=pool)
