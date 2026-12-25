@@ -25,6 +25,10 @@ env:                          # for every container of the service
   PUBLIC_ACCESS: "off"
   IRI_BASE: <https base of the IRIs of frozen documents, confirmed concepts and occupations, ending in />   # fixed before the first
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
+  # What a start reads, a route's in the API and a batch's in the worker: here, never under one of them. So too
+  # CONVERSIONS_PER_MINUTE, URL_IMPORTS_PER_MINUTE, MAX_JOBS_IN_FLIGHT, MODEL_STARTS_PER_MINUTE,
+  # THIRD_PARTY_MARKDOWN and THIRD_PARTY_VERBATIM, where they are not the default
+  CONVERSION_ENGINES: docling,pdfplumber   # Docling first: the converter takes its conversions
   # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
   # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
@@ -78,7 +82,6 @@ api:
   env:
     FORWARDED_ALLOW_IPS: <network of the ingress controller>   # never * and never /0
     DB_STATEMENT_TIMEOUT_S: "60"   # cancelled past it (500); 2 s the longest on synthetic test data
-    CONVERSION_ENGINES: docling,pdfplumber   # Docling first: the converter takes its conversions
   secrets:                    # from a Secret, never in the values; mounted as files, read through *_FILE
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, API_KEY_PEPPER, S3_ACCESS_KEY, S3_SECRET_KEY]

@@ -1567,8 +1567,12 @@ Pakete und 600 MB Modelle.
 
 In Compose bringt `deploy/docker-compose.converter.yml`, über die Hauptdatei gelegt, den Dienst
 `converter` (Worker des Konverter-Images mit `WORKER_KINDS=source.convert_docling`,
-`CONVERT_TIMEOUT_S=3600`, Modelle schreibgeschützt aus dem Volume `models`) und lässt die API Docling
-zuerst anbieten (`CONVERSION_ENGINES=docling,pdfplumber`); ohne die Datei bietet sie nur pdfplumber an,
+`CONVERT_TIMEOUT_S=3600`, Modelle schreibgeschützt aus dem Volume `models`) und lässt API und Worker Docling
+zuerst anbieten (`CONVERSION_ENGINES=docling,pdfplumber`, bei beiden gleich: Der Worker beginnt die
+Umwandlungen eines Stapels). Was ein Start sonst noch liest, die Grenzen je Minute etwa, gilt ebenso für beide
+und gehört an eine Stelle, in Compose nach `x-app` (`docs/uebergabe/konfiguration.md`, „Für einen
+Cluster“); wie viele Jobs alle Stapel zugleich haben, sagt `BATCH_JOBS_AT_ONCE`, höchstens die Zahl der Worker
+weniger einen. Ohne die Datei bietet sie nur pdfplumber an,
 und kein Docling-Job wartet auf einen Worker, den es nicht gibt. Die API startet erst, wenn der
 Konverter gesund ist (`depends_on … service_healthy`): Fehlen seine Modelle, endet er beim Start, und `up`
 bricht ab, statt eine API anzubieten, deren Docling-Aufträge niemand nimmt – ohne gesunden Konverter
