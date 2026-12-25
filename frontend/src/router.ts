@@ -139,13 +139,16 @@ router.beforeEach(async (to) => {
 // Every page names itself (WCAG 2.4.2) and hands focus to its content, so a
 // screen reader announces the new page and the next Tab does not walk the
 // navigation again. Not on the first load, where focus belongs to the browser;
-// not when only the query changes, which is the same page; not where a guard
-// held the page.
+// not where a guard held the page. Where only the query or the fragment
+// changes it is the same page: it keeps the name it may have given itself by
+// what it loaded.
 router.afterEach((to, from, failure) => {
   if (failure) return;
+  const first = from.matched.length === 0;
+  if (!first && to.path === from.path) return;
   const key = to.meta.title;
   document.title = pageTitle(typeof key === "string" ? t(key) : undefined);
-  if (from.matched.length === 0 || to.path === from.path) return;
+  if (first) return;
   void nextTick(() => document.getElementById("main")?.focus({ preventScroll: true }));
 });
 
