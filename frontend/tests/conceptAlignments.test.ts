@@ -687,7 +687,7 @@ describe("a decision on a concept's page", () => {
 
       expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([sent(EXACT, 4)]);
       expect(said(wrapper)).toBe("Beziehung geändert: „Spannung“ bleibt mit „Spannung (Eintrag)“ verknüpft.");
-      expect(words(decided(wrapper))).toContain("Beziehung jetzt: gleichwertig");
+      expect(words(decided(wrapper))).toContain("Beziehung geändert zu: gleichwertig");
       expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
       expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
 
@@ -704,7 +704,7 @@ describe("a decision on a concept's page", () => {
       await press(rowOf(wrapper, "Wikidata"), SAVE);
 
       const entries = decided(wrapper).findAll("ol > li");
-      expect(entries.map((one) => /Beziehung jetzt: ([^)–]*?)\s*(–|Zurück)/.exec(words(one))?.[1])).toEqual(["nahezu gleichwertig", "gleichwertig"]);
+      expect(entries.map((one) => /Beziehung geändert zu: ([^)–]*?)\s*(–|Zurück)/.exec(words(one))?.[1])).toEqual(["nahezu gleichwertig", "gleichwertig"]);
       expect(entries.map((one) => buttonNames(one))).toEqual([[UNDO], []]);
     });
 

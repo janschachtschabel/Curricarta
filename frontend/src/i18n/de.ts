@@ -1144,7 +1144,7 @@ export const messages = {
       set: "verknüpft mit",
       rejected: "nicht verknüpft, verworfen:",
       closed: "kein Eintrag passt",
-      relation: "Beziehung jetzt: {relation}",
+      relation: "Beziehung geändert zu: {relation}",
       undone: "zurückgenommen",
       elsewhere: "nicht zurückgenommen, inzwischen anderswo geändert",
       overtaken: "durch eine spätere Entscheidung von dir überholt",
@@ -1177,7 +1177,7 @@ export const messages = {
       relationUndone: "Zurückgenommen: „{name}“ ist wieder so mit „{target}“ verknüpft wie zuvor.",
       relationSet: "Beziehung geändert: „{name}“ bleibt mit „{target}“ verknüpft.",
       // somebody else, a run, or this account in another tab
-      notUndone: "Nicht zurückgenommen: „{name}“ und „{target}“ wurden inzwischen anderswo geändert.",
+      notUndone: "Nicht zurückgenommen: „{name}“ mit „{target}“. Das wurde inzwischen anderswo geändert.",
       gone: "Nicht mehr so in der Liste: „{name}“. Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {

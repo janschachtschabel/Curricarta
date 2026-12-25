@@ -958,7 +958,7 @@ describe("a decision", () => {
     await press(first, UNDO);
 
     expect(first.text()).toContain("nicht zurückgenommen, inzwischen anderswo geändert");
-    expect(said(wrapper)).toBe("Nicht zurückgenommen: „Strom“ und „Strom (Eintrag)“ wurden inzwischen anderswo geändert.");
+    expect(said(wrapper)).toBe("Nicht zurückgenommen: „Strom“ mit „Strom (Eintrag)“. Das wurde inzwischen anderswo geändert.");
     expect(buttonNames(first)).toEqual([]);
     expect(first.element.contains(document.activeElement)).toBe(true);
     // the later one can still be taken back

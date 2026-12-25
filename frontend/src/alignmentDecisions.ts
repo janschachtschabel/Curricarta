@@ -46,7 +46,7 @@ export interface AlignmentDecision {
   system: AlignmentSystem;
   /** The entry's label; none of a case closed. */
   target: string | null;
-  /** What the entry is to the concept now, where that was changed with it. */
+  /** What the entry became to the concept, where that was changed with it. */
   relation: string | null;
   /** None where nothing takes it back, or it was. */
   back: WayBack | null;
