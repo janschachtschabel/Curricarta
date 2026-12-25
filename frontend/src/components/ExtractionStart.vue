@@ -14,7 +14,8 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   sourceId: string;
@@ -59,7 +60,7 @@ async function onSubmit(): Promise<void> {
     const to = { name: "document", params: { id: started.document.id } };
     await router.push(started.made === false ? { ...to, state: { ledToRunning: true } } : to);
   } catch (error) {
-    failure.value = failureNotice(error, t("documents.start.failed"));
+    failure.value = startNotice(error, t("documents.start.failed"), t("documents.start.startUnknown"));
   } finally {
     busy.value = false;
   }

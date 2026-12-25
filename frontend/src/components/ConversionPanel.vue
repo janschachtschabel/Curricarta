@@ -32,6 +32,7 @@ import { t } from "@/i18n/de";
 import { askWithBackoff, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 /**
  * `readable`: an engine reads the file, offered or not (the entry's conversion_readable); `convertible`: one the
@@ -140,7 +141,7 @@ async function start(): Promise<void> {
     await nextTick();
     if (document.activeElement === from || focusIsFree()) heading.value?.focus();
   } catch (error) {
-    refusal.value = failureNotice(error, t("conversions.startFailed"));
+    refusal.value = startNotice(error, t("conversions.startFailed"), t("states.startUnknown"));
   } finally {
     busy.value = false;
   }

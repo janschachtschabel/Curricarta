@@ -15,7 +15,8 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{ documentId: string; repairable: string[]; busy: boolean }>();
 const emit = defineEmits<{ started: [job: Job] }>();
@@ -40,7 +41,7 @@ async function start(): Promise<void> {
     status.value = sayAnew(status.value, t(`documents.findings.repair.${said}`));
     emit("started", job);
   } catch (error) {
-    failure.value = failureNotice(error, t("documents.findings.repair.failed"));
+    failure.value = startNotice(error, t("documents.findings.repair.failed"), t("documents.findings.repair.startUnknown"));
   } finally {
     starting.value = false;
   }

@@ -284,6 +284,17 @@ describe("a document's interpretation", () => {
     expect(start(wrapper).exists()).toBe(true);
   });
 
+  it("does not say the interpretation failed to start where no answer came", async () => {
+    reading({ statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
   it("reads it again where a start is refused for how the document stands by now", async () => {
     reading({ statements: { due: 3 } }, { closed: "not_checked", statements: { due: 3 } });
     vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("server", 409, "not_checked"));

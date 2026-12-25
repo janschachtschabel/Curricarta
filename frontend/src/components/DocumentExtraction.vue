@@ -48,8 +48,9 @@ import { jobFailureText } from "@/jobMessages";
 import { progressText } from "@/jobProgress";
 import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
 import { isEditor } from "@/session";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   document: CurriculumDocument;
@@ -170,7 +171,7 @@ async function launch(start: () => Promise<Job>, failed: string): Promise<void> 
     await nextTick();
     if (focusIsFree()) heading.value?.focus();
   } catch (error) {
-    startFailure.value = failureNotice(error, failed);
+    startFailure.value = startNotice(error, failed, t("states.startUnknown"));
     // the import was started meanwhile, or wrote the tree: the document says how it stands now
     if (error instanceof ApiError && error.code === "mem_plan_taken") movedOn();
   } finally {

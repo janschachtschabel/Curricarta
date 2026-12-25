@@ -151,6 +151,17 @@ describe("the start of an extraction from a finished conversion", () => {
     expect(checked(wrapper)).toEqual(["DE-NW"]);
   });
 
+  it("has the reader look for the document first where no answer came: once the first has ended, another is made", async () => {
+    vi.spyOn(api, "makeDocument").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = open("DE-NW");
+
+    await wrapper.get("#extraction-sector").setValue("vocational");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("documents.start.startUnknown"));
+  });
+
   it("has nothing axe finds, its error shown too", async () => {
     const wrapper = open();
 

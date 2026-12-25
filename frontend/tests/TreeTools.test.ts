@@ -294,7 +294,7 @@ describe("the tree's tools", () => {
     },
   );
 
-  it("say another failure as one, and let it go with the next press", async () => {
+  it("say a start without an answer as that, and let it go with the next press", async () => {
     vi.spyOn(api, "startDocumentCheck")
       .mockRejectedValueOnce(new ApiError("network", 0))
       .mockResolvedValue(check("queued"));
@@ -303,7 +303,7 @@ describe("the tree's tools", () => {
 
     await checkButton(wrapper).trigger("click");
     await flushPromises();
-    expect(wrapper.get("[role=alert]").text()).toContain(t("documents.tree.check.failed"));
+    expect(wrapper.get("[role=alert]").text()).toContain(t("states.startUnknown"));
     vi.useRealTimers(); // axe waits on timers of its own
     expect(await violations(wrapper.html())).toEqual([]);
     await checkButton(wrapper).trigger("click");

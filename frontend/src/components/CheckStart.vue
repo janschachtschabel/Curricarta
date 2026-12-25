@@ -13,7 +13,8 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 const emit = defineEmits<{ started: [jobId: string] }>();
 
@@ -41,7 +42,7 @@ async function start(): Promise<void> {
       emit("started", running);
     } else {
       status.value = "";
-      failure.value = failureNotice(error, t("sources.check.failed"));
+      failure.value = startNotice(error, t("sources.check.failed"), t("states.startUnknown"));
     }
   } finally {
     busy.value = false;

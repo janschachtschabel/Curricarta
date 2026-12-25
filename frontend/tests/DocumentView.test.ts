@@ -371,6 +371,18 @@ describe("a document's page", () => {
     expect(wrapper.get("[role=alert]").text()).toContain(t("refusals.too_many_starts"));
   });
 
+  it("does not say the extraction failed to start where no answer came", async () => {
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_());
+    vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
+    vi.spyOn(api, "startExtraction").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await wrapper.get("[data-test=extraction-resume]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
   it("shows the document's work packages and its findings between its extraction and its runs", async () => {
     vi.spyOn(api, "getDocument").mockResolvedValue(document_());
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
@@ -1323,6 +1335,18 @@ describe("the page of a document imported from a MEM plan", () => {
 
     expect(wrapper.find("[data-test=import-restart]").exists()).toBe(false);
     expect(extraction(wrapper).text()).toContain(t("mem.job.notEditor"));
+  });
+
+  it("does not say the import failed to start again where no answer came", async () => {
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_({ mem: MEM, extraction: failedImport }));
+    vi.spyOn(api, "getRuns").mockResolvedValue(IM_FAILED);
+    vi.spyOn(api, "startMemImport").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await wrapper.get("[data-test=import-restart]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
   });
 
   it("reads the document again where the import was taken meanwhile, and says why", async () => {

@@ -12,7 +12,8 @@ import { ApiError, startInterpretation, type Interpretation, type Job } from "@/
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   documentId: string;
@@ -33,7 +34,7 @@ async function start(): Promise<void> {
   try {
     emit("started", await startInterpretation(props.documentId));
   } catch (error) {
-    failure.value = failureNotice(error, t("interpretation.startFailed"));
+    failure.value = startNotice(error, t("interpretation.startFailed"), t("states.startUnknown"));
     if (error instanceof ApiError && error.status === 409) emit("refused");
   } finally {
     starting.value = false;

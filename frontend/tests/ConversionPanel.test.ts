@@ -397,6 +397,16 @@ describe("an entry's conversion", () => {
     expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
   });
 
+  it("does not say the conversion failed to start where no answer came", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
   it("starts once however often it is pressed while it starts, and says it is busy", async () => {
     const answer = deferred<api.Conversion>();
     vi.spyOn(api, "askConversion").mockReturnValue(answer.promise);

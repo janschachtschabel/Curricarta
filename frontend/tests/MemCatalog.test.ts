@@ -144,6 +144,16 @@ describe("MEM-Schule's catalogue on the import's section", () => {
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
   });
 
+  it("does not say the reading failed to start where no answer came", async () => {
+    asAdmin();
+    vi.spyOn(api, "startMemCatalog").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = mountCatalog(null);
+
+    await start(wrapper);
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
   it("says why it could not start", async () => {
     asAdmin();
     vi.spyOn(api, "startMemCatalog").mockRejectedValue(new ApiError("forbidden", 403, "forbidden", "no"));

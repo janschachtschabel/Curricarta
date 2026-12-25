@@ -131,6 +131,10 @@ export const messages = {
       busy: "Wird gestartet …",
       started: "Der Abruf von „{title}“ läuft.",
       failed: "Der Abruf wurde nicht gestartet.",
+      // a second start would make a second entry
+      startUnknown:
+        "Auf den Start kam keine brauchbare Antwort. Lade die Seite neu und sieh zuerst im Register nach, ob die Quelle " +
+        "schon da ist.",
       errors: {
         missing: "Gib eine Adresse ein.",
         scheme: "Das ist keine Webadresse. Eine Webadresse beginnt mit https:// oder http://.",
@@ -758,6 +762,10 @@ export const messages = {
     // A sentence, with its full stop: a failure's reason may follow it.
     errorTitle: "Etwas ist schiefgelaufen.",
     offline: "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuch es noch einmal.",
+    // startNotice.ts: only where a second start gives back or names the job there is
+    startUnknown:
+      "Auf den Start kam keine brauchbare Antwort. Wird hier kein laufender Auftrag gezeigt, starte ihn einfach noch " +
+      "einmal: Doppelt läuft er nicht.",
     tooManyRequests:
       "Zu viele Anfragen in kurzer Zeit. Versuch es in {count} {count|Sekunde|Sekunden} noch einmal.",
   },
@@ -2272,6 +2280,10 @@ export const messages = {
         // the start gave back the document's extraction, waiting or running
         extractionRunning: "Es läuft schon eine Extraktion des Dokuments; ihr Stand steht unter „Extraktion“.",
         failed: "Die Reparatur wurde nicht gestartet.",
+        // once the first has ended, a second one asks the model again about what is still wrong
+        startUnknown:
+          "Auf den Start kam keine brauchbare Antwort. Lade die Seite neu und sieh zuerst unter „Extraktion“ nach, ob die " +
+          "Reparatur läuft oder schon fertig ist.",
       },
     },
     untitled: "Dokument ohne Titel",
@@ -2291,6 +2303,10 @@ export const messages = {
       regionsHint: "Wofür das Dokument gilt; „Bund“, wenn es für alle Länder gilt.",
       submit: "Extraktion starten",
       failed: "Die Extraktion wurde nicht gestartet.",
+      // once the first has ended, a second start makes a second document, extracted at full cost
+      startUnknown:
+        "Auf den Start kam keine brauchbare Antwort. Lade die Seite neu und sieh zuerst unter „Dokumente“ nach, ob das " +
+        "Dokument schon da ist.",
     },
     page: {
       loadFailed: "Das Dokument wurde nicht geladen.",

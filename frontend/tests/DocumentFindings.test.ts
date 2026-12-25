@@ -356,6 +356,18 @@ describe("a document's repair offered with its findings", () => {
     expect(wrapper.find("[data-test=repair-start]").exists()).toBe(false); // beside the failure said
   });
 
+  it("has the reader look first where no answer came to a repair: a second one may ask the model again", async () => {
+    vi.spyOn(api, "getFindings").mockResolvedValue(page({ repairable: ["E1"] }));
+    vi.spyOn(api, "startRepair").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = open();
+    await flushPromises();
+
+    await wrapper.get("[data-test=repair-start]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("documents.findings.repair.startUnknown"));
+  });
+
   it("does not say a refusal again once the offer comes back after a job", async () => {
     vi.spyOn(api, "getFindings").mockResolvedValue(page({ repairable: ["E1"] }));
     vi.spyOn(api, "startRepair").mockRejectedValue(new ApiError("server", 429, "too_many_starts"));

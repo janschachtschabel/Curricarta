@@ -193,6 +193,19 @@ describe("the import of a MEM plan on an entry's page", () => {
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
+  it("does not say the import failed to start where no answer came", async () => {
+    vi.spyOn(api, "findMemPlans").mockResolvedValue(page([plan("a")]));
+    vi.spyOn(api, "startMemImport").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.get("input[type=radio]").setValue(true);
+    await wrapper.get("[data-test=mem-import]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
   it("looks the catalogue up anew when the chosen plan is gone from it", async () => {
     const found = vi.spyOn(api, "findMemPlans").mockResolvedValue(page([plan("a")]));
     vi.spyOn(api, "startMemImport").mockRejectedValue(new ApiError("server", 422, "mem_unknown_plan", "gone"));
