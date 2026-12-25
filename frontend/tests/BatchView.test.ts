@@ -123,10 +123,10 @@ describe("the end of a batch before its time", () => {
   it("is asked about, with what is still paid for", async () => {
     const cancel = vi.spyOn(api, "cancelBatch").mockResolvedValue(cancelled);
     const wrapper = await openBatch(runningOf());
-    expect(wrapper.text()).toContain("Laufende Anfragen werden mit bis zu 1\u00a0Mio. gewichteten Token angerechnet.");
+    expect(wrapper.text()).toContain("Zuletzt waren das bis zu 1\u00a0Mio. gewichtete Token.");
 
     await press(wrapper, "cancel-batch");
-    expect(wrapper.get("[role=dialog]").text()).toContain("Laufende Anfragen werden mit bis zu 1\u00a0Mio. gewichteten Token angerechnet.");
+    expect(wrapper.get("[role=dialog]").text()).toContain("Zuletzt waren das bis zu 1\u00a0Mio. gewichtete Token.");
     // the dialog came over the button: the second click of a double click answers nothing
     await press(wrapper, "confirm", 2);
     await press(wrapper, "confirm");
@@ -183,7 +183,7 @@ describe("the end of a batch before its time", () => {
 
   it("whose answer was lost is read before anything is said", async () => {
     vi.spyOn(api, "cancelBatch").mockRejectedValue(network());
-    const wrapper = await openBatch(runningOf(), cancelled);
+    const wrapper = await openBatch(runningOf(), runningOf(), cancelled);
     await press(wrapper, "cancel-batch");
     settle();
     await press(wrapper, "confirm");
@@ -202,7 +202,7 @@ describe("the end of a batch before its time", () => {
 
   it("that came too late says so", async () => {
     vi.spyOn(api, "cancelBatch").mockRejectedValue(new ApiError("server", 409, "batch_done"));
-    const wrapper = await openBatch(runningOf(), batchOf({ state: "done", counts: countsOf({ done: 48 }), proposal: null }));
+    const wrapper = await openBatch(runningOf(), runningOf(), batchOf({ state: "done", counts: countsOf({ done: 48 }), proposal: null }));
     await press(wrapper, "cancel-batch");
     settle();
     await press(wrapper, "confirm");

@@ -110,6 +110,7 @@ export function endsItself(batch: Batch | BatchDetail): boolean {
 export function badgeOf(batch: Batch | BatchDetail): { words: string; tone: string } {
   const releasable = "proposal" in batch ? batch.proposal !== null : openCount(batch) === batch.counts.prepared;
   if (endsItself(batch)) return { words: t("batches.endsItself"), tone: "info" };
+  if (batch.state === "held" && batch.held_code === "model_failing") return { words: t("batches.modelFailing"), tone: TONE.held };
   if (batch.state === "ready" && !releasable) return { words: t("batches.notReadyYet"), tone: "info" };
   return { words: messages.batches.states[batch.state], tone: TONE[batch.state] };
 }

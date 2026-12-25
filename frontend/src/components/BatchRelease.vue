@@ -10,7 +10,7 @@
 import { computed, ref, watch } from "vue";
 
 import type { BatchDetail, BatchRelease } from "@/api";
-import { figuresText, heldTokensText, isOver, shareText } from "@/batchCosts";
+import { figuresText, heldTokensText, isOver, refusedFor, shareText } from "@/batchCosts";
 import { capOf, capText, priceText, tokensText } from "@/batchWords";
 import AppIcon from "@/components/AppIcon.vue";
 import { useFieldFaults } from "@/fieldFaults";
@@ -26,7 +26,7 @@ const props = defineProps<{
   /** The least cap the server takes, where the one sent was less. */
   leastCap: number | null;
 }>();
-const emit = defineEmits<{ release: [consent: BatchRelease]; reload: [] }>();
+const emit = defineEmits<{ release: [consent: BatchRelease]; reload: []; typed: [] }>();
 
 const spent = computed(() => props.batch.spending.spent_tokens);
 const proposal = computed(() => props.batch.proposal);
@@ -62,6 +62,7 @@ const cap = computed({
   set: (value: string) => {
     typed.value = value;
     clear();
+    emit("typed");
   },
 });
 
@@ -87,11 +88,13 @@ const { faults, faultsAt, clear } = useFieldFaults<"cap">({
     said.value = t("forms.fieldProblem", { field: t("batches.release.cap"), problem });
   },
 });
-// a refusal is of the figures it was said for: read anew, it goes. One watcher for both, as they come together
+/** What is wrong is how the cap was typed: so it is, whatever the figures. */
+let ofTyping = false;
+// any other fault is of the figures it was said for: it goes as they change. One watcher for both, as they come together
 watch(
-  () => [props.batch, props.leastCap] as const,
-  ([, least], [, before]) => {
-    clear();
+  () => [refusedFor(props.batch), props.leastCap] as const,
+  ([figures, least], [figuresBefore, before]) => {
+    if (figures !== figuresBefore && !ofTyping) clear();
     if (least === null || least === before) return;
     const count = capText(least);
     // no number would be taken: said as that, not as a least and then a most
@@ -116,11 +119,17 @@ function keyed(event: KeyboardEvent): void {
   if (event.repeat) event.preventDefault();
 }
 
+function reload(): void {
+  clear();
+  emit("reload");
+}
+
 function press(event: MouseEvent): void {
   if (props.busy || !proposal.value || stray(event)) return;
   said.value = "";
   clear();
   const count = capOf(cap.value);
+  ofTyping = count === null;
   if (count === null) return void faultsAt([["cap", t("batches.release.capNoNumber")]]);
   if (most.value !== null && count > most.value) {
     return void faultsAt([["cap", t("batches.release.capOverBudget", { count: capText(most.value) })]]);
@@ -189,7 +198,7 @@ function press(event: MouseEvent): void {
       </button>
     </template>
     <p v-if="budgetSpent">{{ t("batches.release.budgetSpent") }}</p>
-    <button v-if="mayReload" type="button" class="btn secondary" data-test="reload" @click="emit('reload')">
+    <button v-if="mayReload" type="button" class="btn secondary" data-test="reload" @click="reload">
       {{ t("batches.page.readAgain") }}
     </button>
     <p class="visually-hidden" role="status">{{ said }}</p>
