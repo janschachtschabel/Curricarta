@@ -676,6 +676,18 @@ describe("another concept", () => {
     expect(document.activeElement).toBe(wrapper.get("[role=combobox]").element);
   });
 
+  it("says which one it replaces, and none where one is added", async () => {
+    reading(readOf());
+    const wrapper = await open();
+    const asked = () => wrapper.get(`label[for="${wrapper.get("[role=combobox]").attributes("id")}"]`).text();
+
+    await button(wrapper, t("interpretation.concepts.other"))[0]?.trigger("click");
+    expect(asked()).toBe(t("interpretation.picker.contentInstead", { name: isolate("Spannung") }));
+
+    await button(wrapper, t("interpretation.concepts.add"))[0]?.trigger("click");
+    expect(asked()).toBe(t("interpretation.picker.content"));
+  });
+
   it("let go leads the keyboard back to the button it was opened by", async () => {
     reading(readOf());
     const wrapper = await open();
@@ -1224,6 +1236,8 @@ describe("the interpretation on a narrow screen", () => {
   it("lets its texts break anywhere and its marks wrap rather than widen the page", () => {
     expect(rule("ConceptLinks.vue", ".concept-links__item")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule("SearchPicker.vue", ".search-picker__list li")).toMatch(/overflow-wrap:\s*anywhere/);
+    // its label and its refusal name a concept, however long
+    expect(rule("SearchPicker.vue", ".search-picker")).toMatch(/overflow-wrap:\s*anywhere/);
     // a button's label keeps to one line else, and this one holds what was typed
     expect(rule("ConceptPicker.vue", ".concept-picker__propose")).toMatch(/white-space:\s*normal;\s*overflow-wrap:\s*anywhere/);
     expect(rule("StatementDecompositions.vue", ".decompositions__item")).toMatch(/overflow-wrap:\s*anywhere/);

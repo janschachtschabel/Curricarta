@@ -198,6 +198,19 @@ describe("a concept to choose", () => {
   });
 });
 
+describe("a concept in place of another", () => {
+  it.each([
+    ["content", "Inhalt suchen, der „Spannung“ ersetzt"],
+    ["competency", "Kompetenz suchen, die „Spannung“ ersetzt"],
+  ])("is looked for by a field that names the one it replaces: %s", (conceptClass, label) => {
+    const wrapper = picker({ conceptClass, instead: "Spannung" });
+
+    const shown = wrapper.get(`label[for="${input(wrapper).attributes("id")}"]`);
+    expect(shown.text().replace(/[\u2068\u2069]/g, "")).toBe(label);
+    expect(shown.classes()).not.toContain("visually-hidden");
+  });
+});
+
 describe("a concept the search does not have", () => {
   it("proposes what was typed only by its own button", async () => {
     const answer = deferred<ConceptHit[]>();

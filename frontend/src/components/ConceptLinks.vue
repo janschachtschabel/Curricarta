@@ -55,6 +55,8 @@ watch([() => props.links, left], () => {
 });
 
 const conceptClass = computed(() => (picking.value?.relation === "expresses" ? "competency" : "content"));
+/** The link to replace as it stands now; none once it is gone, or where one is added. */
+const replaced = computed(() => props.links.find((link) => link.id === picking.value?.replaces));
 const openerId = (link: string | null) => `${id}-opener-${link ?? "add"}`;
 const isOpen = (link: string | null) => picking.value !== null && picking.value.replaces === link;
 
@@ -110,16 +112,16 @@ async function propose(label: string): Promise<void> {
 /** Links by `how`, told the link to replace as it stands now, and shows how it went. */
 async function act(how: (replaced?: ConceptLink) => Promise<Linked>): Promise<void> {
   const asked = picking.value;
-  const replaced = props.links.find((link) => link.id === asked?.replaces);
+  const old = replaced.value;
   busy.value = true;
   forget();
-  const done = await how(replaced);
+  const done = await how(old);
   busy.value = false;
   const open = picking.value === asked;
   if (open && done.named) named.value = done.named;
   problem.value = done.problem ?? null;
   about.value = asked;
-  if (done.link && done.problem) left.value = replaced?.id ?? null;
+  if (done.link && done.problem) left.value = old?.id ?? null;
   if (done.link && open) await close(`${id}-${done.link}`);
 }
 </script>
@@ -184,6 +186,7 @@ async function act(how: (replaced?: ConceptLink) => Promise<Linked>): Promise<vo
         :key="picking.replaces ?? 'add'"
         :concept-class="conceptClass"
         :document-id="documentId"
+        :instead="replaced && conceptName(replaced.concept)"
         :busy="busy"
         :problem="atPicker ? problem : null"
         :named="named"

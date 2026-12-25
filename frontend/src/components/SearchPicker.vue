@@ -135,6 +135,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
   display: grid;
   gap: var(--space-1);
   min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .search-picker p {

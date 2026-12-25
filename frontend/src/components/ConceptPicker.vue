@@ -22,6 +22,8 @@ const props = defineProps<{
   conceptClass: Exclude<ConceptClass, "area">;
   /** The document whose own proposals are found beside everybody's concepts, and which may propose another. */
   documentId?: string;
+  /** The name of the concept the one chosen goes in place of. */
+  instead?: string;
   busy: boolean;
   problem: Notice | null;
   /** The concepts the label proposed last may mean, where it was refused for them. */
@@ -74,7 +76,7 @@ const status = computed(() => {
   <SearchPicker
     ref="field"
     v-model="words"
-    :label="t(`interpretation.picker.${conceptClass}`)"
+    :label="instead ? t(`interpretation.picker.${conceptClass}Instead`, { name: isolate(instead) }) : t(`interpretation.picker.${conceptClass}`)"
     :list-label="t('interpretation.picker.list')"
     :hits="meant ?? hits"
     :status="status"

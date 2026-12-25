@@ -1658,6 +1658,9 @@ export const messages = {
     picker: {
       content: "Inhalt suchen",
       competency: "Kompetenz suchen",
+      // in place of a link there is
+      contentInstead: "Inhalt suchen, der „{name}“ ersetzt",
+      competencyInstead: "Kompetenz suchen, die „{name}“ ersetzt",
       list: "Gefundene Konzepte",
       hint: "Tippe ein Wort. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
       searching: "Es wird gesucht …",
