@@ -61,7 +61,7 @@ describe("publishing a frozen curriculum", () => {
     const words = wrapper.text();
     expect(words).toContain("Der Rechtestatus der Quelle ist „ungeklärt“: Andere sehen Gliederung und Angaben, nicht den Wortlaut.");
     expect(points(wrapper).slice(1)).toEqual([
-      "Vom Inhalt sehen andere alles, was nicht verworfen ist, auch noch Ungeprüftes.",
+      "Auch was noch nicht geprüft ist, sehen andere; nur Verworfenes nicht.",
       "Von der Deutung sehen andere nur, was bestätigt ist.",
     ]);
     // the button says no more than its name: who comes to it by keyboard hears them too

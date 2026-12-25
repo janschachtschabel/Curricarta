@@ -2923,12 +2923,14 @@ export const messages = {
         unpublished: "Der Lehrplan ist nicht freigegeben: Nur die Redaktion sieht ihn, und das Konto, dem er gehört.",
         published: "Freigegeben am {date}: Jedes Konto kann den Lehrplan lesen.",
         // what others see, by the rights of the source; the service may hold the wording back all the same
-        seenOutline: "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung und Angaben, nicht den Wortlaut.",
+        seenOutline:
+          "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung und Angaben, nicht den Wortlaut. Wird der " +
+          "Status geändert, gilt das auch für diese Freigabe.",
         seenWhole:
           "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung, Angaben und Wortlaut. Den Wortlaut kann " +
-          "die Administration für alle sperren.",
+          "die Administration für alle sperren. Wird der Status geändert, gilt das auch für diese Freigabe.",
         // each row but one rejected, whatever its review status
-        seenContent: "Vom Inhalt sehen andere alles, was nicht verworfen ist, auch noch Ungeprüftes.",
+        seenContent: "Auch was noch nicht geprüft ist, sehen andere; nur Verworfenes nicht.",
         // with open rights: the blocks of the whole file, were they extracted or not
         seenFile: "Auch den vollständigen Text der Quelldatei können andere lesen, falls die Administration ihn nicht sperrt.",
         seenOwnFile:
