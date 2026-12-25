@@ -347,6 +347,9 @@ export const messages = {
         "sobald du ihn speicherst.",
       evidenceHint:
         "Worauf sich der Status stützt, mit Fundstelle. Jeder neue Status außer „ungeklärt“ braucht seinen eigenen Beleg.",
+      tooLong: "Kürze den Text auf höchstens {most} Zeichen.",
+      // the server refuses the field's text, whatever was taken out of it before (plainText.ts)
+      unfit: "Der Server nimmt diesen Text nicht an. Tippe ihn von Hand, statt ihn einzufügen.",
       evidenceMissing: "Gib an, worauf sich dieser Status stützt.",
       licenseHint: "So, wie die Quelle sie nennt. Bei „offen lizenziert“ ist sie nötig.",
       licenseMissing: "Nenne die Lizenz: „offen lizenziert“ geht nicht ohne sie.",
@@ -358,6 +361,17 @@ export const messages = {
       opens:
         "Andere können dann den Wortlaut lesen: den der freigegebenen Lehrpläne und den vollständigen Text der " +
         "Quelldatei, falls die Administration ihn nicht sperrt.",
+      // of an account's own file with nothing published of it: that alone opens it
+      opensLater:
+        "Sobald ein Lehrplan daraus freigegeben ist, können andere seinen Wortlaut lesen und den vollständigen Text der " +
+        "Quelldatei, falls die Administration ihn nicht sperrt.",
+      // others changed the entry, or what is published of it, since the page showed it (rightsSaving.ts): what of this
+      // is so, how it stands, how many are published, what to do
+      changedMeanwhile: "Es wurde nichts gespeichert, denn die Quelle hat sich inzwischen geändert.",
+      lostMeanwhile: "Ob deine Eingaben gespeichert wurden, ist nicht bekannt. Inzwischen hat jemand die Quelle geändert.",
+      nowStands: "Der Rechtestatus ist jetzt „{rights}“.",
+      checkAgain: "Prüfe deine Eingaben und speichere dann noch einmal.",
+      leave: "Deine Eingaben zum Rechtestatus sind nicht gespeichert. Gehst du weiter, gehen sie verloren.",
       saveFailed: "Der Rechtestatus wurde nicht gespeichert.",
       // the answer did not come, nor the entry read again
       saveUnknown: "Ob der Rechtestatus gespeichert ist, ist nicht bekannt. Lade die Seite neu und sieh nach.",

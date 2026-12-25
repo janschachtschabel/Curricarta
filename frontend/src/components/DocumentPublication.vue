@@ -5,8 +5,9 @@
  * the way to publish it or to take that back. An editor publishes, but no upload of another account's: that one's to
  * publish, which stands in the button's place. Who takes it back the server says (`may_withdraw`). Neither is asked
  * about first: both may be done again; who takes it back and could not give it again is told so ahead of the button.
- * Where the answer is lost the document is read again, and what is said is how it stands (answerLost.ts). Done, the page is handed the document as it then stands (`changed`), it is said,
- * and the keyboard goes to the heading, the button having gone.
+ * Where the answer is lost the document is read again, and what is said is how it stands (answerLost.ts). Done, the
+ * page is handed the document as it then stands (`changed`), it is said, and the keyboard goes to the heading, the
+ * button having gone.
  *
  * The rights told are sent along: where they are others by now nothing is published, they are read again, and it is
  * the editor's to press anew. A button that came in another's place, or beside other words, takes no press meant for
@@ -30,6 +31,7 @@ import { isAnothers, isOwn, seenBy } from "@/publicationWords";
 import { refusalText } from "@/refusals";
 import { useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
+import { useStrayPress } from "@/strayPress";
 
 const props = defineProps<{ document: CurriculumDocument }>();
 const emit = defineEmits<{ changed: [document: CurriculumDocument]; /** The entry's rights are others than the page was told. */ rights: [] }>();
@@ -94,12 +96,8 @@ function refused(error: unknown, failed: string): Notice {
   return words ? { text: words, failed: true } : failureNotice(error, failed);
 }
 
-/** How long what came in another's place takes no press: longer than two clicks of one double click are apart. */
-const SETTLE_MS = 600;
-let changedAt = -Infinity;
-
 /** Whether a press may be meant for what stood there before. */
-const stray = (event: MouseEvent) => event.detail > 1 || performance.now() - changedAt < SETTLE_MS;
+const { replaced, stray } = useStrayPress();
 
 /** A key held down sends a click with each repeat. */
 function keyed(event: KeyboardEvent): void {
@@ -111,7 +109,7 @@ async function readRights(): Promise<void> {
   source.value = null;
   emit("rights");
   await load();
-  changedAt = performance.now();
+  replaced();
   await nextTick();
   if (focusIsFree()) heading.value?.focus();
 }
@@ -161,7 +159,7 @@ const withdraw = (event: MouseEvent) =>
 
 // the button pressed went with how the document stood
 watch(published, async () => {
-  changedAt = performance.now();
+  replaced();
   problem.value = null;
   await nextTick();
   if (status.value && focusIsFree()) heading.value?.focus();

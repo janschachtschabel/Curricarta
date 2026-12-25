@@ -1,174 +1,82 @@
 <script setup lang="ts">
 /**
- * The rights status of a register entry with its evidence and licence, set by an editor (plan M4v A7; backend
- * app/api/source_register.py). It shows the status as it is and, by the one chosen, what others see of a curriculum
- * published from the entry (publicationWords.ts) and how many are published already: for them it holds at once. No
- * status is proposed. A new one other than "ungeklärt" stands on evidence of its own: the old status's leaves the
- * field with it, and comes back with it; an open licence names the licence. What is missing is said at its field.
- *
- * A status that opens the wording asks once more. Only what changed is sent. Where the answer is lost the entry is
- * read again, and what is said is how it stands (answerLost.ts).
+ * The rights status of a register entry with its evidence and licence, set by an editor (plan M4v A7; rightsDraft.ts).
+ * It shows the status as it is and, by the one chosen, what others see of a curriculum published from the entry
+ * (publicationWords.ts) and how many are published already: for them it holds at once. No status is proposed. A new one
+ * other than "ungeklärt" stands on evidence of its own: the old status's leaves the field with it, and comes back with
+ * it; an open licence names the licence. What is missing is said at its field. How it is saved, and what is asked and
+ * read again before: rightsSaving.ts. What is entered and not saved is asked about before the page is left.
  */
-import { computed, onMounted, ref, useId, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 
-import { ApiError, getSource, listDocuments, updateSource, type RightsStatus, type SourceChange, type SourceDetail } from "@/api";
-import { answerLost } from "@/answerLost";
+import type { RightsStatus, SourceDetail } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { useFieldFaults, type Fault } from "@/fieldFaults";
+import { useFieldFaults } from "@/fieldFaults";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
+import { useLeaveGuard } from "@/leaveGuard";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
-import { opensWording, seenBy } from "@/publicationWords";
+import { seenBy } from "@/publicationWords";
 import { word } from "@/registerWords";
+import { changesOf, draftOf, follow, MOST, needsEvidence, needsLicense, type RightsField } from "@/rightsDraft";
+import { useRightsSaving } from "@/rightsSaving";
 
 const props = defineProps<{ source: SourceDetail }>();
 const emit = defineEmits<{ changed: [source: SourceDetail] }>();
 
-type Field = "rights_evidence" | "license";
-interface Draft {
-  rights_status: RightsStatus;
-  rights_evidence: string;
-  license: string;
-}
-
 const STATUSES = Object.keys(messages.sources.rights) as RightsStatus[];
 const id = useId();
-const draftOf = (source: SourceDetail): Draft => ({
-  rights_status: source.rights_status,
-  rights_evidence: source.rights_evidence ?? "",
-  license: source.license ?? "",
-});
 const draft = ref(draftOf(props.source));
-const busy = ref(false);
-const asking = ref(false);
 const status = ref("");
-const failure = ref<Notice | null>(null);
-const submit = ref<HTMLElement | null>(null);
-
-/** How many curricula of the entry are published; null: not read. An editor is told every document. */
-const published = ref<number | null>(null);
-const reading = ref(true);
-
-async function count(): Promise<void> {
-  try {
-    published.value = (await listDocuments(props.source.id)).filter((one) => one.published_at).length;
-  } catch {
-    published.value = null; // said below; the form stands
-  }
-  reading.value = false;
-}
-onMounted(count);
+const submitButton = ref<HTMLElement | null>(null);
 
 const seen = computed(() => seenBy(props.source, draft.value.rights_status));
-const concerned = computed(() => {
-  if (published.value === null) return t("entryPage.rights.publishedUnknown");
-  if (!published.value) return t("entryPage.rights.publishedNone");
-  return t("entryPage.rights.publishedSome", { count: published.value });
-});
-const question = computed(() => [t("entryPage.rights.opens"), concerned.value].join(" "));
-const isNew = computed(() => draft.value.rights_status !== props.source.rights_status);
-const evidenceNeeded = computed(() => draft.value.rights_status !== "unklar");
-const licenseNeeded = computed(() => draft.value.rights_status === "offen_lizenziert");
+/** Said aloud as another status is chosen. */
+const effect = ref("");
+const evidenceNeeded = computed(() => needsEvidence(draft.value));
+const licenseNeeded = computed(() => needsLicense(draft.value));
 
 // the evidence of the status before is none of the new one's
 watch(
   () => draft.value.rights_status,
-  () => {
+  (chosen) => {
     const kept = props.source.rights_evidence ?? "";
-    if (isNew.value && evidenceNeeded.value) {
+    if (chosen !== props.source.rights_status && evidenceNeeded.value) {
       if (draft.value.rights_evidence === kept) draft.value.rights_evidence = "";
     } else if (!draft.value.rights_evidence) draft.value.rights_evidence = kept;
   },
 );
 watch(
   () => props.source,
-  (now) => (draft.value = draftOf(now)),
+  (now, before) => (draft.value = follow(draft.value, draftOf(before), now)),
 );
 
-const LABELS: Readonly<Record<Field, () => string>> = {
+const LABELS: Readonly<Record<RightsField, () => string>> = {
   rights_evidence: () => t("entryPage.facts.rightsEvidence"),
   license: () => t("entryPage.facts.license"),
 };
-const { faults, faultsAt, clear } = useFieldFaults<Field>({
+const { faults, faultsAt, clear } = useFieldFaults<RightsField>({
   control: (field) => `${id}-${field}`,
-  submit,
+  submit: submitButton,
   say: (field, problem) => {
     status.value = sayAnew(status.value, t("documents.page.edition.fieldProblem", { field: LABELS[field](), problem }));
   },
 });
+const { busy, failure, asking, reading, concerned, question, submit, answer } = useRightsSaving({
+  source: () => props.source,
+  draft,
+  status,
+  faultsAt,
+  clear,
+  changed: (now) => emit("changed", now),
+});
+const { leaving, answer: leave } = useLeaveGuard(() => Object.keys(changesOf(draft.value, props.source)).length > 0);
 
-function describedBy(field: Field): string {
+function describedBy(field: RightsField): string {
   const hint = `${id}-${field}-hint`;
   return faults.value[field] ? `${hint} ${id}-${field}-error` : hint;
-}
-
-/** What differs from the entry; a new status brings its evidence even in the old one's words. */
-function changes(): SourceChange {
-  const evidence = draft.value.rights_evidence.trim();
-  const license = draft.value.license.trim();
-  return {
-    ...(isNew.value ? { rights_status: draft.value.rights_status } : {}),
-    ...((isNew.value && evidenceNeeded.value) || evidence !== (props.source.rights_evidence ?? "") ? { rights_evidence: evidence || null } : {}),
-    ...(license !== (props.source.license ?? "") ? { license: license || null } : {}),
-  };
-}
-
-function missing(): Fault<Field>[] {
-  const found: Fault<Field>[] = [];
-  if (evidenceNeeded.value && !draft.value.rights_evidence.trim()) found.push(["rights_evidence", t("entryPage.rights.evidenceMissing")]);
-  if (licenseNeeded.value && !draft.value.license.trim()) found.push(["license", t("entryPage.rights.licenseMissing")]);
-  return found;
-}
-
-async function onSubmit(): Promise<void> {
-  if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
-  failure.value = null;
-  status.value = "";
-  clear();
-  if (!Object.keys(changes()).length) {
-    status.value = sayAnew(status.value, t("entryPage.rights.unchanged"));
-    return;
-  }
-  const faulty = missing();
-  if (faulty.length) return faultsAt(faulty);
-  if (opensWording(draft.value.rights_status) && !opensWording(props.source.rights_status)) asking.value = true;
-  else await save();
-}
-
-function saved(now: SourceDetail): void {
-  status.value = sayAnew(status.value, t("entryPage.rights.saved"));
-  emit("changed", now);
-}
-
-/** The answer did not come: how the entry stands by now. */
-async function readAgain(sent: SourceChange, error: unknown): Promise<void> {
-  try {
-    const now = await getSource(props.source.id);
-    if (Object.entries(sent).every(([name, value]) => now[name as keyof SourceChange] === value)) return saved(now);
-    failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
-  } catch {
-    failure.value = failureNotice(error, t("entryPage.rights.saveUnknown"));
-  }
-}
-
-async function save(): Promise<void> {
-  asking.value = false;
-  busy.value = true;
-  const sent = changes();
-  try {
-    saved(await updateSource(props.source.id, sent));
-  } catch (error) {
-    const code = error instanceof ApiError ? error.code : undefined;
-    // the entry changed meanwhile: its terms ask for more than they did
-    if (code === "evidence_missing") await faultsAt([["rights_evidence", t("entryPage.rights.evidenceMissing")]]);
-    else if (code === "license_missing") await faultsAt([["license", t("entryPage.rights.licenseMissing")]]);
-    else if (answerLost(error)) await readAgain(sent, error);
-    else failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
-  }
-  busy.value = false;
 }
 </script>
 
@@ -176,17 +84,24 @@ async function save(): Promise<void> {
   <section aria-labelledby="source-rights">
     <!-- tabindex -1: where the link of a document's page leads -->
     <h2 id="source-rights" tabindex="-1">{{ t("entryPage.rights.heading") }}</h2>
-    <form class="rights-form" novalidate @submit.prevent="onSubmit">
+    <form class="rights-form" novalidate @submit.prevent="submit">
       <div class="field">
         <label :for="`${id}-status`">{{ t("entryPage.rights.status") }}</label>
-        <select :id="`${id}-status`" v-model="draft.rights_status" data-test="rights-status" :aria-describedby="`${id}-seen`">
+        <select
+          :id="`${id}-status`"
+          v-model="draft.rights_status"
+          data-test="rights-status"
+          :aria-describedby="`${id}-seen-0`"
+          @change="effect = seen[0]"
+        >
           <option v-for="one in STATUSES" :key="one" :value="one">{{ word(messages.sources.rights, one) }}</option>
         </select>
       </div>
-      <div :id="`${id}-seen`" class="rights-form__seen">
+      <p class="visually-hidden" role="status" data-test="rights-effect">{{ effect }}</p>
+      <div class="rights-form__seen">
         <p>{{ t("entryPage.rights.seen") }}</p>
         <ul data-test="seen">
-          <li v-for="words in seen" :key="words">{{ words }}</li>
+          <li v-for="(words, at) in seen" :id="`${id}-seen-${at}`" :key="at">{{ words }}</li>
         </ul>
         <p v-if="!reading">{{ concerned }}</p>
       </div>
@@ -199,7 +114,7 @@ async function save(): Promise<void> {
           v-model="draft.rights_evidence"
           data-test="rights-evidence"
           rows="3"
-          maxlength="2000"
+          :maxlength="MOST.rights_evidence"
           :aria-required="evidenceNeeded || undefined"
           :aria-invalid="faults.rights_evidence !== undefined || undefined"
           :aria-describedby="describedBy('rights_evidence')"
@@ -216,7 +131,7 @@ async function save(): Promise<void> {
           v-model="draft.license"
           data-test="rights-license"
           type="text"
-          maxlength="200"
+          :maxlength="MOST.license"
           autocomplete="off"
           :aria-required="licenseNeeded || undefined"
           :aria-invalid="faults.license !== undefined || undefined"
@@ -227,9 +142,9 @@ async function save(): Promise<void> {
       </div>
       <p v-if="failure" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="failure" /></p>
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
-      <button ref="submit" type="submit" class="btn primary" :aria-disabled="busy || undefined">{{ t("entryPage.rights.save") }}</button>
+      <button ref="submitButton" type="submit" class="btn primary" :aria-disabled="busy || undefined">{{ t("entryPage.rights.save") }}</button>
       <!-- always in the page, so a screen reader hears each change of its text -->
-      <p class="rights-form__status" role="status">{{ status }}</p>
+      <p class="rights-form__status" role="status" data-test="rights-said">{{ status }}</p>
     </form>
     <ConfirmDialog
       v-if="asking"
@@ -237,8 +152,17 @@ async function save(): Promise<void> {
       :message="question"
       :confirm-label="t('entryPage.rights.save')"
       :danger="false"
-      @confirm="save()"
-      @cancel="asking = false"
+      @confirm="answer(true)"
+      @cancel="answer(false)"
+    />
+    <ConfirmDialog
+      v-if="leaving"
+      :title="t('conceptReview.leave.title')"
+      :message="t('entryPage.rights.leave')"
+      :confirm-label="t('conceptReview.leave.confirm')"
+      :cancel-label="t('conceptReview.leave.cancel')"
+      @confirm="leave(true)"
+      @cancel="leave(false)"
     />
   </section>
 </template>

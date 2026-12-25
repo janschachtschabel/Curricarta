@@ -6,16 +6,25 @@ import { ApiError, type SourceDetail } from "@/api";
 import SourceRights from "@/components/SourceRights.vue";
 import { t } from "@/i18n/de";
 import { seenBy } from "@/publicationWords";
+import { router } from "@/router";
 
 import { violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { deferred, detail } from "./registerEntries";
 
 let shown: VueWrapper | null = null;
+/** The entry as the server holds it: what is read again before anything is sent. */
+let held: SourceDetail;
+let clock = 0;
 const PUBLISHED = documentOf({ id: "d2", published_at: "2026-11-04T10:00:00Z" });
 
 async function form(changes: Partial<SourceDetail> = {}): Promise<VueWrapper> {
-  shown = mount(SourceRights, { props: { source: detail(changes) }, attachTo: document.body });
+  held = detail(changes);
+  shown = mount(SourceRights, {
+    props: { source: held, onChanged: (now: SourceDetail) => void shown?.setProps({ source: now }) },
+    attachTo: document.body,
+    global: { plugins: [router] },
+  });
   await flushPromises();
   return shown;
 }
@@ -28,6 +37,7 @@ async function save(wrapper: VueWrapper): Promise<void> {
   await flushPromises();
 }
 async function answer(which: "confirm" | "cancel"): Promise<void> {
+  clock += 1000; // read first: a press at once is one of a double click
   dialog()?.querySelector<HTMLElement>(`[data-test=${which}]`)?.click();
   await flushPromises();
 }
@@ -35,6 +45,8 @@ async function answer(which: "confirm" | "cancel"): Promise<void> {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(api, "listDocuments").mockResolvedValue([documentOf({ id: "d1" }), PUBLISHED]);
+  vi.spyOn(api, "getSource").mockImplementation(() => Promise.resolve(held));
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
 });
 
 afterEach(() => {
@@ -90,9 +102,9 @@ describe("the rights status of an entry", () => {
 
     await save(wrapper);
     await answer("confirm");
-    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { rights_status: "amtlich", rights_evidence: "§ 5" });
+    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { rights_status: "amtlich", rights_evidence: "§ 5", rights_status_seen: "unklar" });
     expect(wrapper.emitted("changed")).toEqual([[expect.objectContaining({ rights_status: "amtlich" })]]);
-    expect(wrapper.get("[role=status]").text()).toBe(t("entryPage.rights.saved"));
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.saved"));
   });
 
   it.each([
@@ -108,7 +120,7 @@ describe("the rights status of an entry", () => {
     await save(wrapper);
 
     expect(dialog()).toBeNull();
-    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", sentence);
+    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { ...sentence, rights_status_seen: before.rights_status });
   });
 
   // backend app/api/source_register.py, _check_terms: a new status stands on evidence of its own
@@ -149,11 +161,11 @@ describe("the rights status of an entry", () => {
 
     await save(wrapper);
     expect(sent).not.toHaveBeenCalled();
-    expect(wrapper.get("[role=status]").text()).toBe(t("entryPage.rights.unchanged"));
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.unchanged"));
 
     await field(wrapper, "license").setValue("");
     await save(wrapper);
-    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { license: null });
+    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { license: null, rights_status_seen: "geschuetzt" });
   });
 
   it.each([
@@ -183,29 +195,242 @@ describe("the rights status of an entry", () => {
   it("reads the entry again where the answer was lost, and says how it stands", async () => {
     vi.spyOn(api, "updateSource").mockRejectedValue(new ApiError("network", 0));
     const now = detail({ rights_status: "unklar" });
-    vi.spyOn(api, "getSource").mockResolvedValue(now);
     const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    vi.spyOn(api, "getSource").mockResolvedValueOnce(held).mockResolvedValue(now);
     await field(wrapper, "status").setValue("unklar");
 
     await save(wrapper);
 
     expect(wrapper.emitted("changed")).toEqual([[now]]);
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
-    expect(wrapper.get("[role=status]").text()).toBe(t("entryPage.rights.saved"));
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.saved"));
   });
 
   it("says that it was not saved where the entry read again stands as before, and that it is not known where it cannot be read", async () => {
     const before = { rights_status: "amtlich", rights_evidence: "§ 5" } as const;
     vi.spyOn(api, "updateSource").mockRejectedValue(new ApiError("network", 0));
-    const read = vi.spyOn(api, "getSource").mockResolvedValue(detail(before));
     const wrapper = await form(before);
     await field(wrapper, "status").setValue("unklar");
     await save(wrapper);
     expect(wrapper.get("[role=alert]").text()).toContain(t("entryPage.rights.saveFailed"));
 
-    read.mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getSource").mockResolvedValueOnce(held).mockRejectedValue(new ApiError("network", 0));
     await save(wrapper);
     expect(wrapper.get("[role=alert]").text()).toContain(t("entryPage.rights.saveUnknown"));
+  });
+
+  // backend app/core/auth.py, shows_whole: nothing that shows nothing, one spelling (review A7, I-1)
+  it("sends what was typed or pasted as the server takes it: plain spaces, no hidden signs, one spelling", async () => {
+    const sent = vi.spyOn(api, "updateSource").mockResolvedValue(detail());
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "evidence").setValue(" §\u00a05 Abs.\n  1,\tBe\u00adhörde\u200b, a\u0308mtlich\ufeff ");
+    await field(wrapper, "license").setValue("CC\u202fBY");
+
+    await save(wrapper);
+
+    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", {
+      rights_evidence: "§ 5 Abs. 1, Behörde, ämtlich",
+      license: "CC BY",
+      rights_status_seen: "geschuetzt",
+    });
+  });
+
+  it("takes what shows nothing for missing, and what is too long once cleaned is said at its field", async () => {
+    const sent = vi.spyOn(api, "updateSource");
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "evidence").setValue("\u200b\u00a0");
+    await field(wrapper, "license").setValue("\ufb2c".repeat(100)); // three signs each in the one spelling
+
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(t("entryPage.rights.evidenceMissing"));
+    expect(wrapper.text()).toContain("Kürze den Text auf höchstens 200 Zeichen.");
+  });
+
+  it("names the field whose text the server does not take all the same", async () => {
+    vi.spyOn(api, "updateSource").mockRejectedValue(
+      new ApiError("server", 422, "validation_failed", "", { errors: [{ loc: ["body", "license"], type: "value_error" }] }),
+    );
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "license").setValue("neu");
+
+    await save(wrapper);
+
+    expect(field(wrapper, "license").attributes("aria-invalid")).toBe("true");
+    expect(wrapper.text()).toContain("Der Server nimmt diesen Text nicht an. Tippe ihn von Hand, statt ihn einzufügen.");
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  // review A7, I-2: the page may be old by the time it is sent
+  it("sends nothing where the entry was changed meanwhile, shows how it stands, and keeps what was typed", async () => {
+    const sent = vi.spyOn(api, "updateSource");
+    const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    await field(wrapper, "status").setValue("offen_lizenziert");
+    await field(wrapper, "evidence").setValue("Impressum");
+    await field(wrapper, "license").setValue("CC0");
+    held = detail({ rights_status: "geschuetzt", rights_evidence: "Vertrag" });
+
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(wrapper.emitted("changed")).toEqual([[held]]);
+    expect(wrapper.get("[role=alert]").text()).toContain("Es wurde nichts gespeichert, denn die Quelle hat sich inzwischen geändert.");
+    expect(wrapper.get("[role=alert]").text()).toContain("Der Rechtestatus ist jetzt „geschützt“.");
+    expect(["status", "evidence", "license"].map((name) => field(wrapper, name).element.value)).toEqual(["offen_lizenziert", "Impressum", "CC0"]);
+
+    await save(wrapper); // pressed anew it opens the wording, and asks
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("does not send a status that nobody chose: what was not touched follows the entry", async () => {
+    const sent = vi.spyOn(api, "updateSource").mockResolvedValue(detail());
+    const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    await field(wrapper, "license").setValue("neu");
+    held = detail({ rights_status: "geschuetzt", rights_evidence: "Vertrag" });
+    await save(wrapper);
+
+    expect(["status", "evidence", "license"].map((name) => field(wrapper, name).element.value)).toEqual(["geschuetzt", "Vertrag", "neu"]);
+    await save(wrapper);
+    expect(sent).toHaveBeenCalledExactlyOnceWith("s1", { license: "neu", rights_status_seen: "geschuetzt" });
+  });
+
+  it("stops where only the evidence was changed meanwhile: it would be overwritten unseen", async () => {
+    const sent = vi.spyOn(api, "updateSource");
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "license").setValue("neu");
+    held = detail({ rights_status: "geschuetzt", rights_evidence: "Vertrag" });
+
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(field(wrapper, "evidence").element.value).toBe("Vertrag");
+  });
+
+  it("knows its own evidence again after a lost answer, however it was spelt", async () => {
+    vi.spyOn(api, "updateSource").mockImplementation(() => {
+      held = detail({ rights_status: "geschuetzt", rights_evidence: "\u00e4mtlich" });
+      return Promise.reject(new ApiError("network", 0));
+    });
+    const wrapper = await form({ rights_status: "unklar" });
+    await field(wrapper, "status").setValue("geschuetzt");
+    await field(wrapper, "evidence").setValue("a\u0308mtlich");
+
+    await save(wrapper);
+
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.saved"));
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("stops where another number of curricula is published than was said, and asks by the new one", async () => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([documentOf({ id: "d1" })]);
+    const wrapper = await form({ rights_status: "unklar" });
+    await field(wrapper, "status").setValue("amtlich");
+    await field(wrapper, "evidence").setValue("§ 5");
+    vi.spyOn(api, "listDocuments").mockResolvedValue([PUBLISHED]);
+
+    await save(wrapper);
+    expect(dialog()).toBeNull();
+    expect(wrapper.get("[role=alert]").text()).toContain("Aus dieser Quelle ist 1 Lehrplan freigegeben.");
+
+    await save(wrapper);
+    expect(dialog()?.textContent).toContain("ist 1 Lehrplan freigegeben");
+  });
+
+  it("reads again where the server finds the status changed between the reading and the sending", async () => {
+    vi.spyOn(api, "updateSource").mockImplementation(() => {
+      held = detail({ rights_status: "geschuetzt", rights_evidence: "Vertrag" });
+      return Promise.reject(new ApiError("server", 409, "rights_changed"));
+    });
+    const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    await field(wrapper, "license").setValue("neu");
+
+    await save(wrapper);
+
+    expect(wrapper.get("[role=alert]").text()).toContain("Der Rechtestatus ist jetzt „geschützt“.");
+    expect(wrapper.emitted("changed")).toEqual([[held]]);
+    expect(field(wrapper, "license").element.value).toBe("neu");
+  });
+
+  it("sends nothing where the entry cannot be read before", async () => {
+    const sent = vi.spyOn(api, "updateSource");
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "license").setValue("neu");
+    vi.spyOn(api, "getSource").mockRejectedValue(new ApiError("network", 0));
+
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(wrapper.get("[role=alert]").text()).toContain(t("entryPage.rights.saveFailed"));
+  });
+
+  it("does not say it was not saved where the answer was lost and another changed the entry after", async () => {
+    const wrapper = await form({ rights_status: "unklar" });
+    vi.spyOn(api, "updateSource").mockImplementation(() => {
+      held = detail({ rights_status: "geschuetzt", rights_evidence: "anders" });
+      return Promise.reject(new ApiError("network", 0));
+    });
+    await field(wrapper, "status").setValue("geschuetzt");
+    await field(wrapper, "evidence").setValue("Vertrag");
+
+    await save(wrapper);
+
+    const alert = wrapper.get("[role=alert]").text();
+    expect(alert).not.toContain("nicht gespeichert");
+    expect(alert).toContain("Ob deine Eingaben gespeichert wurden, ist nicht bekannt.");
+    expect(alert).toContain("Der Rechtestatus ist jetzt „geschützt“.");
+  });
+
+  it("takes no second click of a double click for an answer to the question", async () => {
+    const sent = vi.spyOn(api, "updateSource").mockResolvedValue(detail());
+    const wrapper = await form({ rights_status: "unklar" });
+    await field(wrapper, "status").setValue("amtlich");
+    await field(wrapper, "evidence").setValue("§ 5");
+    await save(wrapper);
+
+    for (const which of ["confirm", "cancel"]) dialog()?.querySelector<HTMLElement>(`[data-test=${which}]`)?.click();
+    await flushPromises();
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("says of an account's own file that it opens with a published curriculum, not before", async () => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([]);
+    const wrapper = await form({ rights_status: "unklar", provenance: "upload", mine: true });
+    await field(wrapper, "status").setValue("amtlich");
+    await field(wrapper, "evidence").setValue("§ 5");
+    await save(wrapper);
+
+    expect(dialog()?.textContent).toContain("Sobald ein Lehrplan daraus freigegeben ist, können andere seinen Wortlaut lesen");
+    expect(dialog()?.textContent).not.toContain("Andere können dann");
+  });
+
+  it("says aloud what others would see as another status is chosen, the field described by that sentence alone", async () => {
+    const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    const described = document.getElementById(field(wrapper, "status").attributes("aria-describedby") ?? "");
+    expect(described?.textContent).toBe(seenBy(held, "amtlich")[0]);
+    expect(wrapper.get("[data-test=rights-effect]").text()).toBe("");
+
+    await field(wrapper, "status").setValue("geschuetzt");
+
+    expect(wrapper.get("[data-test=rights-effect]").attributes("role")).toBe("status");
+    expect(wrapper.get("[data-test=rights-effect]").text()).toBe(seenBy(held, "geschuetzt")[0]);
+  });
+
+  it("keeps what is typed while the answer is awaited", async () => {
+    const answered = deferred<SourceDetail>();
+    vi.spyOn(api, "updateSource").mockReturnValue(answered.promise);
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    await field(wrapper, "license").setValue("neu ");
+    await save(wrapper);
+    await field(wrapper, "evidence").setValue("x, S. 2");
+    answered.resolve(detail({ rights_status: "geschuetzt", rights_evidence: "x", license: "neu" }));
+    await flushPromises();
+
+    expect(field(wrapper, "license").element.value).toBe("neu");
+    expect(field(wrapper, "evidence").element.value).toBe("x, S. 2");
   });
 
   it("sends once however often it is pressed", async () => {

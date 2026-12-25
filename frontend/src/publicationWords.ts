@@ -16,14 +16,19 @@ export function opensWording(rights: RightsStatus): boolean {
   return OPEN.has(rights);
 }
 
+/** Brought in by an account: open to others by a published curriculum alone. */
+export function isBrought(entry: Pick<Whose, "provenance">): boolean {
+  return BROUGHT.has(entry.provenance);
+}
+
 /** Brought in by the account itself. */
 export function isOwn(entry: Whose): boolean {
-  return entry.mine && BROUGHT.has(entry.provenance);
+  return entry.mine && isBrought(entry);
 }
 
 /** Brought in by another account: only that one publishes what is made of it. */
 export function isAnothers(entry: Whose): boolean {
-  return !entry.mine && BROUGHT.has(entry.provenance);
+  return !entry.mine && isBrought(entry);
 }
 
 /** What others see of a curriculum made of the entry once it is published, with these rights: a sentence each. */

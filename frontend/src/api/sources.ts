@@ -187,12 +187,14 @@ export interface SourceChange {
   rights_status?: RightsStatus;
   rights_evidence?: string | null;
   license?: string | null;
+  /** The status the change was made by: another by now, nothing is changed. */
+  rights_status_seen?: RightsStatus;
 }
 
 /**
  * Changes the entry and gives it back as it then stands. The terms of use are the editors' (403 else): 422
  * `evidence_missing` for a status without evidence, or a new one without evidence of its own, `license_missing` for an
- * open licence without its name.
+ * open licence without its name; 409 `rights_changed` where the status is not the one seen.
  */
 export function updateSource(id: string, change: SourceChange): Promise<SourceDetail> {
   return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });

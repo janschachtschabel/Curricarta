@@ -1,6 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RouterView } from "vue-router";
+
 import * as api from "@/api";
 import { ApiError } from "@/api";
 import SourceRights from "@/components/SourceRights.vue";
@@ -84,6 +86,28 @@ describe("a register entry's page", () => {
     wrapper.getComponent(SourceRights).vm.$emit("changed", detail({ rights_status: "geschuetzt" }));
     await flushPromises();
     expect(described(wrapper, "source-facts", t("entryPage.facts.rights"))).toBe(t("sources.rights.geschuetzt"));
+  });
+
+  it("asks before typed evidence is left behind, and nothing where none was typed", async () => {
+    api.setToken("t");
+    setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
+    vi.spyOn(api, "getSource").mockResolvedValue(detail());
+    await router.push({ name: "source", params: { id: "s1" } });
+    shown = mount(RouterView, { global: { plugins: [router] }, attachTo: document.body });
+    await flushPromises();
+    await shown.get("[data-test=rights-evidence]").setValue("Impressum");
+
+    void router.push("/ueber-nichts-anderes");
+    await flushPromises();
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Deine Eingaben zum Rechtestatus sind nicht gespeichert.");
+    document.querySelector<HTMLElement>("[data-test=cancel]")?.click();
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("source");
+
+    await shown.get("[data-test=rights-evidence]").setValue("");
+    await router.push("/");
+    expect(router.currentRoute.value.path).toBe("/");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
   });
 
   it("takes who comes by the document's link to the rights status once it shows", async () => {
