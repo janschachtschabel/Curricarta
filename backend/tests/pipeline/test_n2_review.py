@@ -126,19 +126,47 @@ async def test_a_merge_taken_back_offers_again_what_was_pointless_beside_a_choic
     assert await linked(db, target) == {CHOSEN: None, CHOSEN_RECORD: "n2.item"}
 
 
-async def test_a_proposal_confirmed_as_it_is_keeps_its_record(
+async def test_proposals_confirmed_as_they_are_leave_nothing_due(
     db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection
+) -> None:
+    labels = [f"Folge {number}" for number in range(5)]
+    concepts = [add_concept(sync, None, label) for label in labels]
+    items = [f"Q90000001{number}" for number in range(5)]
+    await load(db, "wikidata", *map(entry, items, labels))
+    await load(
+        db,
+        "gnd",
+        *(entry(f"90000001{n}", f"Satz {n}", kind="subject", same_as=q) for n, q in enumerate(items)),
+    )
+    assert await aligned(db, context) == counted(linked=10, not_loaded=1)
+    for concept in concepts:
+        for row in await of(db, concept):
+            await review_alignment(
+                db, row.id, "confirmed", revision=1, concept=(concept, 1), relation=None, role="redaktion"
+            )
+    before = await everything(db)
+
+    assert await aligned(db, context) == counted(not_loaded=1)
+
+    assert await everything(db) == before
+
+
+@pytest.mark.parametrize("beside", [False, True])
+async def test_a_proposal_confirmed_as_it_is_keeps_its_record(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection, beside: bool
 ) -> None:
     concept = add_concept(sync, None, "Folge")
     await two_items(db)
     await aligned(db, context)
     proposed = {row.system: row.id for row in await of(db, concept)}
+    if beside:  # pointless with the confirmation, and never what the record went by
+        add_alignment(sync, concept, target_iri=CHOSEN, relation_iri=CV + "rel_broadMatch")
     await review_alignment(
         db, proposed["wikidata"], "confirmed", revision=1, concept=(concept, 1), relation=None,
         role="redaktion",
     )  # fmt: skip
 
-    assert await aligned(db, context) == counted(kept=1, not_loaded=1)
+    assert await aligned(db, context) == counted(kept=int(beside), not_loaded=1)
 
     # the record an editor may have open is the same proposal still
     assert {row.system: row.id for row in await of(db, concept)} == proposed

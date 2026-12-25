@@ -16,8 +16,9 @@ and never the job's row after that - progress is told behind it. Under the lock 
   concept that is due there gets no record (``changed``). The next run asks Wikidata first, so this ends.
 - What a person decided stays: a rejected entry is not proposed again, and beside one confirmed as the same
   thing (``is_same_thing``) the rule proposes no other (``kept``). It is noted as looked up all the same, and
-  this relies on whoever makes or takes away such a confirmation to delete the concept's look-up row of that
-  system (app/db/alignment_again.py): else nothing goes, or is proposed, before the next label or release.
+  this relies on whoever takes such a confirmation away, or makes one beside a proposal nobody has seen, to
+  delete the concept's look-up row of that system (app/db/alignment_again.py): else nothing is proposed, or
+  goes, before the next label or release.
 - What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing.
   Where an entry is confirmed as the same thing, all goes that nobody has seen, the model's and what was
   proposed for a concept merged into this one too (``drop_settled``).
@@ -104,7 +105,7 @@ _COUNTS: Final = ("linked", "open", "none", "kept", "changed", "not_loaded")
 class _Item:
     """What Wikidata says of a concept, as the GND goes by it: the ``items`` it is linked to by QID, each with
     whether that is confirmed, those ``refused``, and where there is no item what the last look-up came to:
-    else that decides nothing (``decide_record``), and an item confirmed as it was proposed, which has
+    else that decides nothing (``decide_record``), and an item confirmed as it was proposed, where that has
     Wikidata looked up again, would take the record's proposal away."""
 
     items: Mapping[str, bool]

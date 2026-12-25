@@ -1,8 +1,8 @@
 """What a person's decision on an alignment makes due to be looked up again (plan M3c D1; migration
-alignment_lookup): a system where the entries confirmed as the concept itself - exact or close - are others,
-as beside one the rules propose nothing, and take away what they or the model had; and the GND where the
-Wikidata items it goes by are others. Which items those are is said here for the job of the rules, too
-(``items_of``; app/pipeline/alignment.py).
+alignment_lookup): a system whose entry was let go, as beside one confirmed as the concept itself - exact or
+close - the rules propose nothing; one where such an entry came to stand beside proposals nobody has seen,
+which the rules then take away; and the GND where the Wikidata items it goes by are others. Which items those
+are is said here for the job of the rules, too (``items_of``; app/pipeline/alignment.py).
 """
 
 from collections.abc import Collection
@@ -16,7 +16,7 @@ from app.db.alignment_source import AlignedSource
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
 from app.db.concept_standing import CONFIRMED
-from app.db.decompositions import PROPOSED, REJECTED
+from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.domain.alignment import PROPOSED_RELATION, System, source_hash, target_iri
 
 EXACT: Final = CV + "rel_exactMatch"
@@ -45,15 +45,15 @@ async def look_up_again(
     system: System,
     before: Collection[AlignmentRow],
 ) -> None:
-    """Have the system looked up again where the entries that are the concept itself are others than
-    ``before``, and the GND where the concept's items are. What the editor's choice made pointless goes with
-    that look-up, not here: whoever chose may be about to reject it. The caller has held ``lock_concepts``
-    since it read those ``before``."""
+    """Have the system looked up again where an entry ``before`` was the concept and is no more, or where one
+    is now that was not and made a proposal pointless; and the GND where the concept's items are others. What
+    is pointless goes with that look-up, not here: whoever chose may be about to reject it. The caller has
+    held ``lock_concepts`` since it read those ``before``."""
     now = await alignments_in(connection, concept.id, system)
     cursor = await connection.execute(_GROUP, (concept.id,))
     group = [each for (each,) in await cursor.fetchall()]
     held, held_before = ({row.target_iri for row in rows if is_same_thing(row)} for rows in (now, before))
-    if held != held_before:
+    if held_before - held or (held - held_before and any(_unseen(row) for row in now)):
         await connection.execute(_DUE, (group, system))
     if system != "wikidata":
         return
@@ -62,6 +62,11 @@ async def look_up_again(
     # which they are, not whether confirmed: the record of an item confirmed as it was proposed is the same
     if (items.keys(), refused) != (items_now.keys(), refused_now):
         await gnd_due_again(connection, group)  # what the rules proposed of a merged one, too
+
+
+def _unseen(row: AlignmentRow) -> bool:
+    """Whether rule or model proposed it and nobody has seen it: what ``drop_settled`` takes away."""
+    return row.revision == 1 and row.review_status == PROPOSED and row.origin != HUMAN
 
 
 def is_same_thing(row: AlignmentRow) -> bool:
