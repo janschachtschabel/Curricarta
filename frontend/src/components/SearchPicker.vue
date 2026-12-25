@@ -37,6 +37,7 @@ const words = defineModel<string>({ required: true });
 
 const id = useId();
 const input = ref<HTMLInputElement | null>(null);
+const box = ref<HTMLElement | null>(null);
 // closed by Escape until an arrow or other words open it again
 const closed = ref(false);
 /** The place of the hit the arrows marked; -1: none. */
@@ -51,6 +52,16 @@ watch(
   () => {
     closed.value = false;
     marked.value = -1;
+  },
+);
+
+/** A refusal comes into sight, the keyboard left where it is; who went on elsewhere is not taken back. */
+watch(
+  () => props.problem,
+  async (problem) => {
+    await nextTick();
+    if (!problem || !box.value?.contains(document.activeElement)) return;
+    document.getElementById(`${id}-problem`)?.scrollIntoView?.({ block: "nearest" });
   },
 );
 
@@ -79,7 +90,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
 </script>
 
 <template>
-  <div class="search-picker">
+  <div ref="box" class="search-picker">
     <div class="field">
       <label :for="id">{{ label }}</label>
       <input
@@ -102,6 +113,8 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
       />
     </div>
     <p :id="`${id}-hint`" class="field__hint">{{ t("interpretation.picker.hint") }}</p>
+    <!-- at the field, not after the list: a small screen shows both -->
+    <p v-if="problem" :id="`${id}-problem`" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <LoadingState v-if="searching" quiet :label="t('interpretation.picker.searching')" />
     <!-- mousedown held: the keyboard stays in the field, where a click on a hit would take it away -->
     <ul v-show="open" :id="`${id}-list`" class="search-picker__list" role="listbox" :aria-label="listLabel" @mousedown.prevent>
@@ -123,7 +136,6 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
       <button type="button" class="btn btn-sm secondary" @click="input?.focus(), emit('again')">{{ t("states.retry") }}</button>
     </div>
-    <p v-if="problem" :id="`${id}-problem`" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <button type="button" class="btn btn-sm secondary search-picker__cancel" @click="emit('cancel')">
       {{ t("interpretation.picker.cancel") }}
     </button>

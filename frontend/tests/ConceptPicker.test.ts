@@ -198,6 +198,50 @@ describe("a concept to choose", () => {
   });
 });
 
+describe("a refusal in the picker", () => {
+  const REFUSED = { text: "abgelehnt", failed: true };
+  /** What was scrolled into sight: jsdom has no such thing. */
+  function scrolls(): Element[] {
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this);
+    };
+    return seen;
+  }
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("stands at the field, above the list, and comes into sight, the keyboard where it was", async () => {
+    vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve(HITS()));
+    const wrapper = picker();
+    await type(wrapper, "Spann");
+    const button = proposing(wrapper, "Spann")?.element as HTMLElement;
+    button.focus();
+    const seen = scrolls();
+
+    await wrapper.setProps({ problem: REFUSED });
+    await flushPromises();
+
+    const alert = wrapper.get("[role=alert]").element;
+    expect(seen).toEqual([alert]);
+    expect(document.activeElement).toBe(button);
+    expect(alert.compareDocumentPosition(input(wrapper).element) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(alert.compareDocumentPosition(wrapper.get("[role=listbox]").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("moves the page for nobody who went on elsewhere", async () => {
+    const wrapper = picker();
+    input(wrapper).element.blur();
+    const seen = scrolls();
+
+    await wrapper.setProps({ problem: REFUSED });
+    await flushPromises();
+
+    expect(seen).toEqual([]);
+  });
+});
+
 describe("a concept in place of another", () => {
   it.each([
     ["content", "Inhalt suchen, der „Spannung“ ersetzt"],
