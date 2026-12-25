@@ -52,8 +52,13 @@ def school_forms_of(text: str) -> tuple[str, ...]:
     plain = _CUT.sub(r"\1schule ", folded(text))
     if _ELSEWHERE.search(plain) or _OTHER.search(_NAMED.sub(" ", plain)):
         return ()
-    found = {_form(name) for name in _NAMED.findall(plain)}
+    found = forms_named(plain)
     return tuple(form for form in SCHOOL_FORMS if form in found)
+
+
+def forms_named(plain: str) -> frozenset[str]:
+    """The forms whose names stand in the folded text, whatever stands beside."""
+    return frozenset(_form(name) for name in _NAMED.findall(plain))
 
 
 def _form(name: str) -> str:

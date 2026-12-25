@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from app.domain.plan_words import FOREIGN_LANGUAGE, parts_of
-from app.domain.school_forms import school_forms_of
+from app.domain.school_forms import forms_named
 from app.domain.text import folded
 
 
@@ -113,11 +113,14 @@ SUBJECT_KEYS: Final[frozenset[str]] = frozenset(subject.key for subject in SUBJE
 _GROUPS: Final = {subject.key: subject.group or subject.key for subject in SUBJECTS}
 # what a subject is made of: named in brackets behind it, it is no second one
 _MADE_OF: Final = {"naturwissenschaften": frozenset({"biologie", "chemie", "physik"})}
-# what a vocational school is named for as well as a subject taught there: "Fachoberschule Wirtschaft"
+# what a vocational school is named for as well as a subject taught there: "Fachoberschule Wirtschaft"; the
+# Eingangsklasse is the first of a vocational Gymnasium
 _DIRECTIONS: Final = frozenset({
     "arbeitslehre", "informatik", "kunst", "musik", "naturwissenschaften", "naturwissenschaften-technik",
     "paedagogik", "psychologie", "sport", "technik", "wirtschaft", "wirtschaftslehre",
 })  # fmt: skip
+_VOCATIONAL_CLASS = re.compile(r"\b(?:eingangsklasse|fachhochschulreife)\b")
+_KOLLEG = re.compile(r"\bkolleg\b")
 _BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 _SIGNS = re.compile(r"\s*/\s*")
 _DASHES = re.compile("[\u2010-\u2015\u2212]")
@@ -155,7 +158,17 @@ def subject_of(text: str) -> str | None:
         return None
     if subject == "deutsch" and FOREIGN_LANGUAGE.search(plain):  # another subject than the mother tongue's
         return None
-    return None if subject in _DIRECTIONS and "berufliche" in school_forms_of(text) else subject
+    return None if subject in _DIRECTIONS and _for_a_vocational_school(plain) else subject
+
+
+def _for_a_vocational_school(plain: str) -> bool:
+    """Whether the text is for such a school alone; one in a list of schools is taught as the others are."""
+    forms = forms_named(plain)
+    return (
+        forms == {"berufliche"}
+        or _VOCATIONAL_CLASS.search(plain) is not None
+        or (not forms and _KOLLEG.search(plain) is not None)
+    )
 
 
 def _made_of(subject: str, parts: set[str | None]) -> bool:

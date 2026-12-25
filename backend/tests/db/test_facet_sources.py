@@ -8,12 +8,17 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from app.db.document_meta import NewWork, set_work
-from app.db.facets import reckoned
+from app.db.draft_copy import copy_document
+from app.db.facets import reckoned, set_facets, write_facets
+from app.db.freezing import freeze
+from app.domain.subjects import subject_of
 from tests.db.l1 import CV, add_specification
 from tests.db.l2 import add_value
 from tests.db.test_editing import document
 from tests.db.test_facets import CONFIRMED, another_entry, said, seeded, sync, the_one
+from tests.db.test_freeze import BASE, ready
 from tests.db.test_nodes import connection, owner, url
+from tests.domain.plan_titles import TITLES
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "sync", "url"]  # the fixtures, shared with test_facets
@@ -125,3 +130,37 @@ async def test_the_first_country_of_the_document_goes_before_its_work_s(
 
     sync.execute("UPDATE document SET regions = ARRAY['DE-NW', 'DE-BB'] WHERE id = %s", (document.id,))
     assert (await the_one(connection, document.id)).facets.stages == ("lower_secondary",)
+
+
+async def test_a_title_s_subject_is_stored_as_the_reader_takes_it(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    for number, (title, _) in enumerate(TITLES):
+        add_specification(sync, document.id, f"s-{number}", title=title)
+
+    await write_facets(connection, document.id)
+
+    stored = sync.execute(
+        "SELECT s.title, f.subject_key FROM specification s JOIN specification_facet f"
+        " ON f.specification_id = s.id WHERE s.document_id = %s",
+        (document.id,),
+    ).fetchall()
+    assert dict(stored) == {title: subject_of(title) for title, _ in TITLES}
+
+
+async def test_no_grades_by_hand_outlive_a_freeze_and_a_copy(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    seeded(sync, document.source_id)
+    made = add_specification(sync, document.id, title="Klassen 5\u201310", field_text="Physik")
+    await ready(connection, document)
+    await set_facets(connection, document.id, made, None, {"grades": "none"})
+
+    await freeze(connection, document.id, BASE, accept_violations=False)
+    await write_facets(connection, document.id)
+    copy = await copy_document(connection, document.id)
+
+    for held in (document.id, copy):
+        found = await the_one(connection, held)
+        assert (found.facets.grades, found.facets.grades_basis, found.facets.stages) == (None, "human", ())
+        assert (found.facets.subject, found.revision) == ("physik", 1)
