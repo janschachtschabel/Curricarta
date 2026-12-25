@@ -117,6 +117,7 @@ def test_a_direction_of_a_vocational_school_is_no_subject() -> None:
     assert subject_of("Lehrplan Sekundarschule Wirtschaft") == "wirtschaft"
     assert subject_of("Eingangsklasse Technik, Bildungsplan 2021") is None
     assert subject_of("Eingangsklasse Mathematik, Bildungsplan 2021") == "mathematik"
+    assert subject_of("Lehrplan zum Erwerb der Fachhochschulreife: Technik") is None
     assert subject_of("Kolleg Wirtschaft") is None
     # among the schools of a list the vocational one names no direction
     for subject, key in (("Musik", "musik"), ("Informatik", "informatik")):

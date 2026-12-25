@@ -119,7 +119,7 @@ _DIRECTIONS: Final = frozenset({
     "arbeitslehre", "informatik", "kunst", "musik", "naturwissenschaften", "naturwissenschaften-technik",
     "paedagogik", "psychologie", "sport", "technik", "wirtschaft", "wirtschaftslehre",
 })  # fmt: skip
-_VOCATIONAL_CLASS = re.compile(r"\beingangsklasse\b")
+_VOCATIONAL_CLASS = re.compile(r"\b(?:eingangsklasse|fachhochschulreife)\b")
 _KOLLEG = re.compile(r"\bkolleg\b")
 _BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 _SIGNS = re.compile(r"\s*/\s*")
