@@ -21,6 +21,7 @@ import { messages, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
 import { refusalText } from "@/refusals";
+import { MAX_SEARCH_SIGNS } from "@/registerFilters";
 import { word } from "@/registerWords";
 import { MOST_FOUND, useWordSearch } from "@/wordSearch";
 
@@ -46,6 +47,7 @@ const { hits, searching, failure: searchFailure, ask } = useWordSearch(
     return works;
   },
   t("interpretation.picker.failed"),
+  MAX_SEARCH_SIGNS,
 );
 const found = computed(() => {
   if (chosen.value) return t("documents.page.edition.workPicked", { work: workWords(chosen.value) });
@@ -153,6 +155,7 @@ async function onSubmit(): Promise<void> {
         :searching="searching"
         :failure="searchFailure"
         :note="describedBy('work_id')"
+        :most="MAX_SEARCH_SIGNS"
         @choose="chosen = $event"
         @again="ask()"
       >

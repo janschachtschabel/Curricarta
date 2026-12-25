@@ -19,8 +19,8 @@ export interface WordSearch<Hit> {
   ask: () => Promise<void>;
 }
 
-/** `failed` says that a search did not go through. */
-export function useWordSearch<Hit>(words: Ref<string>, find: (asked: string) => Promise<Hit[]>, failed: string): WordSearch<Hit> {
+/** `failed` says that a search did not go through; `most`: the signs it takes. */
+export function useWordSearch<Hit>(words: Ref<string>, find: (asked: string) => Promise<Hit[]>, failed: string, most = MOST_SEARCHED): WordSearch<Hit> {
   const hits = shallowRef<Hit[] | null>(null);
   const searching = ref(false);
   const failure = ref<Notice | null>(null);
@@ -38,7 +38,7 @@ export function useWordSearch<Hit>(words: Ref<string>, find: (asked: string) => 
   async function ask(): Promise<void> {
     drop();
     const mine = generation;
-    const asked = words.value.trim().slice(0, MOST_SEARCHED);
+    const asked = words.value.trim().slice(0, most);
     if (!asked) return;
     searching.value = true;
     try {

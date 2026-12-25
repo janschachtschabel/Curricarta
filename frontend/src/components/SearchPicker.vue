@@ -19,7 +19,7 @@ import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
 import type { Notice } from "@/notice";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** What the field asks for, and what the list holds. */
   label: string;
   listLabel: string;
@@ -37,7 +37,9 @@ const props = defineProps<{
   field?: { id: string; invalid: boolean };
   /** What is said of a hit at more length, below what names it: read out after its name, as its description. */
   about?: (hit: Hit) => string | null;
-}>();
+  /** The most signs the search takes. */
+  most?: number;
+}>(), { most: MOST_SEARCHED });
 const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
 defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
 const words = defineModel<string>({ required: true });
@@ -116,7 +118,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
         aria-autocomplete="list"
         :aria-required="field ? 'true' : undefined"
         :aria-invalid="field?.invalid || undefined"
-        :maxlength="MOST_SEARCHED"
+        :maxlength="most"
         :aria-expanded="open ? 'true' : 'false'"
         :aria-controls="`${id}-list`"
         :aria-activedescendant="open && marked >= 0 ? `${id}-${marked}` : undefined"

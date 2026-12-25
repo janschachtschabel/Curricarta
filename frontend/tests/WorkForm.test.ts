@@ -65,6 +65,9 @@ async function fillNew(wrapper: VueWrapper, shortTitle = "klp-physik"): Promise<
   await control(wrapper, t("documents.page.edition.workShortTitle")).setValue(shortTitle);
 }
 
+/** The most signs GET /works takes (backend app/api/works.py). */
+const MOST = 200;
+
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -79,6 +82,15 @@ afterEach(() => {
 });
 
 describe("the form of a document's work", () => {
+  it("asks with no more signs than the search takes", async () => {
+    const wrapper = await form();
+    expect(wrapper.get("[role=combobox]").attributes("maxlength")).toBe(String(MOST));
+
+    await search(wrapper, "x".repeat(MOST + 50));
+
+    expect(vi.mocked(api.findWorks).mock.lastCall?.[0]).toHaveLength(MOST);
+  });
+
   it("finds a work by its title among many", async () => {
     const wrapper = await form();
     expect(api.findWorks).not.toHaveBeenCalled(); // nothing before a word is typed
