@@ -131,6 +131,18 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
 - **Freigaben (Migration 0049)** stören ein Image davor nicht: Es kennt ihre Tabelle nicht und zeigt ein
   freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
+- **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
+  noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
+  Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
+  er die Notiz zu ihrem Objekt, und die Datei bliebe für immer im Speicher, ohne dass es jemand meldet – auch
+  eine, die ihrer Rechte wegen wegmusste. Verloren geht nichts, was ein Eintrag noch hält. Deshalb beim Rollback
+  und im Rolling Update den Zeitgeber dieses Laufs anhalten, bis nur noch das neuere Image läuft (im Cluster
+  `suspend: true` am CronJob). Lief er doch, oder löschte die ältere API einen Eintrag mit denselben Bytes, nach
+  der Rückkehr zum neueren Image einmal in der Datenbank ausführen:
+  `INSERT INTO storage_garbage (prefix) SELECT f.storage_key FROM source_file f
+  WHERE NOT EXISTS (SELECT FROM source s WHERE s.file_id = f.id) ON CONFLICT DO NOTHING`.
+  Der nächste Lauf nimmt die Objekte dann. Der Befehl schadet auch mehrmals nicht: Der Lauf prüft vor dem
+  Löschen selbst, ob ein Eintrag oder eine wartende Konvertierung die Datei noch hält.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine

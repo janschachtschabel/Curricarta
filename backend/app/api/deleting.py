@@ -11,7 +11,8 @@ one whose fetch or a conversion of its file waits or runs. Its file goes after, 
 An entry of no account stays, but an editor takes a wrong file off it: it is a candidate again, with the
 status its address's check gave it, and may be fetched anew (app/api/source_fetch.py). Never while a document
 made of it is there or a job of it open; an account's own entry is taken away instead. How the file came
-stays on record.
+stays on record. The rights judged by the file are set back to ``unklar``, as the next one may be another
+work; ``geschuetzt`` stays, and so does the title.
 
 The store's part follows the commit (app/emptying.py): a document's runs and exports are emptied by the
 request as far as the store lets it, the rest by the next sweep (python -m app.retention); a file's object
@@ -160,6 +161,8 @@ async def delete_source_file(source_id: UUID, request: Request, who: Editor) -> 
         except EntryHeld as held:
             raise _refusal(held, named="admin" in who.roles) from held
         details = {"sha256": bytes(entry["sha256"]).hex()}
+        if entry["rights_status"] not in ("unklar", "geschuetzt"):
+            details["rights_status"] = entry["rights_status"]  # the one set back
         await audit(connection, who, "source.file.delete", f"source:{source_id}", details)
     return Response(status_code=204)
 

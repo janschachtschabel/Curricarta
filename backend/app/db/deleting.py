@@ -68,8 +68,12 @@ SELECT f.storage_key FROM source_file f WHERE f.storage_key = ANY(%s) AND (
     OR EXISTS (SELECT FROM conversion c WHERE c.source_file_id = f.id AND c.status = 'pending')
 )
 """  # noqa: S608 - fixed parts
+# The rights were judged by the file, and the next one may be another work: only what closes the entry stays
 _TAKE_OFF = """
-UPDATE source SET file_id = NULL, file_name = NULL, mime = NULL, register_status = %s, updated_at = now()
+UPDATE source SET file_id = NULL, file_name = NULL, mime = NULL, register_status = %s, updated_at = now(),
+    rights_status = CASE WHEN rights_status = 'geschuetzt' THEN rights_status ELSE 'unklar' END,
+    rights_evidence = CASE WHEN rights_status = 'geschuetzt' THEN rights_evidence END,
+    license = CASE WHEN rights_status = 'geschuetzt' THEN license END
 WHERE id = %s
 """
 
@@ -144,7 +148,8 @@ async def take_file_off(
     """Take the file off the entry, which has ``status`` then; EntryHeld where a document was made of it or
     a job of it is open. Within the caller's transaction, which read the entry locked: a conversion or a
     document asked for meanwhile waits, and finds no file. The file itself goes in the same transaction
-    where no other entry holds it (``drop_orphan_file``); how it came stays on record."""
+    where no other entry holds it (``drop_orphan_file``); how it came stays on record. The rights judged by it
+    go too - ``unklar`` again, without evidence and licence -, but ``geschuetzt`` stays."""
     await _not_in_use(connection, source_id, file_id)
     await connection.execute(_TAKE_OFF, (status, source_id))
     await drop_orphan_file(connection, file_id)

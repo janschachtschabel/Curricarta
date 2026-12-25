@@ -231,12 +231,15 @@ ungültig.
   - **Falsche Datei:** `DELETE /api/v1/sources/{id}/file` (Redaktion und Admin; 204) nimmt sie vom Eintrag. Er
     ist wieder Kandidat, mit dem Stand, den die Prüfung seiner Adresse gab, und lässt sich neu abrufen. Hält
     kein anderer Eintrag dieselben Bytes, gehen ihre Konvertierungen gleich und das Objekt beim nächsten
-    Aufräumen; wann und woher sie kam, bleibt vermerkt. Weigerungen: 409 `private_entry` (der Eintrag eines
+    Aufräumen; wann und woher sie kam, bleibt vermerkt. Die Rechte sind wieder `unklar`, ohne Beleg und
+    Lizenz (die nächste Datei kann ein anderes Werk sein); `geschuetzt` und der Titel bleiben.
+    Weigerungen: 409 `private_entry` (der Eintrag eines
     Kontos wird als Ganzes gelöscht), `no_file`, `has_documents`, `job_open`. Audit `source.file.delete`.
   - **Weiterleitungen:** Wohin die Adresse führte (`acquisitions[].chain`), liest bei Einträgen ohne Konto
     nur die Redaktion; andere Konten sehen die erste Adresse.
   - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
-    wartet der Job. Am besten bei denen, die `source.fetch` nehmen.
+    wartet der Job. Am besten bei denen, die `source.fetch` nehmen. Der tägliche Lauf `app.retention` pausiert,
+    solange er noch das ältere Image fährt (`docs/uebergabe/sicherung.md`, „Rollback“).
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
   `source.mem_catalog`. Er liest aus jedem erlaubten Graphen des Endpunkts `MEM_SPARQL_URL`
   (öffentliche https-Adresse; BY, RP, SN, BE und die KMK-Bildungsstandards) alle Pläne seitenweise

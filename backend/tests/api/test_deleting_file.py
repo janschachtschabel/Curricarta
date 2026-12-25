@@ -4,6 +4,7 @@ a document made of the entry or an open job of it; the file's object leaves the 
 unless another entry holds the same bytes. Fixtures: test_deleting_sources.py."""
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from tests.support import seed_account
 pytestmark = pytest.mark.pg
 __all__ = ["client", "made", "migrated", "other", "owner", "store"]  # the fixtures, taken over
 
+BACKUP_DOC = Path(__file__).resolve().parents[3] / "docs" / "uebergabe" / "sicherung.md"
 URL = "https://lehrplaene.example/plan.pdf"
 CHAIN = [URL, "https://dateien.example/plan.pdf?signature=abc"]
 Account = tuple[UUID, dict[str, str]]
@@ -257,6 +259,64 @@ def test_the_taking_off_is_audited_without_an_address(
     assert rows(
         migrated, "SELECT actor_id, subject, details FROM audit_log WHERE action = 'source.file.delete'"
     ) == [(editor[0], f"source:{listed['source']}", {"sha256": DIGEST.hex()})]
+
+
+@pytest.mark.parametrize(
+    ("judged", "left"),
+    [
+        (("amtlich", "Amtsblatt", None), ("unklar", None, None)),
+        (("offen_lizenziert", "Impressum", "CC BY 4.0"), ("unklar", None, None)),
+        (("unklar", "Impressum", "CC BY 4.0"), ("unklar", None, None)),
+        (("geschuetzt", "Impressum", "Alle Rechte"), ("geschuetzt", "Impressum", "Alle Rechte")),
+    ],
+    ids=["official", "open", "undecided", "protected"],
+)
+def test_the_rights_judged_by_the_file_go_with_it(
+    client: TestClient,
+    migrated: str,
+    listed: dict[str, Any],
+    editor: Account,
+    judged: tuple[str, str, str | None],
+    left: tuple[str, str | None, str | None],
+) -> None:
+    # the next file may be another work, and the status decides what other accounts read
+    status, evidence, licence = judged
+    change = {"title": "Physik", "rights_status": status, "rights_evidence": evidence, "license": licence}
+    edited = client.patch(path(listed["source"]), headers=editor[1], json=change)
+    assert edited.status_code == 200, edited.text
+
+    assert take(client, listed["source"], editor).status_code == 204
+
+    after = entry(client, listed["source"], editor)
+    assert (after["rights_status"], after["rights_evidence"], after["license"]) == left
+    assert after["title"] == "Physik"
+    # who judged what stays on record, and what the taking off set back
+    history = """SELECT action, details->>'rights_status' FROM audit_log
+        WHERE action LIKE 'source.%%' ORDER BY id"""
+    reset = status if status in ("amtlich", "offen_lizenziert") else None
+    assert rows(migrated, history) == [("source.edit", status), ("source.file.delete", reset)]
+
+
+def test_the_command_after_a_roll_back_brings_a_forgotten_object_to_the_sweep(
+    client: TestClient, migrated: str, listed: dict[str, Any], editor: Account, owner: Account, store: Path
+) -> None:
+    text = " ".join(BACKUP_DOC.read_text(encoding="utf-8").split())
+    [command] = re.findall(r"`(INSERT INTO storage_garbage [^`]+)`", text)
+    kept = upload(client, owner[1])
+    assert kept.status_code == 201
+    assert take(client, listed["source"], editor).status_code == 204
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        connection.execute("DELETE FROM storage_garbage")  # as the older image's sweep forgets the note
+    assert swept(migrated, store).objects == 0
+    assert KEY in stored(store)
+
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        noted = connection.execute(command.encode()).rowcount
+        assert connection.execute(command.encode()).rowcount == 0  # twice is harmless
+
+    assert noted == 1
+    assert swept(migrated, store).objects == 1
+    assert stored(store) == [f"sources/{hashlib.sha256(PDF).hexdigest()}"]  # an entry holds this one
 
 
 def test_two_takings_off_at_once_take_it_once(

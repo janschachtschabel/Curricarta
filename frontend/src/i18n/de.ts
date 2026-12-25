@@ -310,7 +310,9 @@ export const messages = {
       message:
         "Die Datei „{name}“ wird vom Eintrag genommen und mit ihrer Umwandlung in Blöcke gelöscht, falls kein " +
         "anderer Eintrag dieselbe Datei hat. Der Eintrag ist danach wieder ein Kandidat, und du kannst die Datei neu " +
-        "abrufen lassen. Vermerkt bleibt, wann und woher sie kam. Rückgängig machen kannst du das nicht.",
+        "abrufen lassen. Die Rechte sind dann wieder ungeklärt, ohne Beleg und Lizenz; nur „geschützt“ bleibt. Der " +
+        "Titel bleibt auch: Prüfe ihn, wenn die neue Datei ein anderes Werk ist. Vermerkt bleibt, wann und woher die " +
+        "Datei kam. Rückgängig machen kannst du das nicht.",
       confirm: "Entfernen",
       done: "Die Datei ist entfernt. Der Eintrag ist wieder ein Kandidat.",
       failed: "Die Datei wurde nicht entfernt.",
