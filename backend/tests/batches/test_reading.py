@@ -212,6 +212,34 @@ async def test_beside_a_source_under_way_its_room_is_left_free(
     assert [state for state, _ in world.states(batch)] == ["extracting", "prepared"]
 
 
+async def test_what_a_source_s_requests_hold_already_is_not_kept_free_twice(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(300, 300, room=250, state="running", cap_tokens=1_000)
+    await beat(pool, settings, LLM)
+    [first] = jobs_of(world)
+    world.reserve(first["id"], 200)
+    world.raise_cap(batch, 1_100)
+
+    await beat(pool, settings, LLM)
+    # 900 are left; the first needs 300 and 50 more of room, the second 550
+    assert [state for state, _ in world.states(batch)] == ["extracting", "extracting"]
+
+
+async def test_the_cap_proposed_after_a_part_was_read_counts_it_once(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(300, state="running", cap_tokens=400)
+    await beat(pool, settings, LLM)
+    [job] = jobs_of(world)
+    world.spend(job["id"], 200)
+    world.end(job["id"], "failed", code="batch_cap")
+    await beat(pool, settings, LLM)
+
+    async with pool.connection() as connection:
+        assert await proposed_cap(connection, batch) == 600
+
+
 async def test_the_cap_proposed_reaches_for_each_source_at_its_dearest(
     pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
 ) -> None:

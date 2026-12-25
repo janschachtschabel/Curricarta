@@ -85,6 +85,12 @@ def test_the_first_asked_at_once_read_the_prefix_whole() -> None:
     assert first.room == 4 * ((16_000 - 1_358) * 5 + 9_900)
 
 
+def test_x1_and_x3_have_their_room_where_no_unit_asks_for_more() -> None:
+    ahead = reckoned(x1_of(2, 40_000), 0, 10_000, at_once=4)
+
+    assert ahead.room == (16_000 - 1_358) * 5
+
+
 def test_without_a_breakpoint_every_unit_reads_the_prefix_whole() -> None:
     plain = Request("x4.unit", 11_100, 0, 16_000)
     ahead = figures([], 10, plain, 10_000, beside=100, budget=900_000, weights=LUNA, at_once=4)

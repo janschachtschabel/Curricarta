@@ -192,6 +192,15 @@ class World:
             tokens,
         )
 
+    def reserve(self, job_id: UUID, tokens: int) -> None:
+        self.rows(
+            "INSERT INTO usage_reservation (account_id, job_id, purpose, model, input_tokens, output_tokens)"
+            " VALUES (%s, %s, 'x4.unit', 'gpt-6-luna', %s, 1)",
+            self.who,
+            job_id,
+            tokens - 1,
+        )
+
     def held(self, batch: UUID) -> str | None:
         [found] = self.rows("SELECT held_code FROM batch WHERE id = %s", batch)
         return None if found["held_code"] is None else str(found["held_code"])
