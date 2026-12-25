@@ -13,6 +13,7 @@ from app.batches.beat import beat
 from app.core.settings import Settings
 from app.db.batch_release import figures_of, release_batch
 from app.db.batch_state import retry_batch
+from app.db.batches import jobs_open
 from app.pipeline.start import begin_document
 from tests.batches.made import LLM, World
 from tests.db.l1 import add_run
@@ -256,6 +257,27 @@ async def test_one_still_being_read_as_its_batch_is_held_waits_with_the_others(
     await beat(pool, settings, LLM)
 
     assert [state for state, _ in world.states(batch)] == ["prepared"] * 3
+
+
+async def test_nothing_is_begun_beside_an_end_the_beat_has_not_seen(
+    pool: AsyncConnectionPool, settings: Settings, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the job ends after the beat looked at its source and before it counts the places: one is free then
+    batch = running(world, 2)
+    await beat(pool, settings, LLM)
+    [job] = world.jobs()
+
+    async def ended_meanwhile(connection: psycopg.AsyncConnection) -> int:
+        world.end(job["id"], "failed", code="model_not_configured")
+        return await jobs_open(connection)
+
+    monkeypatch.setattr("app.batches.beat.jobs_open", ended_meanwhile)
+    await beat(pool, settings, LLM)
+    assert world.states(batch) == [("extracting", None), ("prepared", None)]
+
+    monkeypatch.undo()
+    await beat(pool, settings, LLM)
+    assert (world.held(batch), world.states(batch)) == ("model_failing", [("prepared", None)] * 2)
 
 
 async def test_a_reckoning_that_fails_asked_no_model(

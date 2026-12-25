@@ -45,6 +45,15 @@ CROSS JOIN LATERAL (SELECT {READ_INTO} IS NOT NULL AS skipped OFFSET 0) e
 WHERE i.batch_id = %(batch)s AND i.state IN ('prepared', 'extracting')
 ORDER BY coalesce(i.by_model = 'put_back', false), i.position
 """  # noqa: S608 - fixed parts
+# A source whose reading is over and that the beat has not looked at yet: by hand it may still be read
+_ENDED_UNSEEN = """
+SELECT EXISTS (
+    SELECT FROM batch_item i LEFT JOIN job j ON j.id = i.job_id
+    WHERE i.batch_id = %s AND i.state = 'extracting' AND coalesce(j.status NOT IN ('queued', 'running'), true)
+        AND NOT EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id
+            AND o.status IN ('queued', 'running'))
+)
+"""
 _BATCH_JOB = "INSERT INTO batch_job (job_id, batch_id, position) VALUES (%s, %s, %s)"
 _OF_JOB = """
 SELECT i.conversion_id, i.sector, i.regions FROM batch_item i JOIN conversion c ON c.id = i.conversion_id
@@ -92,6 +101,13 @@ async def all_read(connection: psycopg.AsyncConnection, batch: Batch, *, limit: 
     """The open sources of a batch each of which somebody else has read since; none where one is
     left to read."""
     return await items_of(connection, _ALL_READ, batch, limit=limit)
+
+
+async def ended_unseen(connection: psycopg.AsyncConnection, batch: Batch) -> bool:
+    """Whether a source of the batch was read, or ended, since the beat took its sources on."""
+    cursor = await connection.execute(_ENDED_UNSEEN, (batch.id,))
+    found = await cursor.fetchone()
+    return bool(found and found[0])
 
 
 async def ahead_of(

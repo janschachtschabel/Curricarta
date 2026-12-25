@@ -22,7 +22,7 @@ from app.core.settings import Settings
 from app.db.batch_budget import left_of_batch
 from app.db.batch_by_model import count_anew, count_failed, put_back
 from app.db.batch_state import Batch, held_batch, set_state, under_way
-from app.db.batch_steps import ahead_of, all_read, note_job, to_reckon
+from app.db.batch_steps import ahead_of, all_read, ended_unseen, note_job, to_reckon
 from app.db.batches import Item, item_at, move
 from app.db.documents import get_editable_document
 from app.db.rate_limits import RateLimited
@@ -113,7 +113,10 @@ async def read_next(
     take: Take,
 ) -> tuple[int, bool]:
     """Begin the extraction of the first prepared source the cap reaches for, or hold the batch where there
-    is none, and none to come: how many sources went on, and whether a job was started."""
+    is none, and none to come: how many sources went on, and whether a job was started. Nothing is begun
+    beside a source that ended this moment: how it did may hold the batch, and the next beat says so."""
+    if await ended_unseen(connection, batch):
+        return 0, False
     current = reckoned_for(llm, settings.extract_concurrency, await current_release(connection))
     waiting, promised = await ahead_of(connection, batch, current)
     if not waiting:
