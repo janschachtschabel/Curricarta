@@ -2,7 +2,8 @@
 
 A number is a grade beside a word for one alone ("Klassen 5-10", "5. Jahrgangsstufe"): no hours, no section,
 no year. Said twice alike it is said once; whatever leaves the span in doubt - an open end ("ab Klasse 7"), a
-gap, two spans, a number that goes on - makes the whole text say nothing.
+gap, two spans, the second of them without its noun too, a number that goes on - makes the whole text say
+nothing.
 
 A change of these rules: raise ``MAP_RULES`` (app/domain/map_rules.py).
 """
@@ -30,7 +31,8 @@ _OF_SECTOR: Final[dict[str, Stage]] = {
 _LONG_PRIMARY: Final = frozenset({"DE-BE", "DE-BB"})  # where primary school has six grades
 
 _NOUN = (
-    r"\b(?:klassen(?:stufen?)?|klasse|(?:schul)?jahrg(?:a|ae)ng(?:e|en|s|sstufen?)?|kl\.|jgst\.|jg\.)"
+    r"\b(?:klassen(?:stufen?)?|klasse|(?:doppel|schul)?jahrg(?:a|ae)ng(?:e|en|s|sstufen?)?"
+    r"|kl\.|jgst\b\.?|jg\b\.?)"
     r"(?![a-z])"
 )
 _NUMBER = r"(?<![0-9])[1-9][0-9]?(?![0-9])\.?"
@@ -40,19 +42,26 @@ _NEXT = rf"(?:{_SPAN}|{_LIST})(?:{_NOUN}\s*)?{_NUMBER}"
 _MENTION = re.compile(
     rf"{_NOUN}\s*(?P<after>{_NUMBER}(?:{_NEXT})*)"
     rf"|(?<![0-9.,§/-])(?P<before>{_NUMBER}(?:{_NEXT})*)(?<=\.)\s*(?:{_NOUN}|\bschuljahre?s?\b)"
+    rf"(?!\s*{_NUMBER})"  # "Teil 2. Klassen 5-10": the number after the noun is the grade
 )
+_BARE = re.compile(r"(?<![0-9.,/-])(?:[1-9]|1[0-3])\s*(?:-|/|\bbis\b)\s*(?:[1-9]|1[0-3])(?![0-9])")
 _PART = re.compile(rf"(?P<span>{_SPAN})|(?P<list>{_LIST})|(?P<number>[0-9]+)")
 _DASHES = re.compile("\\s*[\u2010-\u2015\u2212]\\s*")
 # before a grade: it is an end or an exception, not the grades taught
 _OPEN_BEFORE = re.compile(
-    r"(?:§|\b(?:ab|bis|nach|vor|seit|ende|abschluss|ohne|ausser|nicht|ueber|unter|mindestens|hoechstens)\b"
-    r"(?:\s+(?:de[rnms]|die|zu[rm]|einschliesslich))*)\s*$"
+    r"(?:§|\b(?:ab|bis|nach|vor|seit|ende|abschluss|ohne|ausser|nicht|ueber|unter|mindestens|hoechstens"
+    r"|beginn|anfang|eintritt|uebergang)\b(?:\s+(?:de[rnms]|die|zu[rm]|von|in|einschliesslich))*)\s*$"
 )
 # after it: the number counts something else, goes on, or is left open
 _OPEN_AFTER = re.compile(
     r"\s*(?:-\s*[0-9]|bis\b|oder\b|und\s+(?:hoeher|aelter|darueber)|aufwaerts|ff?\b|\+|%"
     r"|(?:u?std|stunden|wochenstunden|unterrichtsstunden|minuten|min|punkte|seiten|wochen|halbjahr)\b)"
-    r"|\w|\.?[0-9]"
+    r"|\w|\.?[0-9]|\s*(?:\([^()]*\)\s*)?bzw\b"
+)
+# "Klasse 5, 6 Themen": what the last number counts, unless it is a word of school
+_COMMA_LAST = re.compile(r",\s*[0-9]+$")
+_COUNTED = re.compile(
+    r"\s+(?!(?:[a-z]*schulen?|gymnasi[a-z]+|sekundarstufe|und|de[rs]|fuer|i[nm]|a[nm])\b)[a-z]"
 )
 
 
@@ -62,9 +71,15 @@ def grades_of(text: str) -> Grades | None:
     found: set[Grades | None] = set()
     for mention in _MENTION.finditer(plain):
         open_end = _OPEN_BEFORE.search(plain[: mention.start()]) or (
-            mention["after"] and _OPEN_AFTER.match(plain, mention.end())
+            mention["after"]
+            and (
+                _OPEN_AFTER.match(plain, mention.end())
+                or (_COMMA_LAST.search(mention["after"]) and _COUNTED.match(plain, mention.end()))
+            )
         )
         found.add(None if open_end else _span(mention["after"] or mention["before"]))
+    if found and _BARE.search(_MENTION.sub(" ", plain)):
+        return None
     return found.pop() if len(found) == 1 else None
 
 
@@ -98,19 +113,22 @@ def joined(spans: Iterable[Grades]) -> Grades | None:
     return whole
 
 
-def stages_of(sector_iri: str, region: str | None, grades: Grades | None) -> tuple[Stage, ...]:
+def stages_of(
+    sector_iri: str, region: str | None, grades: Grades | None, school_forms: tuple[str, ...] = ()
+) -> tuple[Stage, ...]:
     """The stages a curriculum stands in, in the order of ``STAGES``: a school's by its grades, those of
     Germany alone - in ``region``, an ISO 3166 code, or in none known -; of another sector the one it is.
 
     Lower secondary ends with grade 10. A span that begins with 10 and goes on is an upper level that begins a
-    year early (the seed's own word for 61 of its 63 such entries)."""
+    year early (the seed's own word for 61 of its 63 such entries). Where primary school has six grades, a
+    Gymnasium that begins with grade 5 is lower secondary all the same."""
     if sector_iri != SCHOOL_SECTOR:
         stage = _OF_SECTOR.get(sector_iri)
         return () if stage is None else (stage,)
     if grades is None or (region is not None and region != "DE" and not region.startswith("DE-")):
         return ()
     first, last = grades
-    primary_ends = 6 if region in _LONG_PRIMARY else 4
+    primary_ends = 6 if region in _LONG_PRIMARY and school_forms != ("gymnasium",) else 4
     stages: list[Stage] = []
     if first <= primary_ends:
         stages.append("primary")

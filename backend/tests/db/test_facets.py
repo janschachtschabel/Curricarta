@@ -132,9 +132,9 @@ async def test_a_facet_set_by_hand_outlives_a_freeze_and_a_copy(
     made = add_specification(sync, document.id, "a", title="Klassen 5\u201310", field_text="Physik")
     add_specification(sync, document.id, "b", title="Deutsch")
     await ready(connection, document)
-    await set_facets(connection, document.id, made, None, {"subject": "chemie", "school_forms": ()})
+    await set_facets(connection, document.id, made, None, {"subject": "none", "school_forms": ()})
     before = [facet.facets for facet in await reckoned(connection, document.id)]
-    assert (before[0].subject, before[0].forms_basis, before[0].grades) == ("chemie", "human", (5, 10))
+    assert (before[0].subject, before[0].subject_basis, before[0].grades) == (None, "human", (5, 10))
 
     await freeze(connection, document.id, BASE, accept_violations=False)
     assert [facet.facets for facet in await reckoned(connection, document.id)] == before

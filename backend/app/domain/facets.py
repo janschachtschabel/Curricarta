@@ -6,27 +6,42 @@ in the second layer (``value``), the words of its specification (``wording``), t
 (``register``). A source that says two things of a fact leaves it in doubt: then nothing is said of it,
 whatever a later source knows, since a wrong one would hide a gap on the map or make one (``none``). Of the
 subject the wording may say more than one name does: where it names another subject than the one found, that
-is a doubt too.
+is a doubt too. A subject and the group it belongs to are no two (app/domain/subjects.py): the finer one of
+the words stands with the register's group.
+
+Grades of the first four years are none where the words speak of an upper level, a vocational school or a
+certificate: there the counting begins anew.
 
 The stages follow the grades, those set by hand too, and stand on their basis - on a value where the grades
 are set by hand, so that ``human`` says of the stages alone that they were set themselves; of another sector
-than school they are the sector's, on the word of the document's entry (``register``). A subject and grades
-by rule are for school alone: a degree in physics is no school subject.
+than school they are the sector's, on the word of the document's entry (``register``). A subject and grades by
+rule are for school alone: a degree in physics is no school subject.
 
 A change of these rules: raise ``MAP_RULES`` (app/domain/map_rules.py).
 """
 
+import re
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import Literal
+from itertools import combinations
+from typing import Final, Literal
 
 from app.domain.grades import FIRST, SCHOOL_SECTOR, Grades, Stage, grades_of, joined, stages_of
 from app.domain.school_forms import SCHOOL_FORMS, school_forms_of
-from app.domain.subjects import SEED_KEYS, SUBJECT_KEYS, subject_of, subjects_named
+from app.domain.subjects import SEED_KEYS, SUBJECT_KEYS, group_of, meet, subject_of, subjects_named
+from app.domain.text import folded
 
 Basis = Literal["human", "value", "wording", "register", "none"]  # as the domain facet_basis has them
 Fact = Literal["subject", "grades", "school_forms"]  # which may be told apart, as the column's check
+NoneByHand = Literal["none"]
+NONE: Final[NoneByHand] = "none"  # said by hand: there is no such fact, whatever the rules find
+_FIRST_YEARS: Final = 4  # up to here a number may be the year of another school as well
+_LATER_SCHOOL = re.compile(
+    r"\b(?:(?:[a-z]+)?oberstufe|kursstufe|studienstufe|eingangsklasse|einfuehrungsphase|qualifikationsphase"
+    r"|(?:berufs|abend)?kollegs?|fachschulen?|fachakademien?|abendschulen?|[a-z]*(?:schul)?abschluss|abitur"
+    r"|ausbildungsjahr)\b"
+)
 type Said[T] = tuple[Basis, AbstractSet[T]]  # a source, and what it says of a fact: nothing, one, or in doubt
 
 
@@ -54,16 +69,17 @@ class Known:
     # of the values and applicability contexts the editors confirmed
     sectors: tuple[str, ...] = ()
     grade_spans: tuple[Grades, ...] = ()
+    open_grades: bool = False  # a grade level confirmed that is no span: "from grade 7 on"
     institutions: tuple[str, ...] = ()
     register: tuple[RegisterRow, ...] = ()
 
 
 @dataclass(frozen=True)
 class Hand:
-    """The facts set by hand; None for one that is not."""
+    """The facts set by hand; None for one that is not, ``NONE`` where it was said that there is none."""
 
     subject: str | None = None
-    grades: Grades | None = None
+    grades: Grades | NoneByHand | None = None
     stages: tuple[Stage, ...] | None = None
     school_forms: tuple[str, ...] | None = None
 
@@ -86,54 +102,87 @@ def facets_of(known: Known, hand: Hand) -> Facets:
     sector, sector_basis = _sector(known)
     school = sector == SCHOOL_SECTOR
     texts = [text for text in (known.field_text, known.title) if text]
-    # the sources of each fact in their order
-    subjects: list[Said[str]] = []
-    grades: list[Said[Grades]] = []
-    if school:
-        subjects = [("wording", _of_each(texts, _sole_subject)), ("register", _register_subjects(known))]
-        grades = [
-            ("value", _spans(known.grade_spans)),
-            ("wording", _of_each([*texts, known.time_text], grades_of)),
-            ("register", _register_grades(known)),
-        ]
+    # a subject and grades are a school's
+    subject, subject_basis, subject_differs = (
+        _subject(known, texts, hand) if school else _by_hand(hand.subject)
+    )
+    span, grades_basis, grades_differ = _grades(known, texts, hand) if school else _by_hand(hand.grades)
     forms: list[Said[tuple[str, ...]]] = [
         ("value", _together(known.institutions)),
         ("wording", _of_each([*texts, known.institution_text], _forms)),
         ("register", {school_forms_of(row.school_form) for row in known.register if row.school_form}),
     ]
-    subject, subject_basis = _first(subjects)
-    if subject_basis == "wording" and not any(subject_of(text) for text in texts):
-        # named beside other words, it is none by itself: only the register's word may stand with it
-        subject, subject_basis = _first([each for each in subjects if each[0] == "register"])
-    if subject is not None and any(named - {subject} for named in map(subjects_named, texts)):
-        subject, subject_basis = None, "none"
-    span, grades_basis = _first(grades)
     told, forms_basis = _first(forms)
-    disagrees = {
-        "subject": hand.subject is None and _differ(subjects),
-        "grades": hand.grades is None and _differ(grades),
-        "school_forms": hand.school_forms is None and _differ(forms),
-    }
-    if hand.subject is not None:
-        subject, subject_basis = hand.subject, "human"
-    if hand.grades is not None:
-        span, grades_basis = hand.grades, "human"
     if hand.school_forms is not None:
         told, forms_basis = hand.school_forms, "human"
-    stages = () if sector is None else stages_of(sector, known.region, span)
+    elif not told:
+        forms_basis = "none"
+    stages = () if sector is None else stages_of(sector, known.region, span, told or ())
     stages_basis: Basis = "none"
     if hand.stages is not None:
         stages, stages_basis = hand.stages, "human"
     elif stages:
         of_grades: Basis = "value" if grades_basis == "human" else grades_basis
         stages_basis = of_grades if school else sector_basis
-    if not told and forms_basis != "human":
-        forms_basis = "none"
-    facts: tuple[Fact, ...] = ("subject", "grades", "school_forms")
+    differ: dict[Fact, bool] = {
+        "subject": subject_differs,
+        "grades": grades_differ,
+        "school_forms": hand.school_forms is None and _differ(forms),
+    }
     return Facets(
         subject, span, stages, told or (), subject_basis, grades_basis, stages_basis, forms_basis,
-        tuple(fact for fact in facts if disagrees[fact]),
+        tuple(fact for fact, differs in differ.items() if differs),
     )  # fmt: skip
+
+
+def _by_hand[T](said: T | NoneByHand | None) -> tuple[T | None, Basis, bool]:
+    """A fact as a hand says it, which nothing disagrees with; none where it says nothing."""
+    if said is None:
+        return None, "none", False
+    return (None if said == NONE else said), "human", False
+
+
+def _subject(known: Known, texts: Sequence[str], hand: Hand) -> tuple[str | None, Basis, bool]:
+    """The subject, what says it, and whether what is known speaks against itself."""
+    if hand.subject is not None:
+        return _by_hand(hand.subject)
+    whole = {found for text in texts if (found := subject_of(text)) is not None}
+    register = _register_subjects(known)
+    # named beside other words, a subject is none by itself: only the register's word may stand with it
+    basis: Basis = "wording" if whole else "register"
+    said = whole or register
+    named = [subjects_named(text) for text in texts]
+    alone = {key for keys in named if len(keys) == 1 for key in keys}
+    differs = not _agree(whole | alone | register)
+    if not said or not _agree(said):
+        return None, "none", differs
+    subject = group_of(next(iter(said))) if len(said) > 1 else next(iter(said))
+    if not all(meet(subject, other) for keys in named for other in keys):
+        return None, "none", True
+    return subject, basis, differs
+
+
+def _agree(keys: AbstractSet[str]) -> bool:
+    return all(meet(one, other) for one, other in combinations(keys, 2))
+
+
+def _grades(known: Known, texts: Sequence[str], hand: Hand) -> tuple[Grades | None, Basis, bool]:
+    if hand.grades is not None:
+        return _by_hand(hand.grades)
+    read = [text for text in (*texts, known.time_text, known.institution_text) if text]
+    wording = _of_each([*texts, known.time_text], grades_of)
+    if any(_later_school(text) for text in read):
+        wording = {span for span in wording if span[1] > _FIRST_YEARS}
+    sources: list[Said[Grades]] = [
+        ("value", _spans(known.grade_spans)), ("wording", wording), ("register", _register_grades(known)),
+    ]  # fmt: skip
+    span, basis = (None, "none") if known.open_grades else _first(sources)
+    return span, basis, _differ(sources)
+
+
+def _later_school(text: str) -> bool:
+    """Whether the text speaks of a school that counts its years anew."""
+    return _LATER_SCHOOL.search(folded(text)) is not None or "berufliche" in school_forms_of(text)
 
 
 def _sector(known: Known) -> tuple[str | None, Basis]:
@@ -161,12 +210,6 @@ def _differ[T](sources: Sequence[Said[T]]) -> bool:
 
 def _of_each[T](texts: Iterable[str | None], rule: Callable[[str], T | None]) -> AbstractSet[T]:
     return {found for text in texts if text and (found := rule(text)) is not None}
-
-
-def _sole_subject(text: str) -> str | None:
-    """The one subject the text names, be it among other words."""
-    named = subjects_named(text)
-    return next(iter(named)) if len(named) == 1 else None
 
 
 def _forms(text: str) -> tuple[str, ...] | None:

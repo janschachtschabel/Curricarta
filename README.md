@@ -858,9 +858,13 @@ ungültig.
   sie beim Festschreiben. Greift eine Regel fehl, setzt `PUT
   /api/v1/documents/{id}/facets/{specification_id}` (nur Redaktion/Admin, sonst 403 `not_editor`; Entwurf wie
   festgeschriebenes Dokument) die Angabe von Hand: `subject`, `grades` (`grade_from`, `grade_to`), `stages`,
-  `school_forms`. Was der Körper nennt, gilt von Hand, `null` geht an die Regel zurück, der Rest bleibt; die Stufe
-  folgt den Jahrgängen, auch denen von Hand. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt;
-  sonst 409 `stale_revision` mit dem heutigen Stand. Ein Wert, den unsere Listen nicht kennen, ist 422
+  `school_forms`. Was der Körper nennt, gilt von Hand, `"none"` bei Fach und Jahrgängen (bei den Listen `[]`)
+  heißt: von Hand keins, `null` geht an die Regel zurück, der Rest bleibt. Das Fach kann feiner sein als die
+  Zeile der Landkarte (`politik` steht bei `politik-wirtschaft`). Die Stufe folgt den Jahrgängen, auch denen
+  von Hand. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt; sonst 409 `stale_revision` mit
+  dem heutigen Stand. Die Antwort sagt, was heute gilt; die Landkarte zählt, was gespeichert ist, und bei
+  einem festgeschriebenen Dokument geht beides nach einem neuen Register oder einem neuen Regelstand
+  auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
   `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit. Je
   Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
   widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten.

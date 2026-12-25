@@ -22,6 +22,10 @@ from app.domain.school_forms import SCHOOL_FORMS, school_forms_of
         ("Berufliches Gymnasium", ("berufliche",)),
         ("Technisches Gymnasium", ("berufliche",)),
         ("Berufsfachschule", ("berufliche",)),
+        ("Fachschule", ("berufliche",)),
+        ("Wirtschaftsgymnasium", ("berufliche",)),
+        ("Schule mit dem Förderschwerpunkt Lernen", ("foerderschule",)),
+        ("Lehrplan für die Schulen in Hessen, Realschule", ("realschule",)),
     ],
 )
 def test_a_form_is_read_as_curricula_write_it(text: str, forms: tuple[str, ...]) -> None:
@@ -40,7 +44,11 @@ def test_a_certificate_is_no_school_form(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     ["", "Gymnasiale Oberstufe", "Grund- und Leistungskurs", "Schule", "Ohne Gymnasium",
-     "Übergang von der Grundschule", "Mittelschule", "Oberschule", "Abendgymnasium"],
+     "Übergang von der Grundschule", "Mittelschule", "Oberschule", "Abendgymnasium",
+     # a part is not told as the whole
+     "Gymnasium und Oberschule", "Grund- und Mittelschule", "Haupt- und Werkrealschule",
+     "Mittel- und Realschule", "Gymnasium, Abendgymnasium",
+     "Vorbereitung auf das Gymnasium", "Kooperation mit der Grundschule"],
 )  # fmt: skip
 def test_what_leaves_the_form_in_doubt_is_none(text: str) -> None:
     assert school_forms_of(text) == ()

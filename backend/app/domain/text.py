@@ -9,8 +9,10 @@ _UMLAUTS = str.maketrans({"\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue"})
 
 def folded(text: str) -> str:
     """``text`` as names are compared by the rules of the map: in one case, its umlauts written out, its
-    spaces one. Raised digits stay what they are: "5\u00b2" is no 52."""
-    return " ".join(unicodedata.normalize("NFC", text).casefold().translate(_UMLAUTS).split())
+    spaces one, without the hyphens that show at a line's end alone. Raised digits stay what they are:
+    "5\u00b2" is no 52."""
+    plain = unicodedata.normalize("NFC", text.replace("\u00ad", ""))
+    return " ".join(plain.casefold().translate(_UMLAUTS).split())
 
 
 def storable(value: str | None) -> str | None:

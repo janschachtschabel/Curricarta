@@ -88,19 +88,32 @@ async def test_what_x1_read_stands_back_behind_the_contexts_of_the_editors(
         {"time_relation_scheme": CV + "TimeRelations", "time_relation_iri": CV + "trel_endOf"},
         {"span_to": None},
         {"span_from": 5.5},
-        {"time_kind_iri": CV + "time_trainingYear"},
-        {"review_status_iri": CV + "rev_proposed"},
         {"span_to": 14},
     ],
 )
-async def test_a_span_that_is_no_span_of_grades_is_none(
+async def test_a_confirmed_level_that_is_no_span_leaves_the_grades_open(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, span: dict[str, Any]
 ) -> None:
+    seeded(sync, document.source_id)  # the register's 5 to 9 is not asked against what the editors confirmed
     made = add_specification(sync, document.id, title="Physik")
     add_value(sync, "time_span", document.id, "specification_id", made,
               **({"review_status_iri": CONFIRMED} | span))  # fmt: skip
 
     assert (await the_one(connection, document.id)).facets.grades is None
+
+
+@pytest.mark.parametrize(
+    "span", [{"time_kind_iri": CV + "time_trainingYear"}, {"review_status_iri": CV + "rev_proposed"}]
+)
+async def test_a_value_of_another_kind_or_not_confirmed_says_nothing_of_the_grades(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, span: dict[str, Any]
+) -> None:
+    seeded(sync, document.source_id)
+    made = add_specification(sync, document.id, title="Physik")
+    add_value(sync, "time_span", document.id, "specification_id", made,
+              **({"review_status_iri": CONFIRMED} | span))  # fmt: skip
+
+    assert (await the_one(connection, document.id)).facets.grades == (5, 9)
 
 
 async def test_the_first_country_of_the_document_goes_before_its_work_s(

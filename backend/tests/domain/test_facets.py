@@ -81,7 +81,7 @@ def test_confirmed_values_that_do_not_meet_leave_the_grades_open() -> None:
         ("Biologie, Chemie, Physik", "Plan"),  # the register names one of the three
         ("Physik", "Chemie"),
         ("Physik", "Lehrplan Chemie"),
-        (None, "Lehrplan Chemie"),  # no whole name, but another than the register's
+        (None, "Einführung in die Chemie"),  # no whole name, but another than the register's
         (None, "Physik und Chemie"),
     ],
 )
@@ -89,12 +89,71 @@ def test_a_subject_in_doubt_is_none_whatever_the_register_says(field_text: str |
     found = of(field_text=field_text, title=title, register=(PHYSICS_9,))
 
     assert (found.subject, found.subject_basis) == (None, "none")
+    assert found.disagrees == ("subject",)  # one was found and taken away: the editors' to settle
 
 
 def test_a_wording_that_names_the_register_s_subject_does_not_stop_it() -> None:
-    found = of(title="Lehrplan Physik", register=(PHYSICS_9,))
+    found = of(title="Einführung in die Physik", register=(PHYSICS_9,))
 
     assert (found.subject, found.subject_basis, found.disagrees) == ("physik", "register", ())
+
+
+def test_the_finer_subject_of_the_words_stands_with_the_register_s_group() -> None:
+    social = RegisterRow("wipo", 5, 9, "Gymnasium")
+
+    assert of(register=(social,)).subject == "politik-wirtschaft"
+    found = of(field_text="Politik", register=(social,))
+    assert (found.subject, found.subject_basis, found.disagrees) == ("politik", "wording", ())
+    # where the words name the one and the two together, the two are what is sure
+    assert of(field_text="Politik", title="Lehrplan Politik und Wirtschaft").subject == "politik-wirtschaft"
+    # two of one group are two subjects
+    found = of(field_text="Politik", title="Wirtschaft", register=(social,))
+    assert (found.subject, found.disagrees) == (None, ("subject",))
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Eingangsklasse, Jahrgangsstufen 1 und 2",
+        "Jahrgangsstufen 1 und 2 der Kursstufe",
+        "Gymnasiale Oberstufe, Jahrgangsstufe 1",
+        "1. Klasse der Berufsfachschule",
+        "Klasse 1 der Fachschule",
+        "Berufliches Gymnasium, Jahrgangsstufe 2",
+        "Kolleg, Klasse 1",
+        "Jahrgangsstufe 4, Erster Schulabschluss",
+    ],
+)
+def test_the_first_year_of_a_later_school_is_no_first_grade(title: str) -> None:
+    assert (of(title=title).grades, of(title=title).stages) == (None, ())
+    # it says nothing of the grades: the register is asked
+    assert of(title=title, register=(RegisterRow("physik", 11, 12, None),)).grades == (11, 12)
+    assert of(field_text="Klasse 1", title=title).grades is None
+
+
+def test_later_grades_beside_an_upper_level_are_grades() -> None:
+    assert of(title="Gymnasiale Oberstufe, Klassen 11 und 12").grades == (11, 12)
+    assert of(title="Gesamtschule mit Oberstufe, Klassen 1\u201313").grades == (1, 13)
+
+
+def test_an_open_span_the_editors_confirmed_is_a_doubt() -> None:
+    found = of(title="Klassen 5\u201310", open_grades=True, register=(PHYSICS_9,))
+
+    assert (found.grades, found.grades_basis, found.stages) == (None, "none", ())
+    assert of(Hand(grades=(7, 10)), open_grades=True).grades == (7, 10)
+
+
+def test_none_by_hand_is_a_value_of_its_own() -> None:
+    known: dict[str, Any] = {"field_text": "Deutsch", "title": "Klassen 5\u201310", "register": (PHYSICS_9,)}
+    found = of(Hand(subject="none", grades="none"), **known)
+
+    assert (found.subject, found.subject_basis) == (None, "human")
+    assert (found.grades, found.grades_basis) == (None, "human")
+    assert (found.stages, found.stages_basis, found.disagrees) == ((), "none", ())
+
+
+def test_a_gymnasium_of_berlin_is_no_primary_school() -> None:
+    assert of(region="DE-BE", title="Gymnasium, Klassen 5\u201310").stages == ("lower_secondary",)
 
 
 def test_texts_that_name_two_spans_or_forms_leave_them_open() -> None:

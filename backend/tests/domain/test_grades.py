@@ -30,6 +30,14 @@ SCHOOL = CV + "sec_school"
         ("Klasse 5, 2016", (5, 5)),
         ("Klasse 5: 60 Stunden", (5, 5)),
         ("Klassen 5\u201310. Lehrplan für die Klassen 5 bis 10", (5, 10)),
+        # the number before the noun is the part's, not the grade's
+        ("Teil 2. Klassen 5\u201310", (5, 10)),
+        ("Band 1. Jahrgangsstufen 7 bis 10", (7, 10)),
+        ("Heft 12. Klassen 5\u201310", (5, 10)),
+        ("Doppeljahrgangsstufe 7/8", (7, 8)),
+        ("Jg 9/10", (9, 10)),
+        ("Jgst 7", (7, 7)),
+        ("Klassen 5, 6 Gymnasium", (5, 6)),
     ],
 )
 def test_ranges_as_curricula_write_them(text: str, grades: tuple[int, int]) -> None:
@@ -57,7 +65,10 @@ def test_a_number_that_is_no_grade_is_none(text: str) -> None:
         "Klasse 7 und höher", "Klassen 7 ff.", "Klassen 5 und 10", "Klasse 5 oder 6", "Klassen 10\u20135",
         "Klassen 5/6 bis 9/10", "Klassen 5\u201310, 11\u201313", "Klassen 5\u20136 und Klassen 9\u201310",
         "Klassen 5\u201310 ohne Klasse 7", "Klassen 5\u20136. Klassen 7\u201310",
-        "Klasse 5, Physik, Klasse 6",
+        "Klasse 5, Physik, Klasse 6", "Klassen 5\u20139 (G8) bzw. 5\u201310 (G9)",
+        "Klassenstufen 5 bis 9 bzw. 5 bis 8", "Klassen 5 bis 9 bzw. 10", "Klassen 5\u20139 (G8) bzw. 10 (G9)",
+        "Klassen 5\u20139 (G8), 5\u201310 (G9)",
+        "Klasse 5, 6 Themen", "am Ende von Klasse 6", "Beginn Klasse 7", "Eintritt in Klasse 5",
     ],
 )  # fmt: skip
 def test_what_leaves_the_grades_in_doubt_is_none(text: str) -> None:
@@ -77,6 +88,11 @@ def test_primary_ends_with_six_in_berlin_and_brandenburg() -> None:
         assert stages_of(SCHOOL, region, (5, 6)) == ("primary",)
         assert stages_of(SCHOOL, region, (7, 10)) == ("lower_secondary",)
         assert stages_of(SCHOOL, region, (1, 10)) == ("primary", "lower_secondary")
+        # a Gymnasium that begins with grade 5 is no primary school there either
+        assert stages_of(SCHOOL, region, (5, 10), ("gymnasium",)) == ("lower_secondary",)
+        assert stages_of(SCHOOL, region, (5, 10), ("gesamtschule", "gymnasium")) == (
+            "primary", "lower_secondary",
+        )  # fmt: skip
     for elsewhere in ("DE-NW", "DE", None):
         assert stages_of(SCHOOL, elsewhere, (1, 4)) == ("primary",)
         assert stages_of(SCHOOL, elsewhere, (1, 6)) == ("primary", "lower_secondary")

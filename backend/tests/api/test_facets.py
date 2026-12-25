@@ -109,6 +109,25 @@ def test_what_the_body_leaves_out_stays_by_hand(
     assert {told[f"{fact}_basis"] for fact in ("subject", "grades", "stages", "forms")} == {"human"}
 
 
+def test_none_by_hand_stays_apart_from_back_to_the_rule(
+    client: TestClient, editor: Header, held: tuple[UUID, UUID, Header]
+) -> None:
+    path = at(*held[:2])
+
+    none = client.put(path, headers=editor, json={"revision": None, "subject": "none", "grades": "none"})
+    told = none.json()
+    assert (none.status_code, told["subject"], told["subject_basis"]) == (200, None, "human"), none.text
+    assert (told["grades"], told["grades_basis"], told["stages"]) == (None, "human", [])
+
+    # it stays as it is read again and another fact is set
+    told = client.put(path, headers=editor, json={"revision": 1, "school_forms": ["gymnasium"]}).json()
+    assert (told["revision"], told["subject"], told["subject_basis"]) == (2, None, "human")
+    assert (told["grades"], told["grades_basis"]) == (None, "human")
+
+    back = client.put(path, headers=editor, json={"revision": 2, "subject": None, "grades": None}).json()
+    assert (back["subject"], back["subject_basis"], back["grades_basis"]) == ("physik", "wording", "wording")
+
+
 def test_two_first_changes_at_once_by_two_replicas_are_one(
     url: str, tmp_path: Path, editor: Header, held: tuple[UUID, UUID, Header]
 ) -> None:
@@ -168,6 +187,7 @@ def test_a_facet_read_before_another_s_change_is_refused_with_what_stands(
         ({"subject": "alchemie"}, "subject"),
         ({"subject": "Physik"}, "subject"),
         ({"stages": ["primary", "kindergarten"]}, "stages"),
+        ({"stages": ["none"]}, "stages"),
         ({"school_forms": ["msa"]}, "school_forms"),
         ({"grades": {"grade_from": 10, "grade_to": 5}}, "grades"),
         ({"grades": {"grade_from": 5, "grade_to": 14}}, "grades"),

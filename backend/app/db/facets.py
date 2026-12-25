@@ -3,31 +3,34 @@ subject, grades, stages and school forms, by the rules of app/domain/facets.py o
 
 ``reckoned`` tells them as they are now, of a draft as its freeze would write them: a fact set by hand stays,
 every other is told anew. ``write_facets`` stores just that, with the state of the rules; ``set_facets`` sets
-facts by hand, or gives them back to the rules. A row's ``revision`` counts its changes: written as it was,
-it stays. Both write under the tree's lock, which the caller holds. Neither notes the document as edited:
-these are no part of it, and X5 checks nothing of them.
+facts by hand, or gives them back to the rules. A row's ``revision`` counts its changes: written as it was, it
+stays. Both write under the tree's lock, which the caller holds. Neither notes the document as edited: these
+are no part of it, and X5 checks nothing of them.
 
 The words of a specification are read here whatever the rights of its entry: what is told of them is a value
 of our own lists, no quotation (plan M4, V5).
 
 Of the second layer a value counts once it is confirmed: the grade levels at the specification and at its
 confirmed applicability contexts, a span with both its ends that says "during" or nothing; one that is an end
-("until grade 10") makes them no span at all. Where the editors set contexts, what X1 read of the
-applicability stands back, as in the Kern graph (app/exports/kern_scope.py). The register speaks of a
-document as a whole: it is asked where the document stands for one specification alone, of all the seed's
-entries at the address or with the file of the document's own.
+("until grade 10") leaves the grades open, whatever the words and the register say. Where the editors set
+contexts, what X1 read of the applicability stands back, as in the Kern graph (app/exports/kern_scope.py). The
+register speaks of a document as a whole: it is asked where the document stands for one specification alone,
+of all the seed's entries at the address or with the file of the document's own.
+
+What is reckoned of a frozen document and what is stored of it, which the map counts, may differ: after a new
+seed, a confirmed value or new rules, until its row is written again.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app.db.editing import CV, StaleRevision
-from app.domain.facets import Facets, Hand, Known, RegisterRow, facets_of
+from app.domain.facets import NONE, Facets, Hand, Known, RegisterRow, facets_of
 from app.domain.grades import FIRST, LAST, Grades
 from app.domain.map_rules import MAP_RULES
 
@@ -112,10 +115,10 @@ async def set_facets(
     revision: int | None,
     given: Mapping[str, Any],
 ) -> tuple[Facet, bool] | None:
-    """Set the facts ``given`` - ``Hand``'s, None to give one back to the rules - of the document's
-    specification, read at ``revision`` (None: without a row): the facet after, and whether that changed what
-    is set by hand; None where the document has no such specification. StaleRevision where the row stands at
-    another, and then nothing is changed."""
+    """Set the facts ``given`` - ``Hand``'s: None gives one back to the rules, ``NONE`` says there is none -
+    of the document's specification, read at ``revision`` (None: without a row): the facet after, and whether
+    that changed what is set by hand; None where the document has no such specification. StaleRevision where
+    the row stands at another, and then nothing is changed."""
     facet = await _one(connection, document_id, specification_id)
     if facet is None:
         return None
@@ -153,29 +156,34 @@ async def _write(connection: psycopg.AsyncConnection, document_id: UUID, facet: 
 
 
 def _facet(row: Mapping[str, Any], register: tuple[RegisterRow, ...]) -> Facet:
+    spans = _spans(row["spans"])
     read: Mapping[str, Any] = {} if row["has_contexts"] else row["applicability"]
     known = Known(
         sector=row["sector_iri"], region=row["region"], field_text=row["field_text"], title=row["title"],
         time_text=read.get("timeText"), institution_text=read.get("institutionText"),
-        read_sector=read.get("sector"), sectors=tuple(row["sectors"]), grade_spans=_spans(row["spans"]),
-        institutions=tuple(row["institutions"]), register=register,
+        read_sector=read.get("sector"), sectors=tuple(row["sectors"]), grade_spans=spans or (),
+        open_grades=spans is None, institutions=tuple(row["institutions"]), register=register,
     )  # fmt: skip
     hand = Hand(
-        subject=row["subject_key"] if row["subject_basis"] == "human" else None,
-        grades=(row["grade_from"], row["grade_to"]) if row["grades_basis"] == "human" else None,
+        subject=(row["subject_key"] or NONE) if row["subject_basis"] == "human" else None,
+        grades=_grades_by_hand(row) if row["grades_basis"] == "human" else None,
         stages=tuple(row["stages"]) if row["stages_basis"] == "human" else None,
         school_forms=tuple(row["school_forms"]) if row["forms_basis"] == "human" else None,
     )
     return Facet(row["id"], facets_of(known, hand), row["revision"], hand, known)
 
 
-def _spans(confirmed: list[list[Any]]) -> tuple[Grades, ...]:
-    """The confirmed grade levels as spans; none where one of them is no span of grades."""
+def _grades_by_hand(row: Mapping[str, Any]) -> Grades | Literal["none"]:
+    return NONE if row["grade_from"] is None else (row["grade_from"], row["grade_to"])
+
+
+def _spans(confirmed: list[list[Any]]) -> tuple[Grades, ...] | None:
+    """The confirmed grade levels as spans; None where one of them is no span of grades."""
     spans = []
     for first, last, during in confirmed:
         if not during or first is None or last is None or not (first == int(first) and last == int(last)):
-            return ()
+            return None
         if not FIRST <= first <= last <= LAST:
-            return ()
+            return None
         spans.append((int(first), int(last)))
     return tuple(spans)

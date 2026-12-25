@@ -3,13 +3,13 @@ app/db/facets.py): the subject, grades, stages and school forms of a document's 
 (Redaktion, Admin) alone, on a draft and on a frozen document.
 
 What the body names is set by hand from then on, null given back to the rules; what it does not name stays as
-it is. An empty list by hand says that there is none. ``revision`` is the row's as it was read, null where
-there was none (409 ``stale_revision`` with the facts as they stand). It is no part of the document: no check
-falls due, and a draft's copy takes it along. Audited as ``facet.set`` by the facts named, never by their
-values.
+it is. "none" for the subject or the grades, an empty list for the others, says by hand that there is none.
+``revision`` is the row's as it was read, null where there was none (409 ``stale_revision`` with the facts as
+they stand). It is no part of the document: no check falls due, and a draft's copy takes it along. Audited as
+``facet.set`` by the facts named, never by their values.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -25,7 +25,7 @@ from app.core.auth import Principal
 from app.db.editing import StaleRevision
 from app.db.facets import Facet, reckoned, set_facets
 from app.db.nodes import lock_tree
-from app.domain.facets import Basis, Fact
+from app.domain.facets import NONE, Basis, Fact
 from app.domain.grades import FIRST, LAST, STAGES, Stage
 from app.domain.school_forms import SCHOOL_FORMS
 from app.domain.subjects import SUBJECT_KEYS
@@ -54,12 +54,13 @@ class GradesIn(BaseModel):
 
 
 class FacetsIn(BaseModel):
-    """The facts to set by hand; one left out stays, null gives it back to the rules."""
+    """The facts to set by hand; one left out stays, null gives it back to the rules, "none" or an empty list
+    says that there is none."""
 
     model_config = ConfigDict(extra="forbid")
     revision: int | None = Field(ge=1)  # as it was read: null where there was no row
-    subject: Key | None = None
-    grades: GradesIn | None = None
+    subject: Key | None = None  # a key of our list, or "none"
+    grades: GradesIn | Literal["none"] | None = None
     stages: list[Key] | None = Field(default=None, max_length=len(STAGES))
     school_forms: list[Key] | None = Field(default=None, max_length=len(SCHOOL_FORMS))
 
@@ -123,10 +124,12 @@ async def set_a_curriculum_s_facets(
 
 def _given(body: FacetsIn) -> dict[str, Any]:
     """The body's facts as the store takes them; FieldError for one of no list of ours."""
-    if body.subject is not None and body.subject not in SUBJECT_KEYS:
+    if body.subject not in (None, NONE) and body.subject not in SUBJECT_KEYS:
         raise FieldError("subject", "not_offered")
-    grades = None if body.grades is None else (body.grades.grade_from, body.grades.grade_to)
-    if grades is not None and not FIRST <= grades[0] <= grades[1] <= LAST:
+    grades = (
+        (body.grades.grade_from, body.grades.grade_to) if isinstance(body.grades, GradesIn) else body.grades
+    )
+    if isinstance(grades, tuple) and not FIRST <= grades[0] <= grades[1] <= LAST:
         raise FieldError("grades", "not_offered")
     return {
         "subject": body.subject,
