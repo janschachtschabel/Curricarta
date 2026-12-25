@@ -66,7 +66,7 @@ from app.db.alignments import (
     start_alignment_run,
 )
 from app.db.authority import active_release
-from app.db.authority_search import Found, of_items, skills_like, titled
+from app.db.authority_search import Found, any_skill_like, of_items, titled
 from app.db.concepts import lock_concepts
 from app.db.decompositions import PROPOSED
 from app.db.link_choice import RULE
@@ -262,12 +262,12 @@ async def _occupations(connection: psycopg.AsyncConnection, due: Sequence[DueSou
 async def _skills(
     connection: psycopg.AsyncConnection, due: Sequence[DueSource], named: Mapping[UUID, Sequence[Found]]
 ) -> dict[UUID, Decision]:
-    """By name first: the search by words is dear, and says no more than whether there is any candidate."""
-    decided = {source.id: decide_skill(source, named[source.id], ()) for source in due}
+    """By name first: the words say no more than whether there is any candidate."""
+    decided = {source.id: decide_skill(source, named[source.id], like=False) for source in due}
     nameless = [source for source in due if decided[source.id].outcome == "none"]
-    alike = await skills_like(connection, [source.label for source in nameless], limit=1)
+    alike = await any_skill_like(connection, [source.label for source in nameless])
     return decided | {
-        source.id: decide_skill(source, (), like) for source, like in zip(nameless, alike, strict=True)
+        source.id: decide_skill(source, (), like=like) for source, like in zip(nameless, alike, strict=True)
     }
 
 

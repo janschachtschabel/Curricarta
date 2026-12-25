@@ -94,16 +94,16 @@ def decide_record(
     return _left([*by_item, *by_name])
 
 
-def decide_skill(source: DueSource, named: Sequence[Found], like: Sequence[Found]) -> Decision:
-    """``n2.skill``: the competency and ESCO's skills, ``named`` those found by its keys, ``like`` those alike
-    (``skills_like``), which are candidates alone. Linked is the only one found by a name, if the label or an
-    alternative is its preferred name; one found by a variant leaves the case open. Entries of another kind,
-    such as occupations, are none."""
+def decide_skill(source: DueSource, named: Sequence[Found], *, like: bool) -> Decision:
+    """``n2.skill``: the competency and ESCO's skills, ``named`` those found by its keys, ``like`` whether
+    any is alike (``any_skill_like``), which makes a candidate and no more. Linked is the only one found by a
+    name, if the label or an alternative is its preferred name; one found by a variant leaves the case open.
+    Entries of another kind, such as occupations, are none."""
     skills = [each for each in _distinct(named) if each.kind == "skill"]
     names = [_qualified(name, source.qualifier) for name in (source.label, *source.alternatives)]
     if len(skills) == 1 and any(same_name(skills[0].label, name) for name in names):
         return _linked(skills[0], "n2.skill", RECONCILIATION)
-    return _left([*skills, *like])
+    return Decision("open" if skills or like else "none")
 
 
 def decide_occupation(found: EscoOccupations) -> Decision:

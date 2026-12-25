@@ -1,7 +1,7 @@
 """The only way authority data is read (plan M3c C2; migration authority): by the key of a title (``titled``),
-by the item a GND record names (``of_items``), by words (``skills_like``), as the editors ask
-(``entries_like``), and by id (``of_ids``). Occupations are searched in app/db/occupation_search.py, the same
-way.
+by the item a GND record names (``of_items``), by words (``skills_like``; whether
+any fits, ``any_skill_like``), as the editors ask (``entries_like``), and by id (``of_ids``). Occupations are
+searched in app/db/occupation_search.py, the same way.
 
 Each search is one statement and finds the active release by its pointer there (``authority_source``): a swap
 between two leaves each whole, and every entry says of which ``version`` it is. The pointer is joined, not
@@ -136,6 +136,16 @@ SELECT * FROM (
 ) AS ranked
 WHERE rank <= %(limit)s ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
+# The texts that say a word, in any form, of a name of an entry of these kinds: what the first part of
+# ``fitting`` finds
+_SHARED = f"""
+WITH {SAID}
+SELECT a.n FROM asked a WHERE EXISTS (
+    SELECT FROM {_WORDED.format(match="to_tsvector('german', l.label) @@ a.query")} AS l
+        JOIN authority_entry e ON e.release_id = l.release_id AND e.id = l.entry_id
+    WHERE e.kind = ANY(%(kinds)s)
+)
+"""  # noqa: S608 - fixed parts
 # Compiling a query of so many parts takes longer than running it
 NO_JIT = "SET LOCAL jit = off"
 
@@ -207,6 +217,29 @@ async def skills_like(
         return []
     found = await found_by(connection, worded("esco", texts, ["skill"], limit))
     return [found.get(n, []) for n in range(1, len(texts) + 1)]
+
+
+async def any_skill_like(connection: psycopg.AsyncConnection, texts: Sequence[str]) -> list[bool]:
+    """Whether ``skills_like`` finds any for each text, in the texts' order. A word shared is one it would
+    find and is looked up at once; only the other texts are compared by parts and likeness, which is dear.
+    Two statements: a swap of the release between them may answer some texts by the new one, for
+    which align.run looks every concept up again."""
+    if not texts:
+        return []
+    query, values = shared(texts)
+    async with connection.transaction(), connection.cursor() as rows:
+        await rows.execute(NO_JIT)
+        await rows.execute(query.encode(), values, prepare=False)
+        sharing = {n for (n,) in await rows.fetchall()}
+    others = [n for n in range(1, len(texts) + 1) if n not in sharing]
+    alike = await skills_like(connection, [texts[n - 1] for n in others], limit=1)
+    found = sharing | {n for n, some in zip(others, alike, strict=True) if some}
+    return [n in found for n in range(1, len(texts) + 1)]
+
+
+def shared(texts: Sequence[str]) -> Query:
+    """The first query of ``any_skill_like``."""
+    return _SHARED, words_of(texts) | {"source": "esco", "kinds": ["skill"]}
 
 
 def keyed(source: Source, keys: Collection[str]) -> Query:

@@ -116,7 +116,7 @@ def test_another_name_of_one_key_is_left_open(label: str, other: str) -> None:
     assert title_of(content, [found(ITEM, other)]) == OPEN
     assert title_of(concept(label, "Film"), [found(ITEM, f"{other} (Film)")]) == OPEN
     assert record_of(content, {}, [], [found("900000001", other)]) == OPEN
-    assert decide_skill(competency, [skill(1, other)], []) == OPEN
+    assert decide_skill(competency, [skill(1, other)], like=False) == OPEN
 
 
 def test_an_entry_of_which_the_word_is_a_variant_holds_its_title_back() -> None:
@@ -216,7 +216,7 @@ def test_an_entry_named_by_signs_alone_is_no_one_s_match() -> None:
 
     assert title_of(concept("Fragezeichen"), [signs]) == OPEN
     assert record_of(concept("Fragezeichen"), {}, [], [signs]) == OPEN
-    assert decide_skill(concept("Fragezeichen"), [skill(1, "?!")], []) == OPEN
+    assert decide_skill(concept("Fragezeichen"), [skill(1, "?!")], like=False) == OPEN
 
 
 def test_masse_is_not_masze() -> None:
@@ -227,9 +227,9 @@ def test_masse_is_not_masze() -> None:
 @pytest.mark.parametrize("label", ["Folgen erfinden", "Reihen erfinden"], ids=["label", "alternative"])
 def test_a_competency_is_linked_by_any_of_its_names(label: str) -> None:
     source = concept("Folgen erfinden", "", "Reihen erfinden", of="competency")
-    meant, like = skill(1, label), skill(2, "Listen erfinden")
+    meant = skill(1, label)
 
-    assert decide_skill(source, [meant], [like, meant]) == Decision(
+    assert decide_skill(source, [meant], like=True) == Decision(
         "linked", meant, "n2.skill", RECONCILIATION, MIDDLE
     )
 
@@ -238,22 +238,22 @@ def test_a_competency_of_two_skills_or_of_none_is_not_linked() -> None:
     source = concept("Folgen erfinden", "", "Reihen erfinden", of="competency")
     first, second = skill(1, "Folgen erfinden"), skill(2, "Reihen erfinden")
 
-    assert decide_skill(source, [first, second], []) == OPEN
+    assert decide_skill(source, [first, second], like=False) == OPEN
     # one found by a name that is not its own: by another skill's variant, or alone by that
-    assert decide_skill(source, [first, skill(3, "Listen erfinden")], []) == OPEN
-    assert decide_skill(source, [skill(3, "Listen erfinden")], []) == OPEN
-    assert decide_skill(source, [], [skill(3, "Listen erfinden")]) == OPEN
-    assert decide_skill(source, [], []) == NONE
+    assert decide_skill(source, [first, skill(3, "Listen erfinden")], like=False) == OPEN
+    assert decide_skill(source, [skill(3, "Listen erfinden")], like=False) == OPEN
+    assert decide_skill(source, [], like=True) == OPEN
+    assert decide_skill(source, [], like=False) == NONE
     # with a qualifier only what says it too
-    assert decide_skill(concept("Folgen erfinden", "Musik", of="competency"), [first], []) == OPEN
+    assert decide_skill(concept("Folgen erfinden", "Musik", of="competency"), [first], like=False) == OPEN
 
 
 def test_an_occupation_is_no_skill() -> None:
     source = concept("Folgen erfinden", of="competency")
     occupation = skill(1, "Folgen erfinden", kind="occupation")
 
-    assert decide_skill(source, [occupation], []) == NONE
-    assert decide_skill(source, [occupation, skill(2, "Folgen erfinden")], []).outcome == "linked"
+    assert decide_skill(source, [occupation], like=False) == NONE
+    assert decide_skill(source, [occupation, skill(2, "Folgen erfinden")], like=False).outcome == "linked"
 
 
 def test_a_concept_is_looked_up_by_all_it_may_be_called() -> None:

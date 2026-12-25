@@ -12,7 +12,7 @@ import pytest
 
 from app.db.alignment_lookup import SOURCE_HASH, due_sources, note_lookups
 from app.db.authority import active_release
-from app.db.authority_search import skills_like
+from app.db.authority_search import any_skill_like
 from app.db.migrate import migrate
 from app.db.snapshot import snapshot
 from app.domain import alignment
@@ -365,9 +365,9 @@ async def test_a_competency_esco_has_no_candidate_for_is_without(
     release = await active_release(connection, "esco")
     assert release is not None
     due = await due_sources(connection, "esco", release.id, after=None, limit=10)
-    alike = await skills_like(connection, [source.label for source in due])
+    alike = await any_skill_like(connection, [source.label for source in due])
     looked = [
-        (source, decide_skill(source, (), like).outcome) for source, like in zip(due, alike, strict=True)
+        (source, decide_skill(source, (), like=like).outcome) for source, like in zip(due, alike, strict=True)
     ]
     await note_lookups(connection, "esco", release.id, looked)
 
