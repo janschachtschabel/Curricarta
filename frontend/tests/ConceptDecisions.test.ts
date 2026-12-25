@@ -1,5 +1,6 @@
 // What the editors decided on this visit, each with the way back (ConceptDecisions), and one concept read and changed
 // (ConceptEditor).
+import type { VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
@@ -50,6 +51,36 @@ describe("a decision of this visit", () => {
     expect(buttonNames(decisions(wrapper))).not.toContain("Zurücknehmen");
     // the button went: the keyboard to what it did
     expect(focused()).toContain("zurückgenommen");
+  });
+
+  it("to confirm or to merge leads to the page of the concept that stands now, beside this one", async () => {
+    const toPage = (wrapper: VueWrapper) => decisions(wrapper).findAll("a").filter((one) => one.text().includes("Zur Seite des Konzepts"));
+    const { wrapper } = await merged();
+    const [target] = toPage(wrapper);
+    expect(target.attributes("href")).toBe("/konzepte/k1");
+    // a new tab, signed in: what was decided goes with this page
+    expect(target.attributes()).toMatchObject({ target: "_blank", rel: "opener" });
+    expect(target.text()).toContain("(neuer Tab)");
+    expect(words(decisions(wrapper).get(`[id="${target.attributes("aria-describedby")}"]`))).toContain("Spannung (Elektrik)");
+
+    // taken apart again, there is no one concept it led to
+    vi.mocked(api.undoMerge).mockImplementation((seen) =>
+      Promise.resolve({ concept: conceptRead(seen.id, "Spannung", { state: "proposed" }), keeping: [] }),
+    );
+    await press(decisions(wrapper), "Zurücknehmen");
+    expect(toPage(wrapper)).toHaveLength(0);
+
+    const [strom] = items(wrapper).filter((one) => one.text().includes("Strom"));
+    await press(strom, "Verwerfen");
+    expect(toPage(wrapper)).toHaveLength(0);
+  });
+
+  it("to confirm leads to the page of the concept confirmed", async () => {
+    serve([groupOf("Strom", [3])]);
+    const { wrapper } = await page();
+    await press(items(wrapper)[0], "Bestätigen");
+
+    expect(decisions(wrapper).get("a").attributes("href")).toBe(`/konzepte/${uuid(3)}`);
   });
 
   it("to merge stays where the competency is there again, and says so in words of its own", async () => {

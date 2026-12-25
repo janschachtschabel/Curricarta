@@ -1612,7 +1612,8 @@ Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
 4. Konzepte bestätigen („Konzepte prüfen“, `/konzepte`), den Beruf im Abschnitt „Beruf“ auf der Seite des Dokuments.
 5. Unter „Verknüpfungen prüfen“ (`/verknuepfungen`) den Lauf nach Regeln starten und über die Vorschläge entscheiden. Was erst
    nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren. Ein einzelnes Konzept lässt sich auch
-   ohne Lauf auf seiner Seite (`/konzepte/{id}`) von Hand verknüpfen.
+   ohne Lauf auf seiner Seite (`/konzepte/{id}`) von Hand verknüpfen; unter „Konzepte prüfen“ führt nach dem
+   Bestätigen ein Link dorthin.
 
 Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
 keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:

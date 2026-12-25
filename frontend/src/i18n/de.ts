@@ -926,6 +926,9 @@ export const messages = {
       elsewherePart: "{count} von {total} {total|Vorschlag|Vorschlägen} hat inzwischen jemand anderes geändert; {count|er bleibt, wie er|sie bleiben, wie sie} jetzt {count|ist|sind}.",
       undo: "Zurücknehmen",
       edit: "Ansehen und ändern",
+      // to what the concept is linked to, and where that is done
+      toPage: "Zur Seite des Konzepts",
+      newTab: "(neuer Tab)",
       mergeHint:
         "Nimmst du es zurück, stehen beide wieder für sich. Hatte ein drittes Konzept diesen Namen früher, bekommt es ihn " +
         "dadurch nicht zurück.",

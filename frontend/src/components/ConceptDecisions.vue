@@ -2,11 +2,14 @@
 /**
  * What was decided on this visit, the last first (plan M3b H2; conceptDecisions.ts): a merge and a rejection with the
  * button that takes them back - in place of a question before -, a confirmation with the concept to be renamed. What
- * stands in the way of taking back is named, and opened here (ConceptEditor).
+ * stands in the way of taking back is named, and opened here (ConceptEditor). To the page of the concept that stands
+ * now, where it is linked to authority data, leads a link: from the list of proposals it is gone.
  */
 import { nextTick, ref } from "vue";
+import { RouterLink } from "vue-router";
 
 import { isolate } from "@/bidi";
+import AppIcon from "@/components/AppIcon.vue";
 import ConceptEditor from "@/components/ConceptEditor.vue";
 import ConceptExisting from "@/components/ConceptExisting.vue";
 import ConceptProgress from "@/components/ConceptProgress.vue";
@@ -26,6 +29,8 @@ const open = ref<{ decision: number; concept: string } | null>(null);
 /** How often something was taken back, or tried to be: each refusal is said anew. */
 const tries = ref(0);
 const entryId = (decision: Decision) => `concept-decision-${decision.id}`;
+/** The concept confirmed, or merged into. */
+const standing = ({ concept, target, undone }: Decision) => concept ?? (undone ? null : (target?.id ?? null));
 
 function toggle(decision: Decision, concept: string): void {
   const same = open.value?.decision === decision.id && open.value.concept === concept;
@@ -84,6 +89,16 @@ async function close(decision: Decision): Promise<void> {
           >
             {{ t("conceptReview.decisions.edit") }}
           </button>
+          <!-- a new tab, since what was decided goes with this page; opener: signed in there, as in ConceptPassages -->
+          <RouterLink
+            v-if="standing(decision)"
+            :to="{ name: 'concept', params: { id: standing(decision) } }"
+            target="_blank"
+            rel="opener"
+            :aria-describedby="entryId(decision)"
+          >
+            {{ t("conceptReview.decisions.toPage") }} <AppIcon name="newTab" /><span class="visually-hidden">{{ t("conceptReview.decisions.newTab") }}</span>
+          </RouterLink>
         </div>
         <p v-if="decision.elsewhere && decision.elsewhere < decision.total">
           {{ t("conceptReview.decisions.elsewherePart", { count: decision.elsewhere, total: decision.total }) }}
