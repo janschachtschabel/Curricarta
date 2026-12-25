@@ -1,12 +1,18 @@
 """A source of a batch whose conversion somebody else has read since costs nothing, so nothing is reckoned
 for it and no cap holds it up (plan M4v B7)."""
 
+from uuid import UUID, uuid4
+
+import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
+from app.db.batch_reading import items_shown
+from app.db.source_queries import Reader
 from tests.batches.made import LLM, World
+from tests.db.l1 import publish
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 
@@ -89,3 +95,29 @@ async def test_an_entry_with_another_file_since_is_not_taken_for_read(
     await beat(pool, settings, LLM)
 
     assert world.states(batch) != [("skipped", "has_document")]
+
+
+async def test_the_document_there_is_is_named_to_who_may_read_it(
+    pool: AsyncConnectionPool, settings: Settings, world: World
+) -> None:
+    batch = world.prepared(100, state="ready")
+    document = world.document(batch, read=True)
+    await beat(pool, settings, LLM)
+
+    async def named(reader: Reader) -> UUID | None:
+        async with pool.connection() as connection:
+            [item], _ = await items_shown(connection, reader, batch, state=None, limit=10, offset=0)
+        assert (item["state"], item["code"]) == ("skipped", "has_document")
+        found: UUID | None = item["document_id"]
+        return found
+
+    another = Reader(uuid4(), sees_all=False)
+    assert await named(another) is None
+    assert await named(Reader(uuid4(), sees_all=True)) == document
+
+    world.rows(
+        "UPDATE document SET iri = 'https://example.org/doc/1', frozen_at = now() WHERE id = %s", document
+    )
+    with psycopg.connect(world.url) as connection:
+        publish(connection, document)
+    assert await named(another) == document

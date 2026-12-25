@@ -62,4 +62,6 @@ CREATE TABLE batch_job (
     FOREIGN KEY (batch_id, position) REFERENCES batch_item ON DELETE CASCADE
 );
 CREATE INDEX batch_job_batch ON batch_job (batch_id);
+-- Whether a conversion was read already is asked of each source, in every beat and for each page
+CREATE INDEX document_conversion ON document (conversion_id);
 CREATE INDEX llm_usage_job ON llm_usage (job_id) WHERE job_id IS NOT NULL;

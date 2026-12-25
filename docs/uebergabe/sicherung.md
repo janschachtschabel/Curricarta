@@ -143,8 +143,9 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
 - **Stapel von Quellen (Migration 0051)** stören ein Image davor nicht: Es kennt ihre Tabellen nicht und führt keinen weiter. Sie
   stehen, bis wieder ein Worker des neueren Images läuft. Zu löschen ist nichts. Ihre Migration
-  (`0051_batch.sql`) legt auch einen Index auf das Kostenbuch an (`llm_usage`): Bis er steht, warten die Buchungen
-  laufender Auslesungen. Bei einem großen Kostenbuch das Update in eine ruhige Zeit legen.
+  (`0051_batch.sql`) legt auch je einen Index auf das Kostenbuch (`llm_usage`) und auf die Dokumente (`document`) an: Bis beide
+  stehen, warten die Buchungen laufender Auslesungen und jedes Anlegen, Ändern und Löschen eines Dokuments; gelesen wird
+  weiter. Bei einem großen Kostenbuch oder vielen Dokumenten das Update in eine ruhige Zeit legen.
 - **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
   noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
   Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
