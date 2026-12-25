@@ -105,7 +105,7 @@ async def test_the_nearest_revision_that_reads_the_same_tells(
     assert await adopt_interpretation(connection, third.id) == 3
 
     read = await interpretation_of(connection, third.id)
-    assert sorted(each.action_text for each in read.decompositions) == ["messen", "wiegen"]
+    assert sorted(str(each.action_text) for each in read.decompositions) == ["messen", "wiegen"]
     assert [link.concept_id for link in read.links] == [new]
 
 
@@ -171,6 +171,7 @@ async def test_of_competencies_that_became_one_the_rejected_one_tells(
     add_competency(sync, document.id, merged, review_status_iri=REJECTED)
     merge(sync, merged, kept, uuid.uuid4())
     holder = Holder("decomposition", first.id)
+    assert first.text_hash is not None
     link = NewLink(holder, "expresses", linked, first.text_hash, MODEL, CV + "meth_llmChoice")
     assert await add_links(connection, document.id, [link]) == 1
     copy = await copied(connection, document)

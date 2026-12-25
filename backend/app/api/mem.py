@@ -35,12 +35,13 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
 from app.core.auth import Principal
 from app.core.logging import current_request_id
+from app.core.settings import Settings
 from app.db.accounts import record_audit
 from app.db.documents import (
     Document,
     DocumentError,
     create_document,
-    document_for_job,
+    get_document,
     imported_document,
     set_document_type,
 )
@@ -250,7 +251,7 @@ async def start_import(
              "job": str(job_id), "restart": restart, "regions": list(document.regions)},
             current_request_id(),
         )  # fmt: skip
-        return await _started(connection, who, document.id, job_id)
+        return await _started(connection, who, request.app.state.settings, document.id, job_id)
 
 
 async def _to_restart(
@@ -317,9 +318,9 @@ async def _made(
 
 
 async def _started(
-    connection: psycopg.AsyncConnection, who: Principal, document_id: UUID, job_id: UUID
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, document_id: UUID, job_id: UUID
 ) -> MemImportStarted:
-    document = await document_for_job(connection, document_id)
+    document = await get_document(connection, reader(who, settings), document_id)
     state = await job_state(connection, job_id, None)
     assert document is not None and state is not None  # noqa: S101 - written in this transaction
     return MemImportStarted(document=await document_out(connection, document, who), job=job_out(state))

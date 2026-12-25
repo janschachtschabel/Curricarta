@@ -23,7 +23,7 @@ async def unit_node(connection: psycopg.AsyncConnection, document: Any) -> Any:
     return await write_subtree(connection, document.id, node("fn_unit", code="1", anchors=(anchor("p1-b1"),)))
 
 
-async def statements_of(connection: psycopg.AsyncConnection, document: Any) -> list[tuple[int, str]]:
+async def statements_of(connection: psycopg.AsyncConnection, document: Any) -> list[tuple[int, str | None]]:
     tree = await read_tree(connection, owner(document), document.id)
     assert tree is not None
     return [(item.position, item.verbatim) for item in tree[0].statements]

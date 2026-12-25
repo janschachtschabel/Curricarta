@@ -12,39 +12,50 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.access import SHOWN
 from app.db.counted_names import name_by_counter
+from app.db.source_queries import SERVICE, Reader
 from app.db.value_rows import values_of
 from app.domain.assessments import AssessmentRow, ParentKind, Target
 from app.domain.l2 import Holder, Stated, Values
 
 LABEL_SIGNS: Final = 160  # of a statement's wording, what a list shows of what an assessment assesses
-_ASSESSMENTS = """
-SELECT id, parent_assessment_id, specification_id, node_id, position, assessment_kind_iri, label,
-    duration_minutes, weight_percent, graded, iri, origin_iri, review_status_iri, rule_id, revision
-FROM assessment WHERE document_id = %(document)s ORDER BY position, id
-"""
-_TARGETS = """
+_ASSESSMENTS = f"""
+WITH RECURSIVE {SHOWN}
+SELECT e.id, e.parent_assessment_id, e.specification_id, e.node_id, e.position, e.assessment_kind_iri,
+    CASE WHEN a.whole THEN e.label END AS label, e.duration_minutes, e.weight_percent, e.graded, e.iri,
+    e.origin_iri, e.review_status_iri, e.rule_id, e.revision
+FROM assessment e CROSS JOIN asked a LEFT JOIN shown w ON w.id = e.id
+WHERE e.document_id = %(document)s AND (a.edits OR w.id IS NOT NULL) ORDER BY e.position, e.id
+"""  # noqa: S608 - fixed parts
+_TARGETS = f"""
+WITH RECURSIVE {SHOWN}
 SELECT t.assessment_id, CASE WHEN t.node_id IS NULL THEN 'statement' ELSE 'node' END AS kind,
     coalesce(t.node_id, t.statement_id) AS id,
-    CASE WHEN t.node_id IS NULL THEN left(s.verbatim, %(signs)s)
-        ELSE nullif(concat_ws(' ', n.code, n.original_title), '') END AS label
-FROM assessment_target t LEFT JOIN node n ON n.id = t.node_id LEFT JOIN statement s ON s.id = t.statement_id
-WHERE t.document_id = %(document)s ORDER BY t.assessment_id, t.position
-"""
+    CASE WHEN t.node_id IS NOT NULL THEN nullif(concat_ws(' ', n.code, n.original_title), '')
+        WHEN a.whole THEN left(s.verbatim, %(signs)s) END AS label
+FROM assessment_target t CROSS JOIN asked a
+    LEFT JOIN node n ON n.id = t.node_id LEFT JOIN statement s ON s.id = t.statement_id
+    LEFT JOIN shown w ON w.id = t.assessment_id
+    LEFT JOIN shown o ON o.id = coalesce(t.node_id, t.statement_id)
+WHERE t.document_id = %(document)s AND (a.edits OR (w.id IS NOT NULL AND o.id IS NOT NULL))
+ORDER BY t.assessment_id, t.position
+"""  # noqa: S608 - fixed parts
 
 
 async def assessments_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, *, values: Values | None = None
-) -> list[AssessmentRow]:
-    """The document's assessments, each part after the assessment it is a part of and the parts of one
-    parent in their order, in one snapshot - of a read-only transaction of its own, or of the caller's; the
-    levels at them from ``values``, the document's values where the caller read them already in that snapshot
-    (app/exports/kern_rows.py), so they are read once."""
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE, *,
+    values: Values | None = None,
+) -> list[AssessmentRow]:  # fmt: skip
+    """The document's assessments, those ``reader`` is told, each part after the assessment it is a part of
+    and the parts of one parent in their order, in one snapshot - of a read-only transaction of its own, or of
+    the caller's; the levels at them from ``values``, the document's values where the caller read them already
+    in that snapshot (app/exports/kern_rows.py), so they are read once."""
     if connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
-        return await _read(connection, document_id, values)
+        return await _read(connection, document_id, reader, values)
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        return await _read(connection, document_id, values)
+        return await _read(connection, document_id, reader, values)
 
 
 async def name_assessments(connection: psycopg.AsyncConnection, document_id: UUID, iri: str) -> int:
@@ -56,9 +67,9 @@ async def name_assessments(connection: psycopg.AsyncConnection, document_id: UUI
 
 
 async def _read(
-    connection: psycopg.AsyncConnection, document_id: UUID, values: Values | None
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, values: Values | None
 ) -> list[AssessmentRow]:
-    params = {"document": document_id, "signs": LABEL_SIGNS}
+    params = reader.binds() | {"document": document_id, "signs": LABEL_SIGNS}
     async with connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_ASSESSMENTS, params)
         found = await rows.fetchall()
@@ -67,7 +78,7 @@ async def _read(
         for row in await rows.fetchall():
             targets[row["assessment_id"]].append(Target(row["kind"], row["id"], row["label"]))
     if values is None:
-        values = await values_of(connection, document_id)
+        values = await values_of(connection, document_id, reader)
     parts: defaultdict[UUID | None, list[dict[str, Any]]] = defaultdict(list)
     for row in found:
         parts[row["parent_assessment_id"]].append(row)

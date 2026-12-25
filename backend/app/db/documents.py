@@ -10,7 +10,7 @@ only while active (app/vocab/lookup.py). Which roles may make documents at all i
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -19,7 +19,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.ids import new_id
-from app.db.access import DOCUMENT_EDITABLE, DOCUMENT_READABLE
+from app.db.access import CONTENT_EDITABLE, DOCUMENT_EDITABLE, DOCUMENT_READABLE, WORDING, Level, content_open
 from app.db.source_queries import Reader
 from app.db.sources import sector_by_notation
 from app.domain.iris import draft_iri
@@ -32,29 +32,36 @@ _COLUMNS = """
     d.title, d.document_type_iri, d.sector_iri, d.regions, d.rights_status, d.created_at, d.updated_at,
     d.copy_of, d.issuer, d.edition, d.mem_iri, d.mem_attribution, d.mem_licence, d.supersedes_id
 """
+# besides, to a reader: how they stand to it, and where its file came from - an entry's address is its owner's
+# to know, while it has one
+_TOLD = f"""{_COLUMNS}, {CONTENT_EDITABLE} AS may_edit, {WORDING} AS wording,
+    EXISTS (SELECT FROM publication p WHERE p.document_id = d.id) AS published,
+    (SELECT u.url FROM source u WHERE u.id = d.source_id AND (u.owner_id IS NULL OR {CONTENT_EDITABLE}))
+        AS origin_url
+"""  # noqa: S608 - fixed parts
 _BY_ID = f"SELECT {_COLUMNS} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
-_READABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_READABLE}"
-_EDITABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_EDITABLE}"
+_TOLD_BY_ID = f"SELECT {_TOLD} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
+_READABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_READABLE}"
+_EDITABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_EDITABLE}"
 _READABLE = f"""
-SELECT {_COLUMNS} FROM document d
+SELECT {_TOLD} FROM document d
 WHERE {DOCUMENT_READABLE} AND (%(source)s::uuid IS NULL OR d.source_id = %(source)s)
     AND (%(work)s::uuid IS NULL OR d.work_id = %(work)s)
 ORDER BY d.created_at DESC, d.id DESC LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 _MADE_OF = f"""
-SELECT {_COLUMNS} FROM document d
-WHERE d.owner_id = %(owner)s AND d.source_id = %(source)s AND d.conversion_id = %(conversion)s
+SELECT {_TOLD} FROM document d
+WHERE d.owner_id = %(me)s AND d.source_id = %(source)s AND d.conversion_id = %(conversion)s
 ORDER BY d.created_at DESC, d.id DESC
 """  # noqa: S608 - fixed parts
-# The entry whose content the maker may read, as app/api/source_content.py has it: its own, every
-# entry for the editors, one of no account where its content is open to accounts. Locked, so
-# its rights and its conversion stay what the document takes from them
-_ENTRY_RIGHTS = """
+# The entry whose content the maker may read (app/db/access.py). Locked, so its rights and its conversion stay
+# what the document takes from them
+_ENTRY_RIGHTS = f"""
 SELECT s.rights_status FROM source s JOIN conversion c ON c.source_file_id = s.file_id
 WHERE s.id = %(source)s AND c.id = %(conversion)s AND c.status = 'done'
-    AND (s.owner_id = %(me)s OR %(all)s OR (s.owner_id IS NULL AND %(third_party)s))
+    AND {content_open("s")}
 FOR SHARE OF s, c
-"""
+"""  # noqa: S608 - fixed parts
 _KNOWN_REGIONS = """
 SELECT notation FROM vocab_concept WHERE scheme_iri = %s AND retired_in IS NULL AND notation = ANY(%s)
 """
@@ -116,6 +123,11 @@ class Document:
     mem_attribution: str | None = None  # the plan's attribution and licence, as recorded at its import (E14)
     mem_licence: str | None = None
     supersedes_id: UUID | None = None  # the edition of its work it supersedes (plan M3a B2)
+    # as it was read for somebody (``Reader``); read for a job it says nothing, and names nobody who may
+    may_edit: bool = False  # and read its entry's content: is told all of it
+    published: bool = False  # to every account
+    wording: Level = "hidden"  # how much of its wording the reader is told
+    origin_url: str | None = None  # its entry's address, where the reader may know it
 
 
 async def create_document(
@@ -133,17 +145,12 @@ async def create_document(
     whether the content of an entry of no account is open to accounts (THIRD_PARTY_MARKDOWN).
     DocumentError where the conversion is none the maker may read, the sector or a region unknown."""
     document_id = new_id()
+    maker = replace(maker, opened=third_party_content)
     regions = list(dict.fromkeys(regions))  # each once, in the order first given
     async with connection.transaction():
         cursor = await connection.execute(
             _ENTRY_RIGHTS,
-            {
-                "source": source_id,
-                "conversion": conversion_id,
-                "me": maker.account_id,
-                "all": maker.sees_all,
-                "third_party": third_party_content,
-            },
+            maker.binds() | {"source": source_id, "conversion": conversion_id},
         )
         entry = await cursor.fetchone()
         if entry is None:  # none, or none the maker may read: alike to the maker
@@ -170,7 +177,7 @@ async def create_document(
             ),
         )
         await connection.execute("INSERT INTO document_profile (document_id) VALUES (%s)", (document_id,))
-        made = await _document(connection, _BY_ID, document_id)
+        made = await get_document(connection, maker, document_id)
     assert made is not None  # noqa: S101 - written in this transaction
     return made
 
@@ -204,11 +211,11 @@ async def documents_of(
 
 
 async def documents_made_of(
-    connection: psycopg.AsyncConnection, owner_id: UUID, source_id: UUID, conversion_id: UUID
+    connection: psycopg.AsyncConnection, maker: Reader, source_id: UUID, conversion_id: UUID
 ) -> list[Document]:
-    """The documents of ``owner_id``'s made of the entry's conversion, the newest first. Another
+    """The documents of ``maker``'s own made of the entry's conversion, the newest first. Another
     entry of the same file shares the conversion, not its documents."""
-    params = {"owner": owner_id, "source": source_id, "conversion": conversion_id}
+    params = maker.binds() | {"source": source_id, "conversion": conversion_id}
     return await _documents(connection, _MADE_OF, params)
 
 

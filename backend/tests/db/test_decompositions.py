@@ -100,7 +100,7 @@ async def due(connection: psycopg.AsyncConnection, document: Any) -> list[str]:
     return [found.verbatim for found in await due_statements(connection, document.id)]
 
 
-async def actions(connection: psycopg.AsyncConnection, document: Any) -> list[str]:
+async def actions(connection: psycopg.AsyncConnection, document: Any) -> list[str | None]:
     read = await interpretation_of(connection, document.id)
     return [found.action_text for found in read.decompositions]
 

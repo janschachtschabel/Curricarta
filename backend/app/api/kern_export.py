@@ -1,7 +1,8 @@
 """The Kern export of a frozen document (plan M3a C2, E6, E8): ``GET /documents/{id}/kern.ttl`` gives its
 Curriculum-Kern 1.0 graph as Turtle under the IRIs freezing gave (app/exports/kern_export.py) - an extracted
 document's as an import's from MEM-Schule, which keeps its MEM export beside it (app/api/exports.py) - by who
-may read the document and its entry's content (404 ``no_document``, 403 ``file_hidden``). Only a frozen
+edits the document and reads its entry's content (404 ``no_document``, 403 ``not_yours_to_edit``,
+``file_hidden``) - all of it is in the export, so nobody else has it. Only a frozen
 document is exported (409 ``export_not_frozen``), only one whose rows all have their IRIs (409
 ``export_unnamed``: frozen before its specifications or rules were named, until ``python -m
 app.db.name_frozen`` ran); a build that did not end in its time is no answer (503 ``export_unavailable``, try
@@ -20,7 +21,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.limits import within_limit
@@ -51,10 +52,7 @@ GRAPH_HEADER = "Curricarta-Graph-Version"
             f"when they froze it in {VIOLATIONS_HEADER}; where X5 checked it under another graph than is "
             f"built now, both versions in {GRAPH_HEADER} (checked=unknown; built={KERN_GRAPH_VERSION})",
         },
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is not the caller's to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {
             "model": ErrorBody,
@@ -70,7 +68,7 @@ async def export_kern(document_id: UUID, request: Request, who: Account) -> Obje
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
-        document = await readable_document(connection, who, settings, document_id)
+        document = await editable_content(connection, who, settings, document_id)
         if document.frozen_at is None:
             raise Refusal(409, "export_not_frozen", "Only a frozen document is exported: freeze it first.")
         await within_limit(

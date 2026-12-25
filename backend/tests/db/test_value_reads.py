@@ -32,13 +32,13 @@ async def test_a_document_s_values_are_read_in_one_snapshot(
     url: str, connection: psycopg.AsyncConnection, document: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     holder = (await holders(connection, document))["node"]
-    read = value_rows.read_rows
+    read = value_rows._told_rows
     tables: list[str] = []
 
     async def read_and_meanwhile_set(
-        reading: psycopg.AsyncConnection, table: str, *args: Any, **kwargs: Any
+        reading: psycopg.AsyncConnection, table: str, params: dict[str, Any]
     ) -> Any:
-        found = await read(reading, table, *args, **kwargs)
+        found = await read(reading, table, params)
         tables.append(table)
         if table == "time_span":  # read; the workloads not yet: another sets one with its period
             async with await psycopg.AsyncConnection.connect(url, autocommit=True) as other:
@@ -48,7 +48,7 @@ async def test_a_document_s_values_are_read_in_one_snapshot(
                 await replace_values(other, owner(document), holder, 1, drafts)
         return found
 
-    monkeypatch.setattr(value_rows, "read_rows", read_and_meanwhile_set)
+    monkeypatch.setattr(value_rows, "_told_rows", read_and_meanwhile_set)
     seen = await values_of(connection, document.id)
 
     # the set came between two reads

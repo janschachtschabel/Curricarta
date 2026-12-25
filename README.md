@@ -367,7 +367,8 @@ ungültig.
   Seiten, gedruckte Seiten und Befunde, `GET /api/v1/sources/{id}/conversion/blocks?page=N` die Blöcke
   einer Seite (`p<Seite>-b<Block>`,
   Tabellenzellen `T<n>:r<i>c<j>`). Wer die Datei eines Eintrags lesen darf (Eigentümer,
-  Redaktion, Admin; Einträge ohne Konto nach `THIRD_PARTY_MARKDOWN`), darf sie umwandeln lassen
+  Redaktion, Admin; Einträge ohne Konto nach `THIRD_PARTY_MARKDOWN` und nur mit dem Rechtestatus
+  `amtlich` oder `offen_lizenziert`, sonst 403 `file_hidden`), darf sie umwandeln lassen
   und die Blöcke lesen. Die Konvertierung gehört zur Datei (gleiche SHA-256), nicht zum Eintrag:
   Ein Konto, das dieselbe Datei hochlädt, findet die vorhandene und erfährt so, dass die Datei
   schon hier war – der Preis dafür, jede Datei nur einmal umzuwandeln. Die Job-ID nennt die
@@ -433,7 +434,13 @@ ungültig.
   SHACL-Formen, sonst Englisch) – höchstens 500, die Zahlen je Schwere über alle). Ein Dokument lesen und
   bearbeiten sein Eigentümer und die Redaktion, ein freigegebenes lesen auch andere Konten; ändern und seinen
   Arbeitsstand (Läufe, Einheiten, Befunde, Stand der Deutung) lesen dürfen diese nicht: 403
-  `not_yours_to_edit`. Je Dokument wartet oder
+  `not_yours_to_edit`. Was andere Konten lesen, entscheidet die Abfrage Feld für Feld: Gliederung, Nummern und
+  Listenwerte immer, den Wortlaut nur, wo der Rechtestatus der Quelle und `THIRD_PARTY_VERBATIM` ihn ganz
+  erlauben. Jede Antwort zu einem Dokument sagt es in `wording` (`full`, `quote`, `hidden`; ein verborgenes
+  Feld ist `null`, eine Liste leer) und das Dokument in `may_edit`, ob der Aufrufer es bearbeiten darf.
+  Verworfenes, vorgeschlagene Deutungen, die Zahlen des Prüfstands und die Adresse einer privaten Quelle
+  (`origin_url`) erfahren andere nicht. Wessen Eintrag geschlossen wurde, der liest das eigene freigegebene
+  Dokument wie jedes andere Konto. Je Dokument wartet oder
   läuft höchstens ein Extraktionsjob (`job.unique_key`, Migration 0018): ein Start dabei gibt den laufenden
   zurück (200); ebenso ein neues Dokument desselben Eintrags und derselben Konvertierung, solange eines des
   Kontos daraus extrahiert wird – dann 200 mit diesem (`made: false`).
@@ -566,8 +573,9 @@ ungültig.
   beides nicht, solange ein Job des Dokuments wartet oder läuft, nicht, bevor X4 jedes Arbeitspaket gelesen
   hat (eine Entwurfskopie gilt als gelesen, ein Import nach seinem Lauf `IM`), und nicht, sobald es festgeschrieben ist; `closed` nennt dann den
   Grund für alle Leser (`frozen` vor `job_open` vor `not_extracted`, sonst `null`). Lesen darf den Baum, wer
-  das Dokument lesen darf (sonst 404 `no_document`) und den Inhalt des Eintrags (sonst 403 `file_hidden`):
-  die Aussagen sind dieser Inhalt in den Worten des Dokuments. In der Oberfläche
+  das Dokument lesen darf (sonst 404 `no_document`): ein freigegebenes jedes Konto, mit den Aussagen im
+  Wortlaut nur bei `wording: full`; ein anderes nur, wer auch den Inhalt des Eintrags lesen darf (sonst 403
+  `file_hidden`), denn die Aussagen sind dieser Inhalt in den Worten des Dokuments. In der Oberfläche
   zeigt die Seite „Baum“ des Dokuments (`/dokumente/{id}/baum`, verlinkt von der Dokumentseite) den Baum mit
   Filter nach Prüfstand, daneben die gewählte Zeile mit Feldern und Fundstellen und unter ihr die Seite der
   Quelle mit den genannten Blöcken als „Beleg“; Zeile und Seite stehen in der Adresse (`?zeile=…&seite=…`),
@@ -597,7 +605,9 @@ ungültig.
   der das Dokument gelesen wurde (Blöcke, fortlaufende Tabellen, gedruckte Seite, `pages`) – die Blöcke, die
   seine Fundstellen nennen, auch wenn die Datei des Eintrags seither neu geholt oder anders umgewandelt
   wurde. Lesen darf sie, wer das Dokument lesen darf (sonst 404 `no_document`) und den Inhalt des Eintrags
-  (sonst 403 `file_hidden`); hinter der letzten Seite 404 `no_such_page`.
+  (sonst 403 `file_hidden`); die eines freigegebenen Dokuments andere Konten nur bei `wording: full` (sonst
+  403 `wording_hidden`) und nur, wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist (sonst 403 `file_hidden`);
+  hinter der letzten Seite 404 `no_such_page`.
 - Bearbeiten: `PATCH /api/v1/nodes/{id}` und `/statements/{id}` (`expected_revision`, `fields` unter
   den Schlüsseln des Formulars, ausgelassene bleiben; eine Aussage auch `anchors`, alle auf einmal:
   Blöcke der Konvertierung, die Seiten folgen aus ihnen, oder nur `page`, eine Seite der
@@ -1013,8 +1023,10 @@ ungültig.
   Host, über alle Worker.
 - `THIRD_PARTY_MARKDOWN` (`hidden` | `accounts` | `public`, Standard `hidden`): wer außer
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
-  bekommt, später auch seine Blöcke und sein Markdown: niemand, jedes Konto oder auch Besucher,
-  diese nur bei `PUBLIC_ACCESS` ≠ `off`. Ein Upload bleibt bei seinem Konto.
+  bekommt, dazu seine Blöcke: niemand, jedes Konto oder auch Besucher, diese nur bei
+  `PUBLIC_ACCESS` ≠ `off`; immer nur bei Einträgen mit dem Rechtestatus `amtlich` oder
+  `offen_lizenziert`. Ein Upload bleibt bei seinem Konto. `hidden` hält auch die Blöcke
+  freigegebener Dokumente zurück.
 - `THIRD_PARTY_VERBATIM` (`full` | `quote` | `hidden`, Standard `full`): was andere Konten vom
   Wortlaut eines freigegebenen Dokuments höchstens lesen. Es gilt immer das Strengere aus dieser
   Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt.

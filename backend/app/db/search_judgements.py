@@ -122,7 +122,12 @@ async def verbs_without_lemma(
     verbs: Counter[str] = Counter()
     others = 0
     for each in (await interpretation_of(connection, document_id)).decompositions:
-        if each.operator_iri is None and each.applies and each.review_status != REJECTED:
+        if (
+            each.operator_iri is None
+            and each.action_text is not None
+            and each.applies
+            and each.review_status != REJECTED
+        ):
             action = folded(each.action_text)
             if _VERB.fullmatch(action):
                 verbs[action] += 1

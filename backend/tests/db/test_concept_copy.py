@@ -125,6 +125,7 @@ async def test_a_merge_in_a_nearer_revision_is_followed(
     volt = add_concept(sync, document.id, "Volt")
     ampere = add_competency(sync, document.id, volt)
     held = (await interpretation_of(connection, document.id)).decompositions[0]
+    assert held.text_hash is not None
     expresses = NewLink(
         Holder("decomposition", held.id), "expresses", ampere, held.text_hash, MODEL, CV + "meth_llmChoice"
     )
@@ -609,7 +610,7 @@ async def test_the_copy_has_the_concepts_that_proposing_one_by_one_makes(
         each = (await interpretation_of(connection, revision.id)).decompositions
         links = [
             NewLink(Holder("decomposition", held.id), "expresses" if of == "competency" else "mentions",
-                    concept, held.text_hash, MODEL, CV + "meth_llmChoice")
+                    concept, str(held.text_hash), MODEL, CV + "meth_llmChoice")
             for concept, of in await cursor.fetchall() for held in each if dice.random() < 0.3
         ]  # fmt: skip
         await add_links(connection, revision.id, links)

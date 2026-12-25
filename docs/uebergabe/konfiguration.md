@@ -317,5 +317,15 @@ ein Test schlägt an, wenn sie veraltet.
 - `THIRD_PARTY_MARKDOWN=public` gibt die Dateien der Einträge ohne Eigentümer (Saat, Recherche:
   Texte Dritter) jedem Besucher ohne Token aus, sobald `PUBLIC_ACCESS` nicht `off` ist. Nur setzen, wo
   die Rechte an diesen Texten eine öffentliche Weitergabe erlauben; der Standard `hidden` gibt sie nur
-  Redaktion und Admin.
+  Redaktion und Admin. Unter `accounts` und `public` öffnen sich nur Einträge mit dem Rechtestatus
+  `amtlich` oder `offen_lizenziert`; ein Eintrag mit `unklar`, `geschuetzt` oder ohne Status bleibt zu
+  (403 `file_hidden`, Besucher 401), und kein Konto kann aus ihm ein Dokument machen. Wer unter
+  `accounts` schon ein Dokument aus einem solchen Eintrag hat, bekommt dort seit dieser Regel
+  `file_hidden`, bis die Redaktion den Status des Eintrags setzt; der Standard `hidden` ist nicht betroffen.
+- Die Rechte hängen am Eintrag, nicht an der Datei: Gleiche Dateien in mehreren Einträgen teilen sich die
+  Umwandlung, jeder Eintrag hat seinen eigenen Status. Wer einen Plan sperren will, sperrt jeden seiner
+  Einträge. Ein geänderter Status gilt ab der nächsten Anfrage, auch für festgeschriebene Dokumente.
+- `THIRD_PARTY_VERBATIM` begrenzt, was andere Konten vom Wortlaut freigegebener Dokumente lesen, über den
+  Rechtestatus der Quelle hinaus; es gilt das Strengere von beiden. Die Blöcke eines freigegebenen Dokuments
+  sind die ganze Datei und bleiben darum zusätzlich zu, solange `THIRD_PARTY_MARKDOWN` `hidden` ist.
 - `LOG_FORMAT=json` für die zentrale Logsammlung.

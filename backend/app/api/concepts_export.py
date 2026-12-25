@@ -1,10 +1,10 @@
 """The export of what was read into a frozen document (plan M3b G1): ``GET /documents/{id}/concepts.ttl``
 gives its decompositions and the concepts it is linked to as Turtle (app/exports/concepts_rdf.py), beside its
 Kern export (app/api/kern_export.py), which holds the statements this one only names - to whom, on which
-conditions and within which limits as there: who may read the document and its entry's content (404
-``no_document``, 403 ``file_hidden``), frozen (409 ``export_not_frozen``: only then do its statements have
-their IRIs), counted with the other exports (429 ``too_many_exports``), built in a child process in its time
-(503 ``export_unavailable``).
+conditions and within which limits as there: who edits the document and reads its entry's content (404
+``no_document``, 403 ``not_yours_to_edit``, ``file_hidden``), frozen (409 ``export_not_frozen``: only then do
+its statements have their IRIs), counted with the other exports (429 ``too_many_exports``), built in a child
+process in its time (503 ``export_unavailable``).
 
 It is made anew each time and kept nowhere, as every review changes it: of one snapshot of the database, as
 are the counts of what is generated and not reviewed in the header ``Curricarta-Generated``. A document nobody
@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.kern_export import RETRY_AFTER_S
 from app.api.limits import within_limit
@@ -52,10 +52,7 @@ build_child = run_child  # the child's target (a test starts another)
             "told as close ones, as a merge brought two of a system together, the occupations, those left "
             "out unreviewed",
         },
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is not the caller's to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {"model": ErrorBody, "description": "export_not_frozen"},
         429: {"model": ErrorBody, "description": "too_many_exports: wait and try again"},
@@ -66,7 +63,7 @@ async def export_concepts(document_id: UUID, request: Request, who: Account) -> 
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
-        document = await readable_document(connection, who, settings, document_id)
+        document = await editable_content(connection, who, settings, document_id)
         if document.frozen_at is None:
             raise Refusal(409, "export_not_frozen", "Only a frozen document is exported: freeze it first.")
         await within_limit(

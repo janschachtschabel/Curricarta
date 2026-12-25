@@ -191,6 +191,7 @@ def _stands(row: DecompositionRow | LinkRow) -> bool:
 def _decomposition(
     row: DecompositionRow, statement: str, language: str, links: Collection[tuple[Relation, str]]
 ) -> StatedDecomposition:
+    assert row.action_text is not None  # noqa: S101 - read for the service, which is told every word
     return StatedDecomposition(
         statement=statement, language=language, action_text=row.action_text, operator=row.operator_iri,
         object_text=row.object_text, condition_text=row.condition_text,

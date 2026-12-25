@@ -63,7 +63,8 @@ async def test_the_tree_reads_each_node_s_placements_with_their_values_and_count
     nodes = {node.id: node for node in walk(tree)}
     assert nodes[made["module"]].placements == (placement,)
     assert nodes[made["area"]].placements == ()
-    assert nodes[made["module"]].findings["warning"] == 4
+    findings = nodes[made["module"]].findings
+    assert findings is not None and findings["warning"] == 4
 
 
 async def test_a_finding_on_a_placement_or_a_value_at_it_names_the_node_it_places(

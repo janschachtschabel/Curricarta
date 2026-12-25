@@ -116,7 +116,12 @@ async def placement_as_read(
     if target is None:
         return None
     found = next(
-        (row for row in await placements_of(connection, target.document_id) if row.id == placement_id), None
+        (
+            row
+            for row in await placements_of(connection, target.document_id, reader(who, settings))
+            if row.id == placement_id
+        ),
+        None,
     )
     if found is None:
         return None

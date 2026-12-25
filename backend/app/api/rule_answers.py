@@ -14,6 +14,7 @@ from app.api.statement_editing import Anchors
 from app.api.value_answers import Number
 from app.api.values import Iri
 from app.api.values import Number as NumberIn
+from app.db.access import Level
 from app.db.rule_rows import Link, Rule, TargetKind
 from app.db.rules import RuleKind
 from app.vocab.forms import MOST_TEXT, MOST_VERBATIM
@@ -31,7 +32,8 @@ Targets = Annotated[list[UUID], Field(max_length=MOST_LINKS)]
 class LinkOut(BaseModel):
     id: UUID
     kind: TargetKind
-    label: str | None  # what the editors know it by; none for a row no list names
+    # what the editors know it by; null for a row no list names, and a statement whose wording is not told
+    label: str | None
 
 
 class AnchorOut(BaseModel):
@@ -44,7 +46,7 @@ class RuleOut(BaseModel):
     id: UUID
     iri: str | None  # given when the document is frozen
     kind: str  # selection, prerequisite, completion, recognition, progression
-    verbatim: str
+    verbatim: str | None  # null where the caller is not told the document's wording
     min_count: int | None
     max_count: int | None
     min_amount: Number | None
@@ -52,7 +54,7 @@ class RuleOut(BaseModel):
     amount_unit: str | None  # cv:WorkloadUnits
     requirement_kind: str | None  # cv:RequirementKinds
     max_share: Number | None  # of a recognition, from 0 to 1
-    option_texts: list[str]  # the options as written, where no link names them
+    option_texts: list[str]  # the options as written, where no link names them; empty as verbatim is null
     applies_to: list[LinkOut]
     options: list[LinkOut]  # a selection's
     requires: list[LinkOut]  # a prerequisite's
@@ -75,6 +77,7 @@ class ChoiceOut(BaseModel):
 
 
 class RulesOut(BaseModel):
+    wording: Level  # how much of its wording the caller is told: less than full, its words are null
     editable: bool  # the caller may edit them now
     closed: Closed | None  # why nobody may now, whoever reads
     rules: list[RuleOut]  # in the document's order

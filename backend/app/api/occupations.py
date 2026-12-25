@@ -1,11 +1,11 @@
 """The occupations a document's specifications train for (plan M3c F2; app/db/occupations.py,
 occupation_choice.py), of the KldB's directory.
 
-Read by who reads the document and its entry's content, proposals and rejected ones with their status as the
-interpretation beside them is (app/api/interpretation_rows.py). Decided on by the editors (Redaktion, Admin)
-alone, whether the document is frozen or not: the role is asked before anything is read. A change names what
-it was made on by its revision, is all or nothing, and has its entry in the audit log, which says ids and
-codes and never a word of the document or the directory.
+Read by who reads the document, proposals and rejected ones with their status by who edits it, by others the
+confirmed ones, as the interpretation beside them is (app/api/interpretation_rows.py). Decided on by the
+editors (Redaktion, Admin) alone, whether the document is frozen or not: the role is asked before anything is
+read. A change names what it was made on by its revision, is all or nothing, and has its entry in the audit
+log, which says ids and codes and never a word of the document or the directory.
 
 What a specification names without saying which occupation is kept nowhere. Telling it compares the
 document's words with thousands of names, in a child process where they are many
@@ -34,12 +34,13 @@ from app.api.concept_answers import (
     stale_rows,
 )
 from app.api.deps import require_account
-from app.api.document_access import editable_content, readable_document
+from app.api.document_access import editable_content, readable_document, reader
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.interpretation_rows import READ_RESPONSES
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
+from app.db.access import Level
 from app.db.alignment_review import UnknownTarget
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.anchors import CV
@@ -95,6 +96,7 @@ class TrainedSpecificationOut(BaseModel):
 
 
 class DocumentOccupationsOut(BaseModel):
+    wording: Level  # how much of its wording the caller is told: less than full, its words are null
     directory: str | None  # the version of the KldB's release that is read; none where none is loaded
     specifications: list[TrainedSpecificationOut]
 
@@ -139,12 +141,14 @@ class OccupationIn(BaseModel):
 async def read_occupations(document_id: UUID, request: Request, who: Account) -> DocumentOccupationsOut:
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
-        await readable_document(connection, who, request.app.state.settings, document_id)
-        links = await occupations_of(connection, document_id)
+        settings = request.app.state.settings
+        document = await readable_document(connection, who, settings, document_id)
+        links = await occupations_of(connection, document_id, reader(who, settings))
         aligned = await alignments_of(connection, {link.occupation_id for link in links})
         named = bool(who.roles & EDITORS)
         release = await active_release(connection, "kldb")
         return DocumentOccupationsOut(
+            wording=document.wording,
             directory=None if release is None else release.version,
             specifications=[
                 TrainedSpecificationOut(
@@ -157,7 +161,7 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
                         if link.specification_id == each.id
                     ],
                 )
-                for each in await specifications_said(connection, document_id)
+                for each in await specifications_said(connection, document_id, reader(who, settings))
             ],
         )
 

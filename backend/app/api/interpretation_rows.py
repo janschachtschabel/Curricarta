@@ -3,7 +3,8 @@ review of it (plan M3b F2; app/db/interpretations.py, interpretation_review.py).
 sets: interpretation_links.py.
 
 Reviewed and linked by who may edit the document - its owner, the editors, the admins -, read by who reads
-it, while its entry's content is theirs to read: a decomposition is that content in other words. It lies
+it: others what is confirmed and holds, its words where they are told the document's wording
+(app/db/interpretations.py). It lies
 beside the document, so neither its being frozen nor a job of it stands in the way, nor the interpretation's
 switch. A change names each row by the revision it was read at, and is all or nothing. Its entry in the audit
 log says ids and numbers alone.
@@ -28,10 +29,12 @@ from app.api.concept_answers import (
     refusal,
 )
 from app.api.deps import require_account
-from app.api.document_access import CONTENT_EDITED, editable_content, readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content, readable_document, reader
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.core.auth import Principal
+from app.core.settings import Settings
+from app.db.access import SHOWN, Level
 from app.db.anchors import CV
 from app.db.concept_links import Relation
 from app.db.concepts import canonical
@@ -58,7 +61,7 @@ class LinkOut(BaseModel):
     revision: int
     relation: Relation
     concept: ConceptBrief  # what the concept chosen was merged into at last, itself where it was not
-    mention_text: str | None  # the words that name it
+    mention_text: str | None  # the words that name it, where the wording is told
     origin: str
     method: str
     review_status: str
@@ -72,7 +75,7 @@ class DecompositionOut(BaseModel):
 
     id: UUID
     revision: int
-    action_text: str
+    action_text: str | None  # null where the caller is not told the document's wording, as its other words
     operator_iri: str | None  # the operator's lemma; none where the list has none for the action
     object_text: str | None
     condition_text: str | None
@@ -91,6 +94,9 @@ class DecompositionOut(BaseModel):
 
 
 class StatementInterpretationOut(BaseModel):
+    wording: (
+        Level  # how much of the document's wording the caller is told: less than full, its words are null
+    )
     statement_id: UUID
     decompositions: list[DecompositionOut]  # in their order
     links: list[LinkOut]  # of the statement itself, as of one that names content
@@ -98,6 +104,7 @@ class StatementInterpretationOut(BaseModel):
 
 
 class NodeInterpretationOut(BaseModel):
+    wording: Level
     node_id: UUID
     links: list[LinkOut]  # what its title names
 
@@ -134,13 +141,13 @@ async def read_statement(
 ) -> StatementInterpretationOut:
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
-        await readable_document(connection, who, request.app.state.settings, document_id)
-        cursor = await connection.execute(
-            "SELECT FROM statement WHERE id = %s AND document_id = %s", (statement_id, document_id)
-        )
-        if await cursor.fetchone() is None:
+        settings = request.app.state.settings
+        document = await readable_document(connection, who, settings, document_id)
+        if not await _told(connection, who, settings, "statement", document_id, statement_id):
             raise Refusal(404, "no_statement", "The document has no such statement.")
-        read = await interpretation_of(connection, document_id, statement_ids=[statement_id])
+        read = await interpretation_of(
+            connection, document_id, reader(who, settings), statement_ids=[statement_id]
+        )
         links = [*read.links, *(link for row in read.decompositions for link in row.links)]
         named = await _named(connection, links)
         values = {
@@ -150,6 +157,7 @@ async def read_statement(
             if iri is not None
         }
         return StatementInterpretationOut(
+            wording=document.wording,
             statement_id=statement_id,
             decompositions=[_decomposition(row, named) for row in read.decompositions],
             links=[_link(link, named) for link in read.links],
@@ -173,15 +181,17 @@ async def read_node(
 ) -> NodeInterpretationOut:
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
-        await readable_document(connection, who, request.app.state.settings, document_id)
-        cursor = await connection.execute(
-            "SELECT FROM node WHERE id = %s AND document_id = %s", (node_id, document_id)
-        )
-        if await cursor.fetchone() is None:
+        settings = request.app.state.settings
+        document = await readable_document(connection, who, settings, document_id)
+        if not await _told(connection, who, settings, "node", document_id, node_id):
             raise Refusal(404, "no_node", "The document has no such node.")
-        read = await interpretation_of(connection, document_id, statement_ids=[], node_id=node_id)
+        read = await interpretation_of(
+            connection, document_id, reader(who, settings), statement_ids=[], node_id=node_id
+        )
         named = await _named(connection, list(read.links))
-        return NodeInterpretationOut(node_id=node_id, links=[_link(link, named) for link in read.links])
+        return NodeInterpretationOut(
+            wording=document.wording, node_id=node_id, links=[_link(link, named) for link in read.links]
+        )
 
 
 @router.post(
@@ -206,6 +216,20 @@ async def review_rows(
             raise await refusal(connection, who, error, {item.id: item.kind for item in items}) from error
     asked = dict.fromkeys(item.id for item in items)
     return InterpretationReviewOut(revisions=[RevisionOut(id=row, revision=revisions[row]) for row in asked])
+
+
+async def _told(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings,
+    table: Literal["statement", "node"], document_id: UUID, row_id: UUID,
+) -> bool:  # fmt: skip
+    """Whether the document has the row and the caller is told of it."""
+    cursor = await connection.execute(
+        f"WITH RECURSIVE {SHOWN} SELECT FROM {table} r CROSS JOIN asked a"  # noqa: S608 - fixed parts
+        " WHERE r.document_id = %(document)s AND r.id = %(row)s"
+        " AND (a.edits OR r.id IN (SELECT id FROM shown))",
+        reader(who, settings).binds() | {"document": document_id, "row": row_id},
+    )
+    return await cursor.fetchone() is not None
 
 
 async def _named(connection: psycopg.AsyncConnection, links: list[LinkRow]) -> dict[UUID, ConceptBrief]:

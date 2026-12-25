@@ -1,0 +1,2335 @@
+{
+ "owner": {
+  "/api/v1/documents/{document}": [
+   200,
+   {
+    "id": "<document>",
+    "source_id": "<source>",
+    "conversion_id": "<conversion>",
+    "own": true,
+    "title": "Lehrplan Ganz",
+    "document_type_iri": null,
+    "sector": "vocational",
+    "regions": [
+     "DE-NW"
+    ],
+    "issuer": "Amt",
+    "edition": "2024",
+    "work": {
+     "id": "<work>",
+     "title": "Werk",
+     "region": "DE",
+     "short_title": "werk",
+     "iri": "https://example.org/work/ganz"
+    },
+    "iri": "https://example.org/doc/ganz",
+    "revision": 1,
+    "frozen_at": "<time>",
+    "copy_of": null,
+    "supersedes": {
+     "id": "<edition before>",
+     "iri": "https://example.org/doc/vorher",
+     "edition": "2019"
+    },
+    "created_at": "<time>",
+    "extraction": {
+     "job_id": "<job>",
+     "kind": "extract.run",
+     "status": "done",
+     "error_code": null
+    },
+    "mem": null
+   }
+  ],
+  "/api/v1/documents": [
+   200,
+   [
+    {
+     "id": "<document>",
+     "source_id": "<source>",
+     "conversion_id": "<conversion>",
+     "own": true,
+     "title": "Lehrplan Ganz",
+     "document_type_iri": null,
+     "sector": "vocational",
+     "regions": [
+      "DE-NW"
+     ],
+     "issuer": "Amt",
+     "edition": "2024",
+     "work": {
+      "id": "<work>",
+      "title": "Werk",
+      "region": "DE",
+      "short_title": "werk",
+      "iri": "https://example.org/work/ganz"
+     },
+     "iri": "https://example.org/doc/ganz",
+     "revision": 1,
+     "frozen_at": "<time>",
+     "copy_of": null,
+     "supersedes": {
+      "id": "<edition before>",
+      "iri": "https://example.org/doc/vorher",
+      "edition": "2019"
+     },
+     "created_at": "<time>",
+     "extraction": {
+      "job_id": "<job>",
+      "kind": "extract.run",
+      "status": "done",
+      "error_code": null
+     },
+     "mem": null
+    },
+    {
+     "id": "<edition before>",
+     "source_id": "<source>",
+     "conversion_id": "<conversion>",
+     "own": true,
+     "title": "Vorige Ausgabe",
+     "document_type_iri": null,
+     "sector": "school",
+     "regions": [],
+     "issuer": null,
+     "edition": "2019",
+     "work": {
+      "id": "<work>",
+      "title": "Werk",
+      "region": "DE",
+      "short_title": "werk",
+      "iri": "https://example.org/work/ganz"
+     },
+     "iri": "https://example.org/doc/vorher",
+     "revision": 1,
+     "frozen_at": "<time>",
+     "copy_of": null,
+     "supersedes": null,
+     "created_at": "<time>",
+     "extraction": null,
+     "mem": null
+    }
+   ]
+  ],
+  "/api/v1/documents/{document}/tree": [
+   200,
+   {
+    "editable": false,
+    "reviewable": false,
+    "closed": "frozen",
+    "counts": {
+     "nodes": {
+      "https://w3id.org/wlo/curriculum/vocab#rev_proposed": 1,
+      "https://w3id.org/wlo/curriculum/vocab#rev_confirmed": 2,
+      "https://w3id.org/wlo/curriculum/vocab#rev_rejected": 1
+     },
+     "statements": {
+      "https://w3id.org/wlo/curriculum/vocab#rev_proposed": 1,
+      "https://w3id.org/wlo/curriculum/vocab#rev_confirmed": 2,
+      "https://w3id.org/wlo/curriculum/vocab#rev_rejected": 1
+     }
+    },
+    "nodes": [
+     {
+      "id": "<node>",
+      "position": 1,
+      "fields": {
+       "original_title": "Arbeit planen",
+       "function": "https://w3id.org/wlo/curriculum/vocab#fn_area",
+       "node_type": null,
+       "code": "1",
+       "obligation": null
+      },
+      "code_assigned": false,
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "revision": 1,
+      "iri": "https://example.org/doc/ganz/node",
+      "findings": {
+       "violation": 0,
+       "warning": 1,
+       "info": 0
+      },
+      "anchors": [
+       {
+        "id": "<anchor of node>",
+        "page_start": 1,
+        "page_end": null,
+        "printed_page": "7",
+        "quote": "Wortlaut anchor.quote (Knoten)",
+        "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+        "match_score": 1.0,
+        "blocks": [
+         "p1-b1"
+        ]
+       }
+      ],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level_assignment of node>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        },
+        {
+         "id": "<level_assignment of node rejected>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [
+        {
+         "id": "<time_span of node>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+         "revision": 1,
+         "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+         "span_from": 5.0,
+         "span_to": 6.0,
+         "time_relation": null
+        },
+        {
+         "id": "<time_span of node rejected>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+         "revision": 1,
+         "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+         "span_from": 5.0,
+         "span_to": 6.0,
+         "time_relation": null
+        }
+       ],
+       "workloads": [
+        {
+         "id": "<workload of node>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+         "revision": 1,
+         "amount": 40.0,
+         "amount_to": 50.0,
+         "unit": "https://w3id.org/wlo/curriculum/vocab#unit_lesson",
+         "workload_kind": null,
+         "is_recommendation": false,
+         "minutes_per_unit": null,
+         "total": false,
+         "periods": [
+          {
+           "id": "<period of workload>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+           "revision": 1,
+           "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+           "span_from": 5.0,
+           "span_to": 6.0,
+           "time_relation": null
+          }
+         ]
+        },
+        {
+         "id": "<workload of node rejected>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+         "revision": 1,
+         "amount": 40.0,
+         "amount_to": 50.0,
+         "unit": "https://w3id.org/wlo/curriculum/vocab#unit_lesson",
+         "workload_kind": null,
+         "is_recommendation": false,
+         "minutes_per_unit": null,
+         "total": false,
+         "periods": [
+          {
+           "id": "<period of workload rejected>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+           "revision": 1,
+           "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+           "span_from": 5.0,
+           "span_to": 6.0,
+           "time_relation": null
+          }
+         ]
+        }
+       ]
+      },
+      "placements": [
+       {
+        "id": "<placement>",
+        "node_id": "<node>",
+        "position": 1,
+        "specification_id": "<specification>",
+        "variant_id": null,
+        "in_node_id": null,
+        "obligation": "https://w3id.org/wlo/curriculum/vocab#obl_binding",
+        "grade_weight": null,
+        "iri": "https://example.org/doc/ganz/placement",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "revision": 1,
+        "values": {
+         "level_assignments": [],
+         "time_spans": [
+          {
+           "id": "<time of placement>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+           "revision": 1,
+           "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+           "span_from": 5.0,
+           "span_to": 6.0,
+           "time_relation": null
+          }
+         ],
+         "workloads": []
+        }
+       },
+       {
+        "id": "<placement rejected>",
+        "node_id": "<node>",
+        "position": 2,
+        "specification_id": "<specification>",
+        "variant_id": null,
+        "in_node_id": null,
+        "obligation": "https://w3id.org/wlo/curriculum/vocab#obl_binding",
+        "grade_weight": null,
+        "iri": "https://example.org/doc/ganz/placement-rejected",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+        "revision": 1,
+        "values": {
+         "level_assignments": [],
+         "time_spans": [
+          {
+           "id": "<time of placement rejected>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+           "revision": 1,
+           "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+           "span_from": 5.0,
+           "span_to": 6.0,
+           "time_relation": null
+          }
+         ],
+         "workloads": []
+        }
+       },
+       {
+        "id": "<placement in what is rejected>",
+        "node_id": "<node>",
+        "position": 3,
+        "specification_id": "<specification>",
+        "variant_id": null,
+        "in_node_id": "<node rejected>",
+        "obligation": "https://w3id.org/wlo/curriculum/vocab#obl_binding",
+        "grade_weight": null,
+        "iri": "https://example.org/doc/ganz/placement-in-what-is-rejected",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "revision": 1,
+        "values": {
+         "level_assignments": [],
+         "time_spans": [
+          {
+           "id": "<time of placement in what is rejected>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+           "revision": 1,
+           "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+           "span_from": 5.0,
+           "span_to": 6.0,
+           "time_relation": null
+          }
+         ],
+         "workloads": []
+        }
+       }
+      ],
+      "statements": [
+       {
+        "id": "<statement>",
+        "position": 1,
+        "fields": {
+         "verbatim": "Wortlaut statement.verbatim",
+         "lead_in": "Wortlaut statement.lead_in",
+         "statement_kind": "https://w3id.org/wlo/curriculum/vocab#kind_learningOutcome",
+         "subkind": null,
+         "addressees": [
+          "https://w3id.org/wlo/curriculum/vocab#addr_learner"
+         ],
+         "obligation": null,
+         "codeText": "Wortlaut statement.details.codeText",
+         "levelText": "Wortlaut statement.details.levelText",
+         "timeText": "Wortlaut statement.details.timeText",
+         "contextText": "Wortlaut statement.details.contextText",
+         "referenceMarker": "Wortlaut statement.details.referenceMarker",
+         "exampleText": "Wortlaut statement.details.exampleText",
+         "purposeText": "Wortlaut statement.details.purposeText"
+        },
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "revision": 1,
+        "iri": "https://example.org/doc/ganz/statement",
+        "text_hash": "a711ec918f2429374cf8c45b8ce429dae85b33edc59cd80c3fec38a734fd2081",
+        "by_hand": false,
+        "anchors": [
+         {
+          "id": "<anchor of statement>",
+          "page_start": 1,
+          "page_end": null,
+          "printed_page": "7",
+          "quote": "Wortlaut anchor.quote (Aussage)",
+          "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+          "match_score": 1.0,
+          "blocks": [
+           "p1-b1"
+          ]
+         }
+        ],
+        "values": {
+         "level_assignments": [
+          {
+           "id": "<level_assignment of statement>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+           "revision": 1,
+           "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+           "level_to": null,
+           "relation": null,
+           "dimension": null,
+           "competence_dimension": null
+          },
+          {
+           "id": "<level_assignment of statement rejected>",
+           "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+           "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+           "revision": 1,
+           "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+           "level_to": null,
+           "relation": null,
+           "dimension": null,
+           "competence_dimension": null
+          }
+         ],
+         "time_spans": [],
+         "workloads": []
+        }
+       },
+       {
+        "id": "<statement open>",
+        "position": 2,
+        "fields": {
+         "verbatim": "Wortlaut statement.verbatim zwei",
+         "lead_in": null,
+         "statement_kind": "https://w3id.org/wlo/curriculum/vocab#kind_learningOutcome",
+         "subkind": null,
+         "addressees": [
+          "https://w3id.org/wlo/curriculum/vocab#addr_learner"
+         ],
+         "obligation": null,
+         "codeText": null,
+         "levelText": null,
+         "timeText": null,
+         "contextText": null,
+         "referenceMarker": null,
+         "exampleText": null,
+         "purposeText": null
+        },
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+        "revision": 1,
+        "iri": "https://example.org/doc/ganz/statement-open",
+        "text_hash": "e2e54db61a01726c1ffe150ebeb8cb7f20b908878849dbac6ccbcf4d4573b574",
+        "by_hand": false,
+        "anchors": [
+         {
+          "id": "<anchor of statement open>",
+          "page_start": 1,
+          "page_end": null,
+          "printed_page": "7",
+          "quote": "Wortlaut anchor.quote (Aussage zwei)",
+          "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+          "match_score": 1.0,
+          "blocks": [
+           "p1-b1"
+          ]
+         }
+        ],
+        "values": {
+         "level_assignments": [],
+         "time_spans": [],
+         "workloads": []
+        }
+       },
+       {
+        "id": "<statement rejected>",
+        "position": 3,
+        "fields": {
+         "verbatim": "Verworfene Aussage",
+         "lead_in": null,
+         "statement_kind": "https://w3id.org/wlo/curriculum/vocab#kind_learningOutcome",
+         "subkind": null,
+         "addressees": [
+          "https://w3id.org/wlo/curriculum/vocab#addr_learner"
+         ],
+         "obligation": null,
+         "codeText": null,
+         "levelText": null,
+         "timeText": null,
+         "contextText": null,
+         "referenceMarker": null,
+         "exampleText": null,
+         "purposeText": null
+        },
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+        "revision": 1,
+        "iri": "https://example.org/doc/ganz/statement-rejected",
+        "text_hash": "cd1e37eff9d6aa21be3f3969693f1a7195ca8c04c9f34bed3a559d53a325e298",
+        "by_hand": false,
+        "anchors": [
+         {
+          "id": "<anchor of statement rejected>",
+          "page_start": 1,
+          "page_end": null,
+          "printed_page": "7",
+          "quote": "Verworfen: Fundstelle",
+          "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+          "match_score": 1.0,
+          "blocks": [
+           "p1-b1"
+          ]
+         }
+        ],
+        "values": {
+         "level_assignments": [],
+         "time_spans": [],
+         "workloads": []
+        }
+       }
+      ],
+      "children": [
+       {
+        "id": "<node open>",
+        "position": 1,
+        "fields": {
+         "original_title": "Offener Bereich",
+         "function": "https://w3id.org/wlo/curriculum/vocab#fn_area",
+         "node_type": null,
+         "code": null,
+         "obligation": null
+        },
+        "code_assigned": false,
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+        "revision": 1,
+        "iri": "https://example.org/doc/ganz/node-open",
+        "findings": {
+         "violation": 0,
+         "warning": 0,
+         "info": 0
+        },
+        "anchors": [],
+        "values": {
+         "level_assignments": [],
+         "time_spans": [],
+         "workloads": []
+        },
+        "placements": [],
+        "statements": [],
+        "children": []
+       },
+       {
+        "id": "<node rejected>",
+        "position": 2,
+        "fields": {
+         "original_title": "Verworfener Bereich",
+         "function": "https://w3id.org/wlo/curriculum/vocab#fn_area",
+         "node_type": null,
+         "code": null,
+         "obligation": null
+        },
+        "code_assigned": false,
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+        "revision": 1,
+        "iri": "https://example.org/doc/ganz/node-rejected",
+        "findings": {
+         "violation": 0,
+         "warning": 0,
+         "info": 0
+        },
+        "anchors": [
+         {
+          "id": "<anchor of node rejected>",
+          "page_start": 1,
+          "page_end": null,
+          "printed_page": "7",
+          "quote": "Verworfen: Fundstelle",
+          "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+          "match_score": 1.0,
+          "blocks": [
+           "p1-b1"
+          ]
+         }
+        ],
+        "values": {
+         "level_assignments": [],
+         "time_spans": [],
+         "workloads": []
+        },
+        "placements": [],
+        "statements": [],
+        "children": [
+         {
+          "id": "<node under it>",
+          "position": 1,
+          "fields": {
+           "original_title": "Verworfen: Kind",
+           "function": "https://w3id.org/wlo/curriculum/vocab#fn_area",
+           "node_type": null,
+           "code": null,
+           "obligation": null
+          },
+          "code_assigned": false,
+          "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+          "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+          "revision": 1,
+          "iri": "https://example.org/doc/ganz/node-under-it",
+          "findings": {
+           "violation": 0,
+           "warning": 0,
+           "info": 0
+          },
+          "anchors": [
+           {
+            "id": "<anchor of node under it>",
+            "page_start": 1,
+            "page_end": null,
+            "printed_page": "7",
+            "quote": "Verworfen: Fundstelle",
+            "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+            "match_score": 1.0,
+            "blocks": [
+             "p1-b1"
+            ]
+           }
+          ],
+          "values": {
+           "level_assignments": [],
+           "time_spans": [],
+           "workloads": []
+          },
+          "placements": [
+           {
+            "id": "<placement under it>",
+            "node_id": "<node under it>",
+            "position": 1,
+            "specification_id": "<specification>",
+            "variant_id": null,
+            "in_node_id": null,
+            "obligation": "https://w3id.org/wlo/curriculum/vocab#obl_binding",
+            "grade_weight": null,
+            "iri": "https://example.org/doc/ganz/placement-under-it",
+            "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+            "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+            "revision": 1,
+            "values": {
+             "level_assignments": [],
+             "time_spans": [
+              {
+               "id": "<time of placement under it>",
+               "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+               "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+               "revision": 1,
+               "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+               "span_from": 5.0,
+               "span_to": 6.0,
+               "time_relation": null
+              }
+             ],
+             "workloads": []
+            }
+           }
+          ],
+          "statements": [
+           {
+            "id": "<statement under it>",
+            "position": 1,
+            "fields": {
+             "verbatim": "Verworfen: Aussage des Kindes",
+             "lead_in": null,
+             "statement_kind": "https://w3id.org/wlo/curriculum/vocab#kind_learningOutcome",
+             "subkind": null,
+             "addressees": [
+              "https://w3id.org/wlo/curriculum/vocab#addr_learner"
+             ],
+             "obligation": null,
+             "codeText": null,
+             "levelText": null,
+             "timeText": null,
+             "contextText": null,
+             "referenceMarker": null,
+             "exampleText": null,
+             "purposeText": null
+            },
+            "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+            "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+            "revision": 1,
+            "iri": "https://example.org/doc/ganz/statement-under-it",
+            "text_hash": "b742d8501fd46eea55c1d98163c2f2d2128d4cf82437d943daf444a51b5b846f",
+            "by_hand": false,
+            "anchors": [
+             {
+              "id": "<anchor of statement under it>",
+              "page_start": 1,
+              "page_end": null,
+              "printed_page": "7",
+              "quote": "Verworfen: Fundstelle",
+              "match_kind": "https://w3id.org/wlo/curriculum/vocab#match_exact",
+              "match_score": 1.0,
+              "blocks": [
+               "p1-b1"
+              ]
+             }
+            ],
+            "values": {
+             "level_assignments": [
+              {
+               "id": "<level of statement under it>",
+               "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+               "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+               "revision": 1,
+               "level": "https://w3id.org/wlo/curriculum/level/EQF-5",
+               "level_to": null,
+               "relation": null,
+               "dimension": null,
+               "competence_dimension": null
+              }
+             ],
+             "time_spans": [],
+             "workloads": []
+            }
+           }
+          ],
+          "children": []
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "specifications": [
+     {
+      "id": "<specification>",
+      "title": "Ausbildungsplan",
+      "variants": [
+       {
+        "id": "<variant>",
+        "label": "Gymnasium"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "/api/v1/documents/{document}/rules": [
+   200,
+   {
+    "editable": false,
+    "closed": "frozen",
+    "rules": [
+     {
+      "id": "<rule>",
+      "iri": "https://example.org/doc/ganz/rule",
+      "kind": "selection",
+      "verbatim": "Wortlaut frame_part.content verbatim",
+      "min_count": 1,
+      "max_count": 2,
+      "min_amount": null,
+      "max_amount": null,
+      "amount_unit": "https://w3id.org/wlo/curriculum/vocab#unit_lesson",
+      "requirement_kind": null,
+      "max_share": null,
+      "option_texts": [
+       "Wortlaut frame_part.content optionTexts"
+      ],
+      "applies_to": [
+       {
+        "id": "<specification>",
+        "kind": "specification",
+        "label": "Ausbildungsplan"
+       }
+      ],
+      "options": [
+       {
+        "id": "<node>",
+        "kind": "node",
+        "label": "1 Arbeit planen"
+       },
+       {
+        "id": "<node rejected>",
+        "kind": "node",
+        "label": "Verworfener Bereich"
+       },
+       {
+        "id": "<node under it>",
+        "kind": "node",
+        "label": "Verworfen: Kind"
+       },
+       {
+        "id": "<statement>",
+        "kind": "statement",
+        "label": "Wortlaut statement.verbatim"
+       },
+       {
+        "id": "<statement rejected>",
+        "kind": "statement",
+        "label": "Verworfene Aussage"
+       },
+       {
+        "id": "<statement under it>",
+        "kind": "statement",
+        "label": "Verworfen: Aussage des Kindes"
+       }
+      ],
+      "requires": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "revision": 1,
+      "by_hand": false,
+      "anchors": [
+       {
+        "page_start": 1,
+        "page_end": null,
+        "blocks": [
+         "p1-b1"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "<rule rejected>",
+      "iri": "https://example.org/doc/ganz/rule-rejected",
+      "kind": "selection",
+      "verbatim": "Verworfene Regel verbatim",
+      "min_count": 1,
+      "max_count": 2,
+      "min_amount": null,
+      "max_amount": null,
+      "amount_unit": "https://w3id.org/wlo/curriculum/vocab#unit_lesson",
+      "requirement_kind": null,
+      "max_share": null,
+      "option_texts": [
+       "Verworfene Regel optionTexts"
+      ],
+      "applies_to": [],
+      "options": [],
+      "requires": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_source",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+      "revision": 1,
+      "by_hand": false,
+      "anchors": [
+       {
+        "page_start": 1,
+        "page_end": null,
+        "blocks": [
+         "p1-b1"
+        ]
+       }
+      ]
+     }
+    ],
+    "targets": [
+     {
+      "id": "<specification>",
+      "kind": "specification",
+      "label": "Ausbildungsplan"
+     },
+     {
+      "id": "<variant>",
+      "kind": "variant",
+      "label": "Ausbildungsplan: Gymnasium"
+     },
+     {
+      "id": "<node>",
+      "kind": "node",
+      "label": "1 Arbeit planen"
+     },
+     {
+      "id": "<node open>",
+      "kind": "node",
+      "label": "Offener Bereich"
+     },
+     {
+      "id": "<node rejected>",
+      "kind": "node",
+      "label": "Verworfener Bereich"
+     },
+     {
+      "id": "<node under it>",
+      "kind": "node",
+      "label": "Verworfen: Kind"
+     }
+    ],
+    "units": [
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_ectsCredit",
+      "label": "ECTS-Leistungspunkt"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_year",
+      "label": "Jahr"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_month",
+      "label": "Monat"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_semester",
+      "label": "Semester"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_day",
+      "label": "Tag"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_teachingUnit",
+      "label": "Unterrichtseinheit (UE)"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_lesson",
+      "label": "Unterrichtsstunde"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_week",
+      "label": "Woche"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_weeklyLesson",
+      "label": "Wochenstunde/SWS"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#unit_hour",
+      "label": "Zeitstunde"
+     }
+    ],
+    "requirement_kinds": [
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#req_recommended",
+      "label": "empfohlen"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#req_formal",
+      "label": "formal (zwingend)"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#req_none",
+      "label": "keine (ausdrücklich)"
+     }
+    ]
+   }
+  ],
+  "/api/v1/documents/{document}/assessments": [
+   200,
+   {
+    "editable": false,
+    "closed": "frozen",
+    "assessments": [
+     {
+      "id": "<assessment>",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "revision": 1,
+      "parent_kind": "specification",
+      "parent_id": "<specification>",
+      "position": 1,
+      "assessment_kind": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Wortlaut assessment.label",
+      "duration_minutes": 90,
+      "weight_percent": null,
+      "graded": null,
+      "iri": "https://example.org/doc/ganz/assessment",
+      "targets": [
+       {
+        "kind": "node",
+        "id": "<node>",
+        "label": "1 Arbeit planen"
+       },
+       {
+        "kind": "node",
+        "id": "<node rejected>",
+        "label": "Verworfener Bereich"
+       },
+       {
+        "kind": "node",
+        "id": "<node under it>",
+        "label": "Verworfen: Kind"
+       },
+       {
+        "kind": "statement",
+        "id": "<statement>",
+        "label": "Wortlaut statement.verbatim"
+       },
+       {
+        "kind": "statement",
+        "id": "<statement rejected>",
+        "label": "Verworfene Aussage"
+       },
+       {
+        "kind": "statement",
+        "id": "<statement under it>",
+        "label": "Verworfen: Aussage des Kindes"
+       }
+      ],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level of assessment>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      }
+     },
+     {
+      "id": "<assessment part>",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+      "revision": 1,
+      "parent_kind": "assessment",
+      "parent_id": "<assessment>",
+      "position": 1,
+      "assessment_kind": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Wortlaut assessment.label (Teil)",
+      "duration_minutes": 90,
+      "weight_percent": null,
+      "graded": null,
+      "iri": "https://example.org/doc/ganz/assessment-part",
+      "targets": [],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level of assessment part>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      }
+     },
+     {
+      "id": "<assessment of node under it>",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "revision": 1,
+      "parent_kind": "node",
+      "parent_id": "<node under it>",
+      "position": 1,
+      "assessment_kind": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Verworfene Prüfung",
+      "duration_minutes": 90,
+      "weight_percent": null,
+      "graded": null,
+      "iri": "https://example.org/doc/ganz/assessment-of-node-under-it",
+      "targets": [],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level of assessment of node under it>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      }
+     },
+     {
+      "id": "<assessment rejected>",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+      "revision": 1,
+      "parent_kind": "specification",
+      "parent_id": "<specification>",
+      "position": 2,
+      "assessment_kind": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Verworfene Prüfung",
+      "duration_minutes": 90,
+      "weight_percent": null,
+      "graded": null,
+      "iri": "https://example.org/doc/ganz/assessment-rejected",
+      "targets": [],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level of assessment rejected>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      }
+     },
+     {
+      "id": "<assessment under it>",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "revision": 1,
+      "parent_kind": "assessment",
+      "parent_id": "<assessment rejected>",
+      "position": 1,
+      "assessment_kind": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Verworfene Prüfung: Teil",
+      "duration_minutes": 90,
+      "weight_percent": null,
+      "graded": null,
+      "iri": "https://example.org/doc/ganz/assessment-under-it",
+      "targets": [],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level of assessment under it>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      }
+     }
+    ],
+    "choices": [
+     {
+      "kind": "specification",
+      "id": "<specification>",
+      "label": "Ausbildungsplan"
+     },
+     {
+      "kind": "node",
+      "id": "<node>",
+      "label": "1 Arbeit planen"
+     },
+     {
+      "kind": "node",
+      "id": "<node open>",
+      "label": "Offener Bereich"
+     },
+     {
+      "kind": "node",
+      "id": "<node rejected>",
+      "label": "Verworfener Bereich"
+     },
+     {
+      "kind": "node",
+      "id": "<node under it>",
+      "label": "Verworfen: Kind"
+     }
+    ],
+    "kinds": [
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_placement",
+      "label": "Einstufung"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_formative",
+      "label": "lernbegleitend"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_moduleExam",
+      "label": "Modulprüfung/Prüfungsleistung"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_exam",
+      "label": "Prüfung (gesamt)"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_examArea",
+      "label": "Prüfungsbereich"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_examPart",
+      "label": "Prüfungsteil"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_prerequisite",
+      "label": "Prüfungsvorleistung"
+     },
+     {
+      "iri": "https://w3id.org/wlo/curriculum/vocab#ak_coursework",
+      "label": "Studienleistung"
+     }
+    ]
+   }
+  ],
+  "/api/v1/documents/{document}/specifications": [
+   200,
+   {
+    "editable": false,
+    "closed": "frozen",
+    "specifications": [
+     {
+      "id": "<specification>",
+      "key": "s1",
+      "spec_kind": "curriculum",
+      "type": "https://w3id.org/wlo/curriculum/core#Curriculum",
+      "title": "Ausbildungsplan",
+      "field_text": "Wortlaut specification.field_text, Glimmerfalter/in",
+      "revision": 1,
+      "variants": [
+       {
+        "id": "<variant>",
+        "key": "v1",
+        "label": "Gymnasium",
+        "variant_kind": "https://w3id.org/wlo/curriculum/vocab#var_track"
+       }
+      ],
+      "values": {
+       "level_assignments": [
+        {
+         "id": "<level_assignment of specification>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        },
+        {
+         "id": "<level_assignment of specification rejected>",
+         "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+         "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+         "revision": 1,
+         "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+         "level_to": null,
+         "relation": null,
+         "dimension": null,
+         "competence_dimension": null
+        }
+       ],
+       "time_spans": [],
+       "workloads": []
+      },
+      "contexts": [
+       {
+        "id": "<context>",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "revision": 1,
+        "sector": "https://w3id.org/wlo/curriculum/vocab#sec_school",
+        "formality": null,
+        "institution_text": "Wortlaut applicability_context.institution_text",
+        "target_group_text": "Wortlaut applicability_context.target_group_text",
+        "level_assignments": [
+         {
+          "id": "<level_assignment of context>",
+          "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+          "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+          "revision": 1,
+          "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+          "level_to": null,
+          "relation": null,
+          "dimension": null,
+          "competence_dimension": null
+         }
+        ],
+        "time_spans": [
+         {
+          "id": "<time_span of context>",
+          "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+          "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+          "revision": 1,
+          "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+          "span_from": 5.0,
+          "span_to": 6.0,
+          "time_relation": null
+         }
+        ]
+       },
+       {
+        "id": "<context rejected>",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+        "revision": 1,
+        "sector": "https://w3id.org/wlo/curriculum/vocab#sec_school",
+        "formality": null,
+        "institution_text": "Verworfene Geltung.institution_text",
+        "target_group_text": "Verworfene Geltung.target_group_text",
+        "level_assignments": [
+         {
+          "id": "<level_assignment of context rejected>",
+          "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+          "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+          "revision": 1,
+          "level": "https://w3id.org/wlo/curriculum/level/EQF-4",
+          "level_to": null,
+          "relation": null,
+          "dimension": null,
+          "competence_dimension": null
+         }
+        ],
+        "time_spans": [
+         {
+          "id": "<time_span of context rejected>",
+          "origin": "https://w3id.org/wlo/curriculum/vocab#orig_human",
+          "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+          "revision": 1,
+          "time_kind": "https://w3id.org/wlo/curriculum/vocab#time_gradeLevel",
+          "span_from": 5.0,
+          "span_to": 6.0,
+          "time_relation": null
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "/api/v1/documents/{document}/blocks?page=1": [
+   200,
+   {
+    "page": 1,
+    "printed_page": null,
+    "blocks": [
+     {
+      "id": "p1-b1",
+      "page": 1,
+      "kind": "text",
+      "text": "Wortlaut document_block.text",
+      "bbox": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "font_size": null,
+      "bold": false,
+      "italic": false,
+      "cells": []
+     }
+    ],
+    "continued": [],
+    "pages": 2
+   }
+  ],
+  "/api/v1/documents/{document}/kern.ttl": [
+   200,
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "                    cur:from 5.0 ;",
+    "                    cur:from 5.0 ;",
+    "                    cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "                    cur:origin cv:orig_human ] ;",
+    "                    cur:timeKind cv:time_gradeLevel ;",
+    "                    cur:timeKind cv:time_gradeLevel ;",
+    "                    cur:to 6.0 ] ;",
+    "                    cur:to 6.0 ] ] ;",
+    "            cur:amount 40.0 ;",
+    "            cur:amountTo 50.0 ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:blockId \"p1-b1\" ;",
+    "            cur:educationSector cv:sec_school ;",
+    "            cur:from 5.0 ;",
+    "            cur:from 5.0 ;",
+    "            cur:from 5.0 ;",
+    "            cur:from 5.0 ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inDocument <https://example.org/doc/ganz> ;",
+    "            cur:inPeriod [ a cur:TimeSpan ;",
+    "            cur:isRecommendation false ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-4> ;",
+    "            cur:level <https://w3id.org/wlo/curriculum/level/EQF-5> ;",
+    "            cur:levelAssignment [ a cur:LevelAssignment ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchKind cv:match_exact ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:matchScore 1.0 ;",
+    "            cur:origin cv:orig_human ] .",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:origin cv:orig_human ] ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:pageStart 1 ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:printedPage \"7\" ;",
+    "            cur:quote \"Verworfen: Fundstelle\" ;",
+    "            cur:quote \"Verworfen: Fundstelle\" ;",
+    "            cur:quote \"Verworfen: Fundstelle\" ;",
+    "            cur:quote \"Wortlaut anchor.quote (Aussage zwei)\" ;",
+    "            cur:quote \"Wortlaut anchor.quote (Aussage)\" ;",
+    "            cur:quote \"Wortlaut anchor.quote (Knoten)\" ;",
+    "            cur:quote \"Wortlaut frame_part.content Fundstelle\" ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:sectionPath \"Arbeitsstand section_path\" ] ;",
+    "            cur:timeKind cv:time_gradeLevel ;",
+    "            cur:timeKind cv:time_gradeLevel ;",
+    "            cur:timeKind cv:time_gradeLevel ;",
+    "            cur:timeKind cv:time_gradeLevel ;",
+    "            cur:timeSpan [ a cur:TimeSpan ;",
+    "            cur:to 6.0 ] .",
+    "            cur:to 6.0 ] .",
+    "            cur:to 6.0 ] .",
+    "            cur:to 6.0 ] ;",
+    "            cur:unit cv:unit_lesson ] .",
+    "        <https://example.org/doc/ganz/node-rejected>,",
+    "        <https://example.org/doc/ganz/node-rejected>,",
+    "        <https://example.org/doc/ganz/node-under-it>,",
+    "        <https://example.org/doc/ganz/node-under-it>,",
+    "        <https://example.org/doc/ganz/statement-under-it> ;",
+    "        <https://example.org/doc/ganz/statement-under-it> ;",
+    "        <https://example.org/doc/ganz/statement>,",
+    "        <https://example.org/doc/ganz/statement>,",
+    "    cur:addressee cv:addr_learner ;",
+    "    cur:addressee cv:addr_learner ;",
+    "    cur:addressee cv:addr_learner ;",
+    "    cur:amountUnit cv:unit_lesson ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:anchor [ a cur:SourceAnchor ;",
+    "    cur:applicability [ a cur:ApplicabilityContext ;",
+    "    cur:assesses <https://example.org/doc/ganz/node>,",
+    "    cur:assessmentKind cv:ak_exam ;",
+    "    cur:assessmentKind cv:ak_exam ;",
+    "    cur:assessmentKind cv:ak_exam ;",
+    "    cur:checksum \"0101010101010101010101010101010101010101010101010101010101010101\" ;",
+    "    cur:code \"1\" ;",
+    "    cur:code \"Wortlaut statement.details.codeText\" ;",
+    "    cur:codeAssigned false ;",
+    "    cur:codeAssigned false ;",
+    "    cur:codeAssigned false ;",
+    "    cur:codeAssigned false ;",
+    "    cur:containsDocument <https://example.org/doc/ganz> .",
+    "    cur:contextText \"Wortlaut statement.details.contextText\" ;",
+    "    cur:durationMinutes 90 ;",
+    "    cur:durationMinutes 90 ;",
+    "    cur:durationMinutes 90 ;",
+    "    cur:edition \"2024\" ;",
+    "    cur:educationSector cv:sec_vocational ;",
+    "    cur:exampleText \"Wortlaut statement.details.exampleText\"@de ;",
+    "    cur:fieldText \"Wortlaut specification.field_text, Glimmerfalter/in\" ;",
+    "    cur:inNode <https://example.org/doc/ganz/node-rejected> ;",
+    "    cur:inSpecification <https://example.org/doc/ganz/specification> ;",
+    "    cur:inSpecification <https://example.org/doc/ganz/specification> ;",
+    "    cur:inSpecification <https://example.org/doc/ganz/specification> ;",
+    "    cur:layoutMarker cv:mark_bold ;",
+    "    cur:layoutMarker cv:mark_bold ;",
+    "    cur:layoutMarker cv:mark_bold ;",
+    "    cur:leadIn \"Wortlaut statement.lead_in\"@de ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelAssignment [ a cur:LevelAssignment ;",
+    "    cur:levelText \"Wortlaut statement.details.levelText\" ;",
+    "    cur:maxCount 2 ;",
+    "    cur:minCount 1 ;",
+    "    cur:nodeFunction cv:fn_area ;",
+    "    cur:nodeFunction cv:fn_area ;",
+    "    cur:nodeFunction cv:fn_area ;",
+    "    cur:nodeFunction cv:fn_area ;",
+    "    cur:obligation cv:obl_binding ;",
+    "    cur:obligation cv:obl_binding ;",
+    "    cur:obligation cv:obl_binding ;",
+    "    cur:option <https://example.org/doc/ganz/node>,",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_human ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:origin cv:orig_source ;",
+    "    cur:originalTitle \"Arbeit planen\"@de ;",
+    "    cur:originalTitle \"Offener Bereich\"@de ;",
+    "    cur:originalTitle \"Verworfen: Kind\"@de ;",
+    "    cur:originalTitle \"Verworfener Bereich\"@de ;",
+    "    cur:parsedExpression \"Wortlaut frame_part.content optionTexts\" ;",
+    "    cur:partOf <https://example.org/doc/ganz/assessment> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node-rejected> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node-under-it> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node-under-it> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node> ;",
+    "    cur:partOf <https://example.org/doc/ganz/node> ;",
+    "    cur:partOf <https://example.org/doc/ganz/specification> ;",
+    "    cur:partOf <https://example.org/doc/ganz/specification> ;",
+    "    cur:placedUnit <https://example.org/doc/ganz/node-under-it> ;",
+    "    cur:placedUnit <https://example.org/doc/ganz/node> ;",
+    "    cur:placedUnit <https://example.org/doc/ganz/node> ;",
+    "    cur:position 1 ;",
+    "    cur:position 1 ;",
+    "    cur:position 1 ;",
+    "    cur:position 2 ;",
+    "    cur:purpose \"Wortlaut statement.details.purposeText\"@de ;",
+    "    cur:referenceMarker \"Wortlaut statement.details.referenceMarker\" ;",
+    "    cur:region <https://w3id.org/wlo/curriculum/region/DE-NW> ;",
+    "    cur:represents <https://example.org/doc/ganz/specification> ;",
+    "    cur:reviewStatus cv:rev_confirmed .",
+    "    cur:reviewStatus cv:rev_confirmed .",
+    "    cur:reviewStatus cv:rev_confirmed .",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_proposed .",
+    "    cur:reviewStatus cv:rev_proposed .",
+    "    cur:reviewStatus cv:rev_proposed ;",
+    "    cur:reviewStatus cv:rev_rejected .",
+    "    cur:ruleAppliesTo <https://example.org/doc/ganz/specification> ;",
+    "    cur:statementKind cv:kind_learningOutcome ;",
+    "    cur:statementKind cv:kind_learningOutcome ;",
+    "    cur:statementKind cv:kind_learningOutcome ;",
+    "    cur:supersedes <https://example.org/doc/vorher> ;",
+    "    cur:textHash \"a711ec918f2429374cf8c45b8ce429dae85b33edc59cd80c3fec38a734fd2081\" ;",
+    "    cur:textHash \"b742d8501fd46eea55c1d98163c2f2d2128d4cf82437d943daf444a51b5b846f\" ;",
+    "    cur:textHash \"e2e54db61a01726c1ffe150ebeb8cb7f20b908878849dbac6ccbcf4d4573b574\" ;",
+    "    cur:timeSpan [ a cur:TimeSpan ;",
+    "    cur:timeSpan [ a cur:TimeSpan ;",
+    "    cur:timeSpan [ a cur:TimeSpan ;",
+    "    cur:timeSpan [ a cur:TimeSpan ;",
+    "    cur:timeText \"Wortlaut statement.details.timeText\" ;",
+    "    cur:variantKind cv:var_track ;",
+    "    cur:variantOf <https://example.org/doc/ganz/specification> .",
+    "    cur:verbatim \"Verworfen: Aussage des Kindes\"@de .",
+    "    cur:verbatim \"Wortlaut frame_part.content verbatim\"@de .",
+    "    cur:verbatim \"Wortlaut statement.verbatim zwei\"@de .",
+    "    cur:verbatim \"Wortlaut statement.verbatim\"@de .",
+    "    cur:versionOf <https://example.org/work/ganz> .",
+    "    cur:workload [ a cur:Workload ;",
+    "    dct:publisher \"Amt\" ;",
+    "    dct:rights \"Rechtestatus der Wortlaute: unklar\"@de ;",
+    "    dct:source <https://example.org/plan.pdf?schluessel=erfunden> ;",
+    "    dct:title \"Ausbildungsplan\" ;",
+    "    dct:title \"Lehrplan Ganz\" ;",
+    "    dct:title \"Werk\" .",
+    "    owl:versionInfo \"1\" ;",
+    "    prov:generatedAtTime \"<time>\"^^xsd:dateTime ;",
+    "    skos:prefLabel \"Gymnasium\" ;",
+    "    skos:prefLabel \"Verworfene Prüfung\" ;",
+    "    skos:prefLabel \"Wortlaut assessment.label (Teil)\" ;",
+    "    skos:prefLabel \"Wortlaut assessment.label\" ;",
+    "# Curriculum-Kern 1.0 (kern-ttl/8)",
+    "# accepted violations: 0",
+    "# document: <https://example.org/doc/ganz>",
+    "# revision: 1",
+    "<https://example.org/doc/ganz/assessment-of-node-under-it> a cur:Assessment ;",
+    "<https://example.org/doc/ganz/assessment-part> a cur:Assessment ;",
+    "<https://example.org/doc/ganz/assessment> a cur:Assessment ;",
+    "<https://example.org/doc/ganz/node-open> a cur:CurriculumNode ;",
+    "<https://example.org/doc/ganz/node-rejected> a cur:CurriculumNode ;",
+    "<https://example.org/doc/ganz/node-under-it> a cur:CurriculumNode ;",
+    "<https://example.org/doc/ganz/node> a cur:CurriculumNode ;",
+    "<https://example.org/doc/ganz/placement-in-what-is-rejected> a cur:Placement ;",
+    "<https://example.org/doc/ganz/placement-under-it> a cur:Placement ;",
+    "<https://example.org/doc/ganz/placement> a cur:Placement ;",
+    "<https://example.org/doc/ganz/rule> a cur:SelectionRule ;",
+    "<https://example.org/doc/ganz/specification> a cur:Curriculum ;",
+    "<https://example.org/doc/ganz/statement-open> a cur:Statement ;",
+    "<https://example.org/doc/ganz/statement-under-it> a cur:Statement ;",
+    "<https://example.org/doc/ganz/statement> a cur:Statement ;",
+    "<https://example.org/doc/ganz/variant> a cur:Variant ;",
+    "<https://example.org/doc/ganz> a cur:Document ;",
+    "<https://example.org/work/ganz> a cur:Work ;",
+    "@prefix cur: <https://w3id.org/wlo/curriculum/core#> .",
+    "@prefix cv: <https://w3id.org/wlo/curriculum/vocab#> .",
+    "@prefix dct: <http://purl.org/dc/terms/> .",
+    "@prefix owl: <http://www.w3.org/2002/07/owl#> .",
+    "@prefix prov: <http://www.w3.org/ns/prov#> .",
+    "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .",
+    "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .",
+    "[] a cur:SourceFile ;"
+   ]
+  ],
+  "/api/v1/documents/{document}/concepts.ttl": [
+   200,
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "    beruf:kldbCode \"99998\" .",
+    "    cur:action <https://w3id.org/wlo/curriculum/operator/anwenden> ;",
+    "    cur:action <https://w3id.org/wlo/curriculum/operator/anwenden> ;",
+    "    cur:action <https://w3id.org/wlo/curriculum/operator/anwenden> ;",
+    "    cur:actionText \"Verworfen: Zerlegung.action_text\" ;",
+    "    cur:actionText \"Vorgeschlagene Zerlegung.action_text\" ;",
+    "    cur:actionText \"Wortlaut decomposition.action_text\" ;",
+    "    cur:conditionText \"Verworfen: Zerlegung.condition_text\" ;",
+    "    cur:conditionText \"Vorgeschlagene Zerlegung.condition_text\" ;",
+    "    cur:conditionText \"Wortlaut decomposition.condition_text\" ;",
+    "    cur:confidence 0.9 ;",
+    "    cur:decomposes <https://example.org/doc/ganz/statement-under-it> ;",
+    "    cur:decomposes <https://example.org/doc/ganz/statement> ;",
+    "    cur:decomposes <https://example.org/doc/ganz/statement> ;",
+    "    cur:mentions <https://example.org/concept/<concept>> ;",
+    "    cur:mentions <https://example.org/concept/<concept>> ;",
+    "    cur:objectText \"Verworfen: Zerlegung.object_text\" ;",
+    "    cur:objectText \"Vorgeschlagene Zerlegung.object_text\" ;",
+    "    cur:objectText \"Wortlaut decomposition.object_text\" ;",
+    "    cur:origin cv:orig_model ;",
+    "    cur:origin cv:orig_model ;",
+    "    cur:origin cv:orig_model ;",
+    "    cur:qualityCriterion \"Verworfen: Zerlegung.quality_criterion\" ;",
+    "    cur:qualityCriterion \"Vorgeschlagene Zerlegung.quality_criterion\" ;",
+    "    cur:qualityCriterion \"Wortlaut decomposition.quality_criterion\" ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_confirmed ;",
+    "    cur:reviewStatus cv:rev_proposed ;",
+    "    dcterms:source \"© Statistik der Bundesagentur für Arbeit\" ;",
+    "    elem:developmentQualifier \"Verworfen: Zerlegung.development_qualifier\"@de .",
+    "    elem:developmentQualifier \"Vorgeschlagene Zerlegung.development_qualifier\"@de .",
+    "    elem:developmentQualifier \"Wortlaut decomposition.development_qualifier\"@de .",
+    "    rdfs:label \"Glimmerfalter/in\" ;",
+    "    skos:inScheme <https://example.org/concept/> ;",
+    "    skos:prefLabel \"Strom\"@de .",
+    "# Curriculum-Kern 1.0: decompositions and concepts, generated beside the curriculum",
+    "# KldB: © Statistik der Bundesagentur für Arbeit",
+    "# alignments to authority data: 0, left out as not reviewed: 0",
+    "# document: <https://example.org/doc/ganz>",
+    "# exact matches told as close ones, as only one of a system can hold: 0",
+    "# generated decompositions: 3, not reviewed: 1",
+    "# links to concepts: 4, left out as not reviewed: 2",
+    "# occupations: 1, left out as not reviewed: 1",
+    "# revision: 1",
+    "<https://example.org/concept/<concept>> a cur:ContentConcept ;",
+    "<https://example.org/concept/> a skos:ConceptScheme .",
+    "<https://example.org/doc/ganz/node> cur:mentions <https://example.org/concept/<concept>> .",
+    "<https://example.org/doc/ganz/specification> cur:occupation <https://example.org/occupation/1> .",
+    "<https://example.org/doc/ganz/statement> cur:mentions <https://example.org/concept/<concept>> .",
+    "<https://example.org/occupation/1> a cur:Occupation ;",
+    "@prefix beruf: <https://w3id.org/wlo/curriculum/profile/vocational#> .",
+    "@prefix cur: <https://w3id.org/wlo/curriculum/core#> .",
+    "@prefix cv: <https://w3id.org/wlo/curriculum/vocab#> .",
+    "@prefix dcterms: <http://purl.org/dc/terms/> .",
+    "@prefix elem: <https://w3id.org/wlo/curriculum/profile/early-childhood#> .",
+    "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .",
+    "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .",
+    "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .",
+    "[] a cur:Decomposition ;",
+    "[] a cur:Decomposition ;",
+    "[] a cur:Decomposition ;"
+   ]
+  ],
+  "/api/v1/documents/{document}/occupations": [
+   200,
+   {
+    "directory": "2020",
+    "specifications": [
+     {
+      "id": "<specification>",
+      "title": "Ausbildungsplan",
+      "field_text": "Wortlaut specification.field_text, Glimmerfalter/in",
+      "links": [
+       {
+        "id": "<occupation link open>",
+        "revision": 1,
+        "occupation": {
+         "id": "<occupation of occupation link open>",
+         "name": null,
+         "code": "99999",
+         "version": "2020"
+        },
+        "mention_text": null,
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_rule",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+        "confidence": null,
+        "alignments": []
+       },
+       {
+        "id": "<occupation link>",
+        "revision": 1,
+        "occupation": {
+         "id": "<occupation of occupation link>",
+         "name": null,
+         "code": "99998",
+         "version": "2020"
+        },
+        "mention_text": "Glimmerfalter/in",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_rule",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "alignments": []
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "/api/v1/documents/{document}/runs": [
+   200,
+   [
+    {
+     "stage": "X4",
+     "attempt": null,
+     "state": "done",
+     "started_at": "<time>",
+     "finished_at": "<time>",
+     "failure": null
+    },
+    {
+     "stage": "X5",
+     "attempt": null,
+     "state": "done",
+     "started_at": "<time>",
+     "finished_at": "<time>",
+     "failure": null
+    }
+   ]
+  ],
+  "/api/v1/documents/{document}/units": [
+   200,
+   []
+  ],
+  "/api/v1/documents/{document}/findings": [
+   200,
+   {
+    "counts": {
+     "violation": 0,
+     "warning": 1,
+     "info": 0
+    },
+    "findings": [
+     {
+      "rule": "x5.wording_not_found",
+      "severity": "warning",
+      "stage": "X5",
+      "focus": {
+       "kind": "node",
+       "id": "<node>",
+       "label": "Arbeit planen",
+       "holder_kind": null,
+       "holder_id": null,
+       "placed_node_id": null
+      },
+      "path": null,
+      "message": "Arbeitsstand message",
+      "message_lang": null,
+      "unit": null
+     }
+    ],
+    "truncated": false,
+    "repairable": []
+   }
+  ],
+  "/api/v1/documents/{document}/interpretation": [
+   200,
+   {
+    "enabled": true,
+    "closed": null,
+    "step": null,
+    "statements": {
+     "decomposed": 2,
+     "due": 1,
+     "cut": 0,
+     "unformed": 0,
+     "too_long": 0,
+     "stale": 1,
+     "unreviewed": 1
+    },
+    "titles": {
+     "stale": 1,
+     "unreviewed": 0
+    },
+    "runs": []
+   }
+  ],
+  "/api/v1/documents/{document}/interpretation/next?kind=unreviewed": [
+   200,
+   {
+    "kind": "statement",
+    "id": "<statement>",
+    "position": 1,
+    "total": 1
+   }
+  ],
+  "/api/v1/documents/{document}/interpretation/statements/{statement}": [
+   200,
+   {
+    "statement_id": "<statement>",
+    "decompositions": [
+     {
+      "id": "<decomposition>",
+      "revision": 1,
+      "action_text": "Wortlaut decomposition.action_text",
+      "operator_iri": "https://w3id.org/wlo/curriculum/operator/anwenden",
+      "object_text": "Wortlaut decomposition.object_text",
+      "condition_text": "Wortlaut decomposition.condition_text",
+      "quality_criterion": "Wortlaut decomposition.quality_criterion",
+      "development_qualifier": "Wortlaut decomposition.development_qualifier",
+      "autonomy": null,
+      "knowledge_type": null,
+      "competence_dimension": null,
+      "checks": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": "high",
+      "stale": false,
+      "applies": true,
+      "links": [
+       {
+        "id": "<link to a proposal>",
+        "revision": 1,
+        "relation": "mentions",
+        "concept": {
+         "id": "<concept open>",
+         "concept_class": "content",
+         "label": "Vorgeschlagenes Konzept",
+         "language": "de",
+         "qualifier": "",
+         "state": "proposed"
+        },
+        "mention_text": "Vorgeschlagen im Konzept",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+        "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "stale": false,
+        "applies": true
+       },
+       {
+        "id": "<link>",
+        "revision": 1,
+        "relation": "mentions",
+        "concept": {
+         "id": "<concept>",
+         "concept_class": "content",
+         "label": "Strom",
+         "language": "de",
+         "qualifier": "",
+         "state": "confirmed"
+        },
+        "mention_text": "Wortlaut concept_link.mention_text (Zerlegung)",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+        "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "stale": false,
+        "applies": true
+       }
+      ]
+     },
+     {
+      "id": "<decomposition open>",
+      "revision": 1,
+      "action_text": "Vorgeschlagene Zerlegung.action_text",
+      "operator_iri": "https://w3id.org/wlo/curriculum/operator/anwenden",
+      "object_text": "Vorgeschlagene Zerlegung.object_text",
+      "condition_text": "Vorgeschlagene Zerlegung.condition_text",
+      "quality_criterion": "Vorgeschlagene Zerlegung.quality_criterion",
+      "development_qualifier": "Vorgeschlagene Zerlegung.development_qualifier",
+      "autonomy": null,
+      "knowledge_type": null,
+      "competence_dimension": null,
+      "checks": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+      "confidence": null,
+      "stale": false,
+      "applies": true,
+      "links": [
+       {
+        "id": "<link of an open one>",
+        "revision": 1,
+        "relation": "mentions",
+        "concept": {
+         "id": "<concept>",
+         "concept_class": "content",
+         "label": "Strom",
+         "language": "de",
+         "qualifier": "",
+         "state": "confirmed"
+        },
+        "mention_text": "Vorgeschlagen darüber",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+        "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "stale": false,
+        "applies": true
+       }
+      ]
+     },
+     {
+      "id": "<decomposition rejected>",
+      "revision": 1,
+      "action_text": "Verworfene Zerlegung.action_text",
+      "operator_iri": "https://w3id.org/wlo/curriculum/operator/anwenden",
+      "object_text": "Verworfene Zerlegung.object_text",
+      "condition_text": "Verworfene Zerlegung.condition_text",
+      "quality_criterion": "Verworfene Zerlegung.quality_criterion",
+      "development_qualifier": "Verworfene Zerlegung.development_qualifier",
+      "autonomy": null,
+      "knowledge_type": null,
+      "competence_dimension": null,
+      "checks": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_rejected",
+      "confidence": null,
+      "stale": false,
+      "applies": true,
+      "links": []
+     },
+     {
+      "id": "<decomposition outdated>",
+      "revision": 1,
+      "action_text": "Veraltete Zerlegung.action_text",
+      "operator_iri": "https://w3id.org/wlo/curriculum/operator/anwenden",
+      "object_text": "Veraltete Zerlegung.object_text",
+      "condition_text": "Veraltete Zerlegung.condition_text",
+      "quality_criterion": "Veraltete Zerlegung.quality_criterion",
+      "development_qualifier": "Veraltete Zerlegung.development_qualifier",
+      "autonomy": null,
+      "knowledge_type": null,
+      "competence_dimension": null,
+      "checks": [],
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": null,
+      "stale": true,
+      "applies": true,
+      "links": [
+       {
+        "id": "<link of an outdated one>",
+        "revision": 1,
+        "relation": "mentions",
+        "concept": {
+         "id": "<concept>",
+         "concept_class": "content",
+         "label": "Strom",
+         "language": "de",
+         "qualifier": "",
+         "state": "confirmed"
+        },
+        "mention_text": "Veraltet: Wort",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+        "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "stale": false,
+        "applies": true
+       }
+      ]
+     }
+    ],
+    "links": [
+     {
+      "id": "<link of the statement>",
+      "revision": 1,
+      "relation": "mentions",
+      "concept": {
+       "id": "<concept>",
+       "concept_class": "content",
+       "label": "Strom",
+       "language": "de",
+       "qualifier": "",
+       "state": "confirmed"
+      },
+      "mention_text": "Wortlaut concept_link.mention_text (Aussage)",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": null,
+      "stale": false,
+      "applies": true
+     },
+     {
+      "id": "<link open>",
+      "revision": 1,
+      "relation": "mentions",
+      "concept": {
+       "id": "<concept open>",
+       "concept_class": "content",
+       "label": "Vorgeschlagenes Konzept",
+       "language": "de",
+       "qualifier": "",
+       "state": "proposed"
+      },
+      "mention_text": "Vorgeschlagene Verknüpfung",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+      "confidence": null,
+      "stale": false,
+      "applies": true
+     }
+    ],
+    "labels": {
+     "https://w3id.org/wlo/curriculum/operator/anwenden": "anwenden"
+    }
+   }
+  ],
+  "/api/v1/documents/{document}/interpretation/nodes/{node}": [
+   200,
+   {
+    "node_id": "<node>",
+    "links": [
+     {
+      "id": "<link of the node, outdated>",
+      "revision": 1,
+      "relation": "mentions",
+      "concept": {
+       "id": "<concept open>",
+       "concept_class": "content",
+       "label": "Vorgeschlagenes Konzept",
+       "language": "de",
+       "qualifier": "",
+       "state": "proposed"
+      },
+      "mention_text": "Veraltet: Titel",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": null,
+      "stale": true,
+      "applies": true
+     },
+     {
+      "id": "<link of the node>",
+      "revision": 1,
+      "relation": "mentions",
+      "concept": {
+       "id": "<concept>",
+       "concept_class": "content",
+       "label": "Strom",
+       "language": "de",
+       "qualifier": "",
+       "state": "confirmed"
+      },
+      "mention_text": "Wortlaut concept_link.mention_text (Knoten)",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": null,
+      "stale": false,
+      "applies": true
+     },
+     {
+      "id": "<link of the title before>",
+      "revision": 1,
+      "relation": "mentions",
+      "concept": {
+       "id": "<concept of the title before>",
+       "concept_class": "content",
+       "label": "Spannung",
+       "language": "de",
+       "qualifier": "",
+       "state": "confirmed"
+      },
+      "mention_text": "Veraltet: Titel",
+      "origin": "https://w3id.org/wlo/curriculum/vocab#orig_model",
+      "method": "https://w3id.org/wlo/curriculum/vocab#meth_llmChoice",
+      "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+      "confidence": null,
+      "stale": true,
+      "applies": true
+     }
+    ]
+   }
+  ],
+  "/api/v1/concepts?q=Konzept&document_id={document}": [
+   200,
+   [
+    {
+     "id": "<concept open>",
+     "concept_class": "content",
+     "label": "Vorgeschlagenes Konzept",
+     "language": "de",
+     "qualifier": "",
+     "broader": null,
+     "confirmed": false
+    }
+   ]
+  ]
+ },
+ "editor": {
+  "/api/v1/documents/{document}": [
+   200,
+   {
+    "id": "<document>",
+    "source_id": "<source>",
+    "conversion_id": "<conversion>",
+    "own": false,
+    "title": "Lehrplan Ganz",
+    "document_type_iri": null,
+    "sector": "vocational",
+    "regions": [
+     "DE-NW"
+    ],
+    "issuer": "Amt",
+    "edition": "2024",
+    "work": {
+     "id": "<work>",
+     "title": "Werk",
+     "region": "DE",
+     "short_title": "werk",
+     "iri": "https://example.org/work/ganz"
+    },
+    "iri": "https://example.org/doc/ganz",
+    "revision": 1,
+    "frozen_at": "<time>",
+    "copy_of": null,
+    "supersedes": {
+     "id": "<edition before>",
+     "iri": "https://example.org/doc/vorher",
+     "edition": "2019"
+    },
+    "created_at": "<time>",
+    "extraction": {
+     "job_id": null,
+     "kind": "extract.run",
+     "status": "done",
+     "error_code": null
+    },
+    "mem": null
+   }
+  ],
+  "/api/v1/documents": [
+   200,
+   [
+    {
+     "id": "<document>",
+     "source_id": "<source>",
+     "conversion_id": "<conversion>",
+     "own": false,
+     "title": "Lehrplan Ganz",
+     "document_type_iri": null,
+     "sector": "vocational",
+     "regions": [
+      "DE-NW"
+     ],
+     "issuer": "Amt",
+     "edition": "2024",
+     "work": {
+      "id": "<work>",
+      "title": "Werk",
+      "region": "DE",
+      "short_title": "werk",
+      "iri": "https://example.org/work/ganz"
+     },
+     "iri": "https://example.org/doc/ganz",
+     "revision": 1,
+     "frozen_at": "<time>",
+     "copy_of": null,
+     "supersedes": {
+      "id": "<edition before>",
+      "iri": "https://example.org/doc/vorher",
+      "edition": "2019"
+     },
+     "created_at": "<time>",
+     "extraction": {
+      "job_id": null,
+      "kind": "extract.run",
+      "status": "done",
+      "error_code": null
+     },
+     "mem": null
+    },
+    {
+     "id": "<edition before>",
+     "source_id": "<source>",
+     "conversion_id": "<conversion>",
+     "own": false,
+     "title": "Vorige Ausgabe",
+     "document_type_iri": null,
+     "sector": "school",
+     "regions": [],
+     "issuer": null,
+     "edition": "2019",
+     "work": {
+      "id": "<work>",
+      "title": "Werk",
+      "region": "DE",
+      "short_title": "werk",
+      "iri": "https://example.org/work/ganz"
+     },
+     "iri": "https://example.org/doc/vorher",
+     "revision": 1,
+     "frozen_at": "<time>",
+     "copy_of": null,
+     "supersedes": null,
+     "created_at": "<time>",
+     "extraction": null,
+     "mem": null
+    }
+   ]
+  ],
+  "/api/v1/documents/{document}/occupations": [
+   200,
+   {
+    "directory": "2020",
+    "specifications": [
+     {
+      "id": "<specification>",
+      "title": "Ausbildungsplan",
+      "field_text": "Wortlaut specification.field_text, Glimmerfalter/in",
+      "links": [
+       {
+        "id": "<occupation link open>",
+        "revision": 1,
+        "occupation": {
+         "id": "<occupation of occupation link open>",
+         "name": "Glimmerknicker/in",
+         "code": "99999",
+         "version": "2020"
+        },
+        "mention_text": null,
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_rule",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_proposed",
+        "confidence": null,
+        "alignments": []
+       },
+       {
+        "id": "<occupation link>",
+        "revision": 1,
+        "occupation": {
+         "id": "<occupation of occupation link>",
+         "name": "Glimmerfalter/in",
+         "code": "99998",
+         "version": "2020"
+        },
+        "mention_text": "Glimmerfalter/in",
+        "origin": "https://w3id.org/wlo/curriculum/vocab#orig_rule",
+        "review_status": "https://w3id.org/wlo/curriculum/vocab#rev_confirmed",
+        "confidence": null,
+        "alignments": []
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

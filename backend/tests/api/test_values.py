@@ -10,7 +10,6 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import sql
 
 from app.db import value_rows
 from tests.api.test_document_tree import a_document, tree
@@ -326,15 +325,14 @@ def test_a_set_checks_against_its_holder_s_values_alone_and_reads_the_document_s
     made, other = a_node(url, document), a_node(url, document, position=2)
     put = client.put(f"/api/v1/nodes/{other}/values", headers=owner, json=values(workloads=[LESSONS]))
     assert put.status_code == 200, put.text
-    read = value_rows.read_rows
+    read = value_rows._told_rows
     document_wide: list[str] = []
 
-    async def noting(connection: Any, table: str, where: sql.Composable, *args: Any, **kwargs: Any) -> Any:
-        if where.as_string(None) == "document_id = %s":
-            document_wide.append(table)
-        return await read(connection, table, where, *args, **kwargs)
+    async def noting(connection: Any, table: str, params: dict[str, Any]) -> Any:
+        document_wide.append(table)
+        return await read(connection, table, params)
 
-    monkeypatch.setattr(value_rows, "read_rows", noting)
+    monkeypatch.setattr(value_rows, "_told_rows", noting)
     answer = client.put(f"/api/v1/nodes/{made}/values", headers=owner, json=values(workloads=[LESSONS]))
 
     assert answer.status_code == 200, answer.text

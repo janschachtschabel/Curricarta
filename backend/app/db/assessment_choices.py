@@ -10,6 +10,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.access import SHOWN
+from app.db.source_queries import SERVICE, Reader
 from app.domain.assessments import Choice
 from app.vocab.lookup import ConceptDetails, concept_details
 
@@ -20,21 +22,24 @@ WHERE c.scheme_iri = %s AND c.retired_in IS NULL AND s.retired_in IS NULL
 """
 _SPECIFICATIONS = "SELECT id, title AS label FROM specification WHERE document_id = %(document)s ORDER BY key"
 # the nodes from the top, each after its parent, siblings in their order
-_NODES = """
-WITH RECURSIVE down (id, label, place) AS (
+_NODES = f"""
+WITH RECURSIVE {SHOWN}, down (id, label, place) AS (
     SELECT id, nullif(concat_ws(' ', code, original_title), ''), ARRAY[position]
     FROM node WHERE document_id = %(document)s AND parent_id IS NULL
     UNION ALL SELECT n.id, nullif(concat_ws(' ', n.code, n.original_title), ''), d.place || n.position
     FROM node n JOIN down d ON n.document_id = %(document)s AND n.parent_id = d.id
 )
-SELECT id, label FROM down ORDER BY place
-"""
+SELECT down.id, down.label FROM down CROSS JOIN asked a LEFT JOIN shown w ON w.id = down.id
+WHERE a.edits OR w.id IS NOT NULL ORDER BY down.place
+"""  # noqa: S608 - fixed parts
 
 
-async def choices_of(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Choice]:
+async def choices_of(
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+) -> list[Choice]:
     """What an assessment of the document may be a part of or assess beside its assessments: its
-    specifications by key, then its nodes from the top, each after its parent."""
-    params = {"document": document_id}
+    specifications by key, then its nodes from the top, each after its parent - those ``reader`` is told."""
+    params = reader.binds() | {"document": document_id}
     async with connection.cursor(row_factory=dict_row) as rows:
         await rows.execute(_SPECIFICATIONS, params)
         specifications = await rows.fetchall()

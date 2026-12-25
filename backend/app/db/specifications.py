@@ -19,8 +19,9 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from app.db.access import SHOWN
 from app.db.editing import StaleRevision, guard, mark_edited, target_of
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.value_rows import values_of
 from app.db.values import DOCUMENT_OF_SPECIFICATION
 from app.domain.l2 import HeldValues, Holder
@@ -29,9 +30,11 @@ from app.vocab.form_values import FieldError
 
 # the longest each may be, as the table's checks have it (migration l1_documents); a title it must have
 FIELDS: Final = {"title": 1000, "field_text": 2000}
-_SPECIFICATIONS = """
-SELECT id, key, spec_kind, title, field_text, revision FROM specification WHERE document_id = %s ORDER BY key
-"""
+_SPECIFICATIONS = f"""
+WITH RECURSIVE {SHOWN}
+SELECT s.id, s.key, s.spec_kind, s.title, CASE WHEN a.whole THEN s.field_text END AS field_text, s.revision
+FROM specification s CROSS JOIN asked a WHERE s.document_id = %(document)s ORDER BY s.key
+"""  # noqa: S608 - fixed parts
 _VARIANTS = """
 SELECT v.id, v.specification_id, v.key, v.label, v.variant_kind_iri FROM variant v
 JOIN specification s ON s.id = v.specification_id WHERE s.document_id = %s ORDER BY v.key
@@ -60,23 +63,28 @@ class SpecificationRow:
     values: HeldValues  # its own levels, time spans and workloads, and its applicability contexts
 
 
-async def specifications_of(connection: psycopg.AsyncConnection, document_id: UUID) -> list[SpecificationRow]:
-    """The document's specifications by key, each with its variants and values, in one snapshot - of a
-    read-only transaction of its own, or of the caller's (as app/db/value_rows.py reads)."""
+async def specifications_of(
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+) -> list[SpecificationRow]:
+    """The document's specifications by key, each with its variants and values as ``reader`` is told them, in
+    one snapshot - of a read-only transaction of its own, or of the caller's (as app/db/value_rows.py
+    reads)."""
     if connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
-        return await _read(connection, document_id)
+        return await _read(connection, document_id, reader)
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        return await _read(connection, document_id)
+        return await _read(connection, document_id, reader)
 
 
-async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> list[SpecificationRow]:
+async def _read(
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
+) -> list[SpecificationRow]:
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_SPECIFICATIONS, (document_id,))
+        await rows.execute(_SPECIFICATIONS, reader.binds() | {"document": document_id})
         specifications = await rows.fetchall()
         await rows.execute(_VARIANTS, (document_id,))
         variants = await rows.fetchall()
-    values = await values_of(connection, document_id)
+    values = await values_of(connection, document_id, reader)
     return [
         SpecificationRow(
             id=row["id"], key=row["key"], spec_kind=row["spec_kind"], title=row["title"],

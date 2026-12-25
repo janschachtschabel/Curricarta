@@ -82,6 +82,8 @@ GRAPH_DIGESTS = {
     10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
     # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
     11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
+    # no change of the graph: its rows are read as the service is told them, all (plan M4v A2)
+    12: "3c2bbd28c1ec72a090cf4d4d9bd70613ada2899a5445868a9a2206bb6c163375",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {

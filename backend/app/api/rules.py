@@ -17,15 +17,13 @@ from app.api.deps import require_account
 from app.api.document_access import (
     CONTENT_EDITED,
     editable_content,
-    readable_content,
+    readable_document,
     reader,
-    visible_document,
 )
 from app.api.document_tree import closed_of
 from app.api.edit_answers import HIDDEN, REFUSED, Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.rule_answers import ChoiceOut, NewRuleIn, RuleEditIn, RuleOut, RulesOut, TargetOut, cut, rule_out
-from app.api.source_content import EDITORS
 from app.api.statement_editing import TakenOut
 from app.core.auth import Principal
 from app.core.settings import Settings
@@ -76,18 +74,18 @@ async def read_rules(document_id: UUID, request: Request, who: Account) -> Rules
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        document = await visible_document(connection, who, settings, document_id)
-        await readable_content(connection, who, settings, document)
-        found = await rules_of(connection, document_id)
-        targets, said = await targets_of(connection, document_id)
+        document = await readable_document(connection, who, settings, document_id)
+        found = await rules_of(connection, document_id, reader(who, settings))
+        targets, said = await targets_of(connection, document_id, reader(who, settings))
         choices = {key: await _choices(connection, scheme) for key, scheme in _CHOICES.items()}
         job = await open_job(connection, unique_key(document_id))
         all_there = await extracted(connection, document_id)
     closed = closed_of(frozen=document.frozen_at is not None, job_open=job is not None, extracted=all_there)
     labels = {target.id: target.label for target in targets} | {key: cut(text) for key, text in said.items()}
     return RulesOut(
-        editable=closed is None and (bool(who.roles & EDITORS) or document.owner_id == who.account_id),
+        editable=closed is None and document.may_edit,
         closed=closed,
+        wording=document.wording,
         rules=[rule_out(rule, labels) for rule in found],
         targets=[TargetOut(id=target.id, kind=target.kind, label=target.label) for target in targets],
         **choices,
@@ -186,8 +184,8 @@ async def rule_as_read(
     target = await target_of(connection, DOCUMENT_OF_RULE, reader(who, settings), rule_id)
     if target is None:
         return None
-    found = await rules_of(connection, target.document_id)
-    targets, said = await targets_of(connection, target.document_id)
+    found = await rules_of(connection, target.document_id, reader(who, settings))
+    targets, said = await targets_of(connection, target.document_id, reader(who, settings))
     labels = {each.id: each.label for each in targets} | {key: cut(text) for key, text in said.items()}
     return next((rule_out(rule, labels) for rule in found if rule.id == rule_id), None)
 

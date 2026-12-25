@@ -6,9 +6,11 @@ changes a document or shows its working state - its runs, findings and work pack
 progress, its proposals - is for who edits it (``editable_document``), and tells a mere reader so: 403
 ``not_yours_to_edit``, which gives away nothing, as they read the document.
 
-A route that shows the document's words asks besides whether the caller may read them: ``readable_document``
-to read, ``editable_content`` to edit - an owner whose entry was closed to them does not read on through what
-their changes answer.
+What a route shows of a document's rows and words, its queries decide (app/db/access.py):
+``readable_document`` gives the document, ``Document.wording`` how much of its wording the caller is told, for
+the answer to say so. Where the wording is all there is to show, ``require_wording`` refuses it as a whole
+(403 ``wording_hidden``). A route that changes a document and answers with its words asks ``editable_content``
+- an owner whose entry was closed to them does not read on through what their changes answer.
 """
 
 from typing import Any
@@ -18,11 +20,12 @@ import psycopg
 from fastapi import HTTPException
 
 from app.api.errors import ErrorBody, Refusal
-from app.api.source_content import EDITORS, content_row
+from app.api.source_content import content_row, reader
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.documents import Document, get_document, get_editable_document
-from app.db.source_queries import Reader
+
+__all__ = ["reader"]  # the caller as the queries ask them, for the routes of a document
 
 # the 403s of the routes that edit a document or show its working state, and of those among them that ask for
 # its content too
@@ -34,15 +37,6 @@ CONTENT_EDITED: dict[int | str, dict[str, Any]] = {
         "description": f"{NOT_YOURS_TO_EDIT}; file_hidden: the entry's content is no longer yours to read",
     }
 }
-
-
-def reader(who: Principal, settings: Settings) -> Reader:
-    assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    return Reader(
-        account_id=who.account_id,
-        sees_all=bool(who.roles & EDITORS),
-        verbatim=settings.third_party_verbatim,
-    )
 
 
 async def visible_document(
@@ -73,11 +67,20 @@ async def editable_document(
 async def readable_document(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, document_id: UUID
 ) -> Document:
-    """The document, where the caller may read it (else 404 ``no_document``) and its entry's content (else 403
-    ``file_hidden``): its nodes, statements and findings are that content in the document's words."""
+    """The document, where the caller may read it (else 404 ``no_document``) and what stands in it: who edits
+    it while its entry's content is theirs to read, and once it is published every account, whether they see
+    the entry or not - what each is told of it, the queries say. An owner whose entry was closed to them reads
+    one not published no more: 403 ``file_hidden``."""
     document = await visible_document(connection, who, settings, document_id)
-    await readable_content(connection, who, settings, document)
+    if not document.may_edit and not document.published:
+        raise _closed()
     return document
+
+
+def require_wording(document: Document) -> None:
+    """403 ``wording_hidden`` where the caller is not told the document's wording whole."""
+    if document.wording != "full":
+        raise Refusal(403, "wording_hidden", "The rights of its entry do not let others read its wording.")
 
 
 async def editable_content(
@@ -101,4 +104,8 @@ async def readable_content(
     except HTTPException as hidden:  # an entry no longer the caller's to see at all: hidden as well
         if hidden.status_code != 404:
             raise
-        raise Refusal(403, "file_hidden", "The content of this entry is no longer yours to read.") from None
+        raise _closed() from None
+
+
+def _closed() -> Refusal:
+    return Refusal(403, "file_hidden", "The content of this entry is no longer yours to read.")

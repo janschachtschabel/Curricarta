@@ -93,7 +93,7 @@ def jobs(url: str, kind: str = KIND) -> list[tuple[Any, ...]]:
         ).fetchall()
 
 
-def ownerless(url: str, store: Path, data: bytes = PROSE) -> str:
+def ownerless(url: str, store: Path, data: bytes = PROSE, rights: str = "amtlich") -> str:
     """An entry of no account holding a file, as an acquired candidate of the research would."""
     source_id, file_id = new_id(), new_id()
     key = f"sources/{file_id.hex}"
@@ -105,9 +105,11 @@ def ownerless(url: str, store: Path, data: bytes = PROSE) -> str:
         )
         connection.execute("INSERT INTO entity (id, kind) VALUES (%s, 'source')", (source_id,))
         connection.execute(
-            "INSERT INTO source (id, provenance, title, file_id, file_name, mime, register_status)"
-            " VALUES (%s, 'laenderrecherche', 'Bildungsplan', %s, 'plan.pdf', 'application/pdf', 'acquired')",
-            (source_id, file_id),
+            "INSERT INTO source (id, provenance, title, file_id, file_name, mime, register_status,"
+            " rights_status, rights_evidence)"
+            " VALUES (%s, 'laenderrecherche', 'Bildungsplan', %s, 'plan.pdf', 'application/pdf', 'acquired',"
+            " %s, 'Impressum')",
+            (source_id, file_id, rights),
         )
     return str(source_id)
 

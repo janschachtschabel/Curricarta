@@ -78,7 +78,9 @@ async def test_a_document_is_made_of_an_entry_whose_content_its_maker_may_read(
         sync.execute("INSERT INTO account (id, name) VALUES (%s, 'redaktion-1')", (editor.account_id,))
         seed = add_conversion(sync, b"\x02" * 32)
         sync.execute(
-            "UPDATE source SET owner_id = NULL, provenance = 'recherche' WHERE id = %s", (seed["source"],)
+            "UPDATE source SET owner_id = NULL, provenance = 'recherche', rights_status = 'amtlich',"
+            " rights_evidence = 'Impressum' WHERE id = %s",
+            (seed["source"],),
         )
 
     with pytest.raises(DocumentError, match="conversion"):
