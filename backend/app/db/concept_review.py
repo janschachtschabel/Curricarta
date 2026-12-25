@@ -98,7 +98,7 @@ async def confirm(
         same = await identities(connection, [first, *others])
         if len(set(same.values())) > 1:
             raise NotOneGroup("the proposals are of several concepts")
-        label, key, qualifier = named(label, qualifier)
+        label, key, qualifier = named(label, qualifier, first)
         if granularity_iri != first.granularity:
             await check_granularity(connection, first.concept_class, granularity_iri)
         content = replaced = None

@@ -209,6 +209,24 @@ export function linkConcept(
   });
 }
 
+/**
+ * Link `holder` to the content `label` names - proposed in the document where there is none -, confirmed at once, in
+ * place of the link `replaces`, which is rejected; the link's id. A label that ends in "(…)" says a qualifier too. Sent
+ * again it is the same link. 409 `label_taken` (details.concepts: those it may mean, one or more), `concept_decided`
+ * (the editors rejected it), `stale_revision` (details.stale), `holder_unfit`; 404 `no_link`; 422 `invalid_field`.
+ */
+export function proposeConcept(
+  documentId: string,
+  holder: LinkHolder,
+  label: string,
+  replaces: { id: string; revision: number } | null,
+): Promise<{ id: string }> {
+  return apiFetch<{ id: string }>(`${path(documentId)}/concepts`, {
+    method: "POST",
+    body: JSON.stringify({ holder, label, replaces }),
+  });
+}
+
 function path(documentId: string): string {
   return `/api/v1/documents/${encodeURIComponent(documentId)}/interpretation`;
 }

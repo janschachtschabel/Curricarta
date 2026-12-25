@@ -8,6 +8,7 @@ import { RETURN_PARAM } from "@/returnTarget";
 import { clearSession, ensureSession, hasRole } from "@/session";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
 import ConceptReviewView from "@/views/ConceptReviewView.vue";
+import ConceptView from "@/views/ConceptView.vue";
 import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
@@ -90,6 +91,14 @@ export const router = createRouter({
       meta: { title: "app.titles.concepts", requiresRoles: ["redaktion", "admin"] },
     },
     {
+      path: "/konzepte/:id",
+      name: "concept",
+      component: ConceptView,
+      props: true,
+      // for every account, not the editors alone; its own name once the concept is loaded (ConceptView)
+      meta: { title: "app.titles.concept", requiresAuth: true, section: "concepts" },
+    },
+    {
       path: "/verknuepfungen",
       name: "alignments",
       component: AlignmentReviewView,
@@ -130,13 +139,16 @@ router.beforeEach(async (to) => {
 // Every page names itself (WCAG 2.4.2) and hands focus to its content, so a
 // screen reader announces the new page and the next Tab does not walk the
 // navigation again. Not on the first load, where focus belongs to the browser;
-// not when only the query changes, which is the same page; not where a guard
-// held the page.
+// not where a guard held the page. Where only the query or the fragment
+// changes it is the same page: it keeps the name it may have given itself by
+// what it loaded.
 router.afterEach((to, from, failure) => {
   if (failure) return;
+  const first = from.matched.length === 0;
+  if (!first && to.path === from.path) return;
   const key = to.meta.title;
   document.title = pageTitle(typeof key === "string" ? t(key) : undefined);
-  if (from.matched.length === 0 || to.path === from.path) return;
+  if (first) return;
   void nextTick(() => document.getElementById("main")?.focus({ preventScroll: true }));
 });
 

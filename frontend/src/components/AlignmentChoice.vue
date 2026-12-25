@@ -10,6 +10,7 @@ import type { RelationFacts } from "@/alignmentList";
 import { CLOSE, entryIri } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AlignmentRelation from "@/components/AlignmentRelation.vue";
+import AppIcon from "@/components/AppIcon.vue";
 import AuthorityPicker from "@/components/AuthorityPicker.vue";
 import { t } from "@/i18n/de";
 
@@ -46,7 +47,9 @@ defineExpose({ relation, focusSubmit });
         :label="entry.label"
         :version="entry.version"
         :description="entry.description"
+        :code="entry.code"
       />
+      <p v-if="entry.ambiguous"><AppIcon name="warning" /> {{ t("alignments.picker.ambiguous") }}</p>
       <AlignmentRelation v-model="relation" :facts="facts" :heading="heading" />
       <div class="alignment-choice__actions">
         <button

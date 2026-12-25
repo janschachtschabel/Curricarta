@@ -212,6 +212,25 @@ describe("a register entry's page", () => {
     }
   });
 
+  it("stays named in the browser's title once the way past the header was taken", async () => {
+    vi.spyOn(api, "getSource").mockResolvedValue(detail());
+    api.setToken("curricarta_token");
+    try {
+      await router.push("/quellen/s1");
+      await open();
+      const named = `Rheinland-Pfalz · Physik · Gymnasium · ${t("app.title")}`;
+      expect(document.title).toBe(named);
+
+      await router.push("/quellen/s1#main");
+      await flushPromises();
+
+      expect(document.title).toBe(named);
+    } finally {
+      api.clearToken();
+      await router.push("/");
+    }
+  });
+
   it("leaves the title to the page the reader went on to, when its answer comes after", async () => {
     const late = deferred<api.SourceDetail>();
     vi.spyOn(api, "getSource").mockImplementation(() => late.promise);

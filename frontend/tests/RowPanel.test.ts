@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as api from "@/api";
 
@@ -12,6 +13,12 @@ import { deferred } from "./registerEntries";
 import { CV, field, form_, node_, noValues, statement_, tree_, value_ } from "./treeFixtures";
 
 let shown: VueWrapper | null = null;
+
+/** Where a concept's name leads. */
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: "/konzepte/:id", name: "concept", component: { template: "<p></p>" } }],
+});
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -245,6 +252,7 @@ describe("the interpretation of the row chosen", () => {
     vi.spyOn(api, "reviewInterpretation").mockReturnValue(answer.promise);
     shown = mount(RowPanel, {
       props: { row: row("statement:s1"), tree: tree_(TREE), form: form_(), documentId: "d1" },
+      global: { plugins: [router] },
       attachTo: document.body,
     });
     await flushPromises();

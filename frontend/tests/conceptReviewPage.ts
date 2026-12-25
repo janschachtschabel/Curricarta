@@ -13,6 +13,7 @@ export async function page(path = "/konzepte"): Promise<{ wrapper: VueWrapper; r
     history: createMemoryHistory(),
     routes: [
       { path: "/konzepte", name: "concepts", component: ConceptReviewView },
+      { path: "/konzepte/:id", name: "concept", component: other("concept") },
       { path: "/dokumente/:id/baum", name: "documentTree", component: other("tree") },
       { path: "/elsewhere", name: "elsewhere", component: other("elsewhere") },
     ],

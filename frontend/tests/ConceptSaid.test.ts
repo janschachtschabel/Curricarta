@@ -6,6 +6,7 @@ import { nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConceptSaid from "@/components/ConceptSaid.vue";
+import { messages } from "@/i18n/de";
 
 import { observeResizes } from "./resizeObservers";
 import { SRC, cssRules, stylesOf } from "./sources";
@@ -40,6 +41,15 @@ describe("the line of what was done", () => {
     expect(text.classes()).toContain("concept-said__text--open");
     await wrapper.setProps({ said: "Getan." });
     expect(text.classes()).not.toContain("concept-said__text--open");
+  });
+
+  it.each([
+    ["alignments", messages.alignments.said],
+    ["concepts", messages.conceptReview.said],
+  ])("says of %s what was done before any name, which may fill the lines shown", (_, said) => {
+    const sentences = Object.values(said).filter((one) => /\{(name|target|other)\}/.test(one));
+    expect(sentences.length).toBeGreaterThan(5);
+    for (const one of sentences) expect(one).toMatch(/^[A-ZÄÖÜ][^„{]{4,50}: „/);
   });
 
   it("takes few lines, never the viewport, and none of it where that is low; a narrow one shows it too", () => {

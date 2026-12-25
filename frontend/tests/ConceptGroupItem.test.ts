@@ -43,7 +43,7 @@ describe("a decision", () => {
       { label: "elektrische Spannung", qualifier: "Elektrik", granularity: TOPIC },
     );
     expect(names(wrapper)).toEqual(["Strom"]);
-    expect(said(wrapper)).toBe("„elektrische Spannung (Elektrik)“ ist bestätigt und gilt jetzt für alle Dokumente.");
+    expect(said(wrapper)).toBe("Bestätigt: „elektrische Spannung (Elektrik)“ gilt jetzt für alle Dokumente.");
   });
 
   it("on an area says what it is, and confirms it by its name alone", async () => {
@@ -120,7 +120,7 @@ describe("a proposal whose label is a concept already", () => {
     ]);
     expect(names(wrapper)).toEqual(["Strom"]);
     expect(focused()).toContain("Strom");
-    expect(said(wrapper)).toBe("„Spannung“ ist mit „Spannung“ zusammengeführt.");
+    expect(said(wrapper)).toBe("Zusammengeführt: „Spannung“ mit „Spannung“.");
   });
 
   it("offers a competency nothing but merging or turning down: its twin has its operator and content", async () => {
@@ -173,7 +173,7 @@ describe("a concept to merge into", () => {
     await press(item, "Zusammenführen");
 
     expect(api.mergeConcept).toHaveBeenCalledExactlyOnceWith({ id: uuid(1), revision: 1 }, "k7");
-    expect(said(wrapper)).toBe("„el. Spannung“ ist mit „Spannung (Elektrik)“ zusammengeführt.");
+    expect(said(wrapper)).toBe("Zusammengeführt: „el. Spannung“ mit „Spannung (Elektrik)“.");
   });
 
   it("is chosen anew where the server refuses it", async () => {
@@ -266,7 +266,7 @@ describe("a refusal", () => {
     await press(items(wrapper)[0], "Verwerfen");
 
     expect(names(wrapper)).toEqual(["Strom"]);
-    expect(said(wrapper)).toContain("„Spannung“ steht nicht mehr in der Liste");
+    expect(said(wrapper)).toContain("Nicht mehr in der Liste: „Spannung“");
     expect(focused()).toContain("Strom");
   });
 

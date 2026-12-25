@@ -39,7 +39,7 @@ _AMBIGUOUS = """
 SELECT l.label_key, c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
 WHERE l.label_key = ANY(%(keys)s) AND l.language = 'de' AND l.role = 'ambiguous'
     AND c.concept_class = %(class)s AND c.review_status_iri <> %(rejected)s
-    AND (c.home_document_id IS NULL OR c.home_document_id = %(document)s)
+    AND ((c.home_document_id IS NULL AND NOT %(told)s) OR c.home_document_id = %(document)s)
 """
 # Only of a concept this run made and nothing lies under yet: what a private text suggests changes no concept
 # of all, nor one an editor has seen, and can close no ring
@@ -69,10 +69,12 @@ ORDER BY k.review_status_iri <> %(rejected)s, k.home_document_id IS NOT NULL, k.
 @dataclass(frozen=True)
 class Named:
     """What a label names: one ``concept``, only what the editors ``rejected`` - these concepts -, or neither
-    - none, or several, which a rule does not choose between."""
+    - none, or ``several``, which a rule does not choose between: a single one where that needs a qualifier,
+    or stands beside one rejected."""
 
     concept: UUID | None = None
     rejected: frozenset[UUID] = frozenset()
+    several: frozenset[UUID] = frozenset()
 
     @property
     def open(self) -> bool:
@@ -86,20 +88,23 @@ async def named_by(
     concept_class: ConceptClass = "content",
     *,
     confirmed_first: bool = False,
+    told: bool = False,
 ) -> dict[str, Named]:
     """What each key names among the concepts of the class offered to the document. One is named beyond doubt
     where no other has the label, not one rejected or as an ambiguous label either, and where the label is
     not one of its own that needs a qualifier: there are others by that name then, here or not. One rejected
     that needs a qualifier has not the label alone, and is passed over. With ``confirmed_first`` the
-    document's own open proposal is no other beside a confirmed concept."""
-    found = await by_label(connection, document_id, keys)
+    document's own open proposal is no other beside a confirmed concept. With ``told`` the names alone count
+    that the document's readers are told (``by_label``)."""
+    found = await by_label(connection, document_id, keys, told=told)
     offered = {
         key: [row for row in rows if row.concept_class == concept_class] for key, rows in found.items()
     }
-    cursor = await connection.execute(
-        _AMBIGUOUS,
-        {"keys": list(offered), "class": concept_class, "rejected": REJECTED, "document": document_id},
-    )
+    asked = {
+        "keys": list(offered), "class": concept_class, "rejected": REJECTED, "document": document_id,
+        "told": told,
+    }  # fmt: skip
+    cursor = await connection.execute(_AMBIGUOUS, asked)
     ambiguous: list[tuple[str, UUID]] = await cursor.fetchall()
     ends = await led_to(
         connection, {row.id for rows in offered.values() for row in rows} | {row for _, row in ambiguous}
@@ -116,7 +121,7 @@ async def named_by(
             return Named(rejected=frozenset(end.id for end in reached))
         if len(reached) == 1 and bare and others[key] <= {end.id for end in reached}:
             return Named(next(iter(reached)).id)
-        return Named()
+        return Named(several=frozenset(end.id for end in reached if not end.rejected) | others[key])
 
     def open_here(row: ConceptRow) -> bool:
         return row.home_document_id is not None and ends[row.id] == End(row.id, rejected=False)

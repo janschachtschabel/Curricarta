@@ -18,7 +18,7 @@ from typing import Any, Final
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.authority import Kind, Source
+from app.db.authority import KINDS, Kind, Source
 from app.db.candidate_words import SAID, words_of
 from app.domain.alignment import base_key
 from app.domain.concepts import label_key
@@ -27,6 +27,15 @@ Query = tuple[str, dict[str, Any]]
 # The words of what an editor asks that are compared by their likeness, the longest: each is a search of its
 # own, and somebody waits for the answer. The others are found as they are
 LIKENED: Final = 12
+# From how many signs on a name is found by its beginning, and how many of the names that begin so are read,
+# the shortest, for each entry asked for: one may have several of them, and each is looked up
+BEGINNING: Final = 3
+_NAMES_READ: Final = 5
+# What comes after all that a name goes on with: the last sign as glibc's locales, C and ICU order them; that
+# of glibc, a letter, twice, as a name may go on with it and more. Right in German, English, C and ICU's root;
+# a locale that sorts two letters as one (Czech "ch", Danish "aa", Hungarian "sz") may miss names whose
+# beginning ends between the two
+_LAST: Final = {"in_glibc": "\u9fa5" * 2, "in_c": "\U0010ffff", "in_icu": "\uffff"}
 
 # The names in the source's active release that fit, as ``match`` says it of the label l. Joined LATERAL, and
 # with OFFSET 0 a query of its own, so that each key and each word is looked up by itself: joined freely, the
@@ -74,18 +83,47 @@ FROM (
     FROM authority_source s CROSS JOIN unnest(%(ids)s::text[]) AS i (id) WHERE s.source = %(source)s
 ) AS f {_ENTRY}
 """  # noqa: S608 - fixed parts
-# The entry whose id was typed, then the title typed whole, then the others of its key
+# The names that begin with %(whole)s, the shortest first: read from the index alone, as there may be a
+# hundred thousand. That has them in the order of the server's locale, which no LIKE is led by: hence a range,
+# and of that what begins so to the letter. Two entries may have one name: it is looked up once, told from the
+# one before it in their order, as to group them all first takes thrice as long. Of a kind, any number of
+# names of another may come before
+_BEGUN = """
+SELECT l.release_id, l.entry_id, n.signs
+FROM (SELECT *, lag(label_key) OVER (ORDER BY signs, label_key COLLATE "C") AS before FROM (
+    SELECT l.release_id, l.label_key, length(l.label_key) AS signs
+    FROM authority_source s JOIN authority_label l ON l.release_id = s.active_release_id
+    WHERE s.source = %(source)s AND %(begins)s
+        AND l.label_key >= %(whole)s::text AND l.label_key <= greatest(
+            %(whole)s::text || %(in_glibc)s, %(whole)s::text || %(in_c)s, %(whole)s::text || %(in_icu)s
+        ) AND starts_with(l.label_key, %(whole)s::text)
+    ORDER BY signs, l.label_key COLLATE "C" LIMIT CASE WHEN %(kinds)s::text[] IS NULL THEN %(names)s END
+) AS named) AS n CROSS JOIN LATERAL (
+    SELECT l.release_id, l.entry_id FROM authority_label l
+    WHERE l.release_id = n.release_id AND l.label_key = n.label_key OFFSET 0
+) AS l
+WHERE n.label_key IS DISTINCT FROM n.before AND (%(kinds)s::text[] IS NULL OR EXISTS (
+    SELECT FROM authority_entry e
+    WHERE e.release_id = l.release_id AND e.id = l.entry_id AND e.kind = ANY(%(kinds)s) OFFSET 0
+))
+ORDER BY n.signs, n.label_key COLLATE "C" LIMIT %(names)s
+"""
+# The entry whose id was typed, then the title typed whole, then the others of its key, then those with a name
+# that begins so
 _BY_WORDING = f"""
-SELECT {SHOWN}, row_number() OVER (ORDER BY f.place, e.label COLLATE "C", e.id COLLATE "C") AS rank
+SELECT {SHOWN},
+    row_number() OVER (ORDER BY f.place, f.signs, e.label COLLATE "C", e.id COLLATE "C") AS rank
 FROM (
-    SELECT release_id, entry_id, min(place) AS place FROM (
-        SELECT s.active_release_id AS release_id, %(id)s::text AS entry_id, 0 AS place
+    SELECT DISTINCT ON (release_id, entry_id) release_id, entry_id, place, signs FROM (
+        SELECT s.active_release_id AS release_id, %(id)s::text AS entry_id, 0 AS place, 0 AS signs
         FROM authority_source s WHERE s.source = %(source)s
         UNION ALL
         SELECT l.release_id, l.entry_id,
-            CASE WHEN l.label_key = %(whole)s THEN 1 WHEN l.role = 'pref' THEN 2 ELSE 3 END
+            CASE WHEN l.label_key = %(whole)s THEN 1 WHEN l.role = 'pref' THEN 2 ELSE 3 END, 0
         FROM {NAMES.format(match="l.base_key = %(key)s")} AS l
-    ) AS named GROUP BY release_id, entry_id
+        UNION ALL
+        SELECT release_id, entry_id, 4, signs FROM ({_BEGUN}) AS begun
+    ) AS named ORDER BY release_id, entry_id, place, signs
 ) AS f {_ENTRY}
 WHERE %(kinds)s::text[] IS NULL OR e.kind = ANY(%(kinds)s)
 ORDER BY rank LIMIT %(limit)s
@@ -199,12 +237,14 @@ async def entries_like(
 ) -> list[Found]:
     """The entries an editor may mean, of ``kind`` or any: of ESCO and the KldB by ``words``, as
     ``skills_like``, but only the LIKENED longest of them by a part or a word alike; of
-    Wikidata and the GND, whose words no index has, those called so to the letter but for case and qualifier,
-    and the one whose id it is."""
+    Wikidata and the GND, whose words no index has, the one whose id it is, those called so to the letter but
+    for case and qualifier, and then, from BEGINNING signs on, those with a name that begins so."""
     kinds = None if kind is None else [kind]
     if source in ("esco", "kldb"):
         found = await found_by(connection, worded(source, [words], kinds, limit, longest=LIKENED))
         return found.get(1, [])
+    if kinds == list(KINDS[source]):  # its only one: to tell it costs a look at each entry
+        kinds = None
     return (await found_by(connection, phrased(source, words, kinds, limit))).get(None, [])
 
 
@@ -256,10 +296,12 @@ def phrased(source: Source, words: str, kinds: Sequence[str] | None, limit: int)
     """The query of ``entries_like`` by wording. The ids of both sources are written with capitals."""
     values: dict[str, Any] = {
         "source": source, "id": words.strip().upper(), "whole": None, "key": None,
-        "kinds": None if kinds is None else list(kinds), "limit": limit,
-    }  # fmt: skip
+        "kinds": None if kinds is None else list(kinds), "limit": limit, "names": limit * _NAMES_READ,
+        "begins": False,
+    } | _LAST  # fmt: skip
     with suppress(ValueError):  # signs alone: no name
-        values |= {"whole": label_key(words), "key": base_key(words)}
+        whole = label_key(words)
+        values |= {"whole": whole, "key": base_key(words), "begins": len(whole) >= BEGINNING}
     return _BY_WORDING, values
 
 

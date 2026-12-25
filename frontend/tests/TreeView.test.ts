@@ -97,6 +97,17 @@ describe("a document's tree", () => {
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
+  // the parts stood wall to wall, "LF 1Optik", which no name holds: who speaks what they see did not reach the row
+  it("holds in each row's name the words it shows, in their order (SC 2.5.3)", async () => {
+    const wrapper = tree();
+
+    const words = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    for (const one of wrapper.findAll("[role=treeitem]")) {
+      expect(words(one.attributes("aria-label") ?? "")).toContain(words(one.element.textContent ?? ""));
+    }
+    expect(await violations(wrapper.html(), { runOnly: ["label-content-name-mismatch"], rules: { "label-content-name-mismatch": { enabled: true } } })).toEqual([]);
+  });
+
   it("names each row by what it is: code, title, type, status and findings; wording, kind and status", () => {
     const wrapper = tree();
 

@@ -4,7 +4,8 @@
  * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked and submits
  * nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
  * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
- * and where the choice was refused (`problem`) what was typed stays.
+ * and where the choice was refused (`problem`) what was typed stays. What else may be done with the words (`beside`)
+ * stands below the hits, no entry of the list.
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 
@@ -27,13 +28,16 @@ const props = defineProps<{
   failure: Notice | null;
   busy?: boolean;
   problem?: Notice | null;
+  /** The id of what else describes the field. */
+  note?: string;
 }>();
 const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
-defineSlots<{ default: (scope: { hit: Hit }) => unknown }>();
+defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
 const words = defineModel<string>({ required: true });
 
 const id = useId();
 const input = ref<HTMLInputElement | null>(null);
+const box = ref<HTMLElement | null>(null);
 // closed by Escape until an arrow or other words open it again
 const closed = ref(false);
 /** The place of the hit the arrows marked; -1: none. */
@@ -41,13 +45,23 @@ const marked = ref(-1);
 
 const found = computed(() => props.hits ?? []);
 const open = computed(() => !closed.value && found.value.length > 0);
-const described = computed(() => [`${id}-hint`, ...(props.problem ? [`${id}-problem`] : [])].join(" "));
+const described = computed(() => [`${id}-hint`, ...(props.note ? [props.note] : []), ...(props.problem ? [`${id}-problem`] : [])].join(" "));
 
 watch(
   () => props.hits,
   () => {
     closed.value = false;
     marked.value = -1;
+  },
+);
+
+/** A refusal comes into sight, the keyboard left where it is; who went on elsewhere is not taken back. */
+watch(
+  () => props.problem,
+  async (problem) => {
+    await nextTick();
+    if (!problem || !box.value?.contains(document.activeElement)) return;
+    document.getElementById(`${id}-problem`)?.scrollIntoView?.({ block: "nearest" });
   },
 );
 
@@ -70,11 +84,13 @@ function escape(): void {
   marked.value = -1;
 }
 
-onMounted(() => input.value?.focus());
+const focus = () => input.value?.focus();
+onMounted(focus);
+defineExpose({ /** Brings the keyboard to the field. */ focus });
 </script>
 
 <template>
-  <div class="search-picker">
+  <div ref="box" class="search-picker">
     <div class="field">
       <label :for="id">{{ label }}</label>
       <input
@@ -97,6 +113,8 @@ onMounted(() => input.value?.focus());
       />
     </div>
     <p :id="`${id}-hint`" class="field__hint">{{ t("interpretation.picker.hint") }}</p>
+    <!-- at the field, not after the list: a small screen shows both -->
+    <p v-if="problem" :id="`${id}-problem`" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <LoadingState v-if="searching" quiet :label="t('interpretation.picker.searching')" />
     <!-- mousedown held: the keyboard stays in the field, where a click on a hit would take it away -->
     <ul v-show="open" :id="`${id}-list`" class="search-picker__list" role="listbox" :aria-label="listLabel" @mousedown.prevent>
@@ -113,11 +131,11 @@ onMounted(() => input.value?.focus());
     </ul>
     <!-- in the page from the start, so each count is read out -->
     <p class="search-picker__status" role="status">{{ status }}</p>
+    <slot name="beside" />
     <div v-if="failure" class="field__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
       <button type="button" class="btn btn-sm secondary" @click="input?.focus(), emit('again')">{{ t("states.retry") }}</button>
     </div>
-    <p v-if="problem" :id="`${id}-problem`" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <button type="button" class="btn btn-sm secondary search-picker__cancel" @click="emit('cancel')">
       {{ t("interpretation.picker.cancel") }}
     </button>
@@ -129,6 +147,7 @@ onMounted(() => input.value?.focus());
   display: grid;
   gap: var(--space-1);
   min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .search-picker p {

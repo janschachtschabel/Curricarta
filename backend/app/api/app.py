@@ -29,6 +29,7 @@ from app.api import (
     freeze,
     internal,
     interpretation,
+    interpretation_links,
     interpretation_next,
     interpretation_rows,
     jobs,
@@ -189,6 +190,7 @@ def create_app(
     app.include_router(interpretation.router)
     app.include_router(interpretation_next.router)
     app.include_router(interpretation_rows.router)
+    app.include_router(interpretation_links.router)
     app.include_router(occupations.router)
     app.include_router(concept_proposals.router)  # before concepts: /concepts/review is no concept's id
     app.include_router(concept_decisions.router)

@@ -28,6 +28,7 @@ export const messages = {
       document: "Dokument",
       documentTree: "Baum des Dokuments",
       concepts: "Konzepte prüfen",
+      concept: "Konzept",
       alignments: "Verknüpfungen prüfen",
       lexicon: "Lexikon prüfen",
     },
@@ -767,7 +768,7 @@ export const messages = {
     heading: "Konzepte prüfen",
     intro:
       "Ein Konzept steht für einen Inhalt, eine Kompetenz oder einen Bereich in Lehrplänen. Die Deutung der Dokumente " +
-      "schlägt Konzepte vor; hier entscheidest du darüber.",
+      "schlägt Konzepte vor, und wer ein Dokument bearbeitet, kann das auch; hier entscheidest du darüber.",
     means:
       "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
       "Das bleibt. Ein bestätigtes Konzept umbenennen, ein verworfenes wieder öffnen oder zusammengeführte trennen kannst " +
@@ -802,8 +803,8 @@ export const messages = {
       moreFailed: "Weitere Vorschläge wurden nicht geladen.",
       noneTitle: "Nichts zu prüfen",
       noneBody:
-        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, sofern die Deutung eingeschaltet ist: sobald ein Dokument " +
-        "gedeutet wird und seine Texte ein Konzept nennen, das es noch nicht gibt.",
+        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, wenn jemand in einem Dokument ein Konzept vorschlägt, und, " +
+        "sofern die Deutung eingeschaltet ist, sobald sie in einem Dokument eines findet, das es noch nicht gibt.",
       // read from where the reader was, not from the start
       fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor können noch offene Vorschläge stehen.",
       noneFromPlace: "Ab hier ist kein Vorschlag mehr offen.",
@@ -925,6 +926,9 @@ export const messages = {
       elsewherePart: "{count} von {total} {total|Vorschlag|Vorschlägen} hat inzwischen jemand anderes geändert; {count|er bleibt, wie er|sie bleiben, wie sie} jetzt {count|ist|sind}.",
       undo: "Zurücknehmen",
       edit: "Ansehen und ändern",
+      // to what the concept is linked to, and where that is done
+      toPage: "Zur Seite des Konzepts",
+      newTab: "(neuer Tab)",
       mergeHint:
         "Nimmst du es zurück, stehen beide wieder für sich. Hatte ein drittes Konzept diesen Namen früher, bekommt es ihn " +
         "dadurch nicht zurück.",
@@ -932,13 +936,13 @@ export const messages = {
     },
     // said once something is done, and why something was not
     said: {
-      confirmed: "„{name}“ ist bestätigt und gilt jetzt für alle Dokumente.",
-      rejected: "„{name}“ ist verworfen.",
-      merged: "„{name}“ ist mit „{target}“ zusammengeführt.",
-      reopened: "„{name}“ ist wieder offen.",
-      split: "„{name}“ und „{target}“ stehen wieder für sich.",
-      changed: "„{name}“ ist gespeichert.",
-      gone: "„{name}“ steht nicht mehr in der Liste: Jemand anderes hat inzwischen darüber entschieden.",
+      confirmed: "Bestätigt: „{name}“ gilt jetzt für alle Dokumente.",
+      rejected: "Verworfen: „{name}“.",
+      merged: "Zusammengeführt: „{name}“ mit „{target}“.",
+      reopened: "Wieder offen: „{name}“.",
+      split: "Getrennt: „{name}“ und „{target}“ stehen wieder für sich.",
+      changed: "Gespeichert: „{name}“.",
+      gone: "Nicht mehr in der Liste: „{name}“. Jemand anderes hat inzwischen darüber entschieden.",
       contentGone: "Der Inhalt steht nicht mehr in der Liste. Die Liste ist neu geladen.",
       mergeStopped: "{done} von {total} {total|Vorschlag|Vorschlägen} zusammengeführt. Die übrigen stehen weiter in der Liste.",
       toDecisions: "Deine Entscheidungen ansehen",
@@ -967,6 +971,31 @@ export const messages = {
         "Jemand hat das inzwischen geändert. Der neue Stand ist geladen, deine Eingaben stehen noch da. Sieh ihn dir an " +
         "und entscheide dann noch einmal.",
     },
+  },
+  // one concept, for every account (plan M3d A1; ConceptView.vue, ConceptAlignments.vue)
+  conceptPage: {
+    loading: "Das Konzept wird geladen …",
+    loadFailed: "Das Konzept wurde nicht geladen.",
+    // one that is not there and one the account may not read: the server tells them alike, and so does the page
+    missingTitle: "Kein Konzept gefunden",
+    missingBody: "Ein Konzept mit dieser Adresse gibt es nicht, oder es ist nicht für dich lesbar.",
+    merged: "Dieses Konzept wurde mit einem anderen zusammengeführt. An seiner Stelle steht heute:",
+    proposal: "Vorschlag dieses Dokuments:",
+    toDocument: "Zum Dokument",
+    names: "Weitere Namen",
+    former: "Frühere Namen",
+    broader: "Oberbegriffe",
+    content: "Inhalt",
+    alignments: "Verknüpfungen",
+    // to a reader the server does not tell of proposed ones
+    noAlignments: "Zu diesem Konzept ist keine Verknüpfung bestätigt.",
+    // to the editors, who link a confirmed concept here by hand (ConceptAlignmentEditor.vue)
+    confirmFirst: "Verknüpfen kannst du dieses Konzept erst, wenn es bestätigt ist.",
+    toReview: "Konzepte prüfen",
+    notLinked: "Noch kein Eintrag verknüpft.",
+    linkLoading: "Die Auswahl zum Verknüpfen wird geladen …",
+    linkFailed: "Du kannst hier gerade nichts verknüpfen: Was dafür nötig ist, wurde nicht geladen.",
+    reloadFailed: "Die Verknüpfungen wurden nicht neu geladen und sind vielleicht veraltet.",
   },
   // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
   alignments: {
@@ -1006,6 +1035,8 @@ export const messages = {
       already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",
       state: "{kind}: {status}",
       last: "Zuletzt: {line}, {moment}",
+      // another run was found in place of the one followed: how that one ended is not known
+      replaced: "Der vorige Lauf ({kind}) ist zu Ende. Wie er ausging, ist hier nicht bekannt. Der jetzige: {line}",
       following: "Der Lauf gehört einem anderen Konto. Sein Stand wird hier laufend nachgeladen.",
     },
     list: {
@@ -1016,6 +1047,11 @@ export const messages = {
       moreFailed: "Weitere Einträge der Liste wurden nicht geladen.",
       noneTitle: "Nichts zu entscheiden",
       noneBody: "Zurzeit wartet kein Vorschlag und kein offener Fall. Neue kommen dazu, wenn ein Lauf weitere Konzepte nachschlägt.",
+      noneOfSystem: "Für {system} wartet zurzeit nichts. Unter „Anzeigen für“ kannst du wieder alle wählen.",
+      // read from where the reader was, not from the start
+      fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor kann noch etwas zu entscheiden sein.",
+      noneFromPlace: "Ab hier wartet nichts mehr auf dich. Davor kann noch etwas zu entscheiden sein.",
+      fromStart: "Von vorn anzeigen",
       shown: "{count} {count|Zeile|Zeilen} angezeigt.",
       more: "Weitere laden",
       // how much waits in all, of each kind there is
@@ -1024,12 +1060,26 @@ export const messages = {
       targetGone:
         "{count} bestätigte {count|Verknüpfung führt|Verknüpfungen führen} zu einem Eintrag, den der geladene Abzug nicht mehr kennt.",
     },
+    // which system's rows are listed, and why that cannot be changed now (AlignmentFilter.vue)
+    filter: {
+      label: "Anzeigen für",
+      all: "alle Normdaten",
+      hint: "Wechselst du, beginnt die Liste von vorn.",
+      // read out once another was chosen
+      shown: "Liste für {system}: {count} {count|Zeile|Zeilen} angezeigt.",
+      none: "Liste für {system}: Zurzeit wartet nichts.",
+      chosen: "Deine Auswahl ist noch nicht gespeichert. Entscheide dort oder nimm sie zurück, dann kannst du hier wechseln.",
+      sending: "Eine Entscheidung wird gerade gespeichert. Danach kannst du hier wechseln.",
+      unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Sieh dort nach, dann kannst du hier wechseln.",
+    },
     // asked before the page is left (title and buttons are those of the concepts' review)
     leave: {
       chosen: "Deine Auswahl ist noch nicht gespeichert. Gehst du weiter, geht sie verloren.",
       sending: "Eine Entscheidung wird gerade gespeichert. Gehst du jetzt, siehst du nicht mehr, ob das geklappt hat.",
       unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Gehst du jetzt, kannst du hier nicht mehr nachsehen.",
-      decided: "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
+      decided:
+        "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist. Danach " +
+        "kannst du die Verknüpfung eines Konzepts noch auf seiner eigenen Seite verwerfen oder neu setzen, die eines Berufs nicht.",
     },
     // one proposal or open case (AlignmentItem.vue)
     item: {
@@ -1037,12 +1087,17 @@ export const messages = {
       proposed: "Vorgeschlagener Eintrag",
       linked: "Verknüpfter Eintrag",
       rejected: "Verworfener Eintrag",
+      // a person rejected it or a run took it away: the page cannot tell
+      withdrawn: "Dieser Eintrag steht nicht mehr zur Wahl",
+      notLoaded: "Einträge aus {system} lassen sich nicht suchen: Die Daten sind nicht geladen. Das macht der Betreiber.",
       version: "{system}, Fassung {version}",
+      versionOf: "{system} {id}, Fassung {version}",
       newTab: "(neuer Tab)",
       open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde verworfen.",
       gone: "Nicht mehr im Abzug",
       goneHint: "Der geladene Abzug kennt diesen Eintrag nicht mehr. Eine bestätigte Verknüpfung gilt trotzdem weiter, bis du sie verwirfst.",
       relation: "Beziehung zum Eintrag (Ziel)",
+      relate: "Beziehung speichern",
       confirm: "Bestätigen",
       reject: "Verwerfen",
       other: "Anderen Eintrag wählen",
@@ -1066,6 +1121,9 @@ export const messages = {
       found: "{count} {count|Eintrag|Einträge} gefunden.",
       foundMost: "Mindestens {count} {count|Eintrag|Einträge} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
       foundNone: "Kein Eintrag gefunden. Versuch es mit einem anderen Wort.",
+      // Wikidata and the GND are searched by names, not by the words in them
+      byBeginning: "Gefunden wird der ganze Name, sein Anfang ab drei Zeichen oder die Kennung, aber kein Wort mitten im Namen.",
+      foundNoneByBeginning: "Kein Eintrag gefunden. Versuch es mit einem anderen Anfang des Namens oder mit der Kennung.",
       failed: "Die Suche hat nicht geklappt.",
       ambiguous: "Begriffsklärung: Die Seite listet nur auf, was das Wort heißen kann.",
       chosen: "Gewählter Eintrag",
@@ -1089,32 +1147,45 @@ export const messages = {
       set: "verknüpft mit",
       rejected: "nicht verknüpft, verworfen:",
       closed: "kein Eintrag passt",
+      relation: "Beziehung geändert zu: {relation}",
       undone: "zurückgenommen",
-      elsewhere: "inzwischen von jemand anderem geändert",
+      elsewhere: "nicht zurückgenommen, inzwischen anderswo geändert",
+      overtaken: "durch eine spätere Entscheidung von dir überholt",
       undo: "Zurücknehmen",
       show: "Deine Entscheidungen ansehen",
       showBoth: "Ansehen oder zurücknehmen",
     },
     said: {
-      linked: "„{name}“ ist mit „{target}“ verknüpft.",
+      linked: "Verknüpft: „{name}“ mit „{target}“.",
       // another entry chosen in place of the one proposed: that one rejected with it, or not
-      linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
+      linkedInstead: "Ersetzt: „{name}“ ist jetzt mit „{target}“ verknüpft, „{other}“ ist verworfen.",
       linkedBeside:
-        "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+        "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      // the other one is confirmed
+      linkedBoth:
+        "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und steht weiter daneben.",
+      linkedGone: "Verknüpft: „{name}“ mit „{target}“. „{other}“ steht nicht mehr daneben.",
+      // refused, and what became of it could not be read
+      linkedRefused: "Verknüpft, aber nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen.",
       linkedUnsure:
-        "„{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort. Steht " +
-        "der Eintrag noch in der Liste, wartet er weiter auf deine Entscheidung.",
-      rejected: "„{target}“ ist für „{name}“ verworfen.",
+        "Verknüpft, aber vielleicht nichts verworfen: „{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort.",
+      rejected: "Verworfen: „{target}“ für „{name}“.",
       // the old link went first, as it stood in the way, and the new one was refused
-      rejectedAlone: "„{target}“ ist für „{name}“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.",
-      closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
-      undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
+      rejectedAlone: "Verworfen, aber noch nichts neu verknüpft: „{target}“ für „{name}“.",
+      closed: "Fall geschlossen: „{name}“, kein Eintrag passt ({system}).",
+      undone: "Entscheidung zurückgenommen: „{name}“ und „{target}“.",
       // a link set by hand: the server keeps the entry, as a proposal
-      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ steht jetzt als Vorschlag in der Liste.",
-      gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
+      setUndone: "Verknüpfung zurückgenommen: „{name}“. „{target}“ ist jetzt ein Vorschlag.",
+      // the relation of a link changed, and back to what it was
+      relationUndone: "Zurückgenommen: „{name}“ ist wieder so mit „{target}“ verknüpft wie zuvor.",
+      relationSet: "Beziehung geändert: „{name}“ bleibt mit „{target}“ verknüpft.",
+      // somebody else, a run, or this account in another tab
+      notUndone: "Nicht zurückgenommen: „{name}“ mit „{target}“. Das wurde inzwischen anderswo geändert.",
+      gone: "Nicht mehr so in der Liste: „{name}“. Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {
       confirm: "Die Verknüpfung wurde nicht bestätigt.",
+      relation: "Die Beziehung wurde nicht geändert.",
       reject: "Die Verknüpfung wurde nicht verworfen.",
       set: "Der Eintrag wurde nicht verknüpft.",
       close: "Der Fall wurde nicht geschlossen.",
@@ -1265,12 +1336,15 @@ export const messages = {
     interpretation_locked: "Die Deutung ist auf diesem Server ausgeschaltet. Vorhandenes kannst du lesen und prüfen.",
     not_interpretable: "Ein Import aus MEM-Schule wird nicht gedeutet.",
     holder_unfit:
-      "Hier lässt sich nichts mehr verknüpfen: Die Stelle ist gelöscht, verworfen oder ihr Wortlaut hat sich " +
+      "Hier lässt sich nichts mehr zuordnen: Die Stelle ist gelöscht, verworfen oder ihr Wortlaut hat sich " +
       "geändert. Lade die Seite neu.",
     link_unfit:
       "Dieses Konzept passt nicht an diese Stelle. Wähle eines der passenden Art; Kompetenzen gehören nur an " +
       "Aussagen, die sich an Lernende richten.",
-    no_link: "Diese Verknüpfung gibt es nicht mehr. Lade die Seite neu.",
+    label_taken:
+      "Diese Bezeichnung benennt nicht eindeutig ein Konzept. Wähle eines der vorhandenen. Meinst du etwas " +
+      "anderes, setze einen Zusatz in Klammern dahinter, etwa „Folge (Mathematik)“.",
+    no_link: "Diese Zuordnung gibt es nicht mehr. Lade die Seite neu.",
     no_concept: "Dieses Konzept gibt es nicht, oder dein Konto sieht es nicht.",
     concept_exists:
       "Ein bestätigtes Konzept heißt schon so. Führe beide zusammen, oder wähle einen anderen Namen oder Zusatz.",
@@ -1548,8 +1622,8 @@ export const messages = {
         merged: "mit einem anderen zusammengeführt",
       },
       // at a link to one of these
-      rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Verknüpfung.",
-      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Verknüpfung.",
+      rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Zuordnung.",
+      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Zuordnung.",
       facts: "{kind}, {state}",
       named: "{label} ({qualifier})",
       mention: "Im Text: „{words}“",
@@ -1562,21 +1636,52 @@ export const messages = {
       chosenInstead: "„{name}“ steht jetzt statt „{was}“ und ist bestätigt.",
       // the new one linked, the old one not turned down
       halfDone: "„{name}“ ist zugeordnet, aber „{was}“ wurde nicht verworfen. Verwirf es selbst.",
-      linkFailed: "Das Konzept wurde nicht zugeordnet.",
+      linkFailed: "„{name}“ wurde nicht zugeordnet.",
+      // linked by a label typed (rowInterpretation.ts): to the concept there was, or to a new proposal
+      linked: "„{name}“ ist zugeordnet.",
+      linkedInstead: "„{name}“ steht jetzt statt „{was}“.",
+      asProposal: "Das Konzept ist ein Vorschlag aus diesem Dokument; die Redaktion prüft ihn noch.",
+      asConfirmed: "Das Konzept gab es schon, und es ist bestätigt.",
+      // the row not read again
+      linkedUnread: "Für „{label}“ ist jetzt ein Konzept zugeordnet. Du siehst es, sobald die Deutung neu geladen ist.",
+      // whether it was linked is not known (conceptByLabel.ts)
+      linkUnknown: {
+        noAnswer:
+          "Bei „{name}“ ist nicht bekannt, ob die Zuordnung gespeichert wurde: Vom Server kam keine Antwort. " +
+          "Versuch es noch einmal; doppelt zugeordnet wird dabei nichts.",
+        serverError:
+          "Bei „{name}“ ist nicht bekannt, ob die Zuordnung gespeichert wurde: Der Server hat einen Fehler gemeldet. " +
+          "Versuch es noch einmal; doppelt zugeordnet wird dabei nichts.",
+      },
+      labelRejected:
+        "Die Redaktion hat einen Vorschlag mit dieser Bezeichnung verworfen. Wähle ein anderes Konzept. Meinst du etwas " +
+        "anderes, setze einen anderen Zusatz in Klammern dahinter, etwa „Folge (Mathematik)“.",
+      noLabel: "Eine Bezeichnung braucht mindestens einen Buchstaben oder eine Ziffer.",
     },
     picker: {
       content: "Inhalt suchen",
       competency: "Kompetenz suchen",
+      // in place of a link there is
+      contentInstead: "Inhalt suchen, der „{name}“ ersetzt",
+      competencyInstead: "Kompetenz suchen, die „{name}“ ersetzt",
       list: "Gefundene Konzepte",
-      hint: "Tippe ein Wort. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
+      hint: "Tippe, was du suchst. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
       searching: "Es wird gesucht …",
       found: "{count} {count|Konzept|Konzepte} gefunden.",
       foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
       foundNone: "Kein Konzept gefunden. Versuch es mit einem anderen Wort.",
+      // where the button to propose it stands below
+      foundNoneYet: "Kein Konzept gefunden. Versuch es mit einem anderen Wort, oder schlag es unten selbst vor.",
       failed: "Die Suche hat nicht geklappt.",
       proposal: "Vorschlag aus diesem Dokument, noch nicht bestätigt",
       broader: "gehört zu: {label}",
       saving: "Das Konzept wird zugeordnet …",
+      propose: "„{label}“ als neues Konzept vorschlagen",
+      // those a label typed may mean, in place of what the search found
+      named: "{count} {count|Konzept steht|Konzepte stehen} für diese Bezeichnung zur Wahl.",
+      noCompetency:
+        "Eine neue Kompetenz kannst du nicht selbst vorschlagen: Sie entsteht aus Operator und Inhalt, wenn die " +
+        "Deutung das nächste Mal Konzepte zuordnet.",
       cancel: "Abbrechen",
     },
   },

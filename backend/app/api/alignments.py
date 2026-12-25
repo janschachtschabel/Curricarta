@@ -219,7 +219,8 @@ async def find_entries(
         Query(
             min_length=1,
             max_length=SEARCHED_SIGNS,
-            description="Words of ESCO and the KldB; a name or an id of Wikidata and the GND",
+            description="Words of ESCO and the KldB; of Wikidata and the GND a name, its beginning from "
+            "three signs on, or an id",
         ),
         AfterValidator(storable),
     ],

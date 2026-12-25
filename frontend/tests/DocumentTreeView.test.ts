@@ -23,7 +23,7 @@ import DocumentTreeView from "@/views/DocumentTreeView.vue";
 
 import { violations } from "./axe";
 import { block } from "./conversions";
-import { noInterpretation } from "./interpretationFixtures";
+import { conceptOf, decompositionOf, linkOf, noInterpretation, readOf } from "./interpretationFixtures";
 import { job } from "./registerEntries";
 import { CV, form_, node_, statement_, tree_ } from "./treeFixtures";
 import { documentOf } from "./documentFixtures";
@@ -861,6 +861,28 @@ describe("a document's tree page", () => {
     expect(wrapper.get(".row-panel h2").text()).toBe(t("documents.tree.create.headingChild", { name: "LF 1 Optik" }));
   });
 
+  it("asks before a concept's link leaves a changed row, the change kept where the user stays", async () => {
+    vi.spyOn(api, "getTree").mockResolvedValue(OPEN);
+    vi.spyOn(api, "getConcept").mockImplementation(() => new Promise(() => undefined));
+    vi.spyOn(api, "getStatementInterpretation").mockImplementation(() =>
+      Promise.resolve(readOf({ decompositions: [decompositionOf("z1", { links: [linkOf("l1", conceptOf("k1", "Spannung"))] })] })),
+    );
+    const wrapper = await open({ zeile: "statement:s1" });
+    await wrapper.get(".row-form textarea").setValue("Sie messen genau.");
+
+    await wrapper.get(".concept-links a").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("documents.tree.leave.title"));
+    await answer(wrapper, t("documents.tree.leave.cancel"));
+    expect(router.currentRoute.value.name).toBe("documentTree");
+    expect((wrapper.get(".row-form textarea").element as HTMLTextAreaElement).value).toBe("Sie messen genau.");
+
+    await wrapper.get(".concept-links a").trigger("click");
+    await flushPromises();
+    await answer(wrapper, t("documents.tree.leave.confirm"));
+    expect(router.currentRoute.value.path).toBe("/konzepte/k1");
+  });
+
   it("lets a row to add asked about go with the row it was to go under", async () => {
     vi.spyOn(api, "getTree").mockResolvedValue(OPEN);
     const wrapper = await open({ zeile: "node:a" });
@@ -1475,6 +1497,18 @@ describe("the ways between the row, its panel and the source", () => {
     const jumpRule = rules.find((rule) => rule.selectors.includes(".document-tree__jump"));
     expect(jumpRule?.body).toMatch(/position:\s*sticky/);
     expect(jumpRule?.body).toMatch(/bottom:\s*0/);
+  });
+
+  it("leaves a focus ring room inside the side, which cuts off what stands over its edge", () => {
+    // jsdom lays nothing out: the ring runs 3px + 2px outside its element (style.css), the room is --space-1, 8px
+    const rules = cssRules(stylesOf(readFileSync(join(SRC, "views", "DocumentTreeView.vue"), "utf8")));
+    const side = rules.find((rule) => rule.selectors.includes(".document-tree__side") && /overflow-y:\s*auto/.test(rule.body))?.body;
+    expect(side).toMatch(/[^-]padding:\s*var\(--space-1\);/);
+    // taken from the gap beside the tree, so the side's texts stand where they stood
+    expect(side).toMatch(/margin-block-start:\s*calc\(-1 \* var\(--space-1\)\)/);
+    expect(side).toMatch(/margin-inline-start:\s*calc\(-1 \* var\(--space-1\)\)/);
+    // what the keyboard reaches past the edge is scrolled in with its ring
+    expect(side).toMatch(/scroll-padding-block:\s*var\(--space-1\)/);
   });
 
   it("keeps the sticky side inside the page at its end, leaving room for the page's bottom padding", () => {

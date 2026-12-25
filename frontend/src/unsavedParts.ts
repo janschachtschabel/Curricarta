@@ -1,5 +1,5 @@
 // The parts of a page that hold what is not saved, each by a name of its own: what the question before the page is
-// left asks about (leaveGuard.ts; ConceptReviewView.vue, AlignmentReviewView.vue).
+// left asks about (leaveGuard.ts; ConceptReviewView.vue, alignmentLeave.ts).
 import { computed, reactive } from "vue";
 
 export function useUnsavedParts() {
@@ -11,5 +11,5 @@ export function useUnsavedParts() {
     else parts.delete(part);
   }
 
-  return { dirty, holds };
+  return { dirty, holds, has: (part: string) => parts.has(part) };
 }

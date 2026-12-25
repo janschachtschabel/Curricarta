@@ -268,7 +268,12 @@ watch([heading, () => route.fullPath], ([name]) => {
        would push it up at the page's end. Both are in rem, so this holds at any root font size. */
     max-height: calc(100dvh - var(--space-5));
     overflow-y: auto;
-    padding-inline-end: var(--space-1);
+    /* It cuts off what stands over its edge: room for a focus ring (style.css), taken from the gaps around it, and
+       kept where the keyboard scrolls something in. */
+    padding: var(--space-1);
+    margin-block-start: calc(-1 * var(--space-1));
+    margin-inline-start: calc(-1 * var(--space-1));
+    scroll-padding-block: var(--space-1);
   }
 }
 

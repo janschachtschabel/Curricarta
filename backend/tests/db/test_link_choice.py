@@ -9,7 +9,7 @@ import pytest
 from app.db.concepts import NewConcept
 from app.db.link_choice import named_by, propose_content
 from tests.db.concept_rows import add_concept, confirm, merge
-from tests.db.l1 import CV, add_run
+from tests.db.l1 import CV, add_conversion, add_document, add_run
 from tests.db.test_concepts import connection, document, label, sync
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
@@ -100,3 +100,17 @@ async def test_an_ambiguous_label_counts_for_what_its_concept_was_merged_into(
     found = (await named_by(connection, document, ["strom"]))["strom"]
 
     assert found.concept == (None if into == "another" else current)
+
+
+async def test_a_run_follows_a_merge_beside_an_ambiguous_name(
+    sync: psycopg.Connection, connection: psycopg.AsyncConnection, document: uuid.UUID
+) -> None:
+    # what a run links is proposed alone; a person's choice does not (app/db/concept_by_hand.py)
+    current = add_concept(sync, None)
+    elsewhere = add_document(sync, add_conversion(sync, b"\x02" * 32))
+    merge(sync, add_concept(sync, elsewhere, "Strom"), current, uuid.uuid4())
+    label(sync, add_concept(sync, None, "Fluss"), "Strom", "ambiguous")
+
+    found = await propose_content(connection, document, named(add_run(sync, document)), None)
+
+    assert found.concept == current

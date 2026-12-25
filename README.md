@@ -463,8 +463,14 @@ ungültig.
   `middle`, `low`); `GET /api/v1/documents/{id}/interpretation/nodes/{node_id}` liest die Verknüpfungen eines
   Knotentitels. `POST /api/v1/documents/{id}/interpretation/review` setzt den Prüfstand von bis zu 2.000
   Zerlegungen und Verknüpfungen, `PUT /api/v1/documents/{id}/interpretation/links` verknüpft eine Stelle mit
-  einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
-  bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
+  einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`).
+  `POST /api/v1/documents/{id}/interpretation/concepts` verknüpft eine Stelle mit dem Inhalt, den eine Bezeichnung
+  (`label`) nennt, und schlägt ihn im Dokument vor, wo es ihn noch nicht gibt; ein Vorschlag bleibt er, bis die
+  Redaktion ihn bestätigt. Benennt die Bezeichnung nicht eindeutig ein Konzept, 409 `label_taken` mit denen, die
+  gemeint sein können (`details.concepts`); eine Klammer am Ende („Folge (Mathematik)“) gilt als Zusatz und
+  unterscheidet davon. Hat die Redaktion das Konzept verworfen, 409 `concept_decided`.
+  All das darf, wer das Dokument bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen
+  anders, 409 `stale_revision`.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
   wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
   Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.
@@ -506,7 +512,8 @@ ungültig.
   In der Oberfläche prüft die Redaktion die Vorschläge auf der Seite „Konzepte prüfen“ (`/konzepte`); zurücknehmen
   lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
 - Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
-  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge. Alles Weitere dürfen
+  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge und je
+  Verknüpfung, ob der geladene Abzug den Eintrag nicht mehr kennt (`target_gone`, für andere `null`). Alles Weitere dürfen
   nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
   Konzepte (202), ohne Budget oder Zulassung eines Modells; mit `{"model": true}` wählt das Sprachmodell in den
@@ -521,6 +528,8 @@ ungültig.
   nicht mehr im Abzug (`target_gone`) und das Modell noch zu fragen (`to_ask`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
   `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
   `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
+  in ESCO und KldB nach Wörtern, in Wikidata und GND nach dem ganzen Namen, der Kennung oder, ab drei Zeichen,
+  nach dem Anfang eines Namens, die kürzesten zuerst;
   mit `kind` nur eine Art; bei ESCO lassen sich Kompetenzen nur mit `skill` verknüpfen, Berufe nur mit
   `occupation`).
   `GET /api/v1/concepts/{id}/alignments` liest zu einem Konzept oder einem Beruf, wie sie heißen und womit sie
@@ -535,7 +544,11 @@ ungültig.
   Zusammenführen sonst verborgen ist.
   In der Oberfläche startet die Redaktion den Lauf auf der Seite „Verknüpfungen prüfen“ (`/verknuepfungen`) und
   entscheidet dort über Vorschläge und offene Fälle; zurücknehmen lässt sich das, bis die Seite verlassen wird,
-  nur das Schließen eines Falls nicht.
+  nur das Schließen eines Falls nicht, und nicht, was sie über denselben Eintrag schon neu entschieden hat. Danach lässt sich die Verknüpfung eines Konzepts noch auf dessen Seite
+  verwerfen oder neu setzen, die eines Berufs nicht: Er hat keine Seite.
+  Auf der Seite eines Konzepts (`/konzepte/{id}`, für jedes Konto lesbar)
+  verknüpft sie jedes bestätigte Konzept von Hand, auch ohne Vorschlag, und bestätigt, ändert oder verwirft dort,
+  was verknüpft oder vorgeschlagen ist, auch die Beziehung einer Verknüpfung allein.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;
@@ -1344,9 +1357,14 @@ Er liest nur und sucht jeden Text mit einem bestätigten oder von Hand gesetzten
 Suche nennt er Recall@40 und nDCG@10 mit Fallzahl; ohne Fall steht ein Strich. Aussagekräftig ist die Gruppe
 `free search` (von Hand gewählt): Einen bestätigten Vorschlag (`proposal confirmed`) hatte die Suche selbst
 gemacht, er schönt den Wert. Bezüge, deren Text wie das Konzept heißt (`same label`), stehen gesondert, denn
-für sie braucht es keine Suche. Die frei gewählten Konzepte hat jemand über die Wortsuche gefunden, sie
-begünstigen also die Variante `text`: Die Zahlen taugen nicht dazu, Wörter gegen Vektoren zu gewichten. Gleich
-lautende Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner Entwurfskopie weist der Bericht
+für sie braucht es keine Suche. Ein Konzept, das jemand selbst vorgeschlagen und zugeordnet hat, zählt in keiner
+Gruppe: Keine Suche hatte es gefunden, und weil es nach dem Text benannt ist, schönte es den Wert. Der Bericht nennt
+nur die Zahl solcher Bezüge (`to concepts proposed by hand`). Wer das Konzept später für einen anderen Text findet, hat
+gesucht: Dieser Bezug zählt. In einer Entwurfskopie lässt sich das nicht trennen: Dort bleiben alle übernommenen, von
+Hand gesetzten Bezüge zu Konzepten außen vor, die im Dokument erst vorgeschlagen sind und von einer Person stammen
+oder geändert wurden. Die frei gewählten Konzepte hat jemand über die Wortsuche gefunden, sie begünstigen also die
+Variante `text`: Die Zahlen taugen nicht dazu, Wörter gegen Vektoren zu gewichten. Gleich lautende
+Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner Entwurfskopie weist der Bericht
 ab. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
 Häufigkeit; anderen Wortlaut gibt er nicht aus.
 
@@ -1363,8 +1381,8 @@ als JSON nur ihre Nummern (`concepts`), die Größe beider Gruppen (`frame`) und
 Wortlaut. Mit `--seed <Startwert>` kommt dieselbe Stichprobe wieder, solange die Gruppen dieselben sind, und eine
 größere beginnt mit der kleineren.
 
-Die Oberfläche öffnet kein Konzept über seine Nummer, und eines ohne Kandidaten steht auch nicht auf der Seite
-„Verknüpfungen prüfen“. Die Redaktion verknüpft die Stichprobe daher über die API:
+Ein Konzept ohne Kandidaten steht nicht auf der Seite „Verknüpfungen prüfen“. Die Redaktion öffnet die Konzepte der
+Stichprobe daher über ihre Nummer (`/konzepte/<Nummer>`) und verknüpft sie dort von Hand. Über die API geht es auch:
 `GET /api/v1/concepts/{id}/alignments` nennt Bezeichnung und Revision des Konzepts,
 `GET /api/v1/authority/esco?q=…&kind=skill` sucht den Eintrag, `POST /api/v1/concepts/{id}/alignments` setzt ihn.
 
@@ -1600,7 +1618,9 @@ Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
 3. Das Dokument deuten: auf seiner Seite, Abschnitt „Deutung“.
 4. Konzepte bestätigen („Konzepte prüfen“, `/konzepte`), den Beruf im Abschnitt „Beruf“ auf der Seite des Dokuments.
 5. Unter „Verknüpfungen prüfen“ (`/verknuepfungen`) den Lauf nach Regeln starten und über die Vorschläge entscheiden. Was erst
-   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren.
+   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren. Ein einzelnes Konzept lässt sich auch
+   ohne Lauf auf seiner Seite (`/konzepte/{id}`) von Hand verknüpfen; unter „Konzepte prüfen“ führt nach dem
+   Bestätigen ein Link dorthin.
 
 Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
 keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:

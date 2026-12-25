@@ -195,6 +195,17 @@ def test_the_routes_of_placements_name_the_refusals_they_give(spec: dict[str, An
     assert "no_placement" in values["404"]["description"]
 
 
+def test_the_route_of_a_concept_proposed_by_hand_names_the_refusals_it_gives(spec: dict[str, Any]) -> None:
+    path = "/api/v1/documents/{document_id}/interpretation/concepts"
+    named = {
+        "403": ("file_hidden",), "404": ("no_document", "no_link"), "422": ("invalid_field",),
+        "409": ("label_taken (details.concepts", "concept_decided", "stale_revision", "holder_unfit"),
+    }  # fmt: skip
+    for status, codes in named.items():
+        for code in codes:
+            assert code in spec["paths"][path]["post"]["responses"][status]["description"], (status, code)
+
+
 def test_the_routes_of_alignments_name_the_refusals_they_give(spec: dict[str, Any]) -> None:
     paths = spec["paths"]
     at = "/api/v1/concepts/{concept_id}/alignments"

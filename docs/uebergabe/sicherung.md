@@ -27,7 +27,9 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
 
 - **Nicht wiederherstellbar** sind die Entscheidungen der Redaktion: welche Konzepte sie bestätigt,
   umbenannt, abgelehnt oder zusammengelegt hat, mit den IRIs der bestätigten, und welche Zerlegungen und
-  Bezüge sie geprüft hat. Sie stehen nur in der Datenbank; ein neuer Lauf ersetzt sie nicht.
+  Bezüge sie geprüft hat. Ebenso, was Menschen in ihren Dokumenten von Hand gesetzt haben: Konzepte, die sie
+  selbst vorgeschlagen, und Bezüge, die sie gesetzt haben. All das steht nur in der Datenbank; ein neuer Lauf
+  ersetzt es nicht.
 - **Vorschläge des Sprachmodells** entstehen in einem neuen Lauf der Deutung neu. Er kostet Token und kann
   anders ausfallen.
 - **Vektoren** (`embedding`) sind aus den Texten berechnet. Fehlen sie, rechnet der Job `embed.run`

@@ -217,6 +217,26 @@ describe("a document's page", () => {
     expect(window.location.href).toBe(address);
   });
 
+  it("stays named in the browser's title once the way past the header was taken", async () => {
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(document_()));
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    api.setToken("curricarta_token");
+    try {
+      await router.push("/dokumente/d1");
+      await open();
+      const named = `Kernlehrplan Physik · ${t("app.title")}`;
+      expect(document.title).toBe(named);
+
+      await router.push("/dokumente/d1#main");
+      await flushPromises();
+
+      expect(document.title).toBe(named);
+    } finally {
+      api.clearToken();
+      await router.push("/");
+    }
+  });
+
   it("offers no way to an entry the account does not see: its facts say so", async () => {
     vi.spyOn(api, "getDocument").mockResolvedValue(document_());
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);

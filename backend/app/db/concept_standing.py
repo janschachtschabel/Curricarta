@@ -20,7 +20,7 @@ from app.db.anchors import CV
 from app.db.concepts import KEY_LIMIT, LABEL_LIMIT, ConceptClass, canonical
 from app.db.decompositions import REJECTED
 from app.db.editing import StaleRevision
-from app.domain.concepts import label_key
+from app.domain.concepts import label_key, shown_label
 from app.domain.text import storable
 from app.vocab.form_values import FieldError
 
@@ -183,14 +183,24 @@ async def confirmed_as(
     return found
 
 
-def named(label: str, qualifier: str) -> tuple[str, str, str]:
-    """The label, its key and the qualifier as they are kept; FieldError where one is not."""
-    label, qualifier = label.strip(), qualifier.strip()
-    for key, text, limit in (("label", label, LABEL_LIMIT), ("qualifier", qualifier, QUALIFIER_LIMIT)):
-        kept_text(key, text, limit)
-    if qualifier and not any(sign.isalnum() for sign in qualifier):
+def named(label: str, qualifier: str, before: Standing | None = None) -> tuple[str, str, str]:
+    """The label, its key and the qualifier as they are kept: as they are seen (app/domain/concepts.py), but
+    one the concept had ``before`` as it was. FieldError where one is not kept."""
+    label = _shown("label", label, LABEL_LIMIT, before.label if before else None)
+    given = qualifier.strip()
+    qualifier = _shown("qualifier", qualifier, QUALIFIER_LIMIT, before.qualifier if before else None)
+    if given and not any(sign.isalnum() for sign in qualifier):
         raise FieldError("qualifier", "required")  # one nobody sees tells no homonyms apart
     return label, key_of("label", label), qualifier
+
+
+def _shown(field: str, text: str, limit: int, before: str | None) -> str:
+    text = text.strip()
+    kept_text(field, text, limit)
+    if text == before:
+        return text
+    kept_text(field, text := shown_label(text), limit)  # composed anew, it may have more signs
+    return text
 
 
 def key_of(field: str, label: str) -> str:

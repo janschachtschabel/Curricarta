@@ -6,13 +6,12 @@ several. Whoever looks for "Folge" has to see them all, or a word of two meaning
 """
 
 import hashlib
-import re
 import unicodedata
 from decimal import Decimal
 from typing import Final, Literal
 from uuid import UUID
 
-from app.domain.concepts import folded_label, label_key
+from app.domain.concepts import CLOSING, folded_label, label_key
 
 System = Literal["wikidata", "gnd", "esco"]
 # What is proposed: exact matches are transitive, an error in one spreads, so a person alone sets them
@@ -29,9 +28,6 @@ _NAMESPACE: Final[dict[System, str]] = {
 _SURE: Final = Decimal("0.9")
 _LIKELY: Final = Decimal("0.7")
 _RULES: Final = frozenset({"n2.title", "n2.item", "n2.name", "n2.skill", "n2.occupation"})
-# After a space: "Schüler(innen)" has a part of the word in parentheses, not a qualifier. It may hold pairs of
-# its own, one deep
-_QUALIFIER = re.compile(r" \((?:[^()]|\([^()]*\))*\)\Z")
 
 
 def target_iri(system: System, entry_id: str) -> str:
@@ -52,7 +48,7 @@ def base_key(label: str) -> str:
     key = label_key(label)
     # folded: what a key leaves out, as a zero width space at the end, would hide the qualifier
     text = folded_label(label)
-    if (qualifier := _QUALIFIER.search(text)) is None:
+    if (qualifier := CLOSING.search(text)) is None:
         return key
     try:
         return label_key(text[: qualifier.start()])

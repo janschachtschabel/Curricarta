@@ -3,6 +3,7 @@ of rule and model, the cases these left open, and what was confirmed of an entry
 more. They decide in app/db/alignment_review.py.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, LiteralString, get_args
@@ -25,6 +26,12 @@ _PLACE: Final[LiteralString] = """CASE WHEN a.confidence >= %(sure)s THEN 1
         WHEN a.confidence >= %(likely)s THEN 0 WHEN a.confidence IS NOT NULL THEN 2 ELSE 3 END"""
 _ENTRY: Final[LiteralString] = """SELECT e.description FROM authority_entry e
         WHERE e.release_id = n.release_id AND e.id = substr(a.target_iri, length(n.namespace) + 1) OFFSET 0"""
+_ACTIVE: Final[LiteralString] = """
+    SELECT s.source AS system, s.active_release_id AS release_id, n.namespace
+    FROM authority_source s JOIN unnest(%(systems)s::text[], %(namespaces)s::text[]) AS n (source, namespace)
+        USING (source)
+    WHERE s.active_release_id IS NOT NULL
+"""
 _WAITING: Final[LiteralString] = f"""
 WITH RECURSIVE up (id, reached) AS (
     SELECT id, merged_into_id FROM concept WHERE merged_into_id IS NOT NULL AND home_document_id IS NULL
@@ -33,12 +40,7 @@ WITH RECURSIVE up (id, reached) AS (
     WHERE c.merged_into_id IS NOT NULL
 ), ended AS (
     SELECT up.id, up.reached FROM up JOIN concept c ON c.id = up.reached WHERE c.merged_into_id IS NULL
-), active AS (
-    SELECT s.source AS system, s.active_release_id AS release_id, n.namespace
-    FROM authority_source s JOIN unnest(%(systems)s::text[], %(namespaces)s::text[]) AS n (source, namespace)
-        USING (source)
-    WHERE s.active_release_id IS NOT NULL
-), shown AS MATERIALIZED (
+), active AS ({_ACTIVE}), shown AS MATERIALIZED (
     SELECT DISTINCT ON (concept_id, a.system, a.target_iri)
         coalesce(e.reached, a.source_id) AS concept_id, a.id, a.source_id, a.system, a.target_iri,
         a.confidence, a.review_status_iri
@@ -83,6 +85,11 @@ FROM page p
     LEFT JOIN active n ON n.system = p.system
     LEFT JOIN LATERAL (SELECT true AS found, e.description FROM ({_ENTRY}) AS e) AS entry ON true
 ORDER BY p.place, p.item, p.system COLLATE "C"
+"""  # noqa: S608 - fixed parts
+_GONE = f"""
+WITH active AS ({_ACTIVE})
+SELECT a.id FROM alignment a JOIN active n USING (system)
+WHERE a.id = ANY(%(alignments)s) AND NOT EXISTS ({_ENTRY})
 """  # noqa: S608 - fixed parts
 _CONCEPT = f"""
 SELECT id, revision, pref_label AS label, qualifier, definition, concept_class FROM {SOURCES} c WHERE id = %s
@@ -169,6 +176,14 @@ async def alignments_to_review(
         await rows.execute(_NO_JIT)
         await rows.execute(_TO_REVIEW, values)
         return [_item(row) for row in await rows.fetchall()]
+
+
+async def targets_gone(connection: psycopg.AsyncConnection, alignments: Collection[UUID]) -> set[UUID]:
+    """Those of the alignments whose target is gone, as ``ReviewItem`` has it."""
+    if not alignments:
+        return set()
+    cursor = await connection.execute(_GONE, _values(None) | {"alignments": list(alignments)})
+    return {alignment for (alignment,) in await cursor.fetchall()}
 
 
 async def concept_to_review(connection: psycopg.AsyncConnection, concept_id: UUID) -> ReviewConcept | None:

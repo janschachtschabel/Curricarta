@@ -3,7 +3,8 @@
  * The run that looks entries up for the confirmed concepts (plan M3c D4; backend app/api/alignments.py): which releases
  * are loaded, the two ways to start one - by rule, free, and by the model, at the editor's cost, apart from it - and
  * how far one is. One's own is followed and cancelled as a job (JobProgress); another's by the state alone. Its end is
- * told to the page, which reads the list and the counts again and says things in its one region (`say`).
+ * told to the page, which reads the list and the counts again and says things in its one region (`say`); also where
+ * nobody saw it: another run stands in its place by then.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
@@ -76,16 +77,20 @@ function showJob(now: AlignmentJob): void {
   if (shown.value) shown.value = { ...shown.value, job: now };
 }
 
-function sayEnded(ended: Pick<AlignmentJob, "kind" | "status" | "error_code">): void {
-  emit("say", stateLine(ended));
+/**
+ * The end of the run shown as open, whichever reading brings it. Runs are told apart by when they were made: another's
+ * names no job, and one is open at a time.
+ */
+watch(job, (now, before) => {
+  if (!now || !before || hasEnded(before.status)) return;
+  const replaced = now.created_at !== before.created_at;
+  if (!replaced && !hasEnded(now.status)) return;
+  emit("say", replaced ? t("alignments.run.replaced", { kind: runWord(before.kind), line: stateLine(now) }) : stateLine(now));
   emit("ended");
-}
+});
 
 function onEnded({ status, error_code, finished_at }: Job): void {
-  if (!job.value) return;
-  const ended = { ...job.value, status, error_code, finished_at };
-  showJob(ended);
-  sayEnded(ended);
+  if (job.value) showJob({ ...job.value, status, error_code, finished_at });
 }
 
 async function onGone(): Promise<void> {
@@ -126,7 +131,6 @@ function follow(): JobWatch {
       const found = await getAlignmentRun();
       if (!wanted()) return false;
       shown.value = found;
-      if (found.job && hasEnded(found.job.status)) sayEnded(found.job);
     } catch (error) {
       if (!wanted()) return false;
       if (!mayAskAgain(error)) await load(); // refused meanwhile: the section shows why

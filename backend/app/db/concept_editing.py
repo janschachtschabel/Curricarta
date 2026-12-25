@@ -118,7 +118,7 @@ async def _checked(
 ) -> dict[str, Any]:
     label, key, qualifier = row.label, row.label_key, row.qualifier
     if "label" in change or "qualifier" in change:
-        label, key, qualifier = named(change.get("label", label), change.get("qualifier", qualifier))
+        label, key, qualifier = named(change.get("label", label), change.get("qualifier", qualifier), row)
     if row.concept_class != "competency" and (key, qualifier) != (row.label_key, row.qualifier):
         identity = (row.concept_class, row.language, key, qualifier)
         if row.home_document_id is None:

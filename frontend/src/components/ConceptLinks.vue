@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /**
  * The concepts a statement, one of its decompositions or a node's title is linked to (plan M3b H1): each by its name
- * and class, how the concept itself stands, the words that name it, who linked it and its review. Another concept is
- * chosen in place of one, or one added (ConceptPicker), at one place below the list: what was typed there stays while
- * the links are read again. The area a node lies in is reviewed alone: a rule reads it off the title, and none is chosen
- * by hand. Linked, the keyboard goes to the link; let go, back to the button that opened it.
+ * - a link to its page - and class, how the concept itself stands, the words that name it, who linked it and its
+ * review. Another concept is chosen in place of one, or one added (ConceptPicker), at one place below the list: what
+ * was typed there stays while the links are read again. A content the search does not have is proposed there by its
+ * label (plan M3d A5), and those the label may mean are offered where it does not name one alone. The area a node lies
+ * in is reviewed alone: a rule reads it off the title, and none is chosen by hand. Linked, the keyboard goes to the
+ * link; let go, back to the button that opened it.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
+import { RouterLink } from "vue-router";
 
 import type { ConceptHit, ConceptLink, LinkHolder } from "@/api";
 import { isolate } from "@/bidi";
@@ -15,11 +18,12 @@ import ConceptPicker from "@/components/ConceptPicker.vue";
 import InterpretationMarks from "@/components/InterpretationMarks.vue";
 import InterpretationReview from "@/components/InterpretationReview.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign, quoted } from "@/interpretationWords";
 import type { Notice } from "@/notice";
 import { statusOf } from "@/reviewStatus";
-import type { RowActs } from "@/rowInterpretation";
+import type { Linked, RowActs } from "@/rowInterpretation";
 
 const props = defineProps<{
   links: ConceptLink[];
@@ -37,6 +41,11 @@ const id = useId();
 const picking = ref<{ replaces: string | null; relation: ConceptLink["relation"] } | null>(null);
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
+/** The picker the problem is of: an answer may come once it is closed, or another one open. */
+const about = ref<typeof picking.value>(null);
+const atPicker = computed(() => picking.value !== null && picking.value === about.value);
+/** The concepts the label proposed last may mean. */
+const named = ref<ConceptHit[] | null>(null);
 /** The link a choice made in part left standing: the problem is told until it is rejected or gone. */
 const left = ref<string | null>(null);
 watch([() => props.links, left], () => {
@@ -46,6 +55,8 @@ watch([() => props.links, left], () => {
 });
 
 const conceptClass = computed(() => (picking.value?.relation === "expresses" ? "competency" : "content"));
+/** The link to replace as it stands now; none once it is gone, or where one is added. */
+const replaced = computed(() => props.links.find((link) => link.id === picking.value?.replaces));
 const openerId = (link: string | null) => `${id}-opener-${link ?? "add"}`;
 const isOpen = (link: string | null) => picking.value !== null && picking.value.replaces === link;
 
@@ -67,31 +78,51 @@ function forget(): void {
 
 function pick(link: ConceptLink | null): void {
   forget();
+  named.value = null;
   const same = isOpen(link?.id ?? null);
   picking.value = same ? null : { replaces: link?.id ?? null, relation: link?.relation ?? "mentions" };
 }
 
-/** Closes the picker, the keyboard to `target`, else to the button that opened it, or the one to add where that went. */
+/**
+ * Closes the picker, the keyboard to `target`, else to the button that opened it, or the one to add where that went -
+ * where it rests nowhere: somebody may have gone on elsewhere.
+ */
 async function close(target?: string): Promise<void> {
   const from = picking.value?.replaces ?? null;
   picking.value = null;
   await nextTick();
+  if (!focusIsFree()) return;
   const places = [target, openerId(from), openerId(null)].map((place) => (place ? document.getElementById(place) : null));
   places.find(Boolean)?.focus();
 }
 
 async function choose(hit: ConceptHit): Promise<void> {
   if (busy.value) return;
-  // the link to replace as it stands now, and one to this concept already there
-  const replaced = props.links.find((link) => link.id === picking.value?.replaces);
+  // one to this concept already there
   const there = props.links.find((link) => link.concept.id === hit.id);
+  await act((replaced) => props.acts.link(props.holder, hit, { replaced, there }));
+}
+
+async function propose(label: string): Promise<void> {
+  if (busy.value) return;
+  named.value = null;
+  await act((replaced) => props.acts.propose(props.holder, label, { replaced, links: props.links }));
+}
+
+/** Links by `how`, told the link to replace as it stands now, and shows how it went. */
+async function act(how: (replaced?: ConceptLink) => Promise<Linked>): Promise<void> {
+  const asked = picking.value;
+  const old = replaced.value;
   busy.value = true;
   forget();
-  const done = await props.acts.link(props.holder, hit, { replaced, there });
+  const done = await how(old);
   busy.value = false;
+  const open = picking.value === asked;
+  if (open && done.named) named.value = done.named;
   problem.value = done.problem ?? null;
-  if (done.link && done.problem) left.value = replaced?.id ?? null;
-  if (done.link) await close(`${id}-${done.link}`);
+  about.value = asked;
+  if (done.link && done.problem) left.value = old?.id ?? null;
+  if (done.link && open) await close(`${id}-${done.link}`);
 }
 </script>
 
@@ -101,7 +132,9 @@ async function choose(hit: ConceptHit): Promise<void> {
       <!-- tabindex -1: where the keyboard goes once the link was chosen -->
       <li v-for="link in links" :id="`${id}-${link.id}`" :key="link.id" class="concept-links__item" tabindex="-1">
         <p>
-          <bdi class="concept-links__name" :lang="foreign(link.concept)">{{ conceptName(link.concept) }}</bdi>
+          <RouterLink class="section-link concept-links__name" :to="{ name: 'concept', params: { id: link.concept.id } }">
+            <bdi :lang="foreign(link.concept)">{{ conceptName(link.concept) }}</bdi>
+          </RouterLink>
           <span class="concept-links__fact">{{ facts(link) }}</span>
         </p>
         <p v-if="link.mention_text" class="concept-links__fact">
@@ -153,13 +186,16 @@ async function choose(hit: ConceptHit): Promise<void> {
         :key="picking.replaces ?? 'add'"
         :concept-class="conceptClass"
         :document-id="documentId"
+        :instead="replaced && conceptName(replaced.concept)"
         :busy="busy"
-        :problem="problem"
+        :problem="atPicker ? problem : null"
+        :named="named"
         @choose="choose"
+        @propose="propose"
         @cancel="forget(), close()"
       />
-      <!-- of a choice made in part, its picker gone -->
-      <p v-else-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
+      <!-- of a choice made in part, or whose picker went -->
+      <p v-if="problem && !atPicker" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     </template>
   </div>
 </template>
