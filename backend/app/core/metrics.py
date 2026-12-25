@@ -1,7 +1,7 @@
 """Prometheus metrics of the process, rendered for a scrape of /metrics on the internal port.
 
 One process per pod keeps the values in memory; the cluster sums over the pods - but for the
-gauges of the queue and of the authority data, which every API replica reads alike from the
+gauges of the queue, of the batches and of the authority data, which every API replica reads alike from the
 database. Label values come from fixed sets - route templates, known methods, status codes -
 never from raw input, so the number of series stays bounded.
 """
@@ -116,6 +116,19 @@ AUTHORITY_LAST_LOAD_FAILED = Gauge(
     "Whether the last load of the source failed (1) or not (0)",
     ["source"],
 )
+# The sources of the batches under way, read beside the queue as well: max, never a sum
+BATCH_ITEMS = Gauge(
+    "curricarta_batch_items", "Sources of the batches neither done nor cancelled, by state", ["state"]
+)
+BATCH_STANDING = Gauge(
+    "curricarta_batch_standing_seconds",
+    "Since the last step of the batch that has stood still the longest; 0: each goes on or waits",
+)
+# The worker's own, like its jobs': the latest over the workers says when a beat last came through
+BEAT_AT = Gauge(
+    "curricarta_beat_timestamp_seconds",
+    "When a beat of the batches last came through in this process (unix seconds); 0: none has",
+)
 # The process's connection pool, as psycopg_pool counts it at the scrape
 DB_POOL_SIZE = Gauge("curricarta_db_pool_size", "Connections the pool holds, in use or free")
 DB_POOL_AVAILABLE = Gauge("curricarta_db_pool_available", "Connections of the pool free to be taken")
@@ -127,6 +140,14 @@ BUILD_INFO = Gauge(
     "curricarta_build_info", "The running build's version and revision", ["version", "revision"]
 )
 BUILD_INFO.labels(__version__, __revision__).set(1)
+
+
+def observe_batches(counts: Mapping[str, int], standing_s: float) -> None:
+    """How many sources of the open batches are in each state - ``counts`` names every state -, and how long
+    the one standing the longest has (app/db/batch_standing.py)."""
+    BATCH_STANDING.set(standing_s)
+    for state, count in counts.items():
+        BATCH_ITEMS.labels(state).set(count)
 
 
 def observe_queue(depth: Iterable[tuple[str, str, int, float]], kinds: Collection[str]) -> None:

@@ -22,6 +22,7 @@ from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_checks import CheckOut
 from app.api.source_content import EDITORS, content_row, refuse_visitor, viewer, visitors_may_read
+from app.api.source_fetch import FetchOut, fetch_of
 from app.api.sources import MAX_TITLE_SIGNS, SourceFileOut
 from app.conversion.base import EngineName, offered_engines
 from app.conversion.readers import readers
@@ -138,6 +139,10 @@ class SourceDetail(SourceEntry):
     seed: SeedOut | None
     access_notes: list[AccessNoteOut]
     check: CheckOut | None  # what the check job found at the address
+    # how the fetch of its file stands, for editors: of an entry of no account with an address and no file yet
+    fetch: FetchOut | None
+    # whether the caller may take the file off: an editor, of an entry of no account (app/api/deleting.py)
+    file_removable: bool
     # the engines the service offers that read the entry's file, in their order: none without a file, none
     # for a type no engine offered reads (app/conversion/readers.py) - where to ask for its conversion
     conversion_engines: list[EngineName]
@@ -208,15 +213,23 @@ async def _detail(
     connection: Any, row: dict[str, Any], acquisitions: list[Any], who: Principal, offered: list[str]
 ) -> SourceDetail:
     seed, notes = await seed_of(connection, row["id"])
+    editor, ownerless = bool(who.roles & EDITORS), row["owner_id"] is None
     return SourceDetail.model_validate(
         {
             **_fields(row, who),
             "license": row["license"],
             "rights_evidence": row["rights_evidence"],
-            "acquisitions": [acquisition.__dict__ for acquisition in acquisitions],
+            # every account reads an entry of no account: where its address led on to - a signed link
+            # perhaps - is told to the editors alone
+            "acquisitions": [
+                {**one.__dict__, "chain": one.chain[:1] if ownerless and not editor else one.chain}
+                for one in acquisitions
+            ],
             "seed": seed,
             "access_notes": notes,
             "check": await check_of(connection, row["url"]),
+            "fetch": await fetch_of(connection, row, who),
+            "file_removable": editor and ownerless and row["file_id"] is not None,
             "conversion_engines": readers(offered, row["mime"], row["file_name"]),
             "conversion_readable": bool(readers(offered_engines(), row["mime"], row["file_name"])),
         }

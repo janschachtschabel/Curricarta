@@ -13,6 +13,7 @@ from app.api import (
     alignment_decisions,
     alignments,
     assessments,
+    batches,
     concept_decisions,
     concept_proposals,
     concepts,
@@ -48,6 +49,7 @@ from app.api import (
     rules,
     settling,
     source_checks,
+    source_fetch,
     source_register,
     sources,
     specifications,
@@ -91,6 +93,7 @@ TAGS = [
     {"name": "usage", "description": "What an account may spend on the language model, and has spent."},
     {"name": "jobs", "description": "Fetching, converting, extracting run as jobs: their state, a cancel."},
     {"name": "sources", "description": "The register of curriculum documents: uploads and their files."},
+    {"name": "batches", "description": "Sources read together: prepared, released with a cap, read."},
     {"name": "conversions", "description": "A register file converted into named blocks (X0), page by page."},
     {"name": "documents", "description": "Documents of a conversion and their extraction, one at a time."},
     {"name": "interpretation", "description": "What the model read of a document's statements, reviewed."},
@@ -173,6 +176,8 @@ def create_app(
     app.include_router(sources.router)
     app.include_router(source_register.router)
     app.include_router(source_checks.router)
+    app.include_router(source_fetch.router)
+    app.include_router(batches.router)
     app.include_router(mem.router)
     app.include_router(exports.router)
     app.include_router(kern_export.router)

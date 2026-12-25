@@ -132,3 +132,25 @@ async def test_a_worker_hears_when_a_host_waits_too_long(pool: AsyncConnectionPo
 
     assert await wait_turn(pool, HOST, 2.0, sleep=sleep, max_wait_s=120) is False
     assert await wait_turn(pool, "b.example", 2.0, sleep=sleep, max_wait_s=120) is True
+
+
+async def test_a_worker_that_waited_beside_many_others_has_its_turn(pool: AsyncConnectionPool) -> None:
+    # turns alone, up to the longest wait given, are no rest
+    async def meanwhile(seconds: float) -> None:
+        async with pool.connection() as connection:
+            while await take_turn(connection, HOST, 10.0, max_wait_s=60) is not None:
+                pass
+
+    await turn(pool, interval_s=10.0)
+
+    assert await wait_turn(pool, HOST, 10.0, sleep=meanwhile, max_wait_s=60) is True
+
+
+async def test_a_host_held_while_the_worker_waited_has_no_turn(pool: AsyncConnectionPool) -> None:
+    async def meanwhile(seconds: float) -> None:
+        async with pool.connection() as connection:
+            await hold_host(connection, HOST, 3600)
+
+    await turn(pool, interval_s=2.0)
+
+    assert await wait_turn(pool, HOST, 2.0, sleep=meanwhile, max_wait_s=120) is False

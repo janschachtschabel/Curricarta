@@ -214,6 +214,68 @@ ungültig.
   Ein zweiter Start, solange einer wartet oder läuft, gibt 409 `check_running` mit der Job-ID.
   Der Lauf dauert Stunden (allein ein Host trägt 400 Adressen) und belegt einen Worker; dafür
   einen eigenen Worker mit `WORKER_KINDS=source.check` vorsehen.
+- Datei eines Kandidaten: `POST /api/v1/sources/{id}/fetch` (Redaktion und Admin) startet den Job
+  `source.fetch_listed` für einen Eintrag ohne Konto, der eine Adresse und noch keine Datei hat.
+  - **Höflich wie die Prüfung:** Vor jeder Adresse, auch jedem Weiterleitungsziel, liest er die
+    robots.txt und wartet, bis der Host an der Reihe ist (`CHECK_HOST_INTERVAL_S`, gemeinsam mit der
+    Prüfung). Verbietet robots.txt die Adresse, endet er mit `robots_forbidden`. Bittet der Host um eine
+    Pause (429, 503) oder ist seine robots.txt gerade nicht zu haben, endet er sofort mit
+    `host_resting` und lässt den Eintrag, wie er war; ein `Retry-After` hält den Host für alle Worker
+    zurück.
+  - **Antwort:** 202 mit dem Job; wartet oder läuft schon einer für den Eintrag, 200 mit diesem.
+    Weigerungen: 409 `has_file`, `no_address`, `private_entry` (der Eintrag gehört einem Konto), 429
+    `too_many_imports` (zählt mit den URL-Importen, `URL_IMPORTS_PER_MINUTE`).
+  - **Stand:** Redaktion und Admin lesen ihn am Eintrag (`fetch` in `GET /api/v1/sources/{id}`): der
+    offene Job, warum der letzte scheiterte und ab wann der Host wieder gefragt werden darf
+    (`rests_until`).
+  - **Falsche Datei:** `DELETE /api/v1/sources/{id}/file` (Redaktion und Admin; 204) nimmt sie vom Eintrag. Er
+    ist wieder Kandidat, mit dem Stand, den die Prüfung seiner Adresse gab, und lässt sich neu abrufen. Hält
+    kein anderer Eintrag dieselben Bytes, gehen ihre Konvertierungen gleich und das Objekt beim nächsten
+    Aufräumen; wann und woher sie kam, bleibt vermerkt. Die Rechte sind wieder `unklar`, ohne Beleg und
+    Lizenz (die nächste Datei kann ein anderes Werk sein); `geschuetzt` und der Titel bleiben.
+    Weigerungen: 409 `private_entry` (der Eintrag eines
+    Kontos wird als Ganzes gelöscht), `no_file`, `has_documents`, `job_open`. Audit `source.file.delete`.
+  - **Weiterleitungen:** Wohin die Adresse führte (`acquisitions[].chain`), liest bei Einträgen ohne Konto
+    nur die Redaktion; andere Konten sehen die erste Adresse.
+  - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
+    wartet der Job. Am besten bei denen, die `source.fetch` nehmen. Der tägliche Lauf `app.retention` pausiert,
+    solange er noch das ältere Image fährt (`docs/uebergabe/sicherung.md`, „Rollback“).
+- Stapel von Quellen, nur für die Redaktion und Admin (sonst 403 `not_editor`): `POST /api/v1/batches`
+  (`request_key`, eine UUID je Vorhaben, `title`, 1 bis 200 `source_ids`, dazu `sector` und `regions` für Einträge
+  ohne eigene Angabe) legt ihn an (201). Derselbe Schlüssel mit demselben Inhalt ist eine Wiederholung und antwortet 200
+  mit dem damals angelegten Stapel, in welchem Stand er auch ist; mit anderem Inhalt 409 `key_taken`. Er gilt je Konto.
+  Die Worker rufen ab, wandeln um und schätzen, ohne ein Modell zu fragen. Weigerungen: 422 `sector_missing`,
+  `no_way_to_fetch`, `unknown_source` (je mit `details.source_ids`), `unknown_sector`, `unknown_region`, 409
+  `too_many_batches` (drei offene je Konto).
+  - **Stand:** `GET /api/v1/batches` nennt die eigenen, Admins alle; `GET /api/v1/batches/{id}` die Zählwerte je
+    Stand, die Schätzung als Spanne, was verbraucht und reserviert ist, den Deckel und was er noch lässt, den Rest des
+    Kontingents und die Quellen seitenweise (`state`, `limit`, `offset`). Ein fremder Stapel ist 404 `no_batch`.
+    `note` `begun_before` an einer Quelle heißt: Ein anderes Dokument derselben Umwandlung ist schon zum Teil
+    ausgelesen (`begun_document_id`); hier entsteht ein neues, und das Gelesene wird noch einmal bezahlt.
+    Wie viele das im ganzen Stapel sind, steht in `estimate.sources_begun_before`. `being_read` heißt: Ein solches
+    Dokument wird gerade ausgelesen; die Quelle wartet und wird übersprungen, sobald es zu Ende gelesen ist.
+    Hat ein anderer Stapel oder jemand von Hand eine Umwandlung inzwischen zu Ende ausgelesen, so zählt die Quelle in
+    `estimate.sources_read_since` und in keiner anderen Zahl der Schätzung und des Vorschlags. Sie wird übersprungen
+    (`has_document`) und nennt dann das vorhandene Dokument als `document_id`.
+  - **Freigabe:** `POST /api/v1/batches/{id}/release` ist die Zustimmung zu den Kosten: `cap_tokens`, dazu der gezeigte
+    Vorschlag (`rest_tokens` aus `proposal` als `shown_rest_tokens`, und `price`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
+    kein Admin (403 `not_payer`). Der Deckel gilt über das ganze Leben des Stapels: Was schon ausgegeben ist, zählt mit.
+    Weigerungen: 409 `not_ready`, `figures_changed` (es ist mehr auszugeben als gezeigt oder zu einem anderen
+    Preis; der neue Vorschlag steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
+    `nothing_to_read` (nichts ist mehr zu bezahlen; sind alle offenen Quellen inzwischen ausgelesen, endet der Stapel
+    ohne Freigabe von selbst als `done`), 422 `cap_too_low` (`details.least_tokens`).
+    Ein freigegebener Stapel hält an (`held`, `held_code`) bei `cap_reached`, `no_budget`, `price_changed` und
+    `model_failing` (das Sprachmodell fehlt, oder die Quellen enden der Reihe nach an ihm); weiter geht es mit einer
+    neuen Freigabe.
+  - **Wieder aufnehmen:** `POST /api/v1/batches/{id}/retry` (ebenfalls nur, wer zahlt) nimmt gescheiterte Quellen vom
+    letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, `still_reading` (eine Quelle wird
+    gerade ausgelesen), `nothing_to_retry` und, wenn der Stapel schon fertig war, `too_many_batches`. Wurde das Dokument
+    einer angefangenen Quelle gelöscht, endet sie als `lost`; erst ein Wiederaufnehmen liest sie neu.
+  - **Abbrechen:** `POST /api/v1/batches/{id}/cancel` (auch Admin), wiederholbar; 409 `batch_done`. Dateien,
+    Umwandlungen und Dokumente bleiben. Audit `batch.create`, `batch.release` (mit Deckel, Schätzung und Preis),
+    `batch.retry`, `batch.cancel`.
+  - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dazu `batch.reckon` und `batch.extract`; Reihenfolge
+    und Dauer eines Stapels: `docs/uebergabe/konfiguration.md`.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
   `source.mem_catalog`. Er liest aus jedem erlaubten Graphen des Endpunkts `MEM_SPARQL_URL`
   (öffentliche https-Adresse; BY, RP, SN, BE und die KMK-Bildungsstandards) alle Pläne seitenweise
@@ -911,7 +973,8 @@ ungültig.
   Eintrag und, hält kein anderer sie, seine Datei mit ihren Konvertierungen; das Objekt geht beim nächsten
   Aufräumen. Abgewiesen: ein Eintrag ohne Konto (409 `seed_entry`), einer mit Dokumenten (`has_documents`,
   `details.documents`), einer, dessen Abruf oder eine Konvertierung seiner Datei wartet oder läuft
-  (`job_open`). Audit `document.delete` und `source.delete`, ohne Wortlaut. Was der Speicher nicht gleich
+  (`job_open`). Eine falsche Datei nimmt die Redaktion von einem Eintrag ohne Konto (oben, „Datei eines
+  Kandidaten“). Audit `document.delete` und `source.delete`, ohne Wortlaut. Was der Speicher nicht gleich
   nimmt, räumt `python -m app.retention` (`docs/uebergabe/sicherung.md`, „Aufbewahrung und Löschen“).
 - Lexikon prüfen: `GET /api/v1/lexicon/review` nennt der Redaktion (Redaktion/Admin, sonst 403 `not_editor`)
   die Stichprobe der aktiven Recherche-Cues – je Bereich und Regionen ein Zehntel, aufgerundet; dieselben Cues
@@ -1068,7 +1131,7 @@ ungültig.
   entpackt höchstens 256 MiB in 5.000 Teilen halten (`archive_too_large`). Was ein Upload in
   `/tmp` und im Arbeitsspeicher braucht, steht in `docs/uebergabe/konfiguration.md`.
 - `UPLOADS_PER_MINUTE`, `URL_IMPORTS_PER_MINUTE` und `CONVERSIONS_PER_MINUTE` (Standard je 20):
-  Uploads, URL-Importe bzw. gestartete Konvertierungen je Konto und Minute, gezählt in
+  Uploads, URL-Importe (mit den Abrufen zu Kandidaten) bzw. gestartete Konvertierungen je Konto und Minute, gezählt in
   PostgreSQL für alle Replicas; darüber 429 mit `Retry-After`. Eine Konvertierung, die wartet
   oder fertig ist, noch einmal anzufragen, startet und zählt nichts.
 - `MAX_CONCURRENT_UPLOADS` (Standard 2, höchstens 64): Uploads, die ein API-Prozess zugleich
@@ -1088,8 +1151,8 @@ ungültig.
   Betreiber zu erreichen sind – hier den eigenen Kontakt eintragen (öffentliche Seite oder
   Postfach), denn der Standard nennt nur das Repository. Druckbares ASCII, ohne Leerzeichen am
   Ende. Der Prüfjob sendet fremden Hosts keine Trace-Header. `CHECK_HOST_INTERVAL_S`
-  (Standard 2, mindestens 0,5): der kleinste Abstand zweier Anfragen des Prüfjobs an einen
-  Host, über alle Worker.
+  (Standard 2, mindestens 0,5): der kleinste Abstand zweier Anfragen des Prüfjobs und der Abrufe zu
+  Kandidaten an einen Host, über alle Worker.
 - `THIRD_PARTY_MARKDOWN` (`hidden` | `accounts` | `public`, Standard `hidden`): wer außer
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
   bekommt, dazu seine Blöcke: niemand, jedes Konto oder auch Besucher, diese nur bei
@@ -1255,7 +1318,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `MAX_JOBS_IN_FLIGHT` (Standard 20) dürfen warten oder laufen, sonst 429 `too_many_jobs` mit
   `Retry-After: 60`. Höchstens `MODEL_STARTS_PER_MINUTE` (Standard 10) Starts je Minute, sonst 429
   `too_many_starts`.
-- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
+- Modelljobs sind `extract.run`, `batch.extract` (dieselbe Extraktion für eine Quelle eines Stapels),
+  `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
   Endet ein Versuch eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
@@ -1630,8 +1694,12 @@ Pakete und 600 MB Modelle.
 
 In Compose bringt `deploy/docker-compose.converter.yml`, über die Hauptdatei gelegt, den Dienst
 `converter` (Worker des Konverter-Images mit `WORKER_KINDS=source.convert_docling`,
-`CONVERT_TIMEOUT_S=3600`, Modelle schreibgeschützt aus dem Volume `models`) und lässt die API Docling
-zuerst anbieten (`CONVERSION_ENGINES=docling,pdfplumber`); ohne die Datei bietet sie nur pdfplumber an,
+`CONVERT_TIMEOUT_S=3600`, Modelle schreibgeschützt aus dem Volume `models`) und lässt API und Worker Docling
+zuerst anbieten (`CONVERSION_ENGINES=docling,pdfplumber`, bei beiden gleich: Der Worker beginnt die
+Umwandlungen eines Stapels). Was ein Start sonst noch liest, die Grenzen je Minute etwa, gilt ebenso für beide
+und gehört an eine Stelle, in Compose nach `x-app` (`docs/uebergabe/konfiguration.md`, „Für einen
+Cluster“); wie viele Jobs alle Stapel zugleich haben, sagt `BATCH_JOBS_AT_ONCE`, höchstens die Zahl der Worker
+weniger einen. Ohne die Datei bietet sie nur pdfplumber an,
 und kein Docling-Job wartet auf einen Worker, den es nicht gibt. Die API startet erst, wenn der
 Konverter gesund ist (`depends_on … service_healthy`): Fehlen seine Modelle, endet er beim Start, und `up`
 bricht ab, statt eine API anzubieten, deren Docling-Aufträge niemand nimmt – ohne gesunden Konverter

@@ -77,12 +77,14 @@ class HostNotResolved(HostRefused):
 
 class DownloadError(ValueError):
     """The fetch failed, in our words; what the transport said is the operator's, in the log.
-    ``status`` is the HTTP status of an answer that refused, if one did. Another attempt may
-    fare better, unless the error is one of the kinds below."""
+    ``status`` is the HTTP status of an answer that refused, if one did, ``retry_after`` how long
+    that server asked to wait, as it said it. Another attempt may fare better, unless the error is
+    one of the kinds below."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, retry_after: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
 
 
 class FileTooLarge(DownloadError):
@@ -236,10 +238,12 @@ async def fetch(
     timeout: float = PHASE_TIMEOUT_S,
     total_timeout: float = TOTAL_TIMEOUT_S,
     max_redirects: int = MAX_REDIRECTS,
+    before_hop: Callable[[str], Awaitable[None]] | None = None,
 ) -> Fetched:
     """Fetch ``url``; UrlNotAllowed for an address that is not public, DownloadError for a fetch
     that failed - FileTooLarge past ``max_bytes``, TooManyRedirects past ``max_redirects``,
-    BadAnswer for an answer no attempt can use."""
+    BadAnswer for an answer no attempt can use. ``before_hop`` hears of each address before it is
+    asked (``follow``)."""
 
     async def read(response: httpx2.Response) -> tuple[bytes, str]:
         return await _body(response, max_bytes), response.headers.get("content-type", "")
@@ -252,6 +256,7 @@ async def fetch(
         timeout=timeout,
         total_timeout=total_timeout,
         max_redirects=max_redirects,
+        before_hop=before_hop,
     )
     return Fetched(content, content_type, chain)
 
@@ -359,7 +364,11 @@ def _redirect_target(current: str, location: str | None) -> str:
 
 async def _body(response: httpx2.Response, max_bytes: int) -> bytes:
     if response.status_code >= 400:
-        raise DownloadError(f"the server answered {response.status_code}", response.status_code)
+        raise DownloadError(
+            f"the server answered {response.status_code}",
+            response.status_code,
+            response.headers.get("retry-after"),
+        )
     try:
         return await aread_body(response, max_bytes)
     except BodyTooLarge:

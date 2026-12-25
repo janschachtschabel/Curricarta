@@ -19,6 +19,7 @@ from tests.api.whole_document import ADDRESS, Whole, a_whole_document
 from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.l1 import publish
 from tests.filled_document import FROZEN, fill
+from tests.reading_routes import a_batch
 from tests.wording_fields import WORDING
 
 
@@ -132,6 +133,7 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
         for table in FROZEN:
             connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
         _the_entry(connection, whole, private=private)
+        batch = a_batch(connection, whole.owner, whole.source, whole.document)
         for item, label, status in (("6", "Vorgeschlagen", PROPOSED), ("7", "Verworfen", REJECTED)):
             add_alignment(connection, whole.rows["concept"], target_iri=ITEM + item, target_label=label,
                           review_status_iri=status)  # fmt: skip
@@ -142,7 +144,7 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
         "account_id": str(whole.owner), "source_id": str(whole.source), "document_id": str(whole.document),
         "sector": "vocational", "region": "DE-NW", "country": "DE-NW", "status": "acquired",
         "provenance": "upload", "system": "wikidata", "page": "1", "q": "Strom", "kind": "unreviewed",
-        "title": "Ganz",
+        "title": "Ganz", "batch_id": batch,
     }, tuple(marks), private)  # fmt: skip
 
 

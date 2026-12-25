@@ -4,7 +4,7 @@ value for every parameter. The published document two of them are asked about: t
 
 import time
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -29,6 +29,22 @@ from tests.db.test_authority_search import iri
 INTERNAL = "http://testserver:9000"
 DOCUMENT = "/api/v1/documents/{document_id}"
 ITEMS = ("Q900000001", "Q900000002")
+
+
+def a_batch(connection: psycopg.Connection, owner: object, source: object, document: object) -> str:
+    """A batch of ``owner``'s with the document made of the entry in it."""
+    batch = str(uuid4())
+    connection.execute(
+        "INSERT INTO batch (id, account_id, title, request_key, request_digest)"
+        " VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''))",
+        (batch, owner),
+    )
+    connection.execute(
+        "INSERT INTO batch_item (batch_id, position, source_id, document_id, sector)"
+        " VALUES (%s, 1, %s, %s, 'school')",
+        (batch, source, document),
+    )
+    return batch
 
 
 def until_ready(client: Any) -> None:
@@ -83,8 +99,10 @@ def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
         connection.execute("INSERT INTO job_lane (lane) VALUES (%s)", (str(owner),))
         job = one("INSERT INTO job (id, kind, lane, payload) VALUES (gen_random_uuid(), 'source.fetch', %s,"
                   " '{}') RETURNING id", str(owner))  # fmt: skip
+        batch = a_batch(connection, owner, source, document)
         return {
-            "account_id": str(owner), "job_id": job, "source_id": source, "document_id": document,
+            "account_id": str(owner), "batch_id": batch, "job_id": job, "source_id": source,
+            "document_id": document,
             "node_id": one("SELECT id FROM node WHERE document_id = %s"),
             "statement_id": one("SELECT id FROM statement WHERE document_id = %s"),
             "concept_id": str(concept), "sector": "school", "page": "1", "q": "Strom", "kind": "unreviewed",

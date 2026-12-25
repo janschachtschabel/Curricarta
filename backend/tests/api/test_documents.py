@@ -15,11 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
-from app.api import documents as documents_api
-from app.api import limits
 from app.api.app import create_app
 from app.db.migrate import migrate
 from app.pipeline.extraction import KIND, unique_key
+from app.usage import admission
 from app.vocab.store import load_vocabulary
 from tests.api.test_sources_edit import until_waiting
 from tests.db.l1 import CV, add_conversion, add_document, add_entity
@@ -241,7 +240,7 @@ def test_a_document_asked_beside_another_made_meanwhile_is_led_to_that_one(
     owner, header = an_account(url)
     made = a_conversion(url, owner)
     first: list[UUID] = []
-    admit = limits.admit_model_start
+    admit = admission.admit_model_job
 
     async def first_one_commits_meanwhile(*args: Any, **kwargs: Any) -> None:
         with psycopg.connect(url, autocommit=True) as connection:
@@ -256,7 +255,7 @@ def test_a_document_asked_beside_another_made_meanwhile_is_led_to_that_one(
             )
         await admit(*args, **kwargs)
 
-    monkeypatch.setattr("app.api.limits.admit_model_start", first_one_commits_meanwhile)
+    monkeypatch.setattr("app.usage.admission.admit_model_job", first_one_commits_meanwhile)
 
     again = client.post("/api/v1/documents", headers=header, json=asked(made))
 
@@ -363,7 +362,7 @@ def test_a_start_that_meets_one_started_beside_it_gives_that_one_back_and_takes_
     async def looked_too_early(*_: Any) -> None:
         return None
 
-    monkeypatch.setattr(documents_api, "open_job", looked_too_early)
+    monkeypatch.setattr("app.pipeline.start.open_job", looked_too_early)
     starts = rows(url, "SELECT count(*) FROM rate_event")[0][0]
 
     again = client.post(f"/api/v1/documents/{started['document']['id']}/extraction", headers=header)

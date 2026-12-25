@@ -25,6 +25,11 @@ env:                          # for every container of the service
   PUBLIC_ACCESS: "off"
   IRI_BASE: <https base of the IRIs of frozen documents, confirmed concepts and occupations, ending in />   # fixed before the first
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
+  # What a start reads, a route's in the API and a batch's in the worker: here, never under one of them. So too
+  # CONVERSIONS_PER_MINUTE, URL_IMPORTS_PER_MINUTE, MAX_JOBS_IN_FLIGHT, MODEL_STARTS_PER_MINUTE,
+  # THIRD_PARTY_MARKDOWN and THIRD_PARTY_VERBATIM, where they are not the default
+  CONVERSION_ENGINES: docling,pdfplumber   # Docling first: the converter takes its conversions
+  # BATCH_JOBS_AT_ONCE: "1"          # jobs of all batches of sources at once: at most the worker's replicas less one
   # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
   # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
@@ -78,14 +83,14 @@ api:
   env:
     FORWARDED_ALLOW_IPS: <network of the ingress controller>   # never * and never /0
     DB_STATEMENT_TIMEOUT_S: "60"   # cancelled past it (500); 2 s the longest on synthetic test data
-    CONVERSION_ENGINES: docling,pdfplumber   # Docling first: the converter takes its conversions
   secrets:                    # from a Secret, never in the values; mounted as files, read through *_FILE
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, API_KEY_PEPPER, S3_ACCESS_KEY, S3_SECRET_KEY]
 
 # The workers: four classes of pods, and the embedder, off by default; each takes the job kinds its
 # WORKER_KINDS names - together every kind the code has (a kind none names would wait for good). The model's
-# key only where a kind asks the model.
+# key only where a kind asks the model. An update can bring new kinds: a batch of sources stands still where
+# source.fetch_listed, batch.reckon or batch.extract is missing here (alert CurricartaBatchStuck).
 worker:
   replicas: 2
   podLabels: { curricarta/role: worker }   # every worker class: the PodMonitor scrapes them by it
@@ -100,7 +105,7 @@ worker:
     limits: { cpu: "1", memory: 1Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
-    WORKER_KINDS: source.fetch,source.mem_catalog,extract.mem_import,extract.run,extract.repair,extract.check,interpret.run,interpret.link,align.run,align.choose
+    WORKER_KINDS: source.fetch,source.fetch_listed,source.mem_catalog,extract.mem_import,batch.reckon,batch.extract,extract.run,extract.repair,extract.check,interpret.run,interpret.link,align.run,align.choose
   secrets:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, API_KEY_PEPPER, S3_ACCESS_KEY, S3_SECRET_KEY, OPENAI_API_KEY]
@@ -419,7 +424,7 @@ networkPolicy:
       - postgresql
       - object-store
       - language model (OPENAI_BASE_URL)
-      # source.fetch and source.check: the public internet on 80/443, never the private, CGNAT
+      # source.fetch, source.fetch_listed and source.check: the public internet on 80/443, never the private, CGNAT
       # and link-local
       # ranges (the cloud metadata address 169.254.169.254 among them) nor the cluster's own;
       # nor IPv4 inside IPv6 (NAT64 64:ff9b::/96, 6to4 2002::/16, Teredo 2001::/32)

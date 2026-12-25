@@ -3,8 +3,9 @@
  * One register entry with all the register knows of it: what it is, where it
  * comes from and on what terms it may be used - its licence and the evidence
  * where the register has them, for an editor the form that sets them (SourceRights) -
- * and how its file came, each time it came; for a seed's candidate what is said and
- * found of it (SourceCandidate). Where it has a file, its conversion into blocks
+ * and how its file came, each time it came; for editors the fetch of a candidate's
+ * file (CandidateFetch) and the taking off of a wrong one (FileRemoval); for a seed's
+ * candidate what is said and found of it (SourceCandidate). Where it has a file, its conversion into blocks
  * (ConversionPanel), where an extraction starts, and the documents made of it (SourceDocuments).
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
@@ -12,15 +13,17 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-rout
 
 import { ApiError, getSource, type SourceDetail } from "@/api";
 import AcquisitionList from "@/components/AcquisitionList.vue";
+import CandidateFetch from "@/components/CandidateFetch.vue";
 import ConversionPanel from "@/components/ConversionPanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
+import FileRemoval from "@/components/FileRemoval.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import MemImportPanel from "@/components/MemImportPanel.vue";
 import SourceCandidate from "@/components/SourceCandidate.vue";
 import SourceDocuments from "@/components/SourceDocuments.vue";
 import SourceRights from "@/components/SourceRights.vue";
-import { focusById } from "@/focusRescue";
+import { focusById, focusIsFree } from "@/focusRescue";
 import { messages, t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
@@ -46,6 +49,14 @@ const source = ref<SourceDetail | null>(null);
 const converted = ref<string | null | undefined>(undefined);
 // the redaktion and the admins import (backend app/api/mem.py); the server refuses everyone else
 const importer = computed(isEditor);
+// whether the server told how the fetch of the entry's file stands (an editor's candidate): the section stays once
+// the file has come, to say so
+const fetching = ref(false);
+// whether the server let the reader take the file off (an editor, of an entry of no account): what says that it is
+// done stays once the file has gone
+const removing = ref(false);
+// how often it was: the fetch's section begins anew then, and says no more that the file had come
+const removals = ref(0);
 const loading = ref(true);
 const missing = ref(false);
 const failure = ref<Notice | null>(null);
@@ -77,7 +88,18 @@ onMounted(load);
 // A watcher stops with the page: an answer that comes after the reader left renames nothing.
 watch(source, (found) => {
   if (found) document.title = pageTitle(entryName(found));
+  if (found?.fetch) fetching.value = true;
+  if (found?.file_removable) removing.value = true;
 });
+
+/** The file was taken off: its button went with it, and the keyboard goes to the fetch, where there is one. */
+async function fileRemoved(found: SourceDetail): Promise<void> {
+  source.value = found;
+  converted.value = undefined;
+  removals.value += 1;
+  await nextTick(); // the sections of the entry as it is now, and `fetching`
+  if (focusIsFree()) focusById(fetching.value ? "source-fetch" : "source-facts");
+}
 // the way of a document's page to the rights status: there only once the entry is
 watch(source, async (_found, before) => {
   if (before || route.hash !== RIGHTS) return;
@@ -90,6 +112,8 @@ watch(
   () => {
     source.value = null;
     converted.value = undefined;
+    fetching.value = false;
+    removing.value = false;
     void load();
   },
 );
@@ -114,7 +138,8 @@ watch(
     />
     <template v-else-if="source">
       <section class="source__section" aria-labelledby="source-facts">
-        <h2 id="source-facts">{{ t("entryPage.facts.heading") }}</h2>
+        <!-- tabindex -1: where the keyboard goes once the file's button went, where no fetch is offered -->
+        <h2 id="source-facts" tabindex="-1">{{ t("entryPage.facts.heading") }}</h2>
         <dl class="facts">
           <dt>{{ t("entryPage.facts.provenance") }}</dt>
           <dd>{{ word(messages.sources.provenance, source.provenance) }}</dd>
@@ -152,13 +177,31 @@ watch(
           <dd>
             <bdi v-if="source.file">{{ source.file.name }}</bdi>
             <template v-else>{{ t("sources.register.noFile") }}</template>
+            <FileRemoval
+              v-if="removing"
+              :key="source.id"
+              :source-id="source.id"
+              :name="source.file_removable && source.file ? source.file.name : null"
+              @removed="fileRemoved"
+              @unreadable="load()"
+            />
           </dd>
         </dl>
-        <!-- no route fetches or checks one candidate: what happens to it, and who does it -->
-        <p v-if="source.seed && !source.file" class="source__lead" data-test="candidate-next">
+        <!-- what happens to a candidate, and who does it, for a reader who cannot have it fetched -->
+        <p v-if="source.seed && !source.file && !fetching" class="source__lead" data-test="candidate-next">
           {{ t("entryPage.candidateNext") }}
         </p>
       </section>
+
+      <CandidateFetch
+        v-if="fetching"
+        :key="`${source.id} ${removals}`"
+        class="source__section"
+        :source-id="source.id"
+        :fetch="source.fetch ?? null"
+        @read="source = $event"
+        @unreadable="load()"
+      />
 
       <!-- the terms of use are the editors' alone (backend app/api/source_register.py) -->
       <SourceRights v-if="isEditor()" :key="source.id" class="source__section" :source="source" @changed="source = $event" />

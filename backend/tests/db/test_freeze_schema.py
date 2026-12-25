@@ -257,6 +257,7 @@ CHANGING = {
     " (plan M4v A1)",
     "specification_facet": "what it is counted by on the map: told anew with new rules, and set by hand at"
     " any time (plan M4 A1)",
+    "batch_item": "the step of a batch of sources that led to it, not its content (plan M4v B2)",
     "embedding": "the vectors of its texts: made anew with each model's version (plan M3b B3)",
 }
 

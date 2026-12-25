@@ -7,6 +7,8 @@ import { pageTitle } from "@/pageTitle";
 import { RETURN_PARAM } from "@/returnTarget";
 import { clearSession, ensureSession, hasRole } from "@/session";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
+import BatchView from "@/views/BatchView.vue";
+import BatchesView from "@/views/BatchesView.vue";
 import ConceptReviewView from "@/views/ConceptReviewView.vue";
 import ConceptView from "@/views/ConceptView.vue";
 import ConversionView from "@/views/ConversionView.vue";
@@ -65,6 +67,21 @@ export const router = createRouter({
       props: true,
       // its own name, the entry's and the page's, once the entry is loaded
       meta: { title: "app.titles.conversion", requiresAuth: true, section: "sources" },
+    },
+    {
+      path: "/stapel",
+      name: "batches",
+      component: BatchesView,
+      // the editors' (backend EDITORS): an admin is one of them
+      meta: { title: "app.titles.batches", requiresRoles: ["redaktion", "admin"] },
+    },
+    {
+      path: "/stapel/:id",
+      name: "batch",
+      component: BatchView,
+      props: true,
+      // its own name once the batch is loaded (BatchView)
+      meta: { title: "app.titles.batch", requiresRoles: ["redaktion", "admin"], section: "batches" },
     },
     {
       // the filter in the query (?suche=&land=&bereich=, curriculumFilters.ts)

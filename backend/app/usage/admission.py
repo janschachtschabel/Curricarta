@@ -10,20 +10,22 @@ running starts no more, and starts beyond the minute's limit wait. A start refus
 place in the minute.
 """
 
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from uuid import UUID
 
 import psycopg
 from psycopg.pq import TransactionStatus
 
-from app.db.rate_limits import take
+from app.db.rate_limits import RateLimited, take
 from app.jobs.queue import account_lane
 from app.usage.ledger import usage_of
 
-# The job kinds that call the model (app/pipeline/run.py, x6_repair.py, interpretation.py, alignment.py;
-# literals, as the default binds at import)
+# What looks for a job a start would stand beside, and raises what it finds
+type Look = Callable[[], Awaitable[None]]
+# The job kinds that call the model (app/pipeline/extraction.py, x6_repair.py, interpretation.py,
+# alignment.py; literals, as the default binds at import)
 MODEL_JOB_KINDS: frozenset[str] = frozenset(
-    {"extract.run", "extract.repair", "interpret.run", "interpret.link", "align.choose"}
+    {"extract.run", "batch.extract", "extract.repair", "interpret.run", "interpret.link", "align.choose"}
 )
 # The old app's answer to a client starting too many: come back in a minute
 JOBS_RETRY_AFTER_S = 60
@@ -71,3 +73,29 @@ async def admit_model_job(
     if row[0] >= max_in_flight:
         raise TooManyJobs(row[0])
     await take(connection, account_id, "model.start", per_minute=starts_per_minute)
+
+
+async def admit_beside(
+    connection: psycopg.AsyncConnection,
+    account_id: UUID,
+    look: Look,
+    *,
+    kinds: Collection[str],
+    max_in_flight: int,
+    starts_per_minute: int,
+) -> None:
+    """Admit the start (``admit_model_job``), then ``look`` for one waiting or running it would stand beside -
+    under the admission's lock, so one started in another request is seen; where the admission refuses too,
+    so following one waiting or running asks for nothing (``look`` raises)."""
+    try:
+        await admit_model_job(
+            connection,
+            account_id,
+            kinds=kinds,
+            max_in_flight=max_in_flight,
+            starts_per_minute=starts_per_minute,
+        )
+    except (NoBudget, TooManyJobs, RateLimited):
+        await look()
+        raise
+    await look()

@@ -388,6 +388,35 @@ describe("accessibility of the pages", () => {
     expect(found, describeViolations(found)).toEqual([]);
   });
 
+  it("an editor's page of a candidate whose host asked to wait has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
+    const fetch = { job_id: null, error_code: "host_resting", rests_until: "2026-12-25T18:30:00Z" };
+    vi.spyOn(api, "getSource").mockResolvedValue(detail({ fetch }));
+    const wrapper = await show("/quellen/s1");
+    expect(wrapper.find("[data-test=fetch-rests]").exists()).toBe(true);
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("the question before a candidate's file is taken off has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
+    const file = { name: "physik.pdf", mime: "application/pdf", size: 8, sha256: "ab" };
+    vi.spyOn(api, "getSource").mockResolvedValue(detail({ fetch: null, file, file_removable: true }));
+    vi.spyOn(api, "getConversion").mockRejectedValue(new api.ApiError("server", 404, "no_conversion"));
+    vi.spyOn(api, "listDocuments").mockResolvedValue([]);
+    const wrapper = await show("/quellen/s1");
+    await wrapper.get("[data-test=file-remove]").trigger("click");
+    expect(wrapper.find("[role=dialog]").exists()).toBe(true);
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
   it("an entry's page for an entry that is not there has none", async () => {
     api.setToken("curricarta_token");
     setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });

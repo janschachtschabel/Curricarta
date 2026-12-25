@@ -22,6 +22,11 @@ export const REFUSAL_CODES = [
   "too_many_imports",
   "uploads_busy",
   "upload_too_slow",
+  // the fetch of a listed entry's file (backend app/api/source_fetch.py)
+  "has_file",
+  "no_address",
+  // an entry's file taken off (backend app/api/deleting.py)
+  "has_documents",
   // an entry's content and its conversion (backend app/api/source_content.py, conversions.py)
   "file_hidden",
   "wording_hidden",
@@ -132,6 +137,24 @@ export const REFUSAL_CODES = [
   "no_open_case",
   "proposal_waiting",
   "nothing_to_ask",
+  // the batches of sources (batches.py; their refusals in batch_refusals.py)
+  "not_payer",
+  "no_batch",
+  "too_many_batches",
+  "key_taken",
+  "unknown_source",
+  "no_way_to_fetch",
+  "sector_missing",
+  "not_ready",
+  "nothing_to_read",
+  "host_rests",
+  "figures_pending",
+  "figures_missing",
+  "figures_changed",
+  "cap_too_low",
+  "nothing_to_retry",
+  "still_reading",
+  "batch_done",
   // a document's occupations (occupations.py)
   "occupations_unavailable",
 ] as const;

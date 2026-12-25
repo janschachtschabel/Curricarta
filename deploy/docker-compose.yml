@@ -44,6 +44,10 @@ x-app: &app
     # for API and worker alike, here and never under one of them (both restarted after a change):
     # OPENAI_MODEL: gpt-6-luna
     # LLM_MAX_OUTPUT_TOKENS: "16000"
+    # so too what a start reads, a route's in the API and a batch's in the worker (app/batches/beat.py):
+    # CONVERSION_ENGINES (docker-compose.converter.yml sets it for both), CONVERSIONS_PER_MINUTE,
+    # URL_IMPORTS_PER_MINUTE, MAX_JOBS_IN_FLIGHT, MODEL_STARTS_PER_MINUTE, THIRD_PARTY_MARKDOWN,
+    # THIRD_PARTY_VERBATIM
     # The interpretation, off by default; its embedding model only with the embedder beside the service
     # (docker-compose.converter.yml, profile interpretation), which has the same two values:
     # INTERPRETATION_ENABLED: "true"

@@ -19,7 +19,7 @@ from app.pipeline.x4_unit import UNIT_WITHOUT_NODE
 
 _BINDS: Final = {"key": KEY, "rule_titles": [UNIT_WITHOUT_NODE]}
 # a frozen document is asked no more: nothing of it is checked again. The anchors not looked for have an index
-# of their own (migration 0052): without it each reading would go through every anchor of every draft
+# of their own (migration 0053): without it each reading would go through every anchor of every draft
 _STANDING = f"""
 SELECT d.id, d.frozen_at IS NOT NULL AS frozen,
     (SELECT j.id FROM job j WHERE j.unique_key = %(key)s || d.id AND {IS_OPEN}) AS job,

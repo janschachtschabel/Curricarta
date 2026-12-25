@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getJob, getSource, importSource, listSources, startCheck, updateSource, uploadSource } from "@/api";
+import {
+  getJob,
+  getSource,
+  importSource,
+  listSources,
+  removeFile,
+  startCheck,
+  startFetch,
+  updateSource,
+  uploadSource,
+} from "@/api";
 
 function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -89,6 +99,27 @@ describe("the register's requests", () => {
     expect(path).toBe("/api/v1/sources/checks");
     expect(init.method).toBe("POST");
     expect(started.job_id).toBe("j");
+  });
+
+  it("start the fetch of a listed entry's file and give back its job", async () => {
+    vi.mocked(fetch).mockResolvedValue(answer(202, { id: "j" }));
+
+    const started = await startFetch("a b");
+
+    const [path, init] = call();
+    expect(path).toBe("/api/v1/sources/a%20b/fetch");
+    expect(init.method).toBe("POST");
+    expect(started.id).toBe("j");
+  });
+
+  it("take the file off an entry, which answers nothing", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+
+    await removeFile("a b");
+
+    const [path, init] = call();
+    expect(path).toBe("/api/v1/sources/a%20b/file");
+    expect(init.method).toBe("DELETE");
   });
 
   it("put an id into the path as one segment", async () => {
