@@ -81,7 +81,7 @@ async def read_alignments(
         slices.append(await _read_slice(connection, dict(concepts_read)))
         await asyncio.sleep(0)
     stated = sorted((row for each in slices for row in each.stated), key=lambda row: row.iri)
-    if for_others:
+    if for_others:  # a role, no wording; the query is the pages', which tell it to the editors
         stated = [replace(row, reviewed_by=None) for row in stated]
     return ExportedAlignments(
         stated=tuple(stated),

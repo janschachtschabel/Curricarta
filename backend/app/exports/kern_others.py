@@ -1,8 +1,7 @@
 """A published document's Kern export for others, who read it but do not edit it (plan M4v A3): what the pages
 show them, of the rows app/exports/kern_rows.py reads for any such reader (``KernRows.for_others``), built in
 a child process of its own kind beside app/exports/kern_child.py's - that module's source is part of the kept
-files' version (KERN_EXPORT), and this file is kept nowhere (app/exports/kern_export.py,
-``build_for_others``).
+files of who edits the document (KERN_EXPORT); these are kept under a version of their own (KERN_OTHERS).
 
 The graph is the one every Kern export is built by. Beside it stands one thing the pages tell of each row and
 that graph does not: how far a level, a time span, a workload and an applicability context are reviewed
@@ -28,6 +27,10 @@ from app.exports.kern_child import ANSWER, _FixedBlanks
 from app.exports.kern_naming import Naming, RowKind, frozen_naming
 from app.exports.kern_rdf import CUR, kern_graph
 from app.exports.kern_rows import KernRows
+
+# the version of what this module adds to the graph: another makes the files kept for others unused;
+# tests/exports/test_kern_versions.py pins it to the source
+KERN_OTHERS = "kern-others-ttl/1"
 
 
 def turtle_for_others(rows: KernRows) -> bytes:

@@ -32,6 +32,7 @@ from app.exports import (
     kern_assessments,
     kern_child,
     kern_naming,
+    kern_others,
     kern_placements,
     kern_rdf,
     kern_rows,
@@ -41,6 +42,7 @@ from app.exports import (
     mem_gate,
 )
 from app.exports.kern_child import KERN_EXPORT
+from app.exports.kern_others import KERN_OTHERS
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.pipeline import shacl_child
 from app.pipeline.shacl_child import MEM_MODEL, MEM_SHAPE_FILES, SHAPE_FILES, model_paths
@@ -107,7 +109,9 @@ GATE_DIGESTS = {
     # the shapes and class chain of the Lehrplan Ontology 1.0.0rc7
     "mem-gate/3": "35dd17b811a37eebec0f4fe80f9d36e59e8ed2f84090286f393a1ddaa2e9c9ac",
 }
-_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "GATE_VERSION"})
+# what the kept file for others adds to both (plan M4v A3)
+OTHERS_DIGESTS = {"kern-others-ttl/1": "a886f81714a8da18453d68a56d6c0440dba9f42ce76a82884f5ad2108a6f3497"}
+_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "KERN_OTHERS", "GATE_VERSION"})
 
 
 def source_digest(*modules: ModuleType) -> str:
@@ -193,6 +197,11 @@ def test_another_pyshacl_or_another_shape_file_is_another_check(
 def test_the_export_s_version_names_what_the_kept_file_adds_to_the_graph() -> None:
     assert list(EXPORT_DIGESTS)[-1] == KERN_EXPORT
     assert source_digest(kern_child, kern_naming) == EXPORT_DIGESTS[KERN_EXPORT]
+
+
+def test_the_others_version_names_what_their_kept_file_adds_to_the_graph() -> None:
+    assert list(OTHERS_DIGESTS)[-1] == KERN_OTHERS
+    assert source_digest(kern_others) == OTHERS_DIGESTS[KERN_OTHERS]
 
 
 def test_a_docstring_or_a_comment_is_no_change_of_what_is_written() -> None:

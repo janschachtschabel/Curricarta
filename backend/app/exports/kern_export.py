@@ -7,15 +7,16 @@ document as an argument of the spawn would fill the pipe the child drains only o
 (app/pipeline/shacl.py). The Turtle is kept in the store under a key of the document, its revision and a
 fingerprint of what may change its output once the document is frozen: the builder's version and the graph's
 (KERN_EXPORT, KERN_GRAPH_VERSION), rdflib's, the rights status, the violations the editors accepted, where it
-came from, its regions (``_MAY_CHANGE``) and its rules' units and requirements. Asked again, the kept bytes go
-out: a frozen revision's rows change no more. No SHACL check runs here: X5 checked the same graph under its
+came from, its regions (``_MAY_CHANGE``) and its rules' units and requirements. Asked again, the kept bytes
+go out: a frozen revision's rows change no more. No SHACL check runs here: X5 checked the same graph under its
 draft names, and freezing asks for that check (plan M3a E6; test_kern_naming.py holds the two graphs alike) -
 under the graph's version it recorded, which the file and the answer name where it is not the builder's now
 (app/exports/kern_child.py, ``checked_under``).
 
-What others read of a published document (app/exports/kern_others.py, plan M4v A3) is built anew each time and
-kept nowhere, as the concepts export is: the store holds the files of who edits it alone, so that none is ever
-answered with the other's.
+What others read of a published document (app/exports/kern_others.py, plan M4v A3) is kept as well, under a
+key of its own (``key_of``): its name says for whom it is, and its fingerprint holds the version of its
+builder (KERN_OTHERS) and the edition superseded, which others are told once that is published. Neither file
+is ever answered with the other's, and a kept one is asked for only with rows its reader was just told.
 
 A document frozen before its specifications, variants or rules were named is ``ExportUnnamed`` until ``python
 -m app.db.name_frozen`` named them - one whose assessments or placements a replica of an earlier image left
@@ -24,7 +25,10 @@ unnamed for good: a draft copy of it, frozen, is exported; a build past its time
 request's waits and the build within REQUEST_S, as the MEM export's (app/exports/mem_export.py) - which counts
 its own two apart, so a process may run four export children at once. Two replicas building the same key write
 the same bytes. The concepts export (app/exports/concepts_child.py) is built by one of the same two children,
-one such build at a time, so that a Kern export finds the other, and kept nowhere (``KernExporter.build``).
+kept nowhere, its rows read only once it has its place (``KernExporter.slot``): one such build of who edits
+their document at a time, and one build of others at a time, of either kind. So others, however many, take one
+of the two children at most, and an account of theirs waits for one file at a time: however much it asks for,
+another's turn is the next.
 """
 
 import asyncio
@@ -34,7 +38,8 @@ import pickle
 import shutil
 import tempfile
 import weakref
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
 from uuid import UUID
@@ -46,6 +51,7 @@ from app.core.storage_async import AsyncStorage
 from app.exports import mem_export
 from app.exports.kern_child import ANSWER, KERN_EXPORT, run_child
 from app.exports.kern_naming import named_by_iri
+from app.exports.kern_others import KERN_OTHERS
 from app.exports.kern_others import run_child as run_child_for_others
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.exports.kern_rows import KernRows
@@ -90,6 +96,8 @@ def fingerprint(rows: KernRows) -> str:
     document = rows.document
     read_off = sorted(f"{rule.id} {rule.amount_unit} {rule.requirement_kind}" for rule in rows.rules)
     may_change = (*(str(document[name]) for name in _MAY_CHANGE), *read_off)
+    if rows.for_others:
+        may_change += (KERN_OTHERS, str(document["supersedes_iri"]))
     parts = (KERN_EXPORT, str(KERN_GRAPH_VERSION), _RDFLIB, *may_change)
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
@@ -99,6 +107,13 @@ def export_key(document_id: UUID, revision: int, fingerprint: str) -> str:
     return f"exports/{document_id}/kern-{KERN_EXPORT.rsplit('/', 1)[1]}-r{revision}-{fingerprint[:16]}.ttl"
 
 
+def key_of(rows: KernRows) -> str:
+    """Where the export of ``rows`` is kept: others' under ``exports/<document>/kern-others-...``."""
+    document = rows.document
+    key = export_key(document["id"], document["revision"], fingerprint(rows))
+    return key.replace("/kern-", "/kern-others-") if rows.for_others else key
+
+
 class KernExporter:
     """The Kern exports of one process, as the module says."""
 
@@ -106,57 +121,65 @@ class KernExporter:
         self._storage, self._settings = storage, settings
         self._timeout_s = settings.kern_export_timeout_s
         self._children = asyncio.Semaphore(CHILDREN_AT_ONCE)
-        self._beside = asyncio.Semaphore(CHILDREN_AT_ONCE - 1)  # the other exports' builds (``build``)
+        self._beside = asyncio.Semaphore(CHILDREN_AT_ONCE - 1)  # the editors' concepts exports (``slot``)
+        self._others = asyncio.Semaphore(CHILDREN_AT_ONCE - 1)  # others' exports of both kinds
+        self._accounts: weakref.WeakValueDictionary[UUID, asyncio.Lock] = weakref.WeakValueDictionary()
         self._making: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
-    async def export(self, rows: KernRows) -> Exported:
-        """The kept export of ``rows`` - a frozen document's, read in one snapshot -, made where none is.
-        ValueError for the rows others are told (``build_for_others``): the store keeps no file of them."""
-        document = rows.document
-        if rows.for_others:
-            raise ValueError(
-                f"the rows of the document {document['id']} are others': no file is kept of them"
-            )
+    async def export(self, rows: KernRows, deadline: float | None = None) -> Exported:
+        """The kept export of ``rows`` - a frozen document's, read in one snapshot -, made where none is:
+        that for others where the rows are theirs. ``deadline``: until when the request waits (``place``)."""
         _to_be_exported(rows)
-        key = export_key(document["id"], document["revision"], fingerprint(rows))
+        key, document_id = key_of(rows), rows.document["id"]
         lock = self._making.get(key) or self._making.setdefault(key, asyncio.Lock())
-        deadline = self._deadline()  # one for both waits, for the key and for a child
-        try:
-            async with asyncio.timeout_at(deadline):
-                await lock.acquire()
-        except TimeoutError:
-            raise ExportUnavailable("another export of the document took too long") from None
-        try:
+        deadline = deadline or self._deadline()  # one for all waits, for the key and for a child
+        async with _held(lock, deadline, "another export of the document took too long"):
             if not await self._storage.exists(key):
-                await self._storage.put(key, await self._built(build_child, rows, document["id"], deadline))
+                if rows.for_others:
+                    async with _held(self._others, deadline):
+                        made = await self.build(build_child_for_others, rows, document_id, deadline)
+                else:
+                    made = await self.build(build_child, rows, document_id, deadline)
+                await self._storage.put(key, made)
             return Exported(key)
-        finally:
-            lock.release()
 
-    async def build_for_others(self, rows: KernRows) -> bytes:
-        """The export of a published document's ``rows`` as others are told them, kept nowhere: ``build``."""
-        _to_be_exported(rows)
-        return await self.build(build_child_for_others, rows, rows.document["id"])
+    @asynccontextmanager
+    async def place(self, account: UUID | None) -> AsyncIterator[float]:
+        """Around one request for a file, from before its rows are read: until when it waits. ``account``:
+        whose it is where they do not edit the document, one request of theirs at a time; None for who does.
+        ExportUnavailable where the one before did not end in that time."""
+        deadline = self._deadline()
+        if account is None:
+            yield deadline
+            return
+        lock = self._accounts.get(account) or self._accounts.setdefault(account, asyncio.Lock())
+        async with _held(lock, deadline):
+            yield deadline
 
-    async def build(self, target: Callable[..., None], rows: object, document_id: UUID) -> bytes:
-        """What ``target`` - as ``run_child`` (app/exports/kern_child.py) - makes of ``rows`` in one of the
-        process's children, in the time a Kern export has; kept nowhere. ExportUnavailable as there. One at a
-        time: the other child is the Kern exports'."""
-        deadline = self._deadline()  # one for both waits
-        await _turn(self._beside, deadline)
-        try:
-            return await self._built(target, rows, document_id, deadline)
-        finally:
-            self._beside.release()
+    @asynccontextmanager
+    async def slot(self, account: UUID | None) -> AsyncIterator[float]:
+        """A ``place`` with the turn to build what is kept nowhere (``build``): one at a time for who edits
+        their document, another for others."""
+        async with (
+            self.place(account) as deadline,
+            _held(self._beside if account is None else self._others, deadline),
+        ):
+            yield deadline
 
     def _deadline(self) -> float:
         """Until when a request waits: the build's own time comes on top."""
         return asyncio.get_running_loop().time() + max(MIN_WAIT_S, REQUEST_S - self._timeout_s)
 
-    async def _built(
+    async def build(
         self, target: Callable[..., None], rows: object, document_id: UUID, deadline: float
     ) -> bytes:
-        await _turn(self._children, deadline)
+        """What ``target`` - as ``run_child`` (app/exports/kern_child.py) - makes of ``rows`` in one of the
+        process's children, in the time a Kern export has. ExportUnavailable where none is free by
+        ``deadline``, or as the module says."""
+        async with _held(self._children, deadline):
+            return await self._built(target, rows, document_id)
+
+    async def _built(self, target: Callable[..., None], rows: object, document_id: UUID) -> bytes:
         told = ChildLog.of(self._settings)
         # one mkdir, made here: in a thread, a cancel meanwhile would leave the folder behind
         folder = Path(tempfile.mkdtemp(prefix="kern-rows-"))
@@ -177,16 +200,23 @@ class KernExporter:
             log.warning("the export of document %s was not built: %s", document_id, crashed)
             raise ExportUnavailable(str(crashed)) from crashed
         finally:
-            self._children.release()
             shutil.rmtree(folder, ignore_errors=True)
 
 
-async def _turn(children: asyncio.Semaphore, deadline: float) -> None:
+@asynccontextmanager
+async def _held(
+    turn: asyncio.Semaphore | asyncio.Lock, deadline: float, late: str = "the builds of the process are busy"
+) -> AsyncIterator[None]:
+    """Around what has the ``turn``; ExportUnavailable, saying ``late``, where it does not come in time."""
     try:
         async with asyncio.timeout_at(deadline):
-            await children.acquire()
+            await turn.acquire()
     except TimeoutError:
-        raise ExportUnavailable("the children of the process are busy") from None
+        raise ExportUnavailable(late) from None
+    try:
+        yield
+    finally:
+        turn.release()
 
 
 def _hand_over(rows: object, to: Path) -> None:

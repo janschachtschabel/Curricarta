@@ -188,6 +188,7 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID, reader: 
             # two links are one where their concepts were merged
             links = {(link.relation, iri) for link, iri in stated(row.links)}
             stating = _decomposition(row, *holders[row.statement_id], links)
+            # not in the query, which the pages share: they tell others the number's step. It is no wording
             decompositions.append(stating if edits else replace(stating, confidence=None))
     concepts = await _concepts(connection, linked)
     occupations, trained_for = await read_occupations(connection, document_id, reader)

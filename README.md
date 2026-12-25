@@ -309,8 +309,9 @@ ungültig.
     fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Fassung und was die Seiten anderen nicht
     nennen (etwa Rechtsform und Geltungsdauer, Layout, Zeichenstellen). Die Kommentarzeilen sagen, dass die
     Datei nicht das ganze Dokument ist und nach welchem Rechtestatus sie den Wortlaut enthält; von der Prüfung
-    durch X5 sagt sie nichts, und beide Köpfe fehlen. Diese Datei entsteht bei jeder Anfrage neu und wird
-    nirgends abgelegt.
+    durch X5 sagt sie nichts, und beide Köpfe fehlen. Auch diese Datei wird aufgehoben, unter
+    eigenem Schlüssel; ausgegeben wird sie nur über diese Route, die die Rechte jedes Mal neu prüft, zuletzt vor
+    dem ersten Byte.
   - **Oberfläche:** Die Dokumentseite bietet ihn nach dem Festschreiben unter „Export als Curriculum-Kern“
     an; ein Import hat beide Knöpfe.
 - Export der Konzepte: `GET /api/v1/documents/{id}/concepts.ttl` gibt neben dem Kern-Export, was in ein
@@ -344,8 +345,8 @@ ungültig.
     unreviewed-alignments=1; exact-as-close=0; occupations=1; unreviewed-occupations=0`). Ein nie gedeutetes
     Dokument gibt einen leeren Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
-    Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
-    anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
+    Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer für alle, die
+    bearbeiten, und einer für alle anderen, beim Kern-Export mitgezählt. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
     Modell.
   - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
     `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei

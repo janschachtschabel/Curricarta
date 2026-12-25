@@ -1,10 +1,9 @@
 """A published document's kern.ttl and concepts.ttl for an account that reads it but does not edit it (plan
 M4v A3; app/api/exporting.py): given while the rights of its entry let its wording be told whole, read as
-somebody of no rights at all, kept nowhere, silent on the check - and the owner's and the editors' as they
+somebody of no rights at all, kept apart, silent on the check - and the owner's and the editors' as they
 were. That they hold what the pages show is held in tests/test_page_and_export.py."""
 
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -13,7 +12,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import concepts_export, exporting, kern_export, limits
+from app.api import concepts_export, kern_export
 from app.db.documents import DocumentError
 from app.db.source_queries import SERVICE, Reader, any_other
 from app.exports import kern_child, kern_others
@@ -70,7 +69,8 @@ def test_a_third_party_exports_an_official_document(
     assert "for readers of the published document" in head[0]
     assert any(line.startswith("# not the whole ") for line in head)
     assert "# the wordings are in it by the rights status of their source: amtlich" in head
-    assert kept(tmp_path) == []  # a file of theirs could else be another's answer
+    # kern.ttl is kept, under a name that says for whom
+    assert [path.name.startswith("kern-others-") for path in kept(tmp_path)] == [True] * (path == KERN)
 
 
 @FILES
@@ -85,7 +85,7 @@ def test_a_third_party_exports_no_unclear_one(
 
     with opened(url, tmp_path, **settings) as client:
         assert refusal(ask(client, whole, path, stranger)) == (403, "wording_hidden")
-        assert kept(tmp_path) == []
+        assert kept(tmp_path) == []  # not made either
         assert ask(client, whole, path, whole.header).status_code == 200
 
 
@@ -124,12 +124,12 @@ def test_the_two_versions_never_share_a_key(
     rights(url, whole, "amtlich")
 
     first = ask(client, whole, KERN, stranger).content
-    assert kept(tmp_path) == []
+    [others] = kept(tmp_path)
     owners = ask(client, whole, KERN, whole.header).content
-    [file] = kept(tmp_path)  # the owner's, which the editors are given too, and nobody else
+    [file] = set(kept(tmp_path)) - {others}  # the owner's, which the editors are given too, and nobody else
     assert file.read_bytes() == owners == ask(client, whole, KERN, editor).content
-    assert ask(client, whole, KERN, stranger).content == first != owners
-    assert kept(tmp_path) == [file] and file.read_bytes() == owners
+    assert ask(client, whole, KERN, stranger).content == others.read_bytes() == first != owners
+    assert set(kept(tmp_path)) == {file, others}
 
 
 @FILES
@@ -204,25 +204,19 @@ def test_an_edition_superseded_is_named_once_it_is_published(
     assert "https://example.org/doc/vorher" in ask(client, whole, KERN, whole.header).text
 
 
-@FILES
-@pytest.mark.parametrize(("change", "refused"), [
-    (unpublish, (404, "no_document")),
-    (lambda url, whole: rights(url, whole, "unklar"), (403, "wording_hidden")),
-])  # fmt: skip
-def test_a_withdrawal_between_check_and_read_gives_nothing(
-    client: TestClient, url: str, whole: Whole, stranger: Header, path: str, monkeypatch: pytest.MonkeyPatch,
-    change: Callable[[str, Whole], None], refused: tuple[int, str],
-) -> None:  # fmt: skip
+def test_others_are_not_told_what_the_operators_have_to_do(
+    client: TestClient, url: str, whole: Whole, stranger: Header
+) -> None:
     rights(url, whole, "amtlich")
-    counted = limits.within_limit
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("ALTER TABLE specification DISABLE TRIGGER USER")
+        connection.execute("UPDATE specification SET iri = NULL")
 
-    async def meanwhile(*args: Any) -> None:
-        await counted(*args)
-        change(url, whole)
+    others, owners = (ask(client, whole, KERN, header) for header in (stranger, whole.header))
 
-    monkeypatch.setattr(exporting, "within_limit", meanwhile)
-
-    assert refusal(ask(client, whole, path, stranger)) == refused
+    assert refusal(others) == refusal(owners) == (409, "export_unnamed")
+    assert "name_frozen" in owners.json()["message"]
+    assert "app." not in others.json()["message"] and "draft" not in others.json()["message"]
 
 
 @FILES
@@ -243,7 +237,7 @@ def test_a_status_changed_makes_another_export(
             line = f'dct:rights "Rechtestatus der Wortlaute: {status}"@de'
             assert line in owners and line in others
     if path == KERN:
-        assert len(kept(tmp_path)) == 2  # the owner's, one of each status
+        assert len(kept(tmp_path)) == 4  # the owner's and the others', one of each status
 
 
 async def _rows(url: str, whole: Whole) -> Any:

@@ -5,7 +5,8 @@ conditions and within which limits as there (app/api/exporting.py): all of it to
 reads its entry's content, to other accounts what the pages show them of a published one - the confirmed
 alone, and no count of what is not (404 ``no_document``, 403 ``wording_hidden``, ``file_hidden``) -, frozen
 (409 ``export_not_frozen``: only then do its statements have their IRIs), counted with the other exports (429
-``too_many_exports``), built in a child process in its time (503 ``export_unavailable``).
+``too_many_exports``), built in a child process in its time (503 ``export_unavailable``), its rows read once
+there is a place to build it: one for who edits the document, another for all others.
 
 It is made anew each time and kept nowhere, as every review changes it: of one snapshot of the database, as
 are the counts of what is generated and not reviewed in the header ``Curricarta-Generated``. A document nobody
@@ -19,9 +20,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import require_account
-from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.exporting import EXPORT_REFUSED, rows_to_export
-from app.api.kern_export import RETRY_AFTER_S, TURTLE
+from app.api.errors import AUTH_RESPONSES, ErrorBody
+from app.api.exporting import EXPORT_REFUSED, admitted, rows_to_export, still_told, unavailable
+from app.api.kern_export import TURTLE
 from app.core.auth import Principal
 from app.exports.concepts_child import run_child
 from app.exports.concepts_rows import read_concepts
@@ -60,15 +61,15 @@ build_child = run_child  # the child's target (a test starts another)
     },
 )
 async def export_concepts(document_id: UUID, request: Request, who: Account) -> Response:
-    rows = await rows_to_export(request, who, document_id, read_concepts)
+    account = await admitted(request, who, document_id)
     exporter: KernExporter = request.app.state.kern_exporter
     try:
-        turtle = await exporter.build(build_child, rows, document_id)
+        async with exporter.slot(account) as deadline:  # no rows are held while it waits
+            rows = await rows_to_export(request, who, document_id, read_concepts)
+            turtle = await exporter.build(build_child, rows, document_id, deadline)
     except ExportUnavailable:
-        raise Refusal(
-            503, "export_unavailable", "The export was not built in its time: try again.",
-            {"Retry-After": str(RETRY_AFTER_S)},
-        ) from None  # fmt: skip
+        raise unavailable("The export was not built in its time: try again.") from None
+    await still_told(request, who, document_id, for_others=rows.for_others)
     headers = {
         "Content-Disposition": f'attachment; filename="concepts-{document_id}-r{rows.revision}.ttl"',
         "Cache-Control": "private, no-store",
