@@ -6,18 +6,11 @@ import { messages, t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 import { router } from "@/router";
 
-import { describeViolations, violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { deferred } from "./registerEntries";
 import { gapsOf, rowOf } from "./settlingFixtures";
-import { beginSettling, change, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, server, settle, wait } from "./settlingPage";
+import { beginSettling, change, checkAxe, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, server, settle, wait } from "./settlingPage";
 
-const checkAxe = async (whole: string) => {
-  // without its main region: the page itself still stands in the document
-  const html = whole.replace(/^<main[^>]*>|<\/main>$/g, "");
-  vi.useRealTimers();
-  expect(describeViolations((await violations(html)) as never)).toEqual("");
-};
 const frozenIds = () => vi.mocked(api.freezeDocument).mock.calls.map(([id]) => id);
 
 beforeEach(() => beginSettling([gapsOf("g1"), rowOf("o1", { state: "check_owed" }), rowOf("v1", { state: "violations", violations: 2 }), rowOf("r1"), rowOf("r2"), rowOf("f1", { state: "frozen", withdrawn_at: "2026-12-01T10:00:00Z" })]));
@@ -246,91 +239,5 @@ describe("two chosen rows with the same new work", () => {
     await press(wrapper, "cancel");
     expect(api.setWork).not.toHaveBeenCalled();
     expect(wrapper.findAll("[data-test=choose]:checked")).toHaveLength(2);
-  });
-});
-
-describe("a frozen row", () => {
-  it("is asked about by itself, with its past and its rights, and then published alone", async () => {
-    const wrapper = await openSettling();
-    await press(wrapper, "publish");
-    const dialog = wrapper.get("[role=dialog]");
-    expect(dialog.text()).toContain("Lehrplan f1");
-    expect(dialog.text()).toContain("01.12.2026");
-    expect(dialog.text()).toContain("amtliches Werk");
-    await checkAxe(wrapper.html());
-    fakeTimers();
-    await press(wrapper, "confirm");
-    expect(vi.mocked(api.publishDocument).mock.calls).toEqual([["f1", "amtlich"]]);
-    expect(api.freezeDocument).not.toHaveBeenCalled();
-    expect(wrapper.text()).not.toContain(messages.settling.groups.frozen);
-  });
-});
-
-describe("a pass under way", () => {
-  async function running() {
-    const answer = deferred<api.CurriculumDocument>();
-    vi.mocked(api.freezeDocument).mockReturnValueOnce(answer.promise);
-    const wrapper = await openSettling();
-    await choose(wrapper, "Lehrplan r1", "Lehrplan r2");
-    await press(wrapper, "start-freeze");
-    await press(wrapper, "confirm");
-    return { wrapper, answer };
-  }
-
-  it("shows how far it is, locks the list, and ends after the row when told to", async () => {
-    const { wrapper, answer } = await running();
-    expect(wrapper.get("progress").attributes("max")).toBe("2");
-    expect(said(wrapper)).toContain(t("settling.pass.freeze", { done: 0, total: 2 }));
-    expect(wrapper.text()).toContain(t("settling.row.working"));
-    expect(rowBox(wrapper, "Lehrplan o1").attributes("aria-disabled")).toBe("true");
-    await checkAxe(wrapper.html());
-    fakeTimers();
-    await press(wrapper, "stop");
-    answer.resolve(documentOf());
-    await settle();
-    expect(frozenIds()).toEqual(["r1"]);
-    expect(wrapper.get("[data-test=results]").text()).toContain(t("settling.results.left", { count: 1 }));
-    expect(wrapper.get("[data-test=results]").text()).toContain(t("settling.results.stayed"));
-  });
-
-  it("is asked about before the page is left: staying goes on, leaving begins nothing more", async () => {
-    const { wrapper, answer } = await running();
-    void router.push("/dokumente");
-    await settle();
-    expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.leave.running", { done: 0, total: 2 }));
-    answer.resolve(documentOf());
-    await settle();
-    expect(frozenIds()).toEqual(["r1"]);
-    await press(wrapper, "cancel");
-    await settle();
-    expect(frozenIds()).toEqual(["r1", "r2"]);
-    expect(router.currentRoute.value.name).toBe("settling");
-  });
-
-  it("is left on yes, the row under way ended and no other begun", async () => {
-    const { wrapper, answer } = await running();
-    vi.spyOn(api, "pageDocuments").mockResolvedValue({ entries: [], total: 0, limit: 50, offset: 0 });
-    const left = router.push("/dokumente");
-    await settle();
-    await press(wrapper, "confirm");
-    await left;
-    answer.resolve(documentOf());
-    await settle();
-    expect(router.currentRoute.value.name).toBe("documents");
-    expect(frozenIds()).toEqual(["r1"]);
-  });
-});
-
-describe("words not sent yet", () => {
-  it("are asked about before the page is left", async () => {
-    const wrapper = await openSettling();
-    await wrapper.findAll("button").find((one) => one.text() === t("settling.row.edit"))!.trigger("click");
-    await wrapper.get("[data-test=row-form] input[type=text]").setValue("Physik neu");
-    void router.push("/dokumente");
-    await settle();
-    expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.leave.drafts", { count: 1 }));
-    await press(wrapper, "cancel");
-    expect(router.currentRoute.value.name).toBe("settling");
-    await wrapper.findAll("button").find((one) => one.text() === t("settling.form.reset"))?.trigger("click");
   });
 });

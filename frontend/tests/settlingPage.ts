@@ -1,6 +1,6 @@
 // The page "Freigabe in Reihe" against a server that keeps what it is sent; every curriculum is invented.
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import * as api from "@/api";
 import type { SettlingRow } from "@/api";
@@ -8,6 +8,7 @@ import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 import SettlingView from "@/views/SettlingView.vue";
 
+import { describeViolations, violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { pageOf } from "./settlingFixtures";
 
@@ -103,3 +104,11 @@ export async function press(wrapper: VueWrapper, test: string): Promise<void> {
   await settle();
 }
 export const said = (wrapper: VueWrapper): string => wrapper.get("[data-test=settling-status]").text();
+
+/** axe over the page as it stands. */
+export const checkAxe = async (whole: string) => {
+  // without its main region: the page itself still stands in the document
+  const html = whole.replace(/^<main[^>]*>|<\/main>$/g, "");
+  vi.useRealTimers();
+  expect(describeViolations((await violations(html)) as never)).toEqual("");
+};
