@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.db.freezing import NAMING_LOCK, name_document, write_names
 from app.db.pool import CONNECTION_OPTIONS
 
@@ -99,8 +100,7 @@ def main() -> int:
             _run(settings.database_url.get_secret_value()), loop_factory=asyncio.SelectorEventLoop
         )
     except Exception as error:  # any failure ends the command in one line, never a traceback
-        message = error.diag.message_primary if isinstance(error, psycopg.Error) else None
-        log.error("naming stopped: %s", " ".join((message or str(error) or type(error).__name__).split()))
+        log.error("naming stopped: %s", one_line(error))
         return 1
     sys.stdout.write(json.dumps(asdict(named)) + "\n")
     sys.stdout.flush()

@@ -162,4 +162,4 @@ def test_a_connection_lost_mid_run_names_its_cause(empty_database_url: str, tmp_
     [error] = outcome
     assert isinstance(error, MigrationError)
     assert "0001_slow.sql failed" in str(error)
-    assert "terminat" in str(error)
+    assert "AdminShutdown" in str(error)
