@@ -22,7 +22,7 @@ export function facetsOf(changes: Partial<SettlingFacets> = {}): SettlingFacets 
 }
 
 export function proposalOf(changes: Partial<SettlingProposal> = {}): SettlingProposal {
-  return { work: NEW_WORK, issuer: null, edition: "2019", unsure: [], similar_works: [], same_work: [], ...changes };
+  return { work: NEW_WORK, issuer: null, edition: "2019", unsure: [], similar_works: [], same_work: [], unfinished_work: null, ...changes };
 }
 
 /** A row ready to be frozen. */

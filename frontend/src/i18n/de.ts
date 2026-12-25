@@ -2007,6 +2007,7 @@ export const messages = {
     doubts: {
       disagrees: "Die Angaben passen nicht zusammen: {facts}. Sieh im Lehrplan nach, was stimmt.",
       check_failed: "Die letzte Prüfung ist gescheitert.",
+      check_cancelled: "Die letzte Prüfung wurde abgebrochen.",
       withdrawn: "Die Freigabe wurde am {date} zurückgenommen. Kläre vorher, warum.",
       later: "Revision {revision} dieses Lehrplans ist schon festgeschrieben. Diese hier ist älter.",
       sameWork: "Dasselbe Werk ist auch vorgeschlagen für: {titles}.",
@@ -2065,6 +2066,8 @@ export const messages = {
       fresh: "Ein neues Werk anlegen",
       issuerHint: "Wer den Lehrplan herausgibt, zum Beispiel das Ministerium.",
       editionHint: "Zum Beispiel das Jahr, in dem er erschienen ist.",
+      // the server began a name that another curriculum may have as well
+      unfinished: "Ergänze, was diesen Lehrplan von den anderen unterscheidet, zum Beispiel die Konfession oder den Kurs.",
       signs: "Gib mindestens einen lateinischen Buchstaben oder eine Ziffer ein.",
       close: "Fertig",
       reset: "Zurück zum Vorschlag",

@@ -179,6 +179,23 @@ describe("the form of a row's gaps", () => {
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
+  it("begins a new work from the name the server began, and says at once that it needs more", async () => {
+    const begun = { title: "Religion Gymnasium 5-10", short_title: "religion-gymnasium-5-10" };
+    const of = gapsOf("a", { proposal: proposalOf({ work: null, unsure: ["variant"], unfinished_work: begun }) });
+    const wrapper = await open(of);
+    await wrapper.findAll("input[type=radio]").at(-1)!.setValue();
+    const work = { kind: "new" as const, region: "DE-NW", ...begun };
+    expect(drafts(wrapper).at(-1)?.work).toEqual(work);
+
+    await wrapper.setProps({ bound: { ...boundOf(of), draft: { ...draftOf(of), work } } });
+    for (const label of [t("documents.page.edition.workTitle"), t("documents.page.edition.workShortTitle")]) {
+      const field = labelled(wrapper, label);
+      expect(field.attributes("aria-invalid")).toBe("true");
+      expect(wrapper.get(`[id="${field.attributes("id")}-error"]`).text()).toBe(t("settling.form.unfinished"));
+    }
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
   it("gives the keyboard to the form, and back to its button", async () => {
     const wrapper = await open(gapsOf("a"));
     expect(wrapper.get("[data-test=row-form]").element.contains(document.activeElement)).toBe(true);

@@ -45,6 +45,19 @@ describe("what is to be sent for a row", () => {
     expect(openParts(row, { ...draftOf(row), work })).toEqual(["work"]);
   });
 
+  // the name begun for a curriculum that says more than it: another curriculum has just that name, or would
+  it("takes a name begun for the row for open until both its parts say more", () => {
+    const begun = { title: "Religion Gymnasium 5-10", short_title: "religion-gymnasium-5-10" };
+    const row = gapsOf("a", { missing: ["work"], proposal: proposalOf({ work: null, unsure: ["variant"], unfinished_work: begun }) });
+    const open = (changes: object) => openParts(row, { ...draftOf(row), work: { kind: "new", region: "DE-NW", ...begun, ...changes } });
+
+    expect(draftOf(row).work).toEqual({ kind: "none" });
+    expect(open({})).toEqual(["work"]);
+    expect(open({ title: " Religion Gymnasium 5-10 ", short_title: "religion-evangelisch" })).toEqual(["work"]);
+    expect(open({ title: "Religion evangelisch" })).toEqual(["work"]);
+    expect(open({ title: "Religion evangelisch", short_title: "religion-evangelisch" })).toEqual([]);
+  });
+
   it("sends a known work by its id, a new one by its name, and none for a row that has one", () => {
     const row = gapsOf("a");
     expect(workToSend(row, draftOf(row))).toEqual({ title: NEW_WORK.title, region: "DE-NW", short_title: NEW_WORK.short_title });

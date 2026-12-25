@@ -53,6 +53,8 @@ export interface SettlingProposal {
   unsure: SettlingUnsure[];
   /** Works that may be the draft's. */
   similar_works: SettlingWork[];
+  /** Beside "variant": a name to begin a new work with, which lacks what tells the draft apart. Never sent as it is. */
+  unfinished_work?: { title: string; short_title: string } | null;
   /** Drafts of the whole list that get the same new work, or may be of one. */
   same_work: { id: string; title: string | null }[];
 }
@@ -70,7 +72,7 @@ export interface SettlingRow {
   rights_status: RightsStatus;
   /** Its last check: sent with the freeze, which takes no other. */
   checked_run: string | null;
-  /** Why the check started last failed. */
+  /** Why the check started last failed; "cancelled" where it was. */
   check_failed: string | null;
   /** The statements a person has decided on, of all. */
   statements: { looked_at: number; all: number };

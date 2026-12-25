@@ -40,8 +40,14 @@ export function draftOf(row: SettlingRow): SettlingDraft {
   };
 }
 
-function workIsOpen(work: WorkChoice): boolean {
+/** Whether a new work's title or short title is still the name the server only began: it tells the row from no other. */
+export function isUnfinished({ proposal }: SettlingRow, field: "title" | "short_title", value: string): boolean {
+  return proposal?.unfinished_work?.[field] === value.trim();
+}
+
+function workIsOpen(row: SettlingRow, work: WorkChoice): boolean {
   if (work.kind === "known") return work.work.id === null;
+  if (work.kind === "new" && (isUnfinished(row, "title", work.title) || isUnfinished(row, "short_title", work.short_title))) return true;
   return work.kind === "none" || !work.title.trim() || !work.region || !shortTitleOk(work.short_title);
 }
 
@@ -49,7 +55,7 @@ export type OpenPart = "work" | "issuer" | "edition";
 
 /** What of the row's gaps the draft leaves open. */
 export function openParts(row: SettlingRow, draft: SettlingDraft): OpenPart[] {
-  const open: OpenPart[] = lacksWork(row) && workIsOpen(draft.work) ? ["work"] : [];
+  const open: OpenPart[] = lacksWork(row) && workIsOpen(row, draft.work) ? ["work"] : [];
   return [...open, ...(["issuer", "edition"] as const).filter((part) => lacks(row, part) && !slugs(draft[part]))];
 }
 

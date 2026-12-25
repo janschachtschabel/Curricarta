@@ -69,6 +69,10 @@ describe("the words of the editors' list", () => {
     expect(doubtTexts(rowOf("a", { check_failed: "lease_lost" }))[0]).toBe(`${t("settling.doubts.check_failed")} ${t("jobs.failures.lease_lost")}`);
   });
 
+  it("tell a check that was cancelled from one that failed", () => {
+    expect(doubtTexts(rowOf("a", { check_failed: "cancelled" }))).toEqual([t("settling.doubts.check_cancelled")]);
+  });
+
   it("name three of the others with the same work, and the number of the rest", () => {
     const others = (count: number) => Array.from({ length: count }, (_, at) => ({ id: `${at}`, title: at ? `Plan ${at}` : null }));
     const [three] = doubtTexts(gapsOf("a", { proposal: proposalOf({ same_work: others(3) }) }));

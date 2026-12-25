@@ -54,7 +54,7 @@ const DOUBTS: Record<Doubt, (row: SettlingRow) => string[]> = {
   disagrees: ({ disagrees }) => [t("settling.doubts.disagrees", { facts: listed(disagrees.map((fact) => messages.settling.facts[fact])) })],
   unsure: ({ proposal }) => (proposal?.unsure ?? []).map((why) => messages.settling.unsure[why]),
   same_work: ({ proposal }) => [sameWorkText(proposal?.same_work ?? [])],
-  check_failed: ({ check_failed }) => [`${t("settling.doubts.check_failed")} ${jobFailureText(check_failed)}`],
+  check_failed: ({ check_failed }) => [check_failed === "cancelled" ? t("settling.doubts.check_cancelled") : `${t("settling.doubts.check_failed")} ${jobFailureText(check_failed)}`],
   withdrawn: ({ withdrawn_at }) => [t("settling.doubts.withdrawn", { date: dateFormat.format(new Date(withdrawn_at ?? "")) })],
   later: ({ later_revision }) => [t("settling.doubts.later", { revision: later_revision ?? 0 })],
 };

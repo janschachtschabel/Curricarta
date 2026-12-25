@@ -15,7 +15,7 @@ import { slugs } from "@/documentRevision";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
 import { COUNTRIES, MAX_SEARCH_SIGNS } from "@/registerFilters";
-import { lacks, lacksWork, newWorkOf, type SettlingDraft, type WorkChoice } from "@/settlingDraft";
+import { isUnfinished, lacks, lacksWork, newWorkOf, type SettlingDraft, type WorkChoice } from "@/settlingDraft";
 import { useWorkSearch } from "@/workSearch";
 
 const props = defineProps<{ row: SettlingRow; draft: SettlingDraft }>();
@@ -44,7 +44,8 @@ const setWork = (work: WorkChoice): void => emit("draft", { ...props.draft, work
 function freshWork(): WorkChoice {
   const { proposal, title, regions } = props.row;
   if (proposal?.work && proposal.work.id === null) return newWorkOf(proposal.work);
-  return { kind: "new", title: title ?? "", region: regions.length === 1 ? regions[0] : "", short_title: "" };
+  const begun = proposal?.unfinished_work ?? { title: title ?? "", short_title: "" };
+  return { kind: "new", title: begun.title, region: regions.length === 1 ? regions[0] : "", short_title: begun.short_title };
 }
 
 function pick(value: string): void {
@@ -75,7 +76,12 @@ const PROBLEMS: Record<Field, () => string> = {
   edition: () => (slugs(props.draft.edition) ? "" : t("settling.form.signs")),
 };
 const problems = computed(() => {
-  const at = (field: Field): string => (left.value.has(field) ? PROBLEMS[field]() : "");
+  const at = (field: Field): string => {
+    // said at once: the field is filled, and looks as if it were done
+    const begun = (field === "title" || field === "short_title") && fresh.value !== null && isUnfinished(props.row, field, fresh.value[field]);
+    if (begun) return t("settling.form.unfinished");
+    return left.value.has(field) ? PROBLEMS[field]() : "";
+  };
   return { title: at("title"), region: at("region"), short_title: at("short_title"), issuer: at("issuer"), edition: at("edition") };
 });
 const describedBy = (field: Field, hint: boolean): string | undefined =>
