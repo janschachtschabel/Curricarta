@@ -1,22 +1,22 @@
 <script setup lang="ts">
 /**
- * One proposal, or one case left open (plan M3c D4): the concept, the entry it may be linked to and what that is to it,
- * and the decision - confirmed, rejected, another entry chosen by hand (AlignmentChoice), or said that none fits, after
- * a question, as nothing takes that back. Refused, it says why and keeps what was chosen; where another entry is the
- * same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
- * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected stands
- * here while the entry to take its place is not linked yet. The page is told while something chosen is not saved, and
- * while a decision is sent. On the concept's own page (ConceptAlignmentEditor) a confirmed one stands here as well, and
- * a system nothing was looked up in.
+ * One proposal, or one case left open (plan M3c D4): the concept, the entry it may be linked to and what that is to
+ * it, and the decision - confirmed, rejected, another entry chosen by hand (AlignmentChoice), or said that none fits,
+ * after a question, as nothing takes that back. Refused, it says why and keeps what was chosen; where another entry is
+ * the same as the concept already, that one is shown to be rejected (AlignmentRival). A confirmed one stands here only
+ * since the present release does not know its entry any more: there is nothing to confirm in it. One rejected, or
+ * there no more, stands here while the entry to take its place is not linked yet. The page is told while something
+ * chosen is not saved, and while a decision is sent. On the concept's own page (ConceptAlignmentEditor) a confirmed
+ * one stands here as well, and a system nothing was looked up in.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
-import type { Alignment, AlignmentReviewItem, AuthorityEntry } from "@/api";
+import type { Alignment, AuthorityEntry } from "@/api";
 import type { AlignmentActs } from "@/alignmentDecisions";
 import type { RelationFacts } from "@/alignmentList";
 import type { AlignmentRefused } from "@/alignmentRefusals";
-import { headingId, keyOf } from "@/alignmentRows";
+import { headingId, isEmptied, keyOf, type AlignmentRow } from "@/alignmentRows";
 import { EXACT, alignmentMade } from "@/alignmentWords";
 import AlignmentChoice from "@/components/AlignmentChoice.vue";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
@@ -32,7 +32,7 @@ import { REVIEW_TONES, statusOf } from "@/reviewStatus";
 
 const props = withDefaults(
   defineProps<{
-    item: AlignmentReviewItem;
+    item: AlignmentRow;
     facts: RelationFacts;
     acts: AlignmentActs;
     /** Other entries of the system proposed or set as the same as this concept. */
@@ -43,6 +43,8 @@ const props = withDefaults(
     closable?: boolean;
     /** It names its concept; not on that one's own page, where the system tells the rows apart. */
     named?: boolean;
+    /** The system's data are not loaded: no entry can be searched. */
+    unloaded?: boolean;
   }>(),
   { closable: true, named: true },
 );
@@ -68,11 +70,12 @@ const choice = ref<InstanceType<typeof AlignmentChoice> | null>(null);
 
 const deciding = computed(() => !props.closed && !choosing.value);
 const entryTitle = computed(() => {
+  if (props.item.withdrawn) return t("alignments.item.withdrawn");
   if (status.value === "rejected") return t("alignments.item.rejected");
   return status.value === "confirmed" ? t("alignments.item.linked") : t("alignments.item.proposed");
 });
-const rejected = computed(() => status.value === "rejected");
-const confirmable = computed(() => deciding.value && status.value === "proposed");
+const emptied = computed(() => isEmptied(props.item));
+const confirmable = computed(() => deciding.value && !emptied.value && status.value === "proposed");
 const planned = computed(() => (choosing.value ? choice.value?.relation : relation.value));
 const twinNames = computed(() => (planned.value === EXACT ? props.twins.map((name) => quoted(name)).join(", ") : ""));
 
@@ -163,7 +166,7 @@ async function letGo(): Promise<void> {
         :description="item.description"
       />
       <p class="alignment-item__marks">
-        <span class="status-badge alignment-item__badge" :class="REVIEW_TONES[status]">
+        <span v-if="!item.withdrawn" class="status-badge alignment-item__badge" :class="REVIEW_TONES[status]">
           <AppIcon v-if="!byPerson(alignment)" name="machine" /> {{ alignmentMade(alignment) }}
         </span>
         <span v-if="item.target_gone" class="status-badge warning alignment-item__badge">
@@ -173,11 +176,14 @@ async function letGo(): Promise<void> {
           {{ t("interpretation.marks.confidence", { level: t(`interpretation.marks.levels.${alignment.confidence}`) }) }}
         </span>
       </p>
-      <p v-if="item.target_gone && !rejected" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
+      <p v-if="item.target_gone && !emptied" class="alignment-item__text">{{ t("alignments.item.goneHint") }}</p>
       <AlignmentRelation v-if="confirmable" v-model="relation" :facts="facts" :heading="heading" />
       <p v-else>{{ t("alignments.item.relation") }}: {{ facts.labels[alignment.relation] ?? alignment.relation }}</p>
     </template>
     <p v-else class="alignment-item__text">{{ closable ? t("alignments.item.open") : t("conceptPage.notLinked") }}</p>
+    <p v-if="unloaded && !closed" class="alignment-item__text">
+      {{ t("alignments.item.notLoaded", { system: t(`alignments.systems.${item.system}`) }) }}
+    </p>
     <AlignmentChoice
       v-if="choosing && !closed"
       ref="choice"
@@ -208,7 +214,7 @@ async function letGo(): Promise<void> {
           {{ t("alignments.item.confirm") }}
         </button>
         <button
-          v-if="!rejected"
+          v-if="!emptied"
           :id="`${heading}-reject`"
           type="button"
           class="btn btn-sm secondary"
@@ -220,6 +226,7 @@ async function letGo(): Promise<void> {
         </button>
       </template>
       <button
+        v-if="!unloaded"
         :id="`${heading}-choose`"
         ref="opener"
         type="button"

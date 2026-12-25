@@ -12,19 +12,29 @@ import { statusOf } from "@/reviewStatus";
 export const keyOf = ({ alignment, concept, system }: AlignmentReviewItem): string => alignment?.id ?? `${concept.id}.${system}`;
 export const headingId = (key: string): string => `alignment-${key}`;
 
+/** A row as a page shows it. */
+export interface AlignmentRow extends AlignmentReviewItem {
+  /** Its alignment is there no more, rejected by a person or taken away by a run: kept for what is chosen in it. */
+  withdrawn?: boolean;
+}
+
+/** Whether the row's alignment is linked and proposed no more: there is nothing to reject in it. */
+export const isEmptied = ({ alignment, withdrawn }: AlignmentRow): boolean =>
+  alignment !== null && (withdrawn === true || statusOf(alignment.review_status) === "rejected");
+
 /** The other entries of the system that are to be the same as the concept: only one can. */
-export function twinsOf(item: AlignmentReviewItem, rows: AlignmentReviewItem[]): string[] {
+export function twinsOf(item: AlignmentRow, rows: AlignmentRow[]): string[] {
   return rows.flatMap((other) => {
     const { alignment, concept, system } = other;
     const beside = keyOf(other) !== keyOf(item) && concept.id === item.concept.id && system === item.system;
-    const exact = alignment?.relation === EXACT && statusOf(alignment.review_status) !== "rejected";
+    const exact = alignment?.relation === EXACT && !isEmptied(other);
     return beside && exact ? [alignment.target.label] : [];
   });
 }
 
 /** `heading`: the id of what stands above the rows. */
 export function useAlignmentRows(heading: string) {
-  const items = shallowRef<AlignmentReviewItem[] | null>(null);
+  const items = shallowRef<AlignmentRow[] | null>(null);
 
   const placeOf = (key: string) => (items.value ?? []).findIndex((item) => keyOf(item) === key);
 
@@ -41,7 +51,7 @@ export function useAlignmentRows(heading: string) {
   }
 
   /** Shows `now`; the keyboard, at the row `at` before, goes on where that went. */
-  async function show(now: AlignmentReviewItem[], at = focusedAt()): Promise<void> {
+  async function show(now: AlignmentRow[], at = focusedAt()): Promise<void> {
     items.value = now;
     await nextTick();
     if (at >= 0 && focusIsFree()) focusAt(at);

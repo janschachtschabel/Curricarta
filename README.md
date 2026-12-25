@@ -541,7 +541,9 @@ ungültig.
   Zusammenführen sonst verborgen ist.
   In der Oberfläche startet die Redaktion den Lauf auf der Seite „Verknüpfungen prüfen“ (`/verknuepfungen`) und
   entscheidet dort über Vorschläge und offene Fälle; zurücknehmen lässt sich das, bis die Seite verlassen wird,
-  nur das Schließen eines Falls nicht.
+  nur das Schließen eines Falls nicht. Auf der Seite eines Konzepts (`/konzepte/{id}`, für jedes Konto lesbar)
+  verknüpft sie jedes bestätigte Konzept von Hand, auch ohne Vorschlag, und bestätigt, ändert oder verwirft dort,
+  was verknüpft oder vorgeschlagen ist.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;
@@ -1369,8 +1371,8 @@ als JSON nur ihre Nummern (`concepts`), die Größe beider Gruppen (`frame`) und
 Wortlaut. Mit `--seed <Startwert>` kommt dieselbe Stichprobe wieder, solange die Gruppen dieselben sind, und eine
 größere beginnt mit der kleineren.
 
-Die Oberfläche öffnet kein Konzept über seine Nummer, und eines ohne Kandidaten steht auch nicht auf der Seite
-„Verknüpfungen prüfen“. Die Redaktion verknüpft die Stichprobe daher über die API:
+Ein Konzept ohne Kandidaten steht nicht auf der Seite „Verknüpfungen prüfen“. Die Redaktion öffnet die Konzepte der
+Stichprobe daher über ihre Nummer (`/konzepte/<Nummer>`) und verknüpft sie dort von Hand. Über die API geht es auch:
 `GET /api/v1/concepts/{id}/alignments` nennt Bezeichnung und Revision des Konzepts,
 `GET /api/v1/authority/esco?q=…&kind=skill` sucht den Eintrag, `POST /api/v1/concepts/{id}/alignments` setzt ihn.
 
@@ -1606,7 +1608,8 @@ Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
 3. Das Dokument deuten: auf seiner Seite, Abschnitt „Deutung“.
 4. Konzepte bestätigen („Konzepte prüfen“, `/konzepte`), den Beruf im Abschnitt „Beruf“ auf der Seite des Dokuments.
 5. Unter „Verknüpfungen prüfen“ (`/verknuepfungen`) den Lauf nach Regeln starten und über die Vorschläge entscheiden. Was erst
-   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren.
+   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren. Ein einzelnes Konzept lässt sich auch
+   ohne Lauf auf seiner Seite (`/konzepte/{id}`) von Hand verknüpfen.
 
 Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
 keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:

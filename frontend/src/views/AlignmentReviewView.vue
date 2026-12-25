@@ -27,6 +27,7 @@ import AlignmentSaid from "@/components/AlignmentSaid.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
+import EscoNotice from "@/components/EscoNotice.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import PartialState from "@/components/PartialState.vue";
@@ -59,7 +60,7 @@ const waiting = computed(() => {
 });
 
 const undoable = computed(() => !closed.value && decisions.value.some(({ back }) => back !== null));
-const { chosen, sending, unsure, holdsChoice, holdsSending, holdsUnsure, leaving, question, answer } = useAlignmentLeave(() => undoable.value);
+const { chosen, sending, unsure, holdsChoice, holdsSending, holdsUnsure, leaving, question, answer } = useAlignmentLeave({ undoable: () => undoable.value });
 
 /** Why no other system can be chosen: what a row holds, or waits for, would go with it. */
 const shut = computed(() => {
@@ -180,9 +181,7 @@ onMounted(readAgain);
     <AlignmentDecisions v-if="decisions.length" :decisions="decisions" :acts="acts" :closed="closed" />
     <section class="alignment-review__sources" aria-labelledby="alignment-sources" data-test="alignment-sources">
       <h2 id="alignment-sources">{{ t("alignments.sources.heading") }}</h2>
-      <p>
-        {{ t("alignments.sources.esco") }} <span lang="en">{{ t("alignments.sources.escoNotice") }}</span>
-      </p>
+      <EscoNotice />
       <p>{{ t("alignments.sources.gnd") }}</p>
       <p>{{ t("alignments.sources.wikidata") }}</p>
       <p>{{ t("alignments.sources.kldb") }}</p>

@@ -8,6 +8,7 @@ import type { Alignment, Labels } from "@/api";
 import { alignmentMade } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import EscoNotice from "@/components/EscoNotice.vue";
 import { CONCEPT_ALIGNMENTS_ID } from "@/conceptAlignments";
 import { t } from "@/i18n/de";
 import { byPerson } from "@/interpretationWords";
@@ -17,6 +18,8 @@ defineProps<{
   alignments: Alignment[];
   /** The relations by their German labels. */
   labels: Labels;
+  /** Entries of ESCO can be searched here. */
+  esco?: boolean;
 }>();
 
 const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_status) ?? "proposed"];
@@ -45,6 +48,7 @@ const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_stat
         </li>
       </ul>
     </slot>
+    <EscoNotice v-if="esco || alignments.some(({ system }) => system === 'esco')" class="concept-alignments__source" />
   </section>
 </template>
 
@@ -59,6 +63,11 @@ const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_stat
 .concept-alignments h2,
 .concept-alignments p {
   margin: 0;
+}
+
+.concept-alignments__source {
+  max-inline-size: var(--reading-width);
+  color: var(--text-muted);
 }
 
 .concept-alignments__list {

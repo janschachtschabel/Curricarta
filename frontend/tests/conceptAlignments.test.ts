@@ -17,7 +17,7 @@ import { refusalText } from "@/refusals";
 import { clearSession, setSession } from "@/session";
 import ConceptView from "@/views/ConceptView.vue";
 
-import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf } from "./alignmentFixtures";
+import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf, runOf } from "./alignmentFixtures";
 import { button, buttonNames, field, items, press, said, words } from "./conceptReviewPage";
 import { conceptRead } from "./conceptReviewFixtures";
 import { conceptOf } from "./interpretationFixtures";
@@ -59,9 +59,17 @@ function serve(): void {
   vi.spyOn(api, "listAlignments").mockImplementation(() =>
     Promise.resolve({ items: [], next: null, relations: [EXACT, CLOSE, BROAD], labels: LABELS }),
   );
+  vi.spyOn(api, "getAlignmentRun").mockImplementation(() =>
+    Promise.resolve(runOf({ sources: runOf().sources.map((one) => ({ ...one, version: "2026-12-01" })) })),
+  );
   vi.spyOn(api, "setAlignment").mockImplementation((id, { system, entry_id, relation, revision }) => {
     const concept = concepts[id];
     if (concept.revision !== revision) return Promise.reject(refusal("stale_revision", { stale: [{ kind: "concept", id, current: concept.revision }] }));
+    const own = concept.alignments.find((one) => one.system === system && one.target.iri.endsWith(entry_id));
+    if (own) {
+      Object.assign(own, { review_status: CONFIRMED, relation, revision: own.revision + 1 });
+      return Promise.resolve({ id: own.id, revision: own.revision });
+    }
     const made = linked(`new-${entry_id}`, `Eintrag ${entry_id}`, { system, relation });
     concept.alignments = [...concept.alignments, made];
     return Promise.resolve({ id: made.id, revision: 1 });
@@ -192,6 +200,41 @@ describe("the rows of a concept", () => {
 
     expect(api.getConcept).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.listAlignments).mock.calls).toEqual([[{ after: null, limit: 1, system: null }]]);
+  });
+
+  it("says of a system that is not loaded that it is not, and by whom it is, and offers no search in it", async () => {
+    concepts.k1.alignments = [linked("5", "Spannung (GND)", { system: "gnd" })];
+    vi.mocked(api.getAlignmentRun).mockResolvedValue(runOf({ sources: runOf().sources.map((one) => ({ ...one, version: null })) }));
+    const wrapper = await open();
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain("Einträge aus Wikidata lassen sich nicht suchen: Die Daten sind nicht geladen. Das macht der Betreiber.");
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([]);
+    // what is linked can be rejected all the same
+    expect(buttonNames(rowOf(wrapper, "GND"))).toEqual([REJECT]);
+  });
+
+  it("offers the search where it is not known whether a system is loaded", async () => {
+    vi.mocked(api.getAlignmentRun).mockRejectedValue(new ApiError("server", 503, "service_unavailable"));
+    const wrapper = await open();
+
+    expect(items(wrapper).map((row) => buttonNames(row))).toEqual([[CHOOSE], [CHOOSE]]);
+  });
+
+  it.each([
+    ["a reader who sees an entry of it", "nutzer", [linked("1", "Spannung (Eintrag)", { system: "esco" })], 1],
+    ["a reader who sees none", "nutzer", [], 0],
+    ["an editor who can search it", "redaktion", [], 1],
+  ] as const)("has the sentence ESCO asks for: %s", async (_, role, alignments, times) => {
+    signIn(role);
+    Object.assign(concepts.k1, { concept_class: "competency", alignments: [...alignments] });
+    const wrapper = await open();
+
+    const notices = wrapper.findAll("[lang=en]").filter((one) => one.text() === t("alignments.sources.escoNotice"));
+    expect(notices).toHaveLength(times);
+  });
+
+  it("has no sentence of ESCO on a content, which has no entry there", async () => {
+    expect((await open()).text()).not.toContain(t("alignments.sources.escoNotice"));
   });
 
   it("shows what is linked where the relations did not come, and offers the rows on another try", async () => {
@@ -360,6 +403,171 @@ describe("a decision on a concept's page", () => {
     ]);
   });
 
+  describe("on an entry in place of another, which is told as it was read after", () => {
+    const LINKED = "„Spannung“ ist mit „Gefunden“ verknüpft.";
+    const lost = new ApiError("network", 0);
+
+    /** Another entry linked in place of a proposal; `rejection` is what its rejection comes to. */
+    async function replace(rejection: () => Promise<never>): Promise<VueWrapper> {
+      concepts.k1.alignments = [alignmentOf("1", "Spannung (alt)")];
+      const wrapper = await open();
+      await press(rowOf(wrapper, "Wikidata"), OTHER);
+      await pick(wrapper);
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(rejection);
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      return wrapper;
+    }
+    const withoutOld = () => (concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "1"));
+
+    it.each([
+      ["another rejected it meanwhile", refusal("stale_revision")],
+      ["it was rejected, and the answer was lost", lost],
+    ])("%s: it is gone, and its row with it", async (_, error) => {
+      vi.mocked(api.getConceptAlignments).mockRejectedValue(lost);
+      const wrapper = await replace(() => {
+        withoutOld();
+        return Promise.reject(error);
+      });
+
+      expect(said(wrapper)).toBe(`${LINKED} „Spannung (alt)“ steht nicht mehr daneben.`);
+      expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
+      expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+      expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+    });
+
+    it("the role went meanwhile: what a reader is not told of is not called gone", async () => {
+      const wrapper = await replace(() => {
+        withoutOld(); // as the server answers a reader
+        return Promise.reject(new ApiError("server", 403, "not_editor"));
+      });
+
+      expect(said(wrapper)).toBe(`${LINKED} „Spannung (alt)“ ließ sich nicht verwerfen.`);
+      expect(wrapper.text()).not.toContain(t("alignments.item.withdrawn"));
+    });
+
+    it("no answer came, and it is a proposal still: it waits", async () => {
+      vi.mocked(api.getConceptAlignments).mockRejectedValue(lost);
+      const wrapper = await replace(() => Promise.reject(lost));
+
+      expect(said(wrapper)).toBe(`${LINKED} „Spannung (alt)“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.`);
+    });
+
+    it.each([
+      ["no answer came", lost, "Ob „Spannung (alt)“ verworfen ist, ist nicht bekannt: Es kam keine Antwort."],
+      ["it was refused", new ApiError("server", 429, "rate_limited"), "„Spannung (alt)“ ließ sich nicht verwerfen."],
+    ])("%s, nor a reading after it: nothing is concluded", async (_, error, words) => {
+      vi.mocked(api.getConceptAlignments).mockRejectedValue(lost);
+      const wrapper = await replace(() => {
+        vi.mocked(api.getConcept).mockRejectedValue(lost);
+        return Promise.reject(error);
+      });
+
+      expect(said(wrapper)).toBe(`${LINKED} ${words}`);
+    });
+  });
+
+  it("on a proposal that is there no more says so, and calls it rejected by nobody", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await open();
+    concepts.k1.alignments = [];
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 404, "no_alignment"));
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(said(wrapper)).toContain("„Spannung“ steht so nicht mehr in der Liste");
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([CHOOSE]);
+    expect(rowOf(wrapper, "Wikidata").text().toLowerCase()).not.toContain("verworfen");
+  });
+
+  it("on the relation of a link is taken back to the relation it had, the link confirmed as before", async () => {
+    concepts.k1.alignments = [linked("0009", "Gefunden", { relation: BROAD, revision: 4 })];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    await pick(wrapper);
+    await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(EXACT);
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[EXACT]);
+
+    await press(decided(wrapper), UNDO);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([
+      ["0009", { status: "confirmed", revision: 5, concept: { id: "k1", revision: 3 }, relation: BROAD }],
+    ]);
+    expect(said(wrapper)).toBe("„Spannung“ ist wieder so mit „Gefunden“ verknüpft wie zuvor.");
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[BROAD]);
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+  });
+
+  it.each([
+    ["a proposal of that entry", alignmentOf("0009", "Gefunden"), null],
+    // the server gives the concept one of its own beside it
+    ["a link a concept merged into this one brought along", linked("0009", "Gefunden", { relation: BROAD }), { id: "own", revision: 1 }],
+  ])("on an entry chosen by hand is taken back to a proposal where there was %s", async (_, before, made) => {
+    concepts.k1.alignments = [before];
+    const wrapper = await open();
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    await pick(wrapper);
+    if (made) vi.mocked(api.setAlignment).mockResolvedValueOnce(made);
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+    vi.mocked(api.reviewAlignment).mockClear();
+    vi.mocked(api.reviewAlignment).mockResolvedValueOnce({ id: "any", revision: 9 });
+    const last = decided(wrapper).findAll("ol > li").filter((one) => !one.text().includes("verworfen"));
+    await press(last[0], UNDO);
+
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([
+      [made?.id ?? "0009", { status: "proposed", revision: made?.revision ?? 2 }],
+    ]);
+    expect(said(wrapper)).toContain("„Gefunden“ ist jetzt ein Vorschlag.");
+  });
+
+  describe("being taken back", () => {
+    const unloaded = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+
+    async function rejected(): Promise<VueWrapper> {
+      concepts.k1.alignments = [linked("1", "Spannung (Eintrag)")];
+      const wrapper = await open();
+      await press(rowOf(wrapper, "Wikidata"), REJECT);
+      expect(unloaded()).toBe(false);
+      return wrapper;
+    }
+
+    it("is asked about before the page is left, and puts no keyboard on the next page once it is", async () => {
+      const wrapper = await rejected();
+      const late = deferred<{ id: string; revision: number }>();
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(() => late.promise);
+      await press(decided(wrapper), UNDO);
+      expect(unloaded()).toBe(true);
+      void router.push("/konzepte/k2");
+      await flushPromises();
+      expect(wrapper.get("[role=dialog]").text()).toContain(t("alignments.leave.sending"));
+      await press(wrapper.get("[role=dialog]"), t("conceptReview.leave.anyway"));
+
+      // the next concept's page has a decision of its own
+      await press(rowOf(wrapper, "Wikidata"), CHOOSE);
+      await pick(wrapper);
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      (document.activeElement as HTMLElement).blur();
+      late.resolve({ id: "1", revision: 3 });
+      await flushPromises();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("is asked about while it is not known whether that was saved", async () => {
+      const wrapper = await rejected();
+      vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("network", 0));
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      await press(decided(wrapper), UNDO);
+
+      expect(unloaded()).toBe(true);
+      void router.push("/konzepte/k2");
+      await flushPromises();
+      expect(wrapper.get("[role=dialog]").text()).toContain(t("alignments.leave.unknown"));
+    });
+  });
+
   it("without an answer looks what became of it before it says anything", async () => {
     concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
     const wrapper = await open();
@@ -443,14 +651,17 @@ describe("an entry chosen and not saved", () => {
     expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
   });
 
-  it("stays when the proposal it was to replace was rejected by another, which is said at the row", async () => {
+  it("stays when the proposal it was to replace is there no more, which is said at the row", async () => {
     concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
     const wrapper = await chosen();
     concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "1");
     await readAgain(wrapper);
 
     expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
-    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.rejected"));
+    // by whom it went, a person or a run, the page does not know
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.withdrawn"));
+    expect(rowOf(wrapper, "Wikidata").text().toLowerCase()).not.toContain("verworfen");
+    expect(rowOf(wrapper, "Wikidata").text()).not.toContain(t("alignments.item.machine"));
     vi.mocked(api.reviewAlignment).mockClear();
     await press(rowOf(wrapper, "Wikidata"), LINK);
 
@@ -459,6 +670,56 @@ describe("an entry chosen and not saved", () => {
     expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
     expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
     expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+  });
+
+  it("let go, leaves no row of an entry that is there no more: its system is offered anew", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)")];
+    const wrapper = await chosen();
+    concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "1");
+    await readAgain(wrapper);
+    await press(rowOf(wrapper, "Wikidata"), CANCEL);
+
+    expect(rowsOf(wrapper, "Wikidata").map((row) => buttonNames(row))).toEqual([[CHOOSE]]);
+    expect(holdsKeyboard(rowOf(wrapper, "Wikidata"))).toBe(true);
+  });
+
+  it("a relation alone, of an entry that is there no more, goes, but the row says why", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)"), alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+    const wrapper = await open();
+    await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(EXACT);
+    concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "1");
+    await readAgain(wrapper);
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.withdrawn"));
+    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([OTHER]);
+  });
+
+  it("stays in its place among the entries of its system, and the keyboard with it", async () => {
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Erster)"), alignmentOf("2", "Spannung (Zweiter)")];
+    const wrapper = await open();
+    await press(rowsOf(wrapper, "Wikidata")[1], OTHER);
+    await pick(wrapper);
+    concepts.k1.alignments = concepts.k1.alignments.filter(({ id }) => id !== "2");
+    concepts.k1.revision = 4;
+    await press(rowsOf(wrapper, "Wikidata")[1], LINK);
+
+    expect(rowsOf(wrapper, "Wikidata").map((row) => row.text().includes("Gefunden"))).toEqual([false, true]);
+    expect(holdsKeyboard(rowsOf(wrapper, "Wikidata")[1])).toBe(true);
+  });
+
+  it("made anew in a row whose link could not be read, stays at the next reading", async () => {
+    const wrapper = await chosen();
+    vi.mocked(api.getConcept).mockRejectedValue(new ApiError("network", 0));
+    await press(rowOf(wrapper, "Wikidata"), LINK);
+    expect(wrapper.text()).toContain(t("conceptPage.reloadFailed"));
+    await press(rowOf(wrapper, "Wikidata"), CHOOSE);
+    await pick(wrapper);
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve(structuredClone(concepts[id])));
+    await press(wrapper, t("states.retry"));
+
+    expect(rowsOf(wrapper, "Wikidata")).toHaveLength(2);
+    expect(rowsOf(wrapper, "Wikidata")[0].text()).toContain("Gefunden");
+    expect(buttonNames(rowsOf(wrapper, "Wikidata")[0])).toContain(LINK);
   });
 
   it("stays when the rows did not come, and says that they may be old", async () => {

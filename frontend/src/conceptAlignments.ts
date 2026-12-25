@@ -6,21 +6,22 @@
 import { nextTick, ref, shallowRef, watch, type Ref } from "vue";
 
 import {
+  getAlignmentRun,
   getConcept,
   listAlignments,
   type Alignment,
-  type AlignmentReviewItem,
   type AlignmentSystem,
+  type AuthoritySource,
   type Concept,
   type ConceptClass,
 } from "@/api";
 import type { DecisionList } from "@/alignmentDecisions";
 import { notEditor, type RelationFacts } from "@/alignmentList";
-import { keyOf, useAlignmentRows } from "@/alignmentRows";
+import { isEmptied, keyOf, useAlignmentRows, type AlignmentRow } from "@/alignmentRows";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
-import { statusIri } from "@/reviewStatus";
+import { statusOf } from "@/reviewStatus";
 
 /** The systems a class is aligned to, as backend app/db/alignment_source.py has them. */
 export const ALIGNED: Record<ConceptClass, readonly AlignmentSystem[]> = {
@@ -32,26 +33,37 @@ export const ALIGNED: Record<ConceptClass, readonly AlignmentSystem[]> = {
 const SYSTEMS: readonly AlignmentSystem[] = ["wikidata", "gnd", "esco"];
 export const CONCEPT_ALIGNMENTS_ID = "concept-alignments";
 
+/** The systems of which no data are loaded, so that no entry can be found; not known, none. */
+async function readUnloaded(): Promise<ReadonlySet<AuthoritySource>> {
+  const { sources } = await getAlignmentRun().catch(() => ({ sources: [] }));
+  return new Set(sources.filter(({ version }) => version === null).map(({ source }) => source));
+}
+
+const isRejected = ({ review_status }: Alignment) => statusOf(review_status) === "rejected";
+
 /** `kept`: whether something in the row of this key would go with it. */
 export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boolean = () => false) {
   const { items, focusAt, show, has, focusOn } = useAlignmentRows(CONCEPT_ALIGNMENTS_ID);
   /** As it was read last. */
   const concept = shallowRef<Concept | null>(null);
   const facts = shallowRef<RelationFacts>({ relations: [], labels: {} });
+  const unloaded = shallowRef<ReadonlySet<AuthoritySource>>(new Set());
   /** The rows did not come, or are shown and may be old. */
   const failure = ref<Notice | null>(null);
   /** The account is no editor's (any more). */
   const closed = ref(false);
-  /** Rows decided on: what is still chosen in them does not keep them. */
+  /** Rows decided on or let go: nothing keeps them past the next reading. */
   const decided = new Set<string>();
+  /** Rows are being shown as they were read: what goes from one with that was not let go by the reader. */
+  let showing = false;
   let asked = 0;
   let current = false;
   let latest: Promise<void> = Promise.resolve();
 
-  function rowsOf(found: Concept): AlignmentReviewItem[] {
+  function rowsOf(found: Concept): AlignmentRow[] {
     if (found.state !== "confirmed") return [];
     const { id: own, revision, concept_class, label, qualifier, definition } = found;
-    const rowOf = (system: AlignmentSystem, alignment: Alignment | null): AlignmentReviewItem => ({
+    const rowOf = (system: AlignmentSystem, alignment: Alignment | null): AlignmentRow => ({
       system,
       concept: { id: own, revision, concept_class, label, qualifier, definition },
       alignment,
@@ -61,14 +73,15 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
     });
     const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment));
     const named = new Set(read.map(keyOf));
-    const staying = (items.value ?? []).flatMap((row) => {
-      const key = keyOf(row);
-      if (named.has(key) || decided.has(key) || !kept(key)) return [];
-      // the server names all but those rejected
-      return [rowOf(row.system, row.alignment && { ...row.alignment, review_status: statusIri("rejected") })];
-    });
+    const before = items.value ?? [];
     return SYSTEMS.flatMap((system) => {
-      const rows = [...staying, ...read].filter((row) => row.system === system);
+      const rows = read.filter((row) => row.system === system);
+      // each that stays at the place it had; one that says its entry is there no more, until the reader lets it go
+      for (const [at, row] of before.filter((one) => one.system === system).entries()) {
+        const key = keyOf(row);
+        if (named.has(key) || decided.has(key) || !(kept(key) || row.withdrawn)) continue;
+        rows.splice(at, 0, { ...rowOf(system, row.alignment), withdrawn: row.alignment !== null && !isRejected(row.alignment) });
+      }
       return rows.length || !ALIGNED[concept_class].includes(system) ? rows : [rowOf(system, null)];
     });
   }
@@ -76,18 +89,23 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
   async function read(given?: Concept): Promise<void> {
     const mine = ++asked;
     try {
-      const [found, { relations, labels }] = await Promise.all([
+      const known = facts.value.relations.length > 0;
+      const [found, { relations, labels }, missing] = await Promise.all([
         given ?? getConcept(id.value),
-        facts.value.relations.length ? facts.value : listAlignments({ after: null, limit: 1, system: null }),
+        known ? facts.value : listAlignments({ after: null, limit: 1, system: null }),
+        known ? unloaded.value : readUnloaded(),
       ]);
       if (mine !== asked) return;
       current = true;
       failure.value = null;
       facts.value = { relations, labels };
+      unloaded.value = missing;
       concept.value = found;
       const rows = rowsOf(found);
       decided.clear();
+      showing = true;
       await show(rows);
+      showing = false;
     } catch (error) {
       if (mine !== asked) return;
       current = false;
@@ -123,16 +141,26 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
   }
 
   /** Shows `row` as it is now; a reading under way has it as it was, and is dropped. What is chosen in it keeps it. */
-  function hold(row: AlignmentReviewItem): void {
+  function hold(row: AlignmentRow): void {
     asked += 1;
     items.value = (items.value ?? []).map((item) => (keyOf(item) === keyOf(row) ? row : item));
   }
 
-  /** Nothing is chosen in the row any more: an empty one beside a link another made meanwhile goes. */
+  /** Something is chosen in the row, anew where it was decided on before. */
+  const engage = (key: string) => void decided.delete(key);
+
+  /**
+   * Nothing is chosen in the row any more. One there for that alone goes: an empty one beside a link another made, one
+   * whose entry is there no more. Not where that itself took the choice away: then the row says why.
+   */
   function release(key: string): void {
     const row = items.value?.find((item) => keyOf(item) === key);
-    const beside = items.value?.some((item) => item !== row && item.system === row?.system);
-    if (row && !row.alignment && beside) void reload();
+    if (!row || showing) return;
+    const beside = items.value?.some((item) => item !== row && item.system === row.system);
+    if (!(row.alignment ? isEmptied(row) : beside)) return;
+    decided.add(key);
+    // the keyboard first: it goes to the row's heading as the choice closes, and on from there
+    void nextTick(() => reload());
   }
 
   // the rows of another concept: nothing of the one before stays
@@ -145,6 +173,7 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
     items,
     concept,
     facts,
+    unloaded,
     failure,
     closed,
     has,
@@ -155,6 +184,7 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
     retry,
     remove,
     hold,
+    engage,
     release,
   };
   return list satisfies DecisionList;

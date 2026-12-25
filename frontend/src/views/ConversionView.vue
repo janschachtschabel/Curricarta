@@ -169,7 +169,7 @@ watch(
     void load();
   },
 );
-// The tab names the entry and the page; the router names the page alone on each move, before this.
+// The tab names the entry and the page; until then the router's name for it stands.
 watch([source, page], ([entry, number]) => {
   const title = entry ? entryName(entry) : null;
   if (title) document.title = pageTitle(t("conversionPage.tabTitle", { title, page: number }));
