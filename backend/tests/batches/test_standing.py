@@ -4,12 +4,13 @@ that waits for an editor, for a host or for its turn does not stand."""
 from typing import Any
 from uuid import UUID
 
+import psycopg
 import pytest
-from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from app.db.batch_standing import longest_standing
 from tests.batches.made import World
+from tests.db.l1 import add_document
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 
@@ -48,20 +49,27 @@ def ago(world: World, table: str, column: str, hours: float, batch: UUID) -> Non
     )
 
 
-def with_job(world: World, batch: UUID, status: str) -> None:
+def a_job(world: World, status: str, *, lease: str = "1 minute", key: str | None = None) -> UUID:
+    """A job; one running holds its lease for ``lease``, or lost it so long ago where that is negative."""
     world.rows("INSERT INTO job_lane (lane) VALUES ('hand') ON CONFLICT DO NOTHING")
     [job] = world.rows(
-        "INSERT INTO job (id, kind, lane, payload) VALUES (gen_random_uuid(), 'batch.reckon', 'hand', %s)"
-        " RETURNING id",
-        Jsonb({}),
+        "INSERT INTO job (id, kind, lane, payload, unique_key)"
+        " VALUES (gen_random_uuid(), 'batch.reckon', 'hand', '{}', %s) RETURNING id",
+        key,
     )
     if status == "running":
         world.rows(
             "UPDATE job SET status = 'running', attempts = 1, started_at = now(), lease_owner = 'w',"
-            " lease_token = gen_random_uuid(), lease_expires_at = now() + interval '1 minute' WHERE id = %s",
+            " lease_token = gen_random_uuid(), lease_expires_at = now() + %s::interval WHERE id = %s",
+            lease,
             job["id"],
         )
-    world.set_item(batch, job_id=job["id"])
+    found: UUID = job["id"]
+    return found
+
+
+def with_job(world: World, batch: UUID, status: str, *, lease: str = "1 minute") -> None:
+    world.set_item(batch, job_id=a_job(world, status, lease=lease))
 
 
 async def test_no_batch_stands_where_there_is_none(world: World, pool: AsyncConnectionPool) -> None:
@@ -154,3 +162,56 @@ async def test_a_batch_waits_for_its_turn_while_another_s_job_runs(
     stuck = aged(world, "reckoning", hours=2)
     with_job(world, stuck, "queued")
     assert await standing(pool) == 2
+
+
+async def test_a_job_whose_worker_is_dead_is_no_movement_though_nobody_took_it_back(
+    world: World, pool: AsyncConnectionPool
+) -> None:
+    # only a living worker hands an expired lease back: without one the row says "running" for good
+    dead = aged(world, "extracting", hours=9, state="running", cap_tokens=5)
+    with_job(world, dead, "running", lease="-8 hours")
+    assert await standing(pool) == 9
+
+    world.rows("UPDATE batch SET state = 'cancelled' WHERE id = %s", dead)
+    aged(world, "waiting", hours=4)  # nor does it stand in another's way
+    assert await standing(pool) == 4
+
+
+async def test_a_batch_waits_for_its_turn_while_another_s_job_waits_for_a_worker(
+    world: World, pool: AsyncConnectionPool
+) -> None:
+    aged(world, "waiting", hours=5)
+    first = aged(world, "reckoning", hours=2)
+    with_job(world, first, "queued")
+
+    assert await standing(pool) == 2  # the one whose job it is
+
+
+async def test_a_conversion_somebody_else_asked_for_is_followed(
+    world: World, pool: AsyncConnectionPool
+) -> None:
+    batch = world.prepared(100)
+    conversion = world.item(batch)["conversion_id"]
+    world.rows("UPDATE batch_item SET state = 'converting', changed_at = now() - interval '3 hours'")
+    assert await standing(pool) == 3
+
+    world.rows("UPDATE conversion SET job_id = %s WHERE id = %s", a_job(world, "running"), conversion)
+    assert await standing(pool) == 0
+
+    world.rows("UPDATE conversion SET job_id = %s WHERE id = %s", a_job(world, "queued"), conversion)
+    assert await standing(pool) == 3
+
+
+async def test_a_document_read_by_hand_is_waited_for(world: World, pool: AsyncConnectionPool) -> None:
+    batch = world.prepared(100, state="running", cap_tokens=5)
+    item = world.item(batch)
+    made = {"source": item["source_id"], "conversion": item["conversion_id"], "owner": world.who}
+    with psycopg.connect(world.url) as connection:
+        document = add_document(connection, made)
+    world.set_item(batch, document_id=document)
+    world.rows("UPDATE batch_item SET changed_at = now() - interval '3 hours'")
+    assert await standing(pool) == 3
+
+    a_job(world, "running", key=f"extract.run:{document}")
+
+    assert await standing(pool) == 0

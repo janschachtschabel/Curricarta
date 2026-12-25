@@ -128,7 +128,7 @@ ein Test schlägt an, wenn sie veraltet.
   Kernen: 50 Lehrpläne mit je 100 Seiten sind 5.000 Seiten, auf einem Konverter also rund fünfeinhalb Stunden. Liest
   pdfplumber die PDF (ohne `docling` in `CONVERSION_ENGINES`), geht es viel schneller; HTML und DOCX liest nur
   Docling, und an echten Lehrplänen ist die Dauer nicht gemessen. Der Abruf fällt kaum ins Gewicht: Bei
-  `URL_IMPORTS_PER_MINUTE` 20 sind es für 50 Adressen mindestens zweieinhalb Minuten. Danach wartet der Stapel auf
+  `URL_IMPORTS_PER_MINUTE` 20 sind es für 50 Adressen gut zwei Minuten. Danach wartet der Stapel auf
   die Freigabe. Die Auslesung kommt erst dann, mit dem Standard ein Dokument nach dem anderen; ihre Dauer hängt am
   Sprachmodell und ist noch nicht gemessen. Einen großen Stapel deshalb am Abend anlegen und am Morgen freigeben.
 - Stapel führt nur ein Worker weiter, der `batch.extract` nimmt. Mit gesetztem `WORKER_KINDS` brauchen dieselben
@@ -427,8 +427,9 @@ das Web-Image. Vier Dinge gehören dazu, damit Stapel von Quellen laufen:
 1. **Migration in eine ruhige Zeit legen.** Sie baut einen Index auf dem Kostenbuch (`llm_usage`); bis er steht, warten
    die Buchungen laufender Auslesungen ([sicherung.md](sicherung.md), „Rollback“).
 2. **`WORKER_KINDS` ergänzen**, wo es gesetzt ist: `source.fetch_listed`, `batch.reckon` und `batch.extract`, wie im
-   Helm-Beispiel, alle drei bei den allgemeinen Workern. Fehlt eine Art, bleibt der Stapel ohne Fehlermeldung stehen;
-   nach einer Stunde meldet es der Alarm `CurricartaBatchStuck`. Ein Worker des vorigen Images kennt diese Arten nicht
+   Helm-Beispiel, alle drei bei den allgemeinen Workern. Fehlt `batch.extract`, führt niemand Stapel weiter: Es
+   entsteht kein Job, keine Fehlermeldung, und erst nach gut einer Stunde meldet es der Alarm `CurricartaBatchStuck`.
+   Fehlt eine der beiden anderen, wartet ihr Job, und `CurricartaQueueStalled` nennt die Art nach rund 25 Minuten. Ein Worker des vorigen Images kennt diese Arten nicht
    und startet mit ihnen nicht: die Werte zusammen mit dem Image ändern.
 3. **Einstellungen für API und Worker an eine Stelle legen**, falls einzelne bisher nur bei der API standen: die sieben,
    die ein Start liest (oben, „Für einen Cluster“).
