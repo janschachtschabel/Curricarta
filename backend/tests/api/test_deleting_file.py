@@ -353,6 +353,29 @@ def test_two_entries_of_the_same_bytes_let_go_at_once_leave_none(
     assert stored(store) == []
 
 
+def test_a_reader_is_told_the_entry_s_address_alone(
+    client: TestClient, migrated: str, listed: dict[str, Any], editor: Account
+) -> None:
+    # a redirect's address may be a signed link: the editors' alone
+    reader = seed_account(migrated, "Lehrkraft Zwei", ["nutzer"])
+
+    def chain(who: Account) -> list[str]:
+        [acquisition] = entry(client, listed["source"], who)["acquisitions"]
+        return list(acquisition["chain"])
+
+    assert (chain(editor), chain(reader)) == (CHAIN, [URL])
+    assert "signature" not in client.get(path(listed["source"]), headers=reader[1]).text
+
+
+def test_an_owner_reads_every_address_of_their_own_import(
+    client: TestClient, migrated: str, listed: dict[str, Any], owner: Account
+) -> None:
+    with psycopg.connect(migrated, autocommit=True) as connection:
+        connection.execute("UPDATE source SET owner_id = %s, provenance = 'url'", (owner[0],))
+
+    assert entry(client, listed["source"], owner)["acquisitions"][0]["chain"] == CHAIN
+
+
 def test_the_route_names_the_refusals_it_gives(client: TestClient) -> None:
     spec: dict[str, Any] = client.get("/openapi.json").json()
 

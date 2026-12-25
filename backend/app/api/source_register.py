@@ -211,7 +211,12 @@ async def _detail(
             **_fields(row, who),
             "license": row["license"],
             "rights_evidence": row["rights_evidence"],
-            "acquisitions": [acquisition.__dict__ for acquisition in acquisitions],
+            # every account reads an entry of no account: where its address led on to - a signed link
+            # perhaps - is told to the editors alone
+            "acquisitions": [
+                {**one.__dict__, "chain": one.chain[:1] if ownerless and not editor else one.chain}
+                for one in acquisitions
+            ],
             "seed": seed,
             "access_notes": notes,
             "check": await check_of(connection, row["url"]),

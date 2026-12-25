@@ -233,6 +233,8 @@ ungültig.
     kein anderer Eintrag dieselben Bytes, gehen ihre Konvertierungen gleich und das Objekt beim nächsten
     Aufräumen; wann und woher sie kam, bleibt vermerkt. Weigerungen: 409 `private_entry` (der Eintrag eines
     Kontos wird als Ganzes gelöscht), `no_file`, `has_documents`, `job_open`. Audit `source.file.delete`.
+  - **Weiterleitungen:** Wohin die Adresse führte (`acquisitions[].chain`), liest bei Einträgen ohne Konto
+    nur die Redaktion; andere Konten sehen die erste Adresse.
   - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
     wartet der Job. Am besten bei denen, die `source.fetch` nehmen.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
