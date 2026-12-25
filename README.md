@@ -1791,7 +1791,7 @@ docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "
 ```
 
 Dieselbe Liste gehört zu jedem späteren Laden, das `wikipedia` nennt. Wer die Quelle dort weglässt, berührt sie nicht.
-Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: gut 6 Minuten, 347 MB Spitze, 2,78 Mio. Einträge; PostgreSQL wuchs um
+Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: 6 bis 8 Minuten (unter fremder Last bis 22), 347 MB Spitze, 2,75 Mio. Einträge; PostgreSQL wuchs um
 1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
 
 **4. Auszug und Liste aufheben**, zusammen und außerhalb des Rechners: Nach vier Wochen kann niemand sie noch einmal herstellen,
