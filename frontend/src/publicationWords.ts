@@ -16,6 +16,11 @@ export function opensWording(rights: RightsStatus): boolean {
   return OPEN.has(rights);
 }
 
+/** Brought in by the account itself. */
+export function isOwn(entry: Whose): boolean {
+  return entry.mine && BROUGHT.has(entry.provenance);
+}
+
 /** Brought in by another account: only that one publishes what is made of it. */
 export function isAnothers(entry: Whose): boolean {
   return !entry.mine && BROUGHT.has(entry.provenance);
@@ -24,7 +29,7 @@ export function isAnothers(entry: Whose): boolean {
 /** What others see of a curriculum made of the entry once it is published, with these rights: a sentence each. */
 export function seenBy(entry: Whose, rights: RightsStatus): string[] {
   const open = opensWording(rights);
-  const file = entry.mine && BROUGHT.has(entry.provenance) ? "seenOwnFile" : "seenFile";
+  const file = isOwn(entry) ? "seenOwnFile" : "seenFile";
   return [
     t(`documents.page.publication.${open ? "seenWhole" : "seenOutline"}`, { rights: word(messages.sources.rights, rights) }),
     t("documents.page.publication.seenContent"),

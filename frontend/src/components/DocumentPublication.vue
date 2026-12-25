@@ -4,7 +4,8 @@
  * it is published, what others see of it - by the rights of its entry, read here, and said ahead of the button - and
  * the way to publish it or to take that back. An editor publishes, but no upload of another account's: that one's to
  * publish, which stands in the button's place. Who takes it back the server says (`may_withdraw`). Neither is asked
- * about first: both may be done again. Done, the page is handed the document as it then stands (`changed`), it is said,
+ * about first: both may be done again; who takes it back and could not give it again is told so ahead of the button.
+ * Where the answer is lost the document is read again, and what is said is how it stands (answerLost.ts). Done, the page is handed the document as it then stands (`changed`), it is said,
  * and the keyboard goes to the heading, the button having gone.
  *
  * The rights told are sent along: where they are others by now nothing is published, they are read again, and it is
@@ -14,7 +15,8 @@
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 
-import { ApiError, getSource, publishDocument, withdrawDocument, type CurriculumDocument } from "@/api";
+import { ApiError, getDocument, getSource, publishDocument, withdrawDocument, type CurriculumDocument } from "@/api";
+import { answerLost } from "@/answerLost";
 import AppIcon from "@/components/AppIcon.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
@@ -24,7 +26,7 @@ import { focusIsFree } from "@/focusRescue";
 import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
-import { isAnothers, seenBy } from "@/publicationWords";
+import { isAnothers, isOwn, seenBy } from "@/publicationWords";
 import { refusalText } from "@/refusals";
 import { useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
@@ -58,6 +60,19 @@ const seen = computed(() =>
 );
 /** To the entry: for an editor to the form that sets its rights status (SourceRights.vue). */
 const way = computed(() => ({ name: "source", params: { id: props.document.source_id }, hash: isEditor() ? "#source-rights" : "" }));
+/** Whose it is to publish, where it is not the reader's. */
+const whose = computed(() => {
+  if (!source.value || published.value) return null;
+  if (anothers.value) return t("refusals.private_entry");
+  if (isEditor()) return null;
+  return t(isOwn(source.value) ? "documents.page.publication.byYou" : "documents.page.publication.byEditors");
+});
+/** Said of taking it back to who could not publish it again. */
+const notAgain = computed(() => {
+  if (!published.value || !props.document.may_withdraw) return null;
+  if (!isEditor()) return t("documents.page.publication.notAgainByYou");
+  return anothers.value ? t("documents.page.publication.notAgainByEditors") : null;
+});
 const standing = computed(() => {
   if (published.value) return t("documents.page.publication.published", { date: dateFormat.format(new Date(published.value)) });
   return t(props.document.own ? "documents.page.publication.unpublishedOwn" : "documents.page.publication.unpublished");
@@ -102,14 +117,20 @@ async function readRights(): Promise<void> {
 
 async function act(event: MouseEvent, what: () => Promise<CurriculumDocument>, done: string, failed: string): Promise<void> {
   if (busy.value || stray(event)) return; // the button stays focusable while busy, so it can be pressed again
+  const before = Boolean(published.value);
+  const tell = (now: CurriculumDocument): void => {
+    status.value = sayAnew(status.value, done);
+    emit("changed", now);
+  };
   busy.value = true;
   problem.value = null;
   try {
-    const now = await what();
-    status.value = sayAnew(status.value, done);
-    emit("changed", now);
+    tell(await what());
   } catch (error) {
-    problem.value = refused(error, failed);
+    // how it stands by now, where the answer was lost; null: not to be read either
+    const now = answerLost(error) ? await getDocument(props.document.id).catch(() => null) : undefined;
+    if (now && Boolean(now.published_at) !== before) tell(now);
+    else problem.value = refused(error, now === null ? t("documents.page.publication.unknown") : failed);
     if (error instanceof ApiError && error.code === "rights_changed") await readRights();
   }
   busy.value = false;
@@ -158,28 +179,26 @@ onMounted(() => {
     <!-- tabindex -1: where the keyboard goes once the button pressed is gone -->
     <h2 id="document-publication" ref="heading" tabindex="-1">{{ t("documents.page.publication.heading") }}</h2>
     <p :id="`${id}-standing`">{{ standing }}</p>
-    <p v-if="!published && !isEditor()">{{ t("documents.page.publication.byEditors") }}</p>
+    <p v-if="!source && unseen">{{ t("documents.page.source.hidden") }}</p>
+    <ErrorState
+      v-else-if="failure && !source"
+      :message="failure.text"
+      :reason="failure.reason"
+      :explanation="failure.explanation"
+      @retry="retry()"
+    />
+    <LoadingState v-else-if="!source" quiet :label="t('documents.page.publication.loading')" />
+    <p v-else-if="whose">{{ whose }}</p>
     <template v-else>
-      <p v-if="!source && unseen">{{ t("documents.page.source.hidden") }}</p>
-      <ErrorState
-        v-else-if="failure && !source"
-        :message="failure.text"
-        :reason="failure.reason"
-        :explanation="failure.explanation"
-        @retry="retry()"
-      />
-      <LoadingState v-else-if="!source" quiet :label="t('documents.page.publication.loading')" />
-      <p v-else-if="!published && anothers">{{ t("refusals.private_entry") }}</p>
-      <template v-else>
-        <ul :id="`${id}-seen`" class="publication__seen" data-test="seen">
-          <li v-for="words in seen" :key="words">{{ words }}</li>
-        </ul>
-        <RouterLink :to="way">
-          <template v-if="isEditor()">{{ t("documents.page.publication.toRights") }}</template>
-          <template v-else>{{ t("documents.page.publication.toSource") }}</template>
-        </RouterLink>
-      </template>
+      <ul :id="`${id}-seen`" class="publication__seen" data-test="seen">
+        <li v-for="words in seen" :key="words">{{ words }}</li>
+      </ul>
+      <RouterLink :to="way">
+        <template v-if="isEditor()">{{ t("documents.page.publication.toRights") }}</template>
+        <template v-else>{{ t("documents.page.publication.toSource") }}</template>
+      </RouterLink>
     </template>
+    <p v-if="notAgain" :id="`${id}-again`">{{ notAgain }}</p>
     <p v-if="published && !document.may_withdraw && !isEditor()">{{ t("documents.page.publication.withdrawnByEditors") }}</p>
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
@@ -188,7 +207,7 @@ onMounted(() => {
       type="button"
       class="btn secondary"
       data-test="withdraw"
-      :aria-describedby="`${id}-standing`"
+      :aria-describedby="notAgain ? `${id}-standing ${id}-again` : `${id}-standing`"
       :aria-disabled="busy || undefined"
       @keydown.enter="keyed"
       @click="withdraw"

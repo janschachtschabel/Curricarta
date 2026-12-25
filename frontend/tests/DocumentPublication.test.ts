@@ -267,7 +267,65 @@ describe("publishing a frozen curriculum", () => {
     await wrapper.setProps({ document: documentOf({ ...FROZEN, own: true }) });
 
     expect([publish(wrapper).exists(), withdraw(wrapper).exists()]).toEqual([false, false]);
-    expect(wrapper.text()).toContain(t("documents.page.publication.byEditors"));
+  });
+
+  // backend app/api/publication.py: what an account brought in is published by that account alone, as an editor
+  it("tells the owner of an upload that only they can publish it, with the editors' role; of the register's, the editors", async () => {
+    as("nutzer");
+    const own = await section({ ...FROZEN, own: true });
+    expect(own.text()).toContain("Die Quelle hast du selbst eingebracht. Freigeben kannst deshalb nur du, und nur mit der Redaktionsrolle.");
+    expect(own.text()).not.toContain(t("documents.page.publication.byEditors"));
+    own.unmount();
+
+    entryIs({ provenance: "vergleichsdatensatz-v62.493", mine: false });
+    expect((await section({ ...FROZEN, own: true })).text()).toContain("Freigeben kann ihn die Redaktion.");
+  });
+
+  it.each([
+    ["who has the editors' role no more", "nutzer", { mine: true }, "Ohne die Redaktionsrolle kannst du ihn danach nicht wieder freigeben."],
+    ["an editor, of another account's upload", "redaktion", { mine: false }, "Wieder freigeben kann ihn danach nur, wem die Quelle gehört, mit Redaktionsrolle."],
+  ] as const)("says before taking it back that the step has no way back: %s", async (_who, role, entry, words) => {
+    as(role);
+    entryIs({ provenance: "upload", ...entry });
+    const wrapper = await section({ ...PUBLISHED, own: entry.mine });
+
+    expect(wrapper.text()).toContain(words);
+    const said = withdraw(wrapper).attributes("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent?.trim());
+    expect(said).toContain(words);
+  });
+
+  it("says nothing of that to who may publish it again", async () => {
+    expect((await section({ ...PUBLISHED, own: true })).text()).not.toMatch(/danach n/);
+  });
+
+  // the answer lost, the change may have been made
+  it.each([
+    ["published", FROZEN, PUBLISHED, "publishDocument", publish, "publishedSaid"],
+    ["taken back", PUBLISHED, FROZEN, "withdrawDocument", withdraw, "withdrawnSaid"],
+  ] as const)("reads the document again where the answer was lost, and says it is %s", async (_what, before, after, asked, button, words) => {
+    vi.spyOn(api, asked).mockRejectedValue(new ApiError("network", 0));
+    const now = documentOf(after);
+    vi.spyOn(api, "getDocument").mockResolvedValue(now);
+    const wrapper = await section(before);
+
+    await click(button(wrapper));
+
+    expect(wrapper.emitted("changed")).toEqual([[now]]);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.get("[role=status]").text()).toBe(t(`documents.page.publication.${words}`));
+  });
+
+  it("says that it is not published where the document read again says so, and that it is not known where it cannot be read", async () => {
+    vi.spyOn(api, "publishDocument").mockRejectedValue(new ApiError("server", 502));
+    const read = vi.spyOn(api, "getDocument").mockResolvedValue(documentOf(FROZEN));
+    const wrapper = await section();
+    await click(publish(wrapper));
+    expect(wrapper.get("[role=alert]").text()).toContain(t("documents.page.publication.publishFailed"));
+
+    read.mockRejectedValue(new ApiError("network", 0));
+    await click(publish(wrapper));
+    expect(wrapper.get("[role=alert]").text()).toContain("Ob der Lehrplan freigegeben ist, ist nicht bekannt.");
+    expect(wrapper.emitted("changed")).toBeUndefined();
   });
 
   it("is none of another account's that only reads", async () => {
@@ -296,7 +354,7 @@ describe("publishing a frozen curriculum", () => {
   });
 
   it("says a withdrawal that did not go through", async () => {
-    vi.spyOn(api, "withdrawDocument").mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "withdrawDocument").mockRejectedValue(new ApiError("server", 429));
     const wrapper = await section(PUBLISHED);
 
     await withdraw(wrapper).trigger("click");

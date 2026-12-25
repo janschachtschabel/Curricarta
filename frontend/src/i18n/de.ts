@@ -2969,6 +2969,11 @@ export const messages = {
         toSource: "Zur Quelle",
         toRights: "Rechtestatus ändern",
         byEditors: "Freigeben kann ihn die Redaktion.",
+        // what an account brought in: no editor but that account publishes it
+        byYou: "Die Quelle hast du selbst eingebracht. Freigeben kannst deshalb nur du, und nur mit der Redaktionsrolle.",
+        // before the press: who takes it back could not give it again
+        notAgainByYou: "Ohne die Redaktionsrolle kannst du ihn danach nicht wieder freigeben.",
+        notAgainByEditors: "Wieder freigeben kann ihn danach nur, wem die Quelle gehört, mit Redaktionsrolle.",
         withdrawnByEditors: "Zurücknehmen kann die Freigabe nur die Redaktion.",
         publish: "Für alle Konten freigeben",
         withdraw: "Freigabe zurücknehmen",
@@ -2976,6 +2981,8 @@ export const messages = {
         withdrawnSaid: "Die Freigabe ist zurückgenommen.",
         publishFailed: "Der Lehrplan wurde nicht freigegeben.",
         withdrawFailed: "Die Freigabe wurde nicht zurückgenommen.",
+        // the answer did not come, nor the document read again
+        unknown: "Ob der Lehrplan freigegeben ist, ist nicht bekannt. Lade die Seite neu und sieh nach.",
         // the refusal `not_frozen` here: its own words elsewhere are about changing a draft
         notFrozen: "Freigeben lässt sich nur ein festgeschriebenes Dokument.",
       },
