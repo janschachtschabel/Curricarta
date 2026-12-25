@@ -20,7 +20,7 @@ from tests.api.interpreted import (
     refusal,
     stranger,
 )
-from tests.api.test_documents import client, rows, url
+from tests.api.test_documents import client, hidden_from_its_owner, rows, url
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_link
 from tests.db.l1 import CV, add_statement
@@ -364,3 +364,66 @@ def test_who_may_not_read_the_document_proposes_nothing(
     assert (refused.status_code, refused.json()["code"]) == (404, "no_document")
     assert {**refused.json(), "request_id": None} == {**unknown.json(), "request_id": None}
     assert rows(url, "SELECT count(*) FROM concept") == [(0,)]
+
+
+def test_a_label_of_two_concepts_elsewhere_is_proposed_not_linked_to_one(
+    client: TestClient, url: str, made: Interpreted
+) -> None:
+    other = a_document(url, "Andere", b"\x02" * 32)
+    with psycopg.connect(url, autocommit=True) as connection:
+        merge(connection, add_concept(connection, other.document, "Strom"), add_concept(connection, None))
+        river = add_concept(connection, None, "Fluss")
+        connection.execute(
+            "INSERT INTO concept_label (concept_id, label, language, label_key, role)"
+            " VALUES (%s, 'Strom', 'de', 'strom', 'ambiguous')", (river,),
+        )  # fmt: skip
+
+    assert proposed(client, made, "Strom").status_code == 200
+
+    (told,) = read(client, made)["decompositions"][0]["links"]
+    assert (told["concept"]["label"], told["concept"]["state"]) == ("Strom", "proposed")
+
+
+def test_a_label_with_a_qualifier_is_the_way_past_the_one_taken(
+    client: TestClient, url: str, made: Interpreted
+) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        river = add_concept(connection, None, "Strom", qualifier="Gewässer")
+
+    assert refusal(proposed(client, made, "Strom")) == (409, "label_taken", {"concepts": [str(river)]})
+    first = proposed(client, made, "Strom (Gewässer)")
+    second = proposed(client, made, "Strom (Physik)", replaces={"id": first.json()["id"], "revision": 1})
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    links = {link["id"]: link["concept"] for link in read(client, made)["decompositions"][0]["links"]}
+    assert links[first.json()["id"]]["id"] == str(river)
+    new = links[second.json()["id"]]
+    assert (new["label"], new["qualifier"], new["state"]) == ("Strom", "Physik", "proposed")
+
+
+def test_nothing_is_proposed_for_a_hidden_entry(client: TestClient, url: str, made: Interpreted) -> None:
+    hidden_from_its_owner(url, str(made.document))
+
+    assert refusal(proposed(client, made, "Plan"))[:2] == (403, "file_hidden")
+
+    assert rows(url, "SELECT count(*) FROM concept") == [(0,)]
+
+
+def test_another_document_s_passage_or_link_is_none_here(
+    client: TestClient, url: str, made: Interpreted
+) -> None:
+    other = a_document(url, "Andere", b"\x02" * 32)
+    with psycopg.connect(url, autocommit=True) as connection:
+        concept = add_concept(connection, None, "Arbeit")
+        link = add_link(connection, other.document, "decomposition_id", other.decomposition, concept)
+
+    def of(holder: UUID, **beside: Any) -> Any:
+        body = {"holder": {"kind": "decomposition", "id": str(holder)}, "label": "Plan"} | beside
+        return refusal(client.post(f"{at(made)}/concepts", headers=made.header, json=body))
+
+    assert of(other.decomposition) == of(uuid4()) == (409, "holder_unfit", {})
+    for each in (link, uuid4()):
+        replaces = {"id": str(each), "revision": 1}
+        assert of(made.decomposition, replaces=replaces) == (404, "no_link", {})
+    assert rows(url, "SELECT count(*) FROM concept") == [(1,)]
+    assert rows(url, "SELECT revision, review_status_iri FROM concept_link") == [(1, CV + "rev_proposed")]

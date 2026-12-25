@@ -410,3 +410,32 @@ async def test_what_the_tables_do_not_keep_is_told_by_its_field(
 
     assert refused.value.key == field
     assert await row(connection, concept, "revision") == (1,)
+
+
+async def test_a_name_is_kept_without_the_signs_nobody_sees(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    concept, other = add_concept(sync, None), add_concept(sync, None, "Strom")
+    with pytest.raises(ConceptExists) as exists:
+        await edit_concept(connection, concept, 1, {"label": "Str\x01om"})
+    assert exists.value.concept_id == other
+
+    await edit_concept(connection, concept, 1, {"label": "\u202eStrom", "qualifier": "Phy\u00adsik\u2800"})
+
+    assert await row(connection, concept, "pref_label, label_key, qualifier") == ("Strom", "strom", "Physik")
+
+
+async def test_a_name_kept_before_stays_as_it_is_until_it_is_changed(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, homes: list[uuid.UUID]
+) -> None:
+    label = "Strom\u00adstärke"
+    concept = add_concept(sync, homes[0], label, label_key="stromstärke")
+    named = "pref_label, qualifier, origin_iri"
+
+    assert await edit_concept(connection, concept, 1, {"label": label}) == 1  # nothing changed
+    await edit_concept(connection, concept, 1, {"label": label, "qualifier": "Physik"})
+    assert await row(connection, concept, named) == (label, "Physik", CV + "orig_human")
+
+    second = add_concept(sync, homes[1], label, label_key="stromstärke")
+    await confirmed(connection, second, label=label)  # as proposed
+    assert await row(connection, second, named) == (label, "", CV + "orig_model")

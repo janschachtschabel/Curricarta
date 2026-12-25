@@ -36,10 +36,10 @@ WHERE home_document_id = %(document)s AND concept_class = %(class)s
     AND language = %(language)s AND label_key = %(key)s AND qualifier = ''
 """
 _PROPOSE = """
-INSERT INTO concept (id, home_document_id, concept_class, pref_label, language, label_key, granularity_scheme,
-    granularity_iri, operator_iri, content_concept_id, origin_scheme, origin_iri, rule_id, method_scheme,
-    method_iri, review_status_scheme, review_status_iri, confidence, run_id)
-VALUES (%(id)s, %(document)s, %(class)s, %(label)s, %(language)s, %(key)s,
+INSERT INTO concept (id, home_document_id, concept_class, pref_label, language, label_key, qualifier,
+    granularity_scheme, granularity_iri, operator_iri, content_concept_id, origin_scheme, origin_iri, rule_id,
+    method_scheme, method_iri, review_status_scheme, review_status_iri, confidence, run_id)
+VALUES (%(id)s, %(document)s, %(class)s, %(label)s, %(language)s, %(key)s, %(qualifier)s,
     CASE WHEN %(granularity)s::text IS NOT NULL THEN %(granularities)s END, %(granularity)s, %(operator)s,
     %(content)s, %(origins)s, %(origin)s, %(rule)s, %(methods)s, %(method)s, %(statuses)s, %(proposed)s,
     %(confidence)s, %(run)s)
@@ -202,15 +202,9 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
     first, then a merged one, then the oldest. Holds ``lock_concepts``: of two sessions proposing the same the
     second finds the first's.
     ValueError as ``checked_label``."""
-    label = concept.label
-    key = checked_label(label)
     values = {
-        "document": document_id, "class": concept.concept_class, "label": label, "language": concept.language,
-        "key": key, "granularity": concept.granularity, "granularities": CV + "ContentGranularities",
-        "operator": concept.operator_iri, "content": concept.content_concept_id, "origins": CV + "Origins",
-        "origin": concept.origin, "rule": concept.rule_id, "methods": CV + "Methods",
-        "method": concept.method, "statuses": CV + "ReviewStatuses", "proposed": CV + "rev_proposed",
-        "confidence": concept.confidence, "run": concept.run_id,
+        "document": document_id, "class": concept.concept_class, "language": concept.language,
+        "key": checked_label(concept.label), "operator": concept.operator_iri,
     }  # fmt: skip
     async with connection.transaction():
         await lock_concepts(connection)
@@ -226,9 +220,26 @@ async def propose(connection: psycopg.AsyncConnection, document_id: UUID, concep
                 standing = ends[0][0] if len(ends) == 1 and ends[0][1] else None
         if standing is not None:
             return standing
-        made = await new_entity(connection, "concept")
-        await connection.execute(_PROPOSE, values | {"id": made})
-        return made
+        return await propose_anew(connection, document_id, concept)
+
+
+async def propose_anew(
+    connection: psycopg.AsyncConnection, document_id: UUID, concept: NewConcept, *, qualifier: str = ""
+) -> UUID:
+    """The document's proposal of this concept, made whatever else its label leads to. For who looked for one
+    before, under ``lock_concepts`` in the same transaction: the document has none of label and qualifier."""
+    made = await new_entity(connection, "concept")
+    values = {
+        "id": made, "document": document_id, "class": concept.concept_class, "label": concept.label,
+        "language": concept.language, "key": checked_label(concept.label), "qualifier": qualifier,
+        "granularity": concept.granularity, "granularities": CV + "ContentGranularities",
+        "operator": concept.operator_iri, "content": concept.content_concept_id, "origins": CV + "Origins",
+        "origin": concept.origin, "rule": concept.rule_id, "methods": CV + "Methods",
+        "method": concept.method, "statuses": CV + "ReviewStatuses", "proposed": CV + "rev_proposed",
+        "confidence": concept.confidence, "run": concept.run_id,
+    }  # fmt: skip
+    await connection.execute(_PROPOSE, values)
+    return made
 
 
 async def _competency(

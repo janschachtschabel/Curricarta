@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from app.domain.concepts import competency_label, concept_iri, label_key
+from app.domain.concepts import competency_label, concept_iri, label_key, parted_label, shown_label
 
 CONCEPT = UUID("01a16940-29e3-7bf4-86d3-421b72698f8e")
 
@@ -91,3 +91,42 @@ def test_the_iri_does_not_depend_on_the_label() -> None:
 def test_a_base_without_its_slash_is_refused() -> None:
     with pytest.raises(ValueError, match="base"):
         concept_iri("https://example.org/kk", CONCEPT)
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ("  Der   Strom\t", "Der Strom"),
+        ("Elektrischer\nStrom", "Elektrischer Strom"),
+        ("Strom-\nstärke", "Stromstärke"),  # parted at a line's end, as its key has it
+        ("Str\x1fo\x01m\x7f", "Strom"),
+        ("\N{RIGHT-TO-LEFT OVERRIDE}Strom\N{LEFT-TO-RIGHT MARK}\N{FIRST STRONG ISOLATE}", "Strom"),
+        ("Strom\N{SOFT HYPHEN}stärke\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}", "Stromstärke"),
+        ("Strom\N{HANGUL FILLER}\N{BRAILLE PATTERN BLANK}", "Strom"),
+        ("\N{HANGUL FILLER}", ""),
+        ("Auf\N{ZERO WIDTH NON-JOINER}lage", "Auflage"),  # a matter of setting, in this script
+        ("می\N{ZERO WIDTH NON-JOINER}خواهم", "می\N{ZERO WIDTH NON-JOINER}خواهم"),
+        ("क्\N{ZERO WIDTH JOINER}ष", "क्\N{ZERO WIDTH JOINER}ष"),
+        ("می\N{ZERO WIDTH NON-JOINER}", "می"),
+    ],
+)
+def test_a_label_is_kept_as_it_is_seen(typed: str, kept: str) -> None:
+    assert shown_label(typed) == kept
+
+
+@pytest.mark.parametrize(
+    ("label", "parts"),
+    [
+        ("Strom (Gewässer)", ("Strom", "Gewässer")),
+        ("Folge (Reihe (Mathematik))", ("Folge", "Reihe (Mathematik)")),
+        ("Strom", ("Strom", "")),
+        ("Strom ()", ("Strom ()", "")),
+        ("Strom ( … )", ("Strom ( … )", "")),
+        ("(Gewässer)", ("(Gewässer)", "")),
+        ("… (Gewässer)", ("… (Gewässer)", "")),
+        ("Schüler(innen)", ("Schüler(innen)", "")),
+        ("Strom (Gewässer) messen", ("Strom (Gewässer) messen", "")),
+    ],
+)
+def test_a_label_s_closing_parenthesis_is_its_qualifier(label: str, parts: tuple[str, str]) -> None:
+    assert parted_label(label) == parts

@@ -467,7 +467,8 @@ ungültig.
   `POST /api/v1/documents/{id}/interpretation/concepts` verknüpft eine Stelle mit dem Inhalt, den eine Bezeichnung
   (`label`) nennt, und schlägt ihn im Dokument vor, wo es ihn noch nicht gibt; ein Vorschlag bleibt er, bis die
   Redaktion ihn bestätigt. Benennt die Bezeichnung nicht eindeutig ein Konzept, 409 `label_taken` mit denen, die
-  gemeint sein können (`details.concepts`); hat die Redaktion es verworfen, 409 `concept_decided`.
+  gemeint sein können (`details.concepts`); eine Klammer am Ende („Folge (Mathematik)“) gilt als Zusatz und
+  unterscheidet davon. Hat die Redaktion das Konzept verworfen, 409 `concept_decided`.
   All das darf, wer das Dokument bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen
   anders, 409 `stale_revision`.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
