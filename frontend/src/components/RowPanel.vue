@@ -64,6 +64,8 @@ const emit = defineEmits<{
   show: [page: number];
   changed: [];
   gone: [];
+  /** The document is no longer the caller's to read. */
+  lost: [];
   dirty: [open: boolean];
   create: [kind: "node" | "statement"];
   created: [key: RowKey, target: CreateTarget];
@@ -285,7 +287,7 @@ defineExpose({ addAnchor, focus: toHeading });
       />
       <RowDetail :row="row" :form="form" :fields="!editing" :source="source" :withheld="tree.wording !== 'full'" @show="(page) => emit('show', page)" />
       <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable" :reader="reader"
-        :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" />
+        :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" @lost="emit('lost')" />
     </template>
     <p v-else>{{ t("documents.tree.detail.none") }}</p>
     <InterpretationNext v-if="!row && !creating && !reader" :document-id="documentId" :kind="wayKind(documentId)" :after="null" />

@@ -9,7 +9,8 @@
  * nowhere; a move begun elsewhere (a row chosen in the tree) or a reader gone on meanwhile keeps their place,
  * and the view takes the keyboard along for an anchor's page (`focus`). The latest page asked for counts.
  * Why it shows none it says: a page past the end (with the way to the first), the content no longer the
- * reader's (which no retry changes, and no other page; the page is told, `hidden`), a failed reading (with a retry). While a statement's
+ * reader's (which no retry changes, and no other page; the page is told, `hidden`; told too, `lost`, where the document
+ * itself is no longer theirs to read), a failed reading (with a retry). While a statement's
  * anchor is chosen (`picking`, Paket 9c2b L3) the blocks of the page shown are toggles, the way to take them
  * after them; those chosen are taken as one anchor, or the page as one its passage was not found on, handed to
  * the draft (`takeAnchor`) and how it went said. The choice is this page's for this statement: another page,
@@ -43,7 +44,7 @@ const props = withDefaults(
   }>(),
   { picking: null, takeAnchor: (): AnchorTaking => "refused" },
 );
-const emit = defineEmits<{ go: [page: number]; hidden: [] }>();
+const emit = defineEmits<{ go: [page: number]; hidden: []; lost: [] }>();
 // the content is not the reader's: its file, or its wording
 const REFUSED: ReadonlySet<string | undefined> = new Set(["file_hidden", "wording_hidden"]);
 
@@ -87,6 +88,7 @@ async function load({ moved = false } = {}): Promise<void> {
     if (mine !== generation) return;
     hidden.value = error instanceof ApiError && REFUSED.has(error.code);
     if (hidden.value) emit("hidden");
+    if (error instanceof ApiError && error.code === "no_document") emit("lost");
     if (error instanceof ApiError && error.code === "no_such_page") pastEnd.value = true;
     else if (!hidden.value) failure.value = failureNotice(error, t("documents.tree.source.loadFailed"));
   } finally {

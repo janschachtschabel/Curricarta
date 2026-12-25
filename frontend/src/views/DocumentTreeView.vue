@@ -22,7 +22,8 @@
  *
  * An account that only reads the document (plan M4v A5) is told once, at the top, where its wording is withheld
  * (WithheldNote). The source is left out where its blocks are not told - not asked for with the wording withheld, taken
- * away where they are refused -, and with it every way to it; nothing is asked for that is the editors'.
+ * away where they are refused -, and with it every way to it; nothing is asked for that is the editors'. Withdrawn while
+ * it is read, a row or a page of the source finds it gone: the tree is read again, which says so and leads on.
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -151,7 +152,8 @@ watch([heading, () => route.fullPath], ([name]) => {
 <template>
   <div class="page document-tree">
     <p class="document-tree__back">
-      <RouterLink class="back-link" :to="{ name: 'document', params: { id } }">{{ t("documents.tree.back") }}</RouterLink>
+      <RouterLink v-if="missing" class="back-link" :to="{ name: 'documents' }">{{ t("documents.page.backToCurricula") }}</RouterLink>
+      <RouterLink v-else class="back-link" :to="{ name: 'document', params: { id } }">{{ t("documents.tree.back") }}</RouterLink>
     </p>
     <h1>
       <bdi>{{ heading }}</bdi>
@@ -163,7 +165,9 @@ watch([heading, () => route.fullPath], ([name]) => {
       :level="2"
       :title="t('documents.page.notFoundTitle')"
       :body="t('documents.page.notFoundBody')"
-    />
+    >
+      <RouterLink :to="{ name: 'documents' }">{{ t("documents.page.toCurricula") }}</RouterLink>
+    </EmptyState>
     <!-- no retry: none changes whose content it is -->
     <EmptyState
       v-else-if="hidden"
@@ -208,6 +212,7 @@ watch([heading, () => route.fullPath], ([name]) => {
             @show="showAnchor"
             @changed="load()"
             @gone="rowGone"
+            @lost="load()"
             @dirty="(open) => (draftOpen = open)"
             @create="create"
             @created="created"
@@ -223,6 +228,7 @@ watch([heading, () => route.fullPath], ([name]) => {
             :take-anchor="(code) => panel?.addAnchor(code) ?? 'refused'"
             @go="showPage"
             @hidden="refusedOf = id"
+            @lost="load()"
           />
         </div>
       </div>

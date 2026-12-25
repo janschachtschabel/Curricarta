@@ -14,6 +14,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from "vue";
 
+import { ApiError } from "@/api";
 import { isolate } from "@/bidi";
 import AppIcon from "@/components/AppIcon.vue";
 import ConceptLinks from "@/components/ConceptLinks.vue";
@@ -46,7 +47,7 @@ const props = defineProps<{
   /** Told what did not succeed once another row was chosen, this section gone. */
   onLate?: (words: string) => void;
 }>();
-const emit = defineEmits<{ gone: [words: string] }>();
+const emit = defineEmits<{ gone: [words: string]; /** The document itself is no longer the caller's to read. */ lost: [] }>();
 
 const rowId = useId();
 const onward = ref<InstanceType<typeof InterpretationNext> | null>(null);
@@ -55,7 +56,14 @@ const status = ref("");
 /** What was done about the row so far: after each act, nothing may be left to see to. */
 const acted = ref(0);
 const { shown, failure, hidden, load, retry } = useSectionReading<RowReading>(
-  () => readRow(props.documentId, props.row),
+  async () => {
+    try {
+      return await readRow(props.documentId, props.row);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "no_document") emit("lost");
+      throw error;
+    }
+  },
   t("interpretation.row.loadFailed"),
   heading,
 );

@@ -95,6 +95,29 @@ afterEach(() => {
 });
 
 describe("a published curriculum's tree, for who only reads it", () => {
+  it.each([
+    // without the wording there is no source to find it by
+    ["row", "hidden", { zeile: "node:a" }, "statement:s1", undefined],
+    ["page of the source", "full", {}, undefined, "4"],
+  ] as const)("says that the curriculum is gone, and the way on, where the next %s finds it withdrawn", async (_what, wording, query, zeile, seite) => {
+    const wrapper = await open(wording, { query });
+    const away = new ApiError("server", 404, "no_document");
+    for (const name of ["getDocument", "getTree", "getStatementInterpretation", "getDocumentBlocks"] as const) {
+      vi.spyOn(api, name).mockRejectedValue(away);
+    }
+
+    await router.push({ query: { ...query, ...(zeile && { zeile }), ...(seite && { seite }) } });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(t("documents.page.notFoundTitle"));
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    // the document is missing too: no way back to it
+    const ways = wrapper.findAll("a").map((one) => one.attributes("href"));
+    expect(ways).toContain("/dokumente");
+    expect(ways).not.toContain("/dokumente/d1");
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
   it("shows the outline and says the wording is not released", async () => {
     const wrapper = await open("hidden", { query: { zeile: "statement:s1" } });
 
