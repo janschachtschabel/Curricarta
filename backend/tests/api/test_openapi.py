@@ -239,3 +239,48 @@ def test_the_routes_of_alignments_name_the_refusals_they_give(spec: dict[str, An
         "/api/v1/authority/{system}",
     ):
         assert "not_editor" in paths[path]["get"]["responses"]["403"]["description"]
+
+
+def test_the_routes_of_batches_name_the_refusals_they_give(spec: dict[str, Any]) -> None:
+    named: dict[str, dict[str, tuple[str, ...]]] = {
+        "": {
+            "403": ("not_editor",),
+            "409": ("too_many_batches",),
+            "422": (
+                "sector_missing",
+                "no_way_to_fetch",
+                "unknown_source",
+                "unknown_sector",
+                "unknown_region",
+            ),
+        },
+        "/{batch_id}/release": {
+            "403": ("not_editor", "not_payer"),
+            "404": ("no_batch",),
+            "409": (
+                "not_ready",
+                "figures_changed",
+                "figures_pending",
+                "figures_missing",
+                "host_rests",
+                "details.rests_until",
+                "nothing_to_read",
+            ),
+            "422": ("cap_too_low",),
+        },
+        "/{batch_id}/retry": {
+            "403": ("not_editor", "not_payer"),
+            "404": ("no_batch",),
+            "409": ("not_ready", "nothing_to_retry"),
+        },
+        "/{batch_id}/cancel": {"403": ("not_editor",), "404": ("no_batch",), "409": ("batch_done",)},
+    }
+    for tail, answers in named.items():
+        responses = spec["paths"][f"/api/v1/batches{tail}"]["post"]["responses"]
+        for status, codes in answers.items():
+            for code in codes:
+                assert code in responses[status]["description"], (tail, code)
+    # that the cap can be passed, and by what alone
+    spending = spec["components"]["schemas"]["SpendingOut"]
+    assert "bills beyond its" in spending["description"]
+    assert set(spending["properties"]) == {"cap_tokens", "spent_tokens", "reserved_tokens", "left_tokens"}

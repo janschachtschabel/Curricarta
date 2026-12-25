@@ -240,6 +240,26 @@ ungültig.
   - **Beim Update:** Worker mit gesetztem `WORKER_KINDS` brauchen dort `source.fetch_listed`, sonst
     wartet der Job. Am besten bei denen, die `source.fetch` nehmen. Der tägliche Lauf `app.retention` pausiert,
     solange er noch das ältere Image fährt (`docs/uebergabe/sicherung.md`, „Rollback“).
+- Stapel von Quellen, nur für die Redaktion und Admin (sonst 403 `not_editor`): `POST /api/v1/batches`
+  (`title`, 1 bis 200 `source_ids`, dazu `sector` und `regions` für Einträge ohne eigene Angabe) legt ihn an (201),
+  die Worker rufen ab, wandeln um und schätzen, ohne ein Modell zu fragen. Weigerungen: 422 `sector_missing`,
+  `no_way_to_fetch`, `unknown_source` (je mit `details.source_ids`), `unknown_sector`, `unknown_region`, 409
+  `too_many_batches` (drei offene je Konto).
+  - **Stand:** `GET /api/v1/batches` nennt die eigenen, Admins alle; `GET /api/v1/batches/{id}` die Zählwerte je
+    Stand, die Schätzung als Spanne, was verbraucht und reserviert ist, den Deckel und was er noch lässt, den Rest des
+    Kontingents und die Quellen seitenweise (`state`, `limit`, `offset`). Ein fremder Stapel ist 404 `no_batch`.
+  - **Freigabe:** `POST /api/v1/batches/{id}/release` ist die Zustimmung zu den Kosten: `cap_tokens`, dazu der gezeigte
+    Vorschlag (`shown_tokens` und `price` aus `proposal`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
+    kein Admin (403 `not_payer`). Der Deckel gilt über das ganze Leben des Stapels: Was schon ausgegeben ist, zählt mit.
+    Weigerungen: 409 `not_ready`, `figures_changed` (die Schätzung oder der Preis ist inzwischen ein anderer; der
+    neue steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
+    `nothing_to_read`, 422 `cap_too_low` (`details.least_tokens`).
+  - **Wieder aufnehmen:** `POST /api/v1/batches/{id}/retry` (ebenfalls nur, wer zahlt) nimmt gescheiterte Quellen vom
+    letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, auch solange eine Quelle
+    ausgelesen wird, und `nothing_to_retry`.
+  - **Abbrechen:** `POST /api/v1/batches/{id}/cancel` (auch Admin), wiederholbar; 409 `batch_done`. Dateien,
+    Umwandlungen und Dokumente bleiben. Audit `batch.create`, `batch.release` (mit Deckel, Schätzung und Preis),
+    `batch.retry`, `batch.cancel`.
 - Katalog von MEM-Schule: `POST /api/v1/mem/catalog` (nur Admin) startet den Job
   `source.mem_catalog`. Er liest aus jedem erlaubten Graphen des Endpunkts `MEM_SPARQL_URL`
   (öffentliche https-Adresse; BY, RP, SN, BE und die KMK-Bildungsstandards) alle Pläne seitenweise

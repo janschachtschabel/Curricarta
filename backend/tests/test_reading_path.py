@@ -209,8 +209,13 @@ def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
         connection.execute("INSERT INTO job_lane (lane) VALUES (%s)", (str(owner),))
         job = one("INSERT INTO job (id, kind, lane, payload) VALUES (gen_random_uuid(), 'source.fetch', %s,"
                   " '{}') RETURNING id", str(owner))  # fmt: skip
+        batch = one("INSERT INTO batch (id, account_id, title) VALUES (gen_random_uuid(), %s, 'Physik')"
+                    " RETURNING id", owner)  # fmt: skip
+        connection.execute("INSERT INTO batch_item (batch_id, position, source_id, document_id, sector)"
+                           " VALUES (%s, 1, %s, %s, 'school')", (batch, source, document))  # fmt: skip
         return {
-            "account_id": str(owner), "job_id": job, "source_id": source, "document_id": document,
+            "account_id": str(owner), "batch_id": batch, "job_id": job, "source_id": source,
+            "document_id": document,
             "node_id": one("SELECT id FROM node WHERE document_id = %s"),
             "statement_id": one("SELECT id FROM statement WHERE document_id = %s"),
             "concept_id": str(concept), "sector": "school", "page": "1", "q": "Strom", "kind": "unreviewed",

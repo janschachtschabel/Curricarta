@@ -18,6 +18,7 @@ ItemState = Literal[
 JobEnd = Literal["done", "failed", "cancelled"]
 # A source at its end: the beat looks at it no more. Only a failed one goes on, by a retry
 ENDED: Final[tuple[ItemState, ...]] = ("done", "failed", "skipped")
+BATCH_ENDED: Final[tuple[BatchState, ...]] = ("done", "cancelled")  # no open batch; a retry opens one again
 BATCH_NEXT: Final[Mapping[BatchState, frozenset[BatchState]]] = {
     "preparing": frozenset({"ready", "done", "cancelled"}),
     "ready": frozenset({"running", "preparing", "done", "cancelled"}),

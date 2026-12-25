@@ -37,13 +37,13 @@ __all__ = ["editor", "stranger", "url"]  # the fixtures, shared
 type Header = dict[str, str]
 DOCUMENT = "/api/v1/documents/{document_id}"
 CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-# the parameters that name a document or a row of one; the others name accounts, keys, jobs, sources and what
-# the editors alone decide on (app/api/alignment_decisions.py, concept_decisions.py)
+# the parameters that name a document or a row of one; the others name accounts, keys, jobs, sources, batches
+# and what the editors alone decide on (app/api/alignment_decisions.py, concept_decisions.py)
 ROWS = frozenset({
     "document_id", "node_id", "statement_id", "specification_id", "assessment_id", "placement_id", "rule_id",
     "link_id",
 })  # fmt: skip
-OTHERS = frozenset({"account_id", "key_id", "job_id", "source_id", "alignment_id", "concept_id"})
+OTHERS = frozenset({"account_id", "key_id", "job_id", "source_id", "alignment_id", "concept_id", "batch_id"})
 NO_VALUES = {"expected_revision": 1, "level_assignments": [], "time_spans": [], "workloads": []}
 SEEN = {"params": {"expected_revision": 1}}
 # What answers with the row's id alone or with nothing of the document's words, and so asks for the right to
