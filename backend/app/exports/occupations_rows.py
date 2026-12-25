@@ -15,8 +15,11 @@ import psycopg
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED
 from app.db.occupations import occupations_of
+from app.domain.occupation import still_said
 
-_IRIS = "SELECT id, iri FROM specification WHERE document_id = %s AND iri IS NOT NULL"
+_SPECIFICATIONS = (
+    "SELECT id, iri, field_text, title FROM specification WHERE document_id = %s AND iri IS NOT NULL"
+)
 log = logging.getLogger(__name__)
 
 
@@ -27,7 +30,7 @@ class StatedOccupation:
     specification: str
     iri: str
     code: str
-    label: str | None  # the specification's words for it; none where it does not say it
+    label: str | None  # the specification's words for it; none where it does not say it (any more)
 
 
 @dataclass(frozen=True)
@@ -40,18 +43,21 @@ async def read_occupations(
     connection: psycopg.AsyncConnection, document_id: UUID
 ) -> tuple[ExportedOccupations, dict[UUID, str]]:
     """Those of the frozen document, and the IRI of each by its id."""
-    cursor = await connection.execute(_IRIS, (document_id,))
-    specifications: dict[UUID, str] = dict(await cursor.fetchall())
+    cursor = await connection.execute(_SPECIFICATIONS, (document_id,))
+    specifications = {row: (iri, texts) for row, iri, *texts in await cursor.fetchall()}
     links = await occupations_of(connection, document_id)
     stated, iris = [], {}
     for link in links:
         if link.review_status != CONFIRMED or link.iri is None:
             continue
-        if (specification := specifications.get(link.specification_id)) is None:
+        if link.specification_id not in specifications:
             # frozen before specifications were named (python -m app.db.name_frozen)
             log.warning("the occupation link %s is not exported: its specification has no IRI", link.id)
             continue
         iris[link.occupation_id] = link.iri
-        stated.append(StatedOccupation(specification, link.iri, link.kldb_code, link.mention_text))
+        specification, texts = specifications[link.specification_id]
+        words = link.mention_text
+        label = words if words and still_said(words, filter(None, texts)) else None
+        stated.append(StatedOccupation(specification, link.iri, link.kldb_code, label))
     unreviewed = sum(link.review_status == PROPOSED for link in links)
     return ExportedOccupations(tuple(stated), unreviewed), iris

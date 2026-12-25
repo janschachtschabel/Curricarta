@@ -108,6 +108,20 @@ def test_who_reads_the_document_sees_its_occupation(
     assert [each["review_status"] for each in of["links"]] == [CV + "rev_rejected"]
 
 
+def test_words_the_document_has_no_more_are_not_told_as_its_own(
+    interpreting: TestClient, url: str, made: Interpreted, trained: Trained
+) -> None:
+    def told() -> str | None:
+        [of] = interpreting.get(trained.at, headers=made.header).json()["specifications"]
+        words: str | None = of["links"][0]["mention_text"]
+        return words
+
+    assert told() == "Glimmerfalter/in"
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("UPDATE specification SET field_text = 'Lichttechnik'")
+    assert told() is None
+
+
 def test_a_hidden_document_hides_its_occupation(
     interpreting: TestClient, url: str, made: Interpreted, trained: Trained, stranger: Header, editor: Header
 ) -> None:

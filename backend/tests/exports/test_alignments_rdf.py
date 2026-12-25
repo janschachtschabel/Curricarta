@@ -314,6 +314,13 @@ def test_the_notice_is_the_one_the_repository_gives(name: str, notice: str) -> N
     assert (notice in text) is True  # no diff of the file where it is not
 
 
+def says(sync: psycopg.Connection, title: str, field_text: str | None = None) -> None:
+    """The specification's texts as an editor left them before the document was frozen, which keeps them."""
+    sync.execute("ALTER TABLE specification DISABLE TRIGGER USER")
+    sync.execute("UPDATE specification SET title = %s, field_text = %s", (title, field_text))
+    sync.execute("ALTER TABLE specification ENABLE TRIGGER USER")
+
+
 async def trained(connection: psycopg.AsyncConnection, document: Any, mention: str | None) -> OccupationLink:
     """The frozen document's specification linked to the occupation by its words ``mention``, confirmed."""
     cursor = await connection.execute("SELECT id FROM specification WHERE document_id = %s", (document.id,))
@@ -329,6 +336,7 @@ async def test_the_export_names_the_occupation_in_the_document_s_words(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await interpreted(connection, sync, document)
+    says(sync, "Plan Glimmerfalterin")
     link = await trained(connection, document, "Glimmerfalterin")
     target = "http://data.europa.eu/esco/occupation/00000000-0000-4000-8000-000000000001"
     confirmed(sync, link.occupation_id, target, system="esco", target_label="Erfundener Beruf")
@@ -357,6 +365,27 @@ async def test_the_export_names_the_occupation_in_the_document_s_words(
     assert (counted["occupations"], counted["unreviewed-occupations"], counted["alignments"]) == (1, 0, 1)
     severities = {each.severity for each in validate_graph(ONTOLOGY, kern + graph)}
     assert "violation" not in severities
+
+
+async def test_words_the_document_has_no_more_are_no_label(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    says(sync, "Plan Glimmerfalterin")
+    link = await trained(connection, document, "Glimmerfalterin")
+    occupation = URIRef(f"{BASE}occupation/{link.occupation_id}")
+
+    async def told() -> tuple[object, object]:
+        graph = concepts_graph(await read_concepts(connection, document.id))
+        return graph.value(occupation, RDFS.label), graph.value(occupation, BERUF.kldbCode)
+
+    label, code = Literal("Glimmerfalterin"), Literal(FALTER.code)
+    assert await told() == (label, code)
+    says(sync, "Plan Lichttechnik")
+    assert await told() == (None, code)
+    # in either text
+    says(sync, "Plan Lichttechnik", "Glimmerfalterin")
+    assert await told() == (label, code)
 
 
 async def test_an_occupation_nobody_confirmed_is_counted_alone(

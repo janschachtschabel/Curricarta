@@ -16,6 +16,7 @@ from app.domain.occupation import (
     occupation_keys,
     said_words,
     search_words,
+    still_said,
 )
 
 FALTER = OccupationName("99998", "Glimmerfalter/in")
@@ -311,6 +312,30 @@ def test_the_words_of_a_text_as_written_with_both_forms_of_a_name_as_one() -> No
         "Glimmermann und Glimmerfrau", "Lampen", "m", "w", "d",
     ]  # fmt: skip
     assert said_words("Falter /-in, Knicker(in) %") == ["Falter /-in", "Knicker(in)"]
+
+
+@pytest.mark.parametrize(
+    ("mention", "text", "stands"),
+    [
+        ("Glimmerfalterin", "Rahmenlehrplan  Glimmerfalterin, neu", True),
+        ("Glimmerfalter für Lampen", "Glimmerfalter für\nLampen und Geräte", True),
+        ("Glimmerfalter(in)", "Lampenbau/Glimmerfalter(in", True),  # closed as the mention was
+        ("Glimmerfalterin", "Rahmenlehrplan Glimmerknickerin", False),
+        ("Glimmerfalter", "Glimmerfalterin", False),  # a part of a word is none
+        ("falter", "Glimmerfalter", False),
+        ("Glimmerfalter für Lampen", "Glimmerfalter für Geräte und Lampen", False),
+        ("Glimmerfalterin", "", False),
+    ],
+)
+def test_whether_the_words_of_a_mention_still_stand(mention: str, text: str, stands: bool) -> None:
+    assert still_said(mention, ["Lehrplan", text]) is stands
+
+
+def test_a_mention_cut_to_its_length_still_stands() -> None:
+    text = "Glimmerknicker " + "für " * 600 + "Lampen"
+    said = mention_of(text, OccupationName("99999", "Glimmerknicker/in - Lampen"))
+
+    assert said is not None and still_said(said, [text])
 
 
 def test_a_mention_is_no_longer_than_a_link_holds() -> None:

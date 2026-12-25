@@ -50,7 +50,7 @@ from app.db.occupation_choice import NoSpecification, choose_occupation
 from app.db.occupation_search import names_like
 from app.db.occupations import OccupationLink, occupations_of, review_occupation, specifications_said
 from app.domain.interpretation import ConfidenceLevel, confidence_level
-from app.domain.occupation import OccupationName
+from app.domain.occupation import OccupationName, still_said
 from app.domain.text import storable
 from app.exports.mem_export import REQUEST_S
 from app.pipeline.n1_occupation import open_occupations
@@ -79,7 +79,7 @@ class OccupationLinkOut(BaseModel):
     id: UUID
     revision: int
     occupation: OccupationOut
-    mention_text: str | None  # the specification's words for it; none where it does not say it
+    mention_text: str | None  # the specification's words for it; none where it does not say it (any more)
     origin: str
     review_status: str
     confidence: ConfidenceLevel | None  # none of a person's choice
@@ -150,7 +150,7 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
                     title=each.title,
                     field_text=each.field_text,
                     links=[
-                        _link(link, aligned[link.occupation_id])
+                        _link(link, each.texts, aligned[link.occupation_id])
                         for link in links
                         if link.specification_id == each.id
                     ],
@@ -283,14 +283,15 @@ async def find_names(
     return [FoundNameOut(code=each.code, name=each.name, version=found.version) for each in found.names]
 
 
-def _link(row: OccupationLink, aligned: list[AlignmentRow]) -> OccupationLinkOut:
+def _link(row: OccupationLink, texts: tuple[str, ...], aligned: list[AlignmentRow]) -> OccupationLinkOut:
+    words = row.mention_text
     return OccupationLinkOut(
         id=row.id,
         revision=row.revision,
         occupation=OccupationOut(
             id=row.occupation_id, name=row.name, code=row.kldb_code, version=row.kldb_version
         ),
-        mention_text=row.mention_text,
+        mention_text=words if words and still_said(words, texts) else None,
         origin=row.origin,
         review_status=row.review_status,
         confidence=confidence_level(row.confidence),

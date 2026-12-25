@@ -140,7 +140,7 @@ def named_in(text: str, names: NameIndex) -> Named | Open | None:
             tells_more(passage, spans, hit.start, hit.end, places) for hit in said
         ):
             return Open(tuple(sorted(occupations.values(), key=lambda name: (name.code, name.name))))
-        return Named(said[0].name, _mention(passage, words, said[0]))
+        return Named(said[0].name, _mention(passage, words[said[0].start : said[0].end]))
     return None
 
 
@@ -157,8 +157,21 @@ def mention_of(text: str, name: OccupationName) -> str | None:
         words = list(_words(passage))
         for hit in _outermost(_hits(words, names)):
             if not hit.plural:
-                return _mention(passage, words, hit)
+                return _mention(passage, words[hit.start : hit.end])
     return None
+
+
+def still_said(mention: str, texts: Iterable[str]) -> bool:
+    """Whether one of the texts has the words of a mention made as above, word for word: an edit may have
+    taken them out since."""
+    for passage in (passage for text in texts for passage in _passages(text)):
+        words = list(_words(passage))
+        for start, word in enumerate(words):
+            if passage.startswith(mention.rstrip(")"), word.start) and any(
+                _mention(passage, words[start:end]) == mention for end in range(start + 1, len(words) + 1)
+            ):
+                return True
+    return False
 
 
 def said_words(text: str) -> list[str]:
@@ -189,8 +202,8 @@ def _passages(text: str) -> tuple[str, ...]:
     return (*[line[found.end() :] for found in _TRAINING.finditer(line)][:1], line)
 
 
-def _mention(passage: str, words: Sequence[_Word], hit: _Hit) -> str:
-    said = passage[words[hit.start].start : words[hit.end - 1].end]
+def _mention(passage: str, words: Sequence[_Word]) -> str:
+    said = passage[words[0].start : words[-1].end]
     return (said + ")" * (said.count("(") > said.count(")")))[:MOST_MENTIONED]
 
 
