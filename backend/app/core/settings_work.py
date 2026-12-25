@@ -30,20 +30,29 @@ class LimitSettings(BaseModel):
     # Who gets the file (and later the blocks and Markdown) of an entry of no account - seed,
     # research - beside the editors and admins: nobody, every account, or anyone (visitors only
     # where PUBLIC_ACCESS is not off)
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     third_party_markdown: Literal["hidden", "accounts", "public"] = "hidden"
     # What other accounts are told of the wording of a published document at most (app/db/access.py): full
     # - as far as the rights of its entry allow -, quote, or hidden: its outline alone
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     third_party_verbatim: Literal["full", "quote", "hidden"] = "full"
     # Imports by URL an account may start per minute; more are answered 429
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     url_imports_per_minute: Annotated[int, Field(ge=1)] = 20
     # Conversions an account may start per minute - each may take a worker for CONVERT_TIMEOUT_S;
     # more are answered 429. Asking for one that waits or is done starts none and counts none
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     conversions_per_minute: Annotated[int, Field(ge=1)] = 20
     # Model jobs an account may have waiting or running at once; a start past them is answered
     # 429 (too_many_jobs), to try again in a minute (app/usage/admission.py)
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     max_jobs_in_flight: Annotated[int, Field(ge=1, le=1000)] = 20
     # Model jobs an account may start per minute; more are answered 429 (too_many_starts)
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     model_starts_per_minute: Annotated[int, Field(ge=1)] = 10
+    # Jobs all batches of sources together may have waiting or running (app/batches/beat.py): at most the
+    # number of workers less one, so that one is left to everybody else's
+    batch_jobs_at_once: Annotated[int, Field(ge=1)] = 1
     # Exports of a MEM import an account asks for a minute (plan M2-6): each may check its document in a
     # child process for seconds
     exports_per_minute: Annotated[int, Field(ge=1)] = 10
@@ -138,6 +147,7 @@ class ConversionSettings(BaseModel):
     convert_timeout_s: Annotated[float, Field(ge=1, le=7200)] = 900.0
     # The engines a conversion may be asked of, comma-separated, the first the one asked of when none
     # is named: docling where the converter runs (Compose's service converter, plan M1 3b)
+    # The same for the API and the worker: a batch starts by it too (app/batches/beat.py)
     conversion_engines: str = "pdfplumber"
     # The job kinds this worker takes, comma-separated (the conversion pods: source.convert);
     # empty for every kind it knows

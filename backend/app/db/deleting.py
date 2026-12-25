@@ -113,6 +113,15 @@ async def hold_entry(connection: psycopg.AsyncConnection, source_id: UUID) -> bo
     return await cursor.fetchone() is not None
 
 
+async def hold_entry_now(connection: psycopg.AsyncConnection, source_id: UUID) -> bool:
+    """``hold_entry`` for one that does not wait (app/batches/beat.py): False too where another transaction
+    is taking the entry or its file away just now."""
+    cursor = await connection.execute(
+        "SELECT FROM source WHERE id = %s FOR KEY SHARE SKIP LOCKED", (source_id,)
+    )
+    return await cursor.fetchone() is not None
+
+
 async def drop_document(connection: psycopg.AsyncConnection, document_id: UUID) -> list[str] | None:
     """Take the document away with all it holds - its tree, runs, findings, units, gold samples cascade -
     and note the places of its runs' raw answers and of its exports; the places, None where there is no

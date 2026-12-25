@@ -16,6 +16,7 @@ from app.api.internal import QUEUE_READ_EVERY_S
 from app.conversion.job import DOCLING_KIND
 from app.core import metrics
 from app.db.authority import Source
+from app.domain.batches import ItemState
 from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM, ROOT
 
@@ -35,6 +36,7 @@ SET_BY_THE_CODE = {
     ("curricarta_http_requests_total", "status"): {str(code) for code in range(100, 600)},
     ("curricarta_queue_jobs", "status"): set(metrics.QUEUE_STATUSES),
     ("curricarta_authority_released_timestamp_seconds", "source"): set(get_args(Source)),
+    ("curricarta_batch_items", "state"): set(get_args(ItemState)),
 }
 
 
@@ -100,9 +102,10 @@ FRESH = f"and on (instance) (timestamp({READ_AT}) - {READ_AT} < {2 * QUEUE_READ_
 
 
 def shared_gauges(*parts: str) -> set[str]:
-    """The gauges every API replica reads alike from the database: the queue's, the authority data's."""
+    """The gauges every API replica reads alike from the database: the queue's, the authority data's, the
+    batches'."""
     exported_gauges = {name for name, kind in exported().items() if kind == "gauge"}
-    named = parts or ("queue", "authority")
+    named = parts or ("queue", "authority", "batch")
     return {name for name in exported_gauges if any(f"_{part}_" in name for part in named)} - {READ_AT}
 
 
@@ -113,6 +116,7 @@ def test_a_gauge_every_replica_reports_is_read_as_one_value() -> None:
         "curricarta_queue_oldest_waiting_seconds",
         "curricarta_authority_released_timestamp_seconds",
         "curricarta_authority_last_load_failed",
+        "curricarta_batch_items",
     }
 
     for rule in RULES:
@@ -131,7 +135,7 @@ def test_a_replica_whose_values_are_stale_is_left_out() -> None:
         # inside the max: the gauge, then the condition on the same replica
         expr = " ".join(rule["expr"].split())
         inside = (
-            r"\bmax(\s+by\s*\([^)]*\))?\s*\(\s*curricarta_(queue|authority)_[a-z_]+(\{[^}]*\})? "
+            r"\bmax(\s+by\s*\([^)]*\))?\s*\(\s*curricarta_(queue|authority|batch)_[a-z_]+(\{[^}]*\})? "
             + re.escape(FRESH)
             + r"\s*\)"
         )

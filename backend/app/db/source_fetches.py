@@ -39,7 +39,7 @@ def fetch_key(source_id: UUID) -> str:
 async def fetch_state(connection: psycopg.AsyncConnection, source_id: UUID, url: str) -> FetchState:
     cursor = await connection.execute(_LAST, (fetch_key(source_id),))
     job_id, status, error_code, host = await cursor.fetchone() or (None, None, None, None)
-    resting = await connection.execute(_RESTS, ([host or "", _host(url)], HOST_WAIT_S))
+    resting = await connection.execute(_RESTS, ([host or "", host_of(url)], HOST_WAIT_S))
     found = await resting.fetchone()
     return FetchState(
         job_id=job_id if status in ("queued", "running") else None,
@@ -48,7 +48,7 @@ async def fetch_state(connection: psycopg.AsyncConnection, source_id: UUID, url:
     )
 
 
-def _host(url: str) -> str:
+def host_of(url: str) -> str:
     try:
         return urlsplit(url).hostname or ""
     except ValueError:  # brackets that close no IPv6 address: its fetch says so

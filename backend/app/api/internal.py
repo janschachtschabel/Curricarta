@@ -19,6 +19,7 @@ from app.api.errors import error_response
 from app.api.paths import route_path
 from app.core import metrics
 from app.db.authority import source_states
+from app.db.batches import item_counts
 from app.db.migrate import applied_versions
 from app.jobs.queue import queue_depth
 
@@ -91,10 +92,10 @@ async def scrape(request: Request) -> Response:
 
 
 async def _read_queue(state: State) -> None:
-    """The queue's gauges, and the authority data's with them, read anew at most every QUEUE_READ_EVERY_S.
-    A failed read leaves the last values and counts the failure; the scrape answers all the same, after the
-    pool's wait and each statement's at most while the database answers; a peer gone silent takes as long
-    as TCP needs to notice it (READY_TIMEOUT_S)."""
+    """The queue's gauges, and the authority data's and the batches' with them, read anew at most every
+    QUEUE_READ_EVERY_S. A failed read leaves the last values and counts the failure; the scrape answers
+    all the same, after the pool's wait and each statement's at most while the database answers; a peer
+    gone silent takes as long as TCP needs to notice it (READY_TIMEOUT_S)."""
     now = time.monotonic()
     if state.queue_read_at is not None and now - state.queue_read_at < QUEUE_READ_EVERY_S:
         return
@@ -108,6 +109,7 @@ async def _read_queue(state: State) -> None:
             metrics.observe_queue(depth, state.job_kinds)
             metrics.QUEUE_READ_AT.set_to_current_time()
             await _read_authority(connection)
+            await _read_batches(connection)
     except (PoolTimeout, psycopg.Error) as error:
         metrics.QUEUE_READS_FAILED.inc()
         log.warning("could not read the queue for the metrics: %s", type(error).__name__)
@@ -123,6 +125,17 @@ async def _read_authority(connection: psycopg.AsyncConnection) -> None:
         log.warning("could not read the authority data for the metrics: %s", type(error).__name__)
         return
     metrics.observe_authority(states)
+
+
+async def _read_batches(connection: psycopg.AsyncConnection) -> None:
+    """The batches' gauge; a read that fails leaves its last values, and the queue as read."""
+    try:
+        async with connection.transaction():
+            counts = await item_counts(connection)
+    except psycopg.Error as error:
+        log.warning("could not read the batches for the metrics: %s", type(error).__name__)
+        return
+    metrics.observe_batches(counts)
 
 
 def is_internal(path: str) -> bool:

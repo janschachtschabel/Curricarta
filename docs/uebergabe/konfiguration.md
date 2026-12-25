@@ -46,6 +46,7 @@ ein Test schlägt an, wenn sie veraltet.
 | `CONVERSIONS_PER_MINUTE` | Zahl ≥ 1 | 20 | – | Dienst |
 | `MAX_JOBS_IN_FLIGHT` | Zahl ≥ 1, ≤ 1000 | 20 | – | Dienst |
 | `MODEL_STARTS_PER_MINUTE` | Zahl ≥ 1 | 10 | – | Dienst |
+| `BATCH_JOBS_AT_ONCE` | Zahl ≥ 1 | 1 | – | Dienst |
 | `EXPORTS_PER_MINUTE` | Zahl ≥ 1 | 10 | – | Dienst |
 | `EXTRACT_CONCURRENCY` | Zahl ≥ 1, ≤ 16 | 4 | – | Dienst |
 | `EXTRACT_BUDGET_WATCH` | `true` \| `false` | `true` | – | Dienst |
@@ -114,6 +115,14 @@ ein Test schlägt an, wenn sie veraltet.
   für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
   Dienst `embedder`). `EMBEDDING_MODELS` (`moz` oder leer) erst setzen, wenn das Modell geladen ist, und zusammen mit dem
   Einbetter: Er braucht den Wert selbst, und ohne ihn wartet `embed.run`.
+- Was ein Start liest, gilt für API und Worker gemeinsam und steht für beide an einer Stelle (im
+  Helm-Beispiel `env`, in Compose `x-app`): Einen Stapel von Quellen führt ein Worker weiter und beginnt
+  dabei mit seinen Einstellungen, was sonst eine Route der API beginnt. Es sind `CONVERSION_ENGINES`,
+  `CONVERSIONS_PER_MINUTE`, `URL_IMPORTS_PER_MINUTE`, `MAX_JOBS_IN_FLIGHT`, `MODEL_STARTS_PER_MINUTE`,
+  `THIRD_PARTY_MARKDOWN` und `THIRD_PARTY_VERBATIM`. Stünde etwa `CONVERSION_ENGINES` nur bei der API,
+  würden die PDF eines Stapels ohne Docling umgewandelt, seine HTML- und DOCX-Dateien abgelehnt.
+- `BATCH_JOBS_AT_ONCE` ist, wie viele Jobs alle Stapel zusammen zugleich haben dürfen: höchstens die Zahl der
+  Worker weniger einen, damit den übrigen Konten einer bleibt.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in

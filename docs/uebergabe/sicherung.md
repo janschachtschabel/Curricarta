@@ -131,6 +131,8 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
 - **Freigaben (Migration 0049)** stören ein Image davor nicht: Es kennt ihre Tabelle nicht und zeigt ein
   freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
+- **Stapel von Quellen** stören ein Image davor nicht: Es kennt ihre Tabellen nicht und führt keinen weiter. Sie
+  stehen, bis wieder ein Worker des neueren Images läuft. Zu löschen ist nichts.
 - **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
   noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
   Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
@@ -301,6 +303,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Register: `source`, `acquisition` | mit dem Eintrag (Eigentümer; Redaktion und Admin bei Einträgen mit Konto); nie ein Eintrag ohne Konto (Saat), nie einer mit Dokumenten, nie neben seinem Abruf oder einer wartenden Konvertierung seiner Datei | `DELETE /api/v1/sources/{id}` | – |
 | Dateien: `source_file`, `conversion`, `document_block` und das Objekt unter `sources/<SHA-256>` | wenn kein Eintrag die Datei mehr hält: die Zeilen in der Anfrage (sonst beim nächsten Lauf), das Objekt beim nächsten Lauf. Nahm die Redaktion die Datei von einem Eintrag ohne Konto, bleibt ihre Zeile mit dem Vermerk des Erwerbs (Größe und SHA-256), ohne Objekt | Löschen des Eintrags; `DELETE /api/v1/sources/{id}/file`; Lauf | – |
 | Notizen für den Speicher: `storage_garbage` | sobald der Lauf (oder die Anfrage, die sie schrieb) den Ort geleert hat | Lauf | – |
+| Stapel von Quellen: `batch`, `batch_item`, `batch_job` | bleiben, auch fertige und abgebrochene: Sie sagen, was aus jeder Quelle wurde und welche Jobs der Stapel bezahlt hat. Geht ein Eintrag, seine Konvertierung oder ein Dokument, wird nur der Verweis darauf leer | – | – |
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |

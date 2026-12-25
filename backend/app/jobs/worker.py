@@ -4,8 +4,10 @@ A worker claims one job at a time, runs its handler as a task and renews the lea
 of its length. A requested cancel or a lost lease cancels the handler; a lost lease writes
 nothing, since the job is another worker's by then. How a job's end is written - its result, a
 ``PermanentError``, a retry - is app/jobs/outcome.py. Every third of a lease, busy or idle, the
-worker hands expired leases back to the queue. A database away for a moment costs a warning,
-not the worker: the claim waits for the next poll, an outcome is written again.
+worker hands expired leases back to the queue. A worker given a ``beat`` (the batches',
+app/batches/beat.py) runs it beside, in a task of its own: slow, it delays neither the leases nor the
+jobs. A database away for a moment costs a warning, not the worker: the claim waits for the next poll,
+an outcome is written again.
 
 On SIGTERM the worker takes no new job and gives the running one JOB_SHUTDOWN_GRACE_S to
 finish; then it cancels the handler and hands the job back unspent, for the next worker.
@@ -40,6 +42,7 @@ __all__ = ["Handler", "PermanentError", "Result", "Worker", "main"]
 log = logging.getLogger("app.jobs.worker")  # also when run as __main__
 
 Handler = Callable[[Job], Coroutine[Any, Any, Result]]
+Beat = Callable[[], Coroutine[Any, Any, object]]
 # How long a cancelled handler may take to unwind before its job goes back anyway: the deployment
 # kills the pod at the end of its grace, and a kill would count the attempt after all
 RELEASE_WAIT_S = 2.0
@@ -59,6 +62,8 @@ class Worker:
         lease_s: float = 60.0,
         poll_s: float = 1.0,
         grace_s: float = 20.0,
+        beat: Beat | None = None,
+        beat_s: float = 5.0,
     ) -> None:
         self.pool = pool
         self.handlers = handlers
@@ -66,15 +71,20 @@ class Worker:
         self.lease_s = lease_s
         self.poll_s = poll_s
         self.grace_s = grace_s
+        self.beat = beat
+        self.beat_s = beat_s
         self._stop = asyncio.Event()  # run's; run_once alone never stops
-        # set when the sweep of expired leases broke: the process ends with an error then
+        # set when the sweep of expired leases, or the beat, broke: the process ends with an error then
         self.broken = False
 
     async def run(self, stop: asyncio.Event) -> None:
         """Work until ``stop`` is set; the job running then gets ``grace_s`` to finish."""
         self._stop = stop
-        sweeper = asyncio.create_task(self._sweep_until(stop))
-        sweeper.add_done_callback(self._stop_when_broken)
+        beside = [asyncio.create_task(self._sweep_until(stop), name="the sweep of expired leases")]
+        if self.beat is not None:
+            beside.append(asyncio.create_task(self._beat_until(self.beat, stop), name="the beat"))
+        for task in beside:
+            task.add_done_callback(self._stop_when_broken)
         try:
             while not stop.is_set():
                 try:
@@ -85,8 +95,9 @@ class Worker:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), self.poll_s)
         finally:
-            sweeper.cancel()
-            await asyncio.gather(sweeper, return_exceptions=True)
+            for task in beside:
+                task.cancel()
+            await asyncio.gather(*beside, return_exceptions=True)
 
     async def run_once(self) -> bool:
         """Claim and run one job; ``False`` if none waited."""
@@ -217,12 +228,12 @@ class Worker:
     async def _write(self, job: Job, outcome: Outcome, ending: Ending) -> bool:
         return await write_outcome(self.pool, job, outcome, ending, lease_s=self.lease_s)
 
-    def _stop_when_broken(self, sweeper: asyncio.Task[None]) -> None:
-        """A sweeper that died of something unforeseen stops the worker: without it every dead
-        worker's job would stay stranded, and a restarted pod sweeps again."""
-        if sweeper.cancelled() or sweeper.exception() is None:
+    def _stop_when_broken(self, beside: asyncio.Task[None]) -> None:
+        """A sweep, or a beat, that died of something unforeseen stops the worker: without it every dead
+        worker's job, or every batch, would stay stranded, and a restarted pod starts it again."""
+        if beside.cancelled() or beside.exception() is None:
             return
-        log.error("the sweep of expired leases broke; the worker stops", exc_info=sweeper.exception())
+        log.error("%s broke; the worker stops", beside.get_name(), exc_info=beside.exception())
         self.broken = True
         self._stop.set()
 
@@ -232,6 +243,16 @@ class Worker:
             await self._hand_back_expired()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), self.lease_s / 3)
+
+    async def _beat_until(self, beat: Beat, stop: asyncio.Event) -> None:
+        """Run ``beat`` every ``beat_s``, one at a time, whether this worker is busy or not."""
+        while not stop.is_set():
+            try:
+                await beat()
+            except (psycopg.Error, PoolTimeout) as error:
+                log.warning("the beat did not get through: %s", one_line(error))
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), self.beat_s)
 
     async def _hand_back_expired(self) -> None:
         try:

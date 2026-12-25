@@ -1,0 +1,142 @@
+"""The states of a batch of sources and of each source in it, which follows which, and what the state of a
+source comes to by what is seen of it (plan M4v B2).
+
+What is seen is what there is - the entry's file, its conversion, the document's last check - before what
+became of a job: jobs go after their time (RETENTION_JOBS_DAYS), what they made stays. The tables hold the
+same lists (migration batch); the beat (app/batches/beat.py) asks ``judge`` and starts the steps.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Final, Literal
+
+BatchState = Literal["preparing", "ready", "running", "held", "done", "cancelled"]
+ItemState = Literal[
+    "waiting", "fetching", "converting", "reckoning", "prepared", "extracting", "done", "failed", "skipped"
+]
+JobEnd = Literal["done", "failed", "cancelled"]
+# A source at its end: the beat looks at it no more. Only a failed one goes on, by a retry
+ENDED: Final[tuple[ItemState, ...]] = ("done", "failed", "skipped")
+BATCH_NEXT: Final[Mapping[BatchState, frozenset[BatchState]]] = {
+    "preparing": frozenset({"ready", "done", "cancelled"}),
+    "ready": frozenset({"running", "preparing", "done", "cancelled"}),
+    "running": frozenset({"held", "done", "cancelled"}),
+    "held": frozenset({"running", "preparing", "done", "cancelled"}),
+    "done": frozenset({"preparing"}),
+    "cancelled": frozenset(),
+}
+# Back to "waiting" goes a source whose host rests, and one whose entry holds another file than was converted
+ITEM_NEXT: Final[Mapping[ItemState, frozenset[ItemState]]] = {
+    "waiting": frozenset({"waiting", "fetching", "converting", "failed", "skipped"}),
+    "fetching": frozenset({"waiting", "failed", "skipped"}),
+    "converting": frozenset({"waiting", "reckoning", "failed", "skipped"}),
+    "reckoning": frozenset({"waiting", "prepared", "failed", "skipped"}),
+    "prepared": frozenset({"waiting", "reckoning", "extracting", "done", "failed", "skipped"}),
+    "extracting": frozenset({"prepared", "done", "failed", "skipped"}),
+    "done": frozenset(),
+    "failed": frozenset({"waiting", "converting", "prepared"}),
+    "skipped": frozenset(),
+}
+# The codes of the batch's own; any other is that of the job, the conversion or the refusal that ended it
+CANCELLED = "cancelled"
+FILE_TAKEN_OFF = "file_taken_off"  # an editor took the entry's file off: the address leads to the same again
+HAS_DOCUMENT = "has_document"  # its conversion was read before
+HOST_RESTING = "host_resting"  # the fetch's own (app/sources/fetch_job.py)
+LOST = "lost"  # its entry is gone, or its job without a trace of what it made
+UNEXPECTED = "unexpected"
+# A host at rest is asked again after it said, but after this long at the least: one that names no time is
+# held off by the gate for a moment alone. Met at rest so many times, the source ends
+LEAST_REST = timedelta(minutes=10)
+MAX_RESTS = 5
+
+
+@dataclass(frozen=True)
+class Seen:
+    """A source of a batch as the beat finds it."""
+
+    state: ItemState
+    batch_cancelled: bool = False
+    has_source: bool = True
+    has_file: bool = False
+    # the open step's job: "open" while it waits or runs, how it ended, None where there is none (any more)
+    job: Literal["open"] | JobEnd | None = None
+    job_code: str | None = None
+    # the conversion the source stands on, and whether it is that of the file its entry holds now
+    conversion: Literal["pending", "done", "failed"] | None = None
+    conversion_code: str | None = None
+    conversion_fits: bool = False
+    reckoned: bool = False
+    document_elsewhere: bool = False  # a document read of that conversion, which who started may read
+    has_document: bool = False  # its own
+    document_read: bool = False  # checked by X5
+    document_busy: bool = False  # a job of it waits or runs, whoever started it
+
+
+@dataclass(frozen=True)
+class Step:
+    """The state a source goes on to, without a job started."""
+
+    state: ItemState
+    code: str | None = None
+
+
+def judge(seen: Seen) -> Step | None:
+    """Where the source goes from what is seen of it; None where nothing changes: it is at its end, its job
+    is open, or its next step is one to be started."""
+    if seen.state in ENDED or seen.job == "open":
+        return None
+    if seen.document_read and not seen.document_busy:
+        return Step("done")
+    if seen.batch_cancelled:
+        return None if seen.document_busy else Step("skipped", CANCELLED)
+    if seen.has_document:
+        return _of_its_document(seen)
+    if not seen.has_source:
+        return Step("failed", LOST)
+    if seen.state == "waiting":
+        return None
+    if seen.state == "fetching":
+        return _fetched(seen)
+    return _of_its_file(seen)
+
+
+def _of_its_document(seen: Seen) -> Step | None:
+    if seen.state != "extracting" or seen.document_busy:
+        return None  # held, it goes on once there is room, or by its owner's hand
+    return _without_result(seen)
+
+
+def _fetched(seen: Seen) -> Step:
+    if seen.has_file:
+        return Step("waiting")
+    if seen.job == "failed" and seen.job_code == HOST_RESTING:
+        return Step("waiting", HOST_RESTING)
+    if seen.job == "done":
+        return Step("failed", FILE_TAKEN_OFF)
+    return _without_result(seen)
+
+
+def _of_its_file(seen: Seen) -> Step | None:
+    """A source converted, or under way to it, without a document yet."""
+    if not seen.has_file:
+        return Step("failed", FILE_TAKEN_OFF)
+    if seen.conversion is None or not seen.conversion_fits:
+        return Step("waiting")
+    if seen.state == "converting":
+        if seen.conversion == "failed":
+            return Step("failed", seen.conversion_code or LOST)
+        if seen.conversion == "done" and seen.document_elsewhere:
+            return Step("skipped", HAS_DOCUMENT)
+        return None  # done: its reckoning is to be started
+    if seen.state == "reckoning":
+        return Step("prepared") if seen.reckoned else _without_result(seen)
+    return _without_result(seen) if seen.state == "extracting" else None
+
+
+def _without_result(seen: Seen) -> Step:
+    """The step's job is over and made nothing: why, where the job is still there to say it."""
+    if seen.job == "cancelled":
+        return Step("failed", CANCELLED)
+    # a job done keeps the error of an attempt before
+    return Step("failed", seen.job_code if seen.job == "failed" and seen.job_code else LOST)

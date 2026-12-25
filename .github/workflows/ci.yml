@@ -67,7 +67,7 @@ jobs:
             paths: tests/pipeline tests/db
           - part: 2
             paths: >-
-              tests/api tests/jobs tests/core tests/vocab tests/conversion tests/embedding tests/exports
+              tests/api tests/jobs tests/batches tests/core tests/vocab tests/conversion tests/embedding tests/exports
               tests/authority tests/deploy tests/sources tests/lexicon tests/domain tests/usage tests/llm tests/test_bootstrap.py
               tests/test_version.py tests/test_support.py tests/test_serve.py
               tests/test_preloaded_vocabulary_guard.py tests/quality tests/test_retention.py
