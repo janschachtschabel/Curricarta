@@ -28,7 +28,7 @@ from app.domain.introductions import cleaned, introduction
 log = logging.getLogger(__name__)
 
 ENDING: Final = ".jsonl.gz"
-_QID = re.compile(r"Q[1-9][0-9]{0,15}")
+QID = re.compile(r"Q[1-9][0-9]{0,15}")
 
 
 def read_wikipedia(folder: Path, dump: Dump) -> Iterator[Entry]:
@@ -81,7 +81,7 @@ def _entry(line: bytes | None) -> Entry:
     if not (isinstance(item, str) and isinstance(title, str) and isinstance(text, str)):
         raise ValueError("a field that is no text")
     said = introduction(text)
-    if _QID.fullmatch(item) is None or said is None:
+    if QID.fullmatch(item) is None or said is None:
         raise ValueError("no item, or no introduction")
     if cleaned(title) != title:  # refused, not mended: the address is made of it
         raise ValueError("a title with signs nobody sees")
