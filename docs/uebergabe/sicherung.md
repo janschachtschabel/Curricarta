@@ -129,6 +129,10 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 - **Berufe (Migration 0048)** stören ein Image davor nicht: Es liest und schreibt ihre Tabellen nicht. Ihre
   Verknüpfungen mit ESCO zählt es unter den Normdaten mit, zeigt sie aber nicht in der Liste; entscheiden lassen
   sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
+- **Einleitungen der Wikipedia (Migration 0049): nicht einspielen, während Normdaten geladen werden.** Sie sperrt
+  deren Tabellen und liest die Einträge einmal durch; wer Normdaten liest, wartet so lange, und eine Anfrage kann
+  dabei scheitern. Auf ein Laden wartet sie höchstens 10 s und gibt dann auf; danach noch einmal starten. Ein Image
+  davor läuft daneben weiter, zu löschen ist nichts.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine
