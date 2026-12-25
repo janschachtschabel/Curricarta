@@ -7,7 +7,7 @@
 import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { getInfo, type ImportStarted } from "@/api";
+import { getInfo, listSources, type ImportStarted } from "@/api";
 import CheckStart from "@/components/CheckStart.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -19,7 +19,7 @@ import RegisterFilter from "@/components/RegisterFilter.vue";
 import SourceTable from "@/components/SourceTable.vue";
 import UploadForm from "@/components/UploadForm.vue";
 import { t } from "@/i18n/de";
-import { emptyAdvice, filtersFromQuery, queryOf, sameFilters, type RegisterFilters } from "@/registerFilters";
+import { askedOf, emptyAdvice, filtersFromQuery, queryOf, sameFilters, type RegisterFilters } from "@/registerFilters";
 import { hasRole } from "@/session";
 import { useRegisterPage } from "@/useRegisterPage";
 
@@ -42,7 +42,20 @@ function registerHeading(): HTMLElement | null {
 }
 
 const { page, loading, loadingMore, failure, partial, readWith, pageFiltered, filterNotice, load, more } =
-  useRegisterPage(filters, { heading: registerHeading, row: (index) => table.value?.row(index) });
+  useRegisterPage(
+    {
+      list: listSources,
+      asked: () => askedOf(filters.value),
+      words: {
+        shown: (shown, total) => t("sources.register.shown", { shown, total }),
+        none: t("sources.filter.none"),
+        loadFailed: t("sources.register.loadFailed"),
+        reloadFailed: t("sources.register.reloadFailed"),
+        moreFailed: t("sources.register.moreFailed"),
+      },
+    },
+    { heading: registerHeading, row: (index) => table.value?.row(index) },
+  );
 
 // replace, not push: a filter's change is no step the way back has to walk
 watch(filters, (value) => {

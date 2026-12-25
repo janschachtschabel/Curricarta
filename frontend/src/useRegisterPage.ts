@@ -1,15 +1,39 @@
-// The register as a page shows it: read from its start as far as the filter lets it through, a
+// A long list as a page shows it - the register (SourcesView.vue), the curricula (DocumentsView.vue): read from
+// its start as far as the filter lets it through, a
 // further page at a time, what did not come and how to try it again, and where the focus goes
 // once the page shows what an action waited for. The page keeps its template, its filter and the
-// address that holds it, and the jobs started on it (SourcesView.vue).
-import { computed, ref, watch, type Ref } from "vue";
+// address that holds it, and gives its own reading and words (RegisterSource).
+import { computed, ref, shallowRef, watch } from "vue";
 
-import { listSources, MAX_PAGE_SIZE, PAGE_SIZE, type SourceFilters, type SourcePage } from "@/api";
+import { MAX_PAGE_SIZE, PAGE_SIZE } from "@/api";
 import { focusIsFree } from "@/focusRescue";
-import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
-import { askedOf, sameAsked, type RegisterFilters } from "@/registerFilters";
+import { sameAsked } from "@/registerFilters";
+
+/** A page of a list, as the server gives it. */
+export interface ListPage<Entry> {
+  entries: Entry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** What is read, by which question, and what is said of it. */
+export interface RegisterSource<Entry, Asked> {
+  list: (asked: Asked, page: { limit?: number; offset?: number }) => Promise<ListPage<Entry>>;
+  /** What the filter as it is set asks of the server: only what it sets. */
+  asked: () => Asked;
+  words: {
+    /** How many of all are shown. */
+    shown: (shown: number, total: number) => string;
+    /** The filter lets nothing through. */
+    none: string;
+    loadFailed: string;
+    reloadFailed: string;
+    moreFailed: string;
+  };
+}
 
 /** Where the focus goes once the page shows what an action waited for, and where that action began. */
 interface FocusRequest {
@@ -19,15 +43,18 @@ interface FocusRequest {
 
 /** The places of the page's own template the focus goes to. */
 export interface RegisterPlaces {
-  /** The register's heading: where the focus goes when a notice's retry button goes with the notice. */
+  /** The list's heading: where the focus goes when a notice's retry button goes with the notice. */
   heading: () => HTMLElement | null;
   /** The table's row at `index`, as the page shows it then. */
   row: (index: number) => HTMLElement | undefined;
 }
 
 /** For a page's setup: the focus's watcher stops with the page. */
-export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { heading, row }: RegisterPlaces) {
-  const page = ref<SourcePage | null>(null);
+export function useRegisterPage<Entry extends { id: string }, Asked extends object>(
+  { list, asked, words }: RegisterSource<Entry, Asked>,
+  { heading, row }: RegisterPlaces,
+) {
+  const page = shallowRef<ListPage<Entry> | null>(null);
   const loading = ref(true);
   const loadingMore = ref(false);
   /** The register did not load at all. */
@@ -35,7 +62,7 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
   /** A reload or a further page did not, and what to try again; it stays until a try succeeds. */
   const partial = ref<{ notice: Notice; retry: () => void } | null>(null);
   /** What the shown page was read with: a further page asks with it, its empty state speaks of it. */
-  const readWith = ref<SourceFilters>({});
+  const readWith = shallowRef<Asked>({} as Asked);
   const pageFiltered = computed(() => Object.keys(readWith.value).length > 0);
   /** Said aloud when the filter lets nothing through: the table, and its count, went with it. */
   const filterNotice = ref("");
@@ -85,13 +112,13 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
     from = document.activeElement,
   }: { extra?: number; focus?: FocusRequest["target"]; from?: Element | null } = {}): Promise<void> {
     const mine = ++generation;
-    const query = askedOf(filters.value);
+    const query = asked();
     const kept = page.value && sameAsked(readWith.value, query) ? page.value : null;
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, (kept?.entries.length ?? 0) + extra));
     loading.value = true;
     failure.value = null;
     try {
-      const first = await listSources(query, { limit });
+      const first = await list(query, { limit });
       if (mine !== generation) return;
       if (focus) focusRequest = { target: focus, from };
       const none = Object.keys(query).length > 0 && first.entries.length === 0;
@@ -102,14 +129,14 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
       page.value = first;
       readWith.value = query;
       partial.value = null;
-      const count = t("sources.register.shown", { shown: first.entries.length, total: first.total });
-      if (none) filterNotice.value = sayAnew(filterNotice.value, t("sources.filter.none"));
+      const count = words.shown(first.entries.length, first.total);
+      if (none) filterNotice.value = sayAnew(filterNotice.value, words.none);
       else if (back) filterNotice.value = sayAnew(filterNotice.value, count);
       else filterNotice.value = "";
     } catch (error) {
       if (mine !== generation) return;
       if (kept) {
-        fallShort(failureNotice(error, t("sources.register.reloadFailed")), () => void load({ focus: heading }));
+        fallShort(failureNotice(error, words.reloadFailed), () => void load({ focus: heading }));
       } else {
         // the alert takes the table's place, a page shown or none yet: whatever brings the table
         // back - a retry, another filter - says its count
@@ -117,7 +144,7 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
         page.value = null;
         partial.value = null; // a notice of the page that went, and its retry, went with it
         filterNotice.value = "";
-        failure.value = failureNotice(error, t("sources.register.loadFailed"));
+        failure.value = failureNotice(error, words.loadFailed);
       }
     } finally {
       if (mine === generation) loading.value = false;
@@ -135,7 +162,7 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
     const firstAddedRow = () => rowAfter(lastShown);
     loadingMore.value = true;
     try {
-      const next = await listSources(readWith.value, { offset: current.entries.length });
+      const next = await list(readWith.value, { offset: current.entries.length });
       if (mine !== generation || page.value !== current) return;
       // newest first: an entry added meanwhile pushed one already shown onto this page, and itself
       // lies before the first - read the register from its start, a page more than it showed
@@ -147,7 +174,7 @@ export function useRegisterPage(filters: Readonly<Ref<RegisterFilters>>, { headi
       page.value = { ...next, offset: 0, entries: [...current.entries, ...next.entries] };
       partial.value = null;
     } catch (error) {
-      if (mine === generation) fallShort(failureNotice(error, t("sources.register.moreFailed")), () => void more());
+      if (mine === generation) fallShort(failureNotice(error, words.moreFailed), () => void more());
     } finally {
       loadingMore.value = false;
     }
