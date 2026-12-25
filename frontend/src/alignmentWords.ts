@@ -21,6 +21,13 @@ export function entryIri(system: AlignmentSystem, id: string): string {
   return path ? `https://${HOSTS[system]}${path}${encodeURIComponent(id)}` : id;
 }
 
+/** The id a person tells an entry by, out of its IRI; none of one that is named by its address alone. */
+export function entryId(system: AlignmentSystem, iri: string): string | null {
+  const [address, path] = [entryAddress(system, iri), PATHS[system]];
+  const before = `https://${HOSTS[system]}${path}`;
+  return path && address?.startsWith(before) ? decodeURIComponent(address.slice(before.length)) || null : null;
+}
+
 /** Where the entry is read, by https; none for what is no address of its system. */
 export function entryAddress(system: AlignmentSystem, iri: string): string | null {
   let url: URL;

@@ -1091,6 +1091,7 @@ export const messages = {
       withdrawn: "Dieser Eintrag steht nicht mehr zur Wahl",
       notLoaded: "Einträge aus {system} lassen sich nicht suchen: Die Daten sind nicht geladen. Das macht der Betreiber.",
       version: "{system}, Fassung {version}",
+      versionOf: "{system} {id}, Fassung {version}",
       newTab: "(neuer Tab)",
       open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde verworfen.",
       gone: "Nicht mehr im Abzug",

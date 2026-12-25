@@ -642,6 +642,27 @@ describe("a decision on a concept's page", () => {
     });
   });
 
+  describe("shows what tells one entry from another", () => {
+    it("the id, linked and chosen, and before linking that it only lists what a word may mean", async () => {
+      vi.mocked(api.findEntries).mockResolvedValue([entryOf("Q900000009", "Gefunden", { ambiguous: true })]);
+      const wrapper = await chosen();
+      const row = rowOf(wrapper, "Wikidata");
+      expect(row.text()).toContain("Wikidata Q900000009, Fassung");
+      expect(row.text()).toContain(t("alignments.picker.ambiguous"));
+
+      await press(row, LINK);
+      expect(rowOf(wrapper, "Wikidata").text()).not.toContain(t("alignments.picker.ambiguous"));
+    });
+
+    it("the code of an ESCO entry where it has one, not its address", async () => {
+      concepts.k1.concept_class = "competency";
+      vi.mocked(api.findEntries).mockResolvedValue([entryOf("http://data.europa.eu/esco/skill/9", "Gefunden", { code: "S1.2" })]);
+      const wrapper = await chosen("ESCO");
+      expect(rowOf(wrapper, "ESCO").text()).toContain("ESCO S1.2, Fassung");
+      expect(rowOf(wrapper, "ESCO").text()).not.toContain("data.europa.eu");
+    });
+  });
+
   it("on an entry that was proposed, chosen by hand, is taken back to a proposal", async () => {
     concepts.k1.alignments = [alignmentOf("0009", "Gefunden")];
     const wrapper = await open();

@@ -1,18 +1,24 @@
 <script setup lang="ts">
 /**
  * An entry of the authority data (plan M3c D4): its name - a link to where its system shows it, in a new tab, where its
- * address is one of the system's own -, the release it is from and its description. All of it is shown as text.
+ * address is one of the system's own -, its id, by which it is told from others of that name, the release it is from and
+ * its description. All of it is shown as text.
  */
 import { computed } from "vue";
 
 import type { AlignmentSystem } from "@/api";
-import { entryAddress } from "@/alignmentWords";
+import { entryAddress, entryId } from "@/alignmentWords";
 import AppIcon from "@/components/AppIcon.vue";
 import { t } from "@/i18n/de";
 
-const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** The id of its name, to name a button by. */ nameId?: string }>();
+const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** What it is told by where its address says no id. */ code?: string | null; /** The id of its name, to name a button by. */ nameId?: string }>();
 
 const address = computed(() => entryAddress(props.system, props.iri));
+const release = computed(() => {
+  const words = { system: t(`alignments.systems.${props.system}`), version: props.version };
+  const id = props.code ?? entryId(props.system, props.iri);
+  return id ? t("alignments.item.versionOf", { ...words, id }) : t("alignments.item.version", words);
+});
 </script>
 
 <template>
@@ -23,7 +29,7 @@ const address = computed(() => entryAddress(props.system, props.iri));
       </a>
       <bdi v-else :id="nameId">{{ label }}</bdi>
     </p>
-    <p class="alignment-entry__fact">{{ t("alignments.item.version", { system: t(`alignments.systems.${system}`), version }) }}</p>
+    <p class="alignment-entry__fact">{{ release }}</p>
     <p v-if="description"><bdi>{{ description }}</bdi></p>
   </div>
 </template>
