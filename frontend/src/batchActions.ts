@@ -7,6 +7,7 @@ import { nextTick, ref, watch } from "vue";
 import { ApiError, cancelBatch, releaseBatch, retryBatch, type BatchDetail, type BatchProposal, type BatchRelease } from "@/api";
 import { answerLost } from "@/answerLost";
 import type { BatchPageState } from "@/batchPage";
+import { refusedFor } from "@/batchCosts";
 import { capText } from "@/batchWords";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -57,13 +58,15 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
   /** The least cap the server takes, where the one sent was less. */
   const leastCap = ref<number | null>(null);
 
-  /** A refusal of the release is of the figures it was sent with: it goes with the next reading. */
+  /** What is said is of the release; and a refusal, of the figures it was sent with: it goes as they change. */
+  let ofRelease = false;
   let ofFigures = false;
 
   // read anew, it is known; and what was refused in another state says nothing of this one
   watch(batch, (now, before) => {
     if (busy.value) return;
-    if (unknown.value || ofFigures || now?.state !== before?.state) problem.value = null;
+    const others = ofFigures && now !== null && before !== null && refusedFor(now) !== refusedFor(before);
+    if (unknown.value || others || now?.state !== before?.state) problem.value = null;
     unknown.value = false;
   });
 
@@ -87,8 +90,8 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       problem.value = { text: instead, failed: true };
       return;
     }
-    ofFigures = action.cap !== undefined;
     const lost = answerLost(error);
+    ofFigures = ofRelease && !lost;
     unknown.value = lost && read === null;
     const stands = !read || read.now.state === before.state ? action.notYet : t("refusals.not_ready");
     problem.value = startNotice(error, action.failed, unknown.value ? action.unknown : stands);
@@ -101,6 +104,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
     if (busy.value || !before) return; // the buttons stay focusable while busy, so they can be pressed again
     busy.value = true;
     problem.value = null;
+    ofRelease = action.cap !== undefined;
     ofFigures = false;
     unknown.value = false;
     leastCap.value = null;
@@ -113,6 +117,11 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
     busy.value = false;
     // the button pressed went with how the batch stood
     if (focusIsFree()) heading()?.focus();
+  }
+
+  /** The reader goes on with the form: what was said of the release before is read. */
+  function goOn(): void {
+    if (ofRelease && !busy.value) problem.value = null;
   }
 
   const release = (consent: BatchRelease): Promise<void> =>
@@ -151,5 +160,5 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       unknown: t("batches.page.cancelUnknown"),
     });
 
-  return { busy, problem, unknown, leastCap, release, retry, cancel };
+  return { busy, problem, unknown, leastCap, goOn, release, retry, cancel };
 }

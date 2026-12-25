@@ -29,7 +29,7 @@ const props = defineProps<{ id: string }>();
 const standing = ref<InstanceType<typeof BatchStanding> | null>(null);
 const page = useBatchPage(props.id);
 const { batch, loading, turning, failure, status, asked, read, see } = page;
-const { busy, problem, unknown, leastCap, release, retry, cancel } = useBatchActions(page, () => standing.value?.heading ?? null);
+const { busy, problem, unknown, leastCap, goOn, release, retry, cancel } = useBatchActions(page, () => standing.value?.heading ?? null);
 
 const mayRetry = computed(
   () => batch.value !== null && batch.value.mine && batch.value.counts.failed > 0 && ["ready", "held", "done"].includes(batch.value.state) && !unknown.value,
@@ -41,10 +41,17 @@ const { replaced, stray } = useStrayPress();
 
 watch(batch, (now) => {
   if (now) document.title = pageTitle(now.title);
-  if (!mayCancel.value) asking.value = false; // at its end while the question stood
+  if (!mayCancel.value && asking.value) void closeQuestion();
 });
 // a button that came in another's place
 watch([mayRetry, mayCancel, () => batch.value?.proposal === null], replaced);
+
+/** The batch came to its end while the question stood: the button that asked it is gone as well. */
+async function closeQuestion(): Promise<void> {
+  asking.value = false;
+  await nextTick();
+  if (focusIsFree()) standing.value?.heading?.focus();
+}
 
 function pressRetry(event: MouseEvent): void {
   if (!stray(event)) void retry();
@@ -54,6 +61,7 @@ function askCancel(event: MouseEvent): void {
   if (busy.value || stray(event)) return;
   replaced();
   asking.value = true;
+  void read(); // what is spent and held changes from moment to moment
 }
 
 /** The answer to the question; none for a moment, the dialog having come over the button pressed. */
@@ -61,6 +69,11 @@ function answer(yes: boolean): void {
   if (stray()) return;
   asking.value = false;
   if (yes) void cancel();
+}
+
+async function reload(): Promise<void> {
+  goOn();
+  await readAgain();
 }
 
 /** Asked for by a button that may go with what it stood beside; heard to have worked, though nothing changed. */
@@ -96,7 +109,7 @@ async function readAgain(): Promise<void> {
           {{ t("batches.page.readAgain") }}
         </button>
       </div>
-      <BatchRelease :batch="batch" :busy="busy" :unknown="unknown" :least-cap="leastCap" @release="release" @reload="readAgain" />
+      <BatchRelease :batch="batch" :busy="busy" :unknown="unknown" :least-cap="leastCap" @release="release" @reload="reload" @typed="goOn" />
       <div v-if="mayRetry || mayCancel" class="batch__ways">
         <div v-if="mayRetry" class="batch__way">
           <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->

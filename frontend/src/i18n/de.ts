@@ -1656,6 +1656,7 @@ export const messages = {
     // ready by the server's word, with a source that still waits or is reckoned (badgeOf)
     notReadyYet: "noch nicht bereit",
     endsItself: "wird abgeschlossen",
+    modelFailing: "angehalten, Sprachmodell gestört",
     sentences: {
       preparing: "Die Dateien werden abgerufen, umgewandelt und geschätzt. Ein Sprachmodell wird dabei nicht gefragt.",
       ready: "Die Quellen sind vorbereitet, so weit es gerade geht. Ausgelesen wird erst, wenn die Kosten freigegeben sind.",
@@ -1678,6 +1679,12 @@ export const messages = {
       price_changed:
         "Der Stapel hält an: Das Sprachmodell oder sein Preis hat sich geändert. Die Quellen werden neu geschätzt; " +
         "danach geht es weiter, sobald die Kosten neu freigegeben sind.",
+      // refused or unanswered for several sources in a row, or not set up
+      model_failing:
+        "Der Stapel hält an: Das Sprachmodell hat bei mehreren Quellen hintereinander nicht geantwortet oder abgelehnt, oder es " +
+        "ist nicht eingerichtet. An dir oder den Quellen liegt es nicht. Die Quellen warten; was ausgelesen ist, bleibt. Anfragen " +
+        "ohne Antwort können trotzdem angerechnet sein. Gib die Kosten später neu frei, dann geht es weiter. Hält der Stapel " +
+        "wieder an, melde es der Administration.",
     },
     // why no cap is proposed yet (WaitsFor)
     waits: {
@@ -1884,6 +1891,8 @@ export const messages = {
       retryUnknown: "Es kam keine Antwort. Ob die gescheiterten Quellen noch einmal versucht werden, ist nicht bekannt.",
       cancel: "Stapel abbrechen",
       cancelNot: "Nicht abbrechen",
+      cancelUnderWay: "Anfragen, die gerade laufen, werden noch angerechnet, jede mit dem Höchsten, das sie kosten kann.",
+      cancelLast: "Zuletzt waren das bis zu {held} gewichtete Token.",
       cancelHeld: "Laufende Anfragen werden mit bis zu {held} gewichteten Token angerechnet.",
       cancelSpent: "Ausgegeben sind bisher {spent} gewichtete Token; mehr kommt nicht dazu.",
       cancelNothing: "Bisher ist nichts ausgegeben.",

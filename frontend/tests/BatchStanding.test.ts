@@ -61,6 +61,16 @@ describe("a batch whose costs cannot be released yet", () => {
   });
 });
 
+it("held for the language model says whose fault it is not, what stays and what to do", async () => {
+  const wrapper = await openBatch(heldOf({ held_code: "model_failing" }));
+  expect(wrapper.get(state).text()).toBe("angehalten, Sprachmodell gestört");
+  const words = wrapper.get(".standing").text();
+  for (const part of ["An dir oder den Quellen liegt es nicht", "was ausgelesen ist, bleibt", "können trotzdem angerechnet", "Administration"]) {
+    expect(words).toContain(part);
+  }
+  expect(wrapper.find("[data-test=release]").exists()).toBe(true);
+});
+
 it("leads from a source read already to its curriculum", async () => {
   const wrapper = await openBatch(batchOf({ items: [itemOf(1, { state: "skipped", code: "has_document", document_id: "d7" })] }));
   expect(wrapper.get("[data-test=item-document]").attributes("href")).toBe("/dokumente/d7");

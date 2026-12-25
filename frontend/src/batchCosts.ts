@@ -32,11 +32,25 @@ export function heldTokensText({ spending: { reserved_tokens: held } }: BatchDet
   return held > 0 ? t("batches.page.cancelHeld", { held: tokensText(held) }) : "";
 }
 
-/** What a cancel now leaves to pay: what was spent, and what is held. */
-export function cancelText(batch: BatchDetail): string {
-  const { state, spending, counts } = batch;
-  const [spent, held] = [tokensText(spending.spent_tokens), heldTokensText(batch)];
-  if (!spending.spent_tokens) return [t("batches.page.cancelNothing"), held].filter(Boolean).join(" ");
-  const still = !held && state !== "running" && !counts.extracting;
-  return still ? t("batches.page.cancelSpent", { spent }) : [t("batches.release.spentWithoutCap", { spent }), held].filter(Boolean).join(" ");
+/**
+ * What a cancel now leaves to pay: what was spent, and, while it runs, what is asked just now. That is always said: the
+ * batch was read up to ten seconds ago, so the figure held then may be none yet, or less than it is.
+ */
+export function cancelText({ state, spending, counts }: BatchDetail): string {
+  const [spent, held] = [spending.spent_tokens, spending.reserved_tokens];
+  if (state !== "running" && !counts.extracting && !held) {
+    return spent ? t("batches.page.cancelSpent", { spent: tokensText(spent) }) : t("batches.page.cancelNothing");
+  }
+  return [
+    spent ? t("batches.release.spentWithoutCap", { spent: tokensText(spent) }) : "",
+    t("batches.page.cancelUnderWay"),
+    held ? t("batches.page.cancelLast", { held: tokensText(held) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** What a refusal of the release was said for: with another proposal, price or budget it holds no longer. */
+export function refusedFor({ proposal, spending, account_tokens_left: left }: BatchDetail): string {
+  return [proposal?.tokens, proposal?.rest_tokens, proposal?.price, spending.spent_tokens, left].join("|");
 }

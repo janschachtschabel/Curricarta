@@ -14,7 +14,7 @@ export type BatchItemState =
   | "failed"
   | "skipped";
 /** What a batch stopped for. */
-export type BatchHeldCode = "cap_reached" | "no_budget" | "price_changed";
+export type BatchHeldCode = "cap_reached" | "no_budget" | "price_changed" | "model_failing";
 /** Why no cap is proposed. */
 export type BatchWaitsFor = "nothing_to_read" | "host_rests" | "figures_pending" | "figures_missing";
 /** Of another document of the same file: read in part - paid for again here -, or being read just now. */
