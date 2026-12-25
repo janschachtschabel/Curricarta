@@ -861,8 +861,9 @@ ungültig.
   `rights_changed`. Eine spätere Revision ist nicht von selbst freigegeben, die frühere bleibt es, bis jemand
   sie zurücknimmt. In jeder Antwort zum Dokument nennt `published_at`, seit wann es freigegeben ist, und
   `may_withdraw`, ob der Aufrufer das zurücknehmen darf. Was andere vom Wortlaut lesen, folgt dem Rechtestatus
-  der Quelle, auch wenn er sich danach ändert. Audit `document.publish` und `document.withdraw` mit `audience`
-  und dem Rechtestatus in dem Augenblick.
+  der Quelle, auch wenn er sich danach ändert; wer was liest, steht als Tabelle in
+  `docs/uebergabe/konfiguration.md`, „Wer was liest“, dazu die Reihenfolge beim Update (erst die API, dann das
+  Web-Image). Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in dem Augenblick.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
   freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
