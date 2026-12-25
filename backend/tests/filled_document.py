@@ -34,6 +34,18 @@ def filled(url: str, whole: Whole) -> Whole:
     """The whole document, its wording open, with what no page tells others in the columns there are for it,
     and concepts that have names, a content, what is broader, and alignments."""
     rights(url, whole, "amtlich")
+    made = fill(url, whole)
+    # as one MEM-Schule wrote, though none of those can be published: what is told of it is told by the query
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("ALTER TABLE document DISABLE TRIGGER USER")
+        _said(connection, "document", whole.document, mem_iri=f"https://example.org/{UNTOLD}",
+              mem_attribution=UNTOLD, mem_licence=f"https://example.org/licence/{UNTOLD}")  # fmt: skip
+        connection.execute("ALTER TABLE document ENABLE TRIGGER USER")
+    return made
+
+
+def fill(url: str, whole: Whole) -> Whole:
+    """The document filled, but for what an import from MEM-Schule alone has."""
     rows, document = dict(whole.rows), whole.document
     with psycopg.connect(url, autocommit=True) as connection:
         for table in FROZEN:
@@ -82,9 +94,10 @@ def filled(url: str, whole: Whole) -> Whole:
             "INSERT INTO concept_broader (concept_id, broader_id) VALUES (%s, %s)", (content, broader)
         )
         competency = add_competency(connection, None, content)
-        add_link(connection, document, "decomposition_id", rows["decomposition"], competency,
-                 relation="expresses", review_status_iri=CONFIRMED,
-                 text_hash=_hash(connection, "decomposition", rows["decomposition"]))  # fmt: skip
+        rows["link to a competency"] = add_link(
+            connection, document, "decomposition_id", rows["decomposition"], competency, relation="expresses",
+            review_status_iri=CONFIRMED, text_hash=_hash(connection, "decomposition", rows["decomposition"]),
+        )  # fmt: skip
         add_alignment(connection, content, review_status_iri=CONFIRMED, reviewed_by_role="redaktion")
         add_alignment(connection, broader, target_iri=ITEM + "2", target_label="Vorgeschlagen")
         add_alignment(connection, broader, target_iri=ITEM + "3", review_status_iri=REJECTED)
@@ -112,10 +125,7 @@ def _more_said(connection: psycopg.Connection, document: UUID, rows: dict[str, U
         assert found is not None
         return str(found[0])
 
-    # as one MEM-Schule wrote, though none of those can be published: what is told of it is told by the query
-    _said(connection, "document", document, document_type_iri=one("DocumentType"),
-          mem_iri=f"https://example.org/{UNTOLD}",
-          mem_attribution=UNTOLD, mem_licence=f"https://example.org/licence/{UNTOLD}")  # fmt: skip
+    _said(connection, "document", document, document_type_iri=one("DocumentType"))
     _said(connection, "node", rows["node open"], code="2", code_assigned=True)
     obligation = _of_a_list("obligation", "Obligations", "obl_binding")
     _said(connection, "node", rows["node"], node_type_iri=one("NodeType"), **obligation)
@@ -162,11 +172,16 @@ def _interpreted(connection: psycopg.Connection, document: UUID, rows: dict[str,
     merge(connection, merged, content, uuid4())
     turned = add_concept(connection, document, "Verworfenes Konzept", review_status_iri=REJECTED)
     read = _hash(connection, "statement", rows["statement"])
-    add_link(connection, document, "statement_id", rows["statement"], merged, text_hash=read,
-             mention_text="Strömung", review_status_iri=CONFIRMED)  # fmt: skip
-    add_link(connection, document, "statement_id", rows["statement"], turned, text_hash=read,
-             mention_text="Verworfen", review_status_iri=REJECTED)  # fmt: skip
+    for name, concept, said, status in (
+        ("link to what was merged", merged, "Strömung", CONFIRMED),
+        ("link rejected", turned, "Verworfen", REJECTED),
+    ):
+        rows[name] = add_link(
+            connection, document, "statement_id", rows["statement"], concept, text_hash=read,
+            mention_text=said, review_status_iri=status,
+        )  # fmt: skip
     occupation, link = add_entity(connection, "occupation"), add_entity(connection, "occupation_link")
+    rows["occupation link rejected"] = link
     connection.execute(
         "INSERT INTO occupation (id, name, label_key, kldb_code, kldb_version)"
         " VALUES (%s, 'Verworfener Beruf', 'verworfener beruf', '99997', '2020')",

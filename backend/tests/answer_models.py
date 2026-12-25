@@ -106,9 +106,9 @@ def _named(annotation: Any) -> Iterator[type[BaseModel]]:
 
 
 def _inner(annotation: Any) -> Any:
-    """What a list in the annotation is of."""
+    """What a list in the annotation is of, or a tuple of any length, which JSON writes as one."""
     if isinstance(annotation, TypeAliasType):
         return _inner(annotation.__value__)
     if get_origin(annotation) in (Union, types.UnionType):
         return next(filter(None, map(_inner, get_args(annotation))), None)
-    return get_args(annotation)[0] if get_origin(annotation) is list else None
+    return get_args(annotation)[0] if get_origin(annotation) in (list, tuple) else None
