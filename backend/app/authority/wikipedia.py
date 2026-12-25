@@ -6,7 +6,8 @@ introduction,
 
 The text is the article's opening on one line (app/domain/introductions.py, cleaned), up to 5000 signs of it
 and not shortened to an introduction: that is done here alone. So a better rule for it needs the same files
-loaded again (``--again``), and no new extract.
+loaded again (``--again``), and no new extract. The notes templates left in it go here too
+(app/domain/template_notes.py).
 
 The operator makes the extract and pins it in a list of their own (app/authority/pins.py); no version of the
 service pins one, so nobody loads it unasked. An entry is no target of a link: it is looked up by its item
@@ -24,6 +25,7 @@ from app.authority.dump_lines import Count, entry_label, lines
 from app.authority.files import Dump, DumpUnreadable
 from app.db.authority import Entry
 from app.domain.introductions import cleaned, introduction
+from app.domain.template_notes import own_words
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +45,7 @@ def read_wikipedia(folder: Path, dump: Dump) -> Iterator[Entry]:
         if not file.path.endswith(ENDING):
             raise DumpUnreadable(f"{dump.source} {dump.version} lists {file.path}, no extract ({ENDING})")
     seen: set[int] = set()
-    again = unreadable = 0
+    again = unreadable = noted = 0
     for file in dump.files:
         path = folder / file.path
         count = Count(path.name, "lines")
@@ -53,6 +55,9 @@ def read_wikipedia(folder: Path, dump: Dump) -> Iterator[Entry]:
                 entry = _entry(line)
             except (ValueError, RecursionError):  # also no JSON, another encoding, one nested too deep
                 count.miss(number)
+                continue
+            if entry is None:
+                noted += 1
                 continue
             item = int(entry.id[1:])
             if item in seen:
@@ -65,13 +70,15 @@ def read_wikipedia(folder: Path, dump: Dump) -> Iterator[Entry]:
     if not seen:
         raise DumpUnreadable(f"{dump.source} {dump.version} holds no article")
     log.info(
-        "wikipedia read: %d entries; left out: %d of an item named before, %d unreadable lines",
-        len(seen), again, unreadable,
+        "wikipedia read: %d entries; left out: %d of an item named before, %d left without an introduction, "
+        "%d unreadable lines",
+        len(seen), again, noted, unreadable,
     )  # fmt: skip
 
 
-def _entry(line: bytes | None) -> Entry:
-    """The article of a line; ValueError where it is none."""
+def _entry(line: bytes | None) -> Entry | None:
+    """The article of a line; None where nothing certain is left of its introduction, ValueError where it
+    is none."""
     if line is None:
         raise ValueError("a line past the limit")
     held = json.loads(line.decode("utf-8"))
@@ -80,9 +87,11 @@ def _entry(line: bytes | None) -> Entry:
     item, title, text = held.get("id"), held.get("title"), held.get("text")
     if not (isinstance(item, str) and isinstance(title, str) and isinstance(text, str)):
         raise ValueError("a field that is no text")
-    said = introduction(text)
-    if QID.fullmatch(item) is None or said is None:
+    if QID.fullmatch(item) is None or not cleaned(text):
         raise ValueError("no item, or no introduction")
     if cleaned(title) != title:  # refused, not mended: the address is made of it
         raise ValueError("a title with signs nobody sees")
-    return Entry(item, "article", entry_label(title), said, None, None, False, ())
+    label = entry_label(title)
+    own = own_words(cleaned(text), title)
+    said = None if own is None else introduction(own)
+    return None if said is None else Entry(item, "article", label, said, None, None, False, ())

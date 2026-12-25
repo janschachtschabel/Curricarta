@@ -57,8 +57,33 @@ def test_an_item_named_twice_is_kept_once_and_counted(
         article("Q900000001", "Eins", "Das erste."),
         article("Q900000002", "Vier", "Das vierte."),
     ]
-    assert "2 entries; left out: 2 of an item named before, 0 unreadable lines" in caplog.text
+    assert (
+        "2 entries; left out: 2 of an item named before, 0 left without an introduction, 0 unreadable lines"
+        in caplog.text
+    )
     assert "Eins" not in caplog.text
+
+
+def test_notes_of_templates_are_no_introduction_and_make_no_line_unreadable(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    note = "Vorlage:Infobox Glanz/Wartung/Alte Parameter "
+    uncertain = [extract(f"Q90000{n:04}", "Wort", f"{note}Hier steht etwas.") for n in range(100, 150)]
+    lines = [
+        extract("Q900000001", "Glimm (Ort)", f"{note}Der Glimm [] ist erfunden."),
+        *uncertain,
+        # another article of an item left out may have one
+        extract("Q900000100", "Schein", "Schein ist erfunden."),
+    ]
+
+    with caplog.at_level(logging.INFO, "app.authority.wikipedia"):
+        found = list(read_wikipedia(tmp_path, wikipedia(tmp_path, lines)))
+
+    assert found == [
+        article("Q900000001", "Glimm (Ort)", "Der Glimm ist erfunden."),
+        article("Q900000100", "Schein", "Schein ist erfunden."),
+    ]
+    assert "0 of an item named before, 50 left without an introduction, 0 unreadable lines" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -88,7 +113,7 @@ def test_a_line_that_cannot_be_read_is_counted(
         found = list(read_wikipedia(tmp_path, listed))
 
     assert found == [article("Q900000001", "Danach", "Lesbar.")]
-    assert "0 of an item named before, 1 unreadable lines" in caplog.text
+    assert "0 of an item named before, 0 left without an introduction, 1 unreadable lines" in caplog.text
 
 
 def test_an_extract_of_unreadable_lines_is_refused(tmp_path: Path) -> None:
