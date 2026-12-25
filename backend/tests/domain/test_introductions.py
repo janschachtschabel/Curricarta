@@ -115,6 +115,12 @@ def test_brackets_left_empty_go(text: str, left: str) -> None:
     assert introduction(left) == left
 
 
+def test_only_so_many_brackets_in_one_another_are_looked_into() -> None:
+    # each takes a pass over the text: a hostile one would hold the load
+    assert introduction("Glimm " + "[" * 10 + "]" * 10) == "Glimm"
+    assert introduction("Glimm " + "[" * 12 + "]" * 12) == "Glimm [[]]"
+
+
 def test_empty_brackets_alone_say_nothing() -> None:
     assert introduction(" [] ( , )") is None
 

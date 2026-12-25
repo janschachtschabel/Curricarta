@@ -20,6 +20,7 @@ _JOINERS: Final = "\u200c\u200d "
 # before them, or behind another's opening with what parted them from its content. "main()" keeps its own
 _EMPTY = r"(?:\([\s,;:]*\)|\[[\s,;:]*\])"
 _LEFT_EMPTY = re.compile(rf"(?: |\A){_EMPTY}|(?<=[(\[]){_EMPTY}[\s,;:]*")
+_WITHIN_ONE_ANOTHER: Final = 10  # brackets that held nothing but others: each takes a pass over the text
 _END = re.compile(r"\.[\"“”»«’')\]]*(?= )")  # noqa: RUF001 - the quotation marks texts have
 _WORD = re.compile(r"\w+\Z")
 _NUMERAL = re.compile(r"[IVXLC]+|[0-9]{1,3}")  # "Friedrich III.", "zum 100. Geburtstag"
@@ -75,8 +76,8 @@ def article_address(title: str) -> str:
 
 
 def _without_empty_brackets(text: str) -> str:
-    while (left := _LEFT_EMPTY.sub("", text)) != text:  # one may have held another
-        text = left
+    for _ in range(_WITHIN_ONE_ANOTHER):
+        text = _LEFT_EMPTY.sub("", text)
     return text.strip()
 
 
