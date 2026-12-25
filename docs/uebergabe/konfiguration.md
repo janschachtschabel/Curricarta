@@ -333,3 +333,51 @@ ein Test schlägt an, wenn sie veraltet.
   auch keinen Export; eine schon geladene Datei holt keine Einstellung zurück. Die Blöcke eines freigegebenen Dokuments
   sind die ganze Datei und bleiben darum zusätzlich zu, solange `THIRD_PARTY_MARKDOWN` `hidden` ist.
 - `LOG_FORMAT=json` für die zentrale Logsammlung.
+
+## Wer was liest
+
+Wer ein Dokument bearbeitet – sein Eigentümer, Redaktion und Admin –, liest es ganz, der Eigentümer nur, solange er
+den Inhalt des Eintrags lesen darf. Alle anderen Konten lesen ein festgeschriebenes Dokument, sobald die Redaktion es
+freigibt. Was sie von seinem Wortlaut sehen, entscheidet der Rechtestatus der Quelle zusammen mit
+`THIRD_PARTY_VERBATIM`, bei jeder Anfrage neu:
+
+| Freigegebenes Dokument, anderes Konto | `amtlich`, `offen_lizenziert` | `geschuetzt`, `unklar` |
+|---|---|---|
+| Titel, Werk, Ausgabe, Land, Bildungsbereich | ja | ja |
+| Adresse des Originals | ja, außer beim Eintrag eines Kontos | ebenso |
+| Gliederung: Titel der Knoten, Codes, Art, Niveaus, Zeiten, Verwendungen | ja | ja |
+| Deutung, nur Bestätigtes: Zerlegungen, Konzepte, Berufe | ja | ohne Wortlaut: Operator, Stufe, Verknüpfungen, Prüfstand |
+| Aussagen, Einleitungssätze, Zitate der Fundstellen, Texte der Regeln, Prüfungen und Geltung, Fachangaben | ja | nein; die Seite sagt es |
+| Blöcke der Umwandlung | nur wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist, sonst 403 `file_hidden` | 403 `wording_hidden` |
+| `kern.ttl`, `concepts.ttl` | ja, mit dem, was die Seite demselben Konto zeigt | 403 `wording_hidden` |
+| Zählwerte und Befunde im Baum, Stand der Extraktion | leer | leer |
+| Läufe, Einheiten, Befunde, Stand der Deutung, `export.ttl` | 403 `not_yours_to_edit` | 403 `not_yours_to_edit` |
+
+Unter `THIRD_PARTY_VERBATIM=quote` und `hidden` gilt für jeden Rechtestatus die rechte Spalte. Verworfenes sieht außer
+denen, die das Dokument bearbeiten, niemand; Vorgeschlagenes nur vom Inhalt, mit seinem Prüfstand. Ein Entwurf, ein nicht
+freigegebenes Dokument und jeder Import aus MEM-Schule sind für andere Konten 404 `no_document`, wie eines, das es nicht
+gibt; ein Import lässt sich nicht freigeben, auch nicht in der Datenbank.
+
+| Was | Besucher ohne Token | anderes Konto | Eigentümer | Redaktion, Admin |
+|---|---|---|---|---|
+| Dokument, seine Listen und Werke | – | freigegeben, Tabelle oben | ja | ja |
+| Eintrag ohne Konto (Saat, Recherche): Angaben, auch Rechtestatus und Beleg | – | ja | – | ja |
+| dessen Datei, Umwandlung, Blöcke; nur `amtlich` und `offen_lizenziert` | bei `THIRD_PARTY_MARKDOWN=public` und `PUBLIC_ACCESS` ≠ `off` | bei `accounts` und `public` | – | ja, bei jedem Status |
+| Eintrag eines Kontos mit Datei, Umwandlung, Blöcken | – | – (404) | ja | ja |
+| Bestätigtes Konzept mit bestätigten Verknüpfungen und den Einleitungen der Wikipedia | – | ja | ja | ja |
+| Vorgeschlagenes Konzept | – | – (404 `no_concept`) | aus dem eigenen Dokument | ja |
+| Prüflisten, Suche in Normdaten und Berufen, Lexikon, MEM-Pläne | – | – (403) | – (403) | ja |
+| Job | – | – (404) | der eigene | der eigene, Admin alle |
+| Verbrauch | – | der eigene | der eigene | der eigene, Admin alle |
+
+Besucher bekommen auf alles andere 401; ohne Token antworten daneben nur `GET /api/v1/info` und die Beschreibung der
+API (`/openapi.json`). `backend/tests/test_third_party_reading.py` fragt jede lesende Route als fremdes Konto und als
+Besucher und sucht in Körper und Kopf jeder Antwort nach verborgenem Wortlaut; eine neue Route ohne Eintrag dort lässt
+ihn scheitern.
+
+**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann das Web-Image. Die
+neue Oberfläche fragt `/api/v1/documents/page`; eine API des vorigen Images liest `page` als Kennung eines Dokuments und
+antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort noch nicht: Sie gibt Datei und Blöcke eines
+Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, und den Status eines Dokuments nennt ihr Export so, wie er
+beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Einen Status, der etwas sperren soll, also erst senken
+oder danach noch einmal prüfen, wenn die letzte alte Replica weg ist.

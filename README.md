@@ -858,7 +858,9 @@ ungültig.
   das gibt nur frei, wem der Eintrag gehört, mit Redaktionsrolle. Eine spätere Revision ist nicht von selbst
   freigegeben, die frühere bleibt es, bis jemand sie zurücknimmt. `published_at` nennt in jeder Antwort zum
   Dokument, seit wann. Was andere vom Wortlaut lesen, folgt dem Rechtestatus der Quelle, auch wenn er sich danach
-  ändert. Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in dem Augenblick.
+  ändert; wer was liest, steht als Tabelle in `docs/uebergabe/konfiguration.md`, „Wer was liest“, dazu die
+  Reihenfolge beim Update (erst die API, dann das Web-Image). Audit `document.publish` und `document.withdraw`
+  mit `audience` und dem Rechtestatus in dem Augenblick.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
   freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, wie
   geschrieben, höchstens 200 Zeichen), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
