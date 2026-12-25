@@ -164,9 +164,12 @@ def test_authority_data_is_stale_by_its_source_s_pace_and_a_failed_load_is_told_
         gauge = f"curricarta_authority_released_timestamp_seconds{{{matcher}}}"
         return f"time() - max by (source) ({gauge} {FRESH} ) > {days} * 86400"
 
-    # Wikidata and GND come every few months, ESCO's versions years apart, the KldB's a decade: no age of it
-    # says that a newer one is there
-    assert stale == f"{older_than(400, 'source=~"wikidata|gnd"')} or {older_than(900, 'source="esco"')}"
+    # Wikidata, GND and Wikipedia come every few months or weeks, ESCO's versions years apart, the KldB's a
+    # decade: no age of it says that a newer one is there
+    assert (
+        stale
+        == f"{older_than(400, 'source=~"wikidata|gnd|wikipedia"')} or {older_than(900, 'source="esco"')}"
+    )
     assert re.fullmatch(r"max by \(source\) \(curricarta_authority_last_load_failed .*\) > 0", failed)
 
 
