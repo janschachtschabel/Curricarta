@@ -74,6 +74,8 @@ export interface CurriculumDocument {
   /** The latest extraction job, whatever became of it; its id only for who may follow it - the
    * owner, an admin - null for an editor, who reads the status; why it failed, for every reader. */
   extraction: { job_id: string | null; kind: string; status: JobStatus; error_code: string | null } | null;
+  /** Its last check, for who edits it: sent with the freeze, which takes no other. Null before one. */
+  checked_run: string | null;
   /** The MEM-Schule plan an import was made of; null for an extracted document. */
   mem: MemOrigin | null;
 }
@@ -235,13 +237,14 @@ export function setWork(documentId: string, work: NewWork | { work_id: string })
 
 /**
  * Freezes the document, by an editor: its rows get their IRIs and change no more. Its violations are taken only
- * when `acceptViolations` says so. 409 `frozen`, `job_open`, `not_extracted`, `incomplete` (`details.missing`),
- * `no_iri_base`, `check_owed`, `has_violations` (`details.violations`), `iri_taken`; 403 `not_editor`.
+ * when `acceptViolations` says so, and it is frozen only as `checkedRun`, the check it was shown with, found it. 409
+ * `frozen`, `job_open`, `not_extracted`, `incomplete` (`details.missing`), `no_iri_base`, `changed_since`,
+ * `check_owed`, `has_violations` (`details.violations`), `iri_taken` (`details.iri`); 403 `not_editor`.
  */
-export function freezeDocument(documentId: string, acceptViolations: boolean): Promise<CurriculumDocument> {
+export function freezeDocument(documentId: string, acceptViolations: boolean, checkedRun: string): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/freeze`, {
     method: "POST",
-    ...(acceptViolations ? { body: JSON.stringify({ accept_violations: true }) } : {}),
+    body: JSON.stringify({ accept_violations: acceptViolations, checked_run: checkedRun }),
   });
 }
 

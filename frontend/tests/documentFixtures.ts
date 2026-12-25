@@ -26,6 +26,7 @@ export function documentOf(changes: Partial<CurriculumDocument> = {}): Curriculu
     supersedes: null,
     created_at: "2026-10-29T10:00:00Z",
     extraction: null,
+    checked_run: "x5-1",
     mem: null,
     ...changes,
   };

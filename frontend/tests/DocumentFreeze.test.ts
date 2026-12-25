@@ -91,7 +91,7 @@ describe("freezing a document", () => {
 
     await confirmFreeze(wrapper);
 
-    expect(sent).toHaveBeenCalledWith("d1", false);
+    expect(sent).toHaveBeenCalledWith("d1", false, "x5-1");
     expect(wrapper.emitted("frozen")).toEqual([[FROZEN]]);
   });
 
@@ -108,7 +108,7 @@ describe("freezing a document", () => {
     await wrapper.get("[data-test=confirm]").trigger("click");
     await flushPromises();
 
-    expect(sent).toHaveBeenLastCalledWith("d1", true);
+    expect(sent).toHaveBeenLastCalledWith("d1", true, "x5-1");
     expect(wrapper.emitted("frozen")).toEqual([[FROZEN]]);
   });
 
@@ -297,6 +297,64 @@ describe("freezing a document", () => {
     await confirmFreeze(wrapper);
 
     expect(wrapper.get("[role=alert]").text()).toContain(refusalText("no_iri_base"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  // another editor changed it and had it checked, while this page stood open: what is frozen is what was shown
+  it("says a document checked again since it was shown, has it read again and freezes nothing by itself", async () => {
+    const sent = vi.spyOn(api, "freezeDocument").mockRejectedValue(new ApiError("server", 409, "changed_since", "Changed.", { checked_run: "x5-2" }));
+    const wrapper = section();
+
+    await confirmFreeze(wrapper);
+
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("changed_since"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the check it was asked with, though the page reads another while the question stands", async () => {
+    const sent = vi
+      .spyOn(api, "freezeDocument")
+      .mockRejectedValueOnce(new ApiError("server", 409, "has_violations", "Violations.", { violations: 3 }))
+      .mockResolvedValue(FROZEN);
+    const wrapper = section();
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    await wrapper.setProps({ document: { ...DOCUMENT, checked_run: "x5-2" } });
+    await wrapper.get("[data-test=confirm]").trigger("click");
+    await flushPromises();
+    await wrapper.setProps({ document: { ...DOCUMENT, checked_run: "x5-3" } });
+    await wrapper.get("[data-test=confirm]").trigger("click");
+    await flushPromises();
+
+    expect(sent.mock.calls).toEqual([["d1", false, "x5-1"], ["d1", true, "x5-1"]]);
+  });
+
+  // no check to send: the server would compare nothing, and take one made meanwhile
+  it("asks nothing of a document the page knows no check of, and says the check owed", async () => {
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve({ ...DOCUMENT, checked_run: null }));
+    const wrapper = section({ ...DOCUMENT, checked_run: null });
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("check_owed"));
+    expect(wrapper.find("[data-test=freeze-tree]").exists()).toBe(true);
+    expect(wrapper.emitted("changed")).toBeUndefined();
+  });
+
+  it("has the page read a document checked for the first time meanwhile, before it asks", async () => {
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve({ ...DOCUMENT }));
+    const wrapper = section({ ...DOCUMENT, checked_run: null });
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("changed_since"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
