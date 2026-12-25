@@ -984,7 +984,8 @@ export const messages = {
     broader: "Oberbegriffe",
     content: "Inhalt",
     alignments: "Verknüpfungen",
-    noAlignments: "Zu diesem Konzept gibt es keine Verknüpfung.",
+    // to a reader the server does not tell of proposed ones
+    noAlignments: "Zu diesem Konzept ist keine Verknüpfung bestätigt.",
   },
   // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
   alignments: {

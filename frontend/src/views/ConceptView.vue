@@ -8,7 +8,7 @@
  * the server does.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, getConcept, type Concept } from "@/api";
 import ConceptAlignments from "@/components/ConceptAlignments.vue";
@@ -22,6 +22,7 @@ import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
 
 const props = defineProps<{ id: string }>();
+const route = useRoute();
 
 const concept = ref<Concept | null>(null);
 const missing = ref(false);
@@ -72,10 +73,15 @@ async function retry(): Promise<void> {
 
 onMounted(load);
 watch(() => props.id, load);
-// The tab names the concept once it is known; until then the router's name for the page stands
-watch(concept, (found) => {
-  if (found) document.title = pageTitle(conceptName(found));
-});
+// The tab names the concept once it is known; until then the router's name for the page stands. The router names the
+// page alone on each move, one to a fragment too: named again after it - and after another id let the concept go (post).
+watch(
+  [concept, () => route.fullPath],
+  ([found]) => {
+    if (found && route.name === "concept") document.title = pageTitle(conceptName(found));
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>

@@ -7,6 +7,7 @@ import * as api from "@/api";
 import { ApiError, type Concept } from "@/api";
 import AlignmentItem from "@/components/AlignmentItem.vue";
 import { t } from "@/i18n/de";
+import { router as appRouter } from "@/router";
 import ConceptView from "@/views/ConceptView.vue";
 
 import { CLOSE, LABELS, alignmentOf, proposalOf } from "./alignmentFixtures";
@@ -87,6 +88,60 @@ describe("a concept's page", () => {
     for (const words of ["Spannung (Eintrag)", t("alignments.systems.wikidata"), LABELS[CLOSE], t("interpretation.marks.machine.confirmed")]) {
       expect(entry).toContain(words);
     }
+  });
+
+  describe("in the browser's title", () => {
+    const LOADED = `Spannung (Elektrik) · ${t("app.title")}`;
+    const UNKNOWN = `${t("app.titles.concept")} · ${t("app.title")}`;
+
+    // the app's own router: it names the page on every move, one to a fragment too
+    beforeEach(async () => {
+      api.setToken("curricarta_token");
+      vi.spyOn(api, "getConcept").mockImplementation((id) =>
+        id === "k1" ? Promise.resolve(linked()) : Promise.reject(new ApiError("server", 404, "no_concept")),
+      );
+      await appRouter.push("/konzepte/k1");
+    });
+
+    afterEach(async () => {
+      api.clearToken();
+      await appRouter.push("/");
+    });
+
+    async function show(): Promise<void> {
+      shown = mount(RouterView, { global: { plugins: [appRouter] }, attachTo: document.body });
+      await flushPromises();
+      expect(document.title).toBe(LOADED);
+    }
+
+    it("stays named once the way past the header was taken", async () => {
+      await show();
+
+      await appRouter.push("/konzepte/k1#main");
+      await flushPromises();
+
+      expect(document.title).toBe(LOADED);
+    });
+
+    it("is not named on the page of another that is not there", async () => {
+      await show();
+
+      await appRouter.push("/konzepte/k2");
+      await flushPromises();
+
+      expect(document.title).toBe(UNKNOWN);
+    });
+
+    it("is not named on the page it is left for", async () => {
+      // mounted on its own, it stays when the address leaves it, as a leaving transition would keep it
+      shown = mount(ConceptView, { props: { id: "k1" }, global: { plugins: [appRouter] }, attachTo: document.body });
+      await flushPromises();
+
+      await appRouter.push("/");
+      await flushPromises();
+
+      expect(document.title).toBe(`${t("app.titles.start")} · ${t("app.title")}`);
+    });
   });
 
   it("leads from a competency to its content", async () => {

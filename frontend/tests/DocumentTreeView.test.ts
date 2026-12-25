@@ -23,7 +23,7 @@ import DocumentTreeView from "@/views/DocumentTreeView.vue";
 
 import { violations } from "./axe";
 import { block } from "./conversions";
-import { noInterpretation } from "./interpretationFixtures";
+import { conceptOf, decompositionOf, linkOf, noInterpretation, readOf } from "./interpretationFixtures";
 import { job } from "./registerEntries";
 import { CV, form_, node_, statement_, tree_ } from "./treeFixtures";
 import { documentOf } from "./documentFixtures";
@@ -859,6 +859,28 @@ describe("a document's tree page", () => {
     await answer(wrapper, t("documents.tree.create.discard.cancel"));
     expect((wrapper.get(".row-creator input").element as HTMLInputElement).value).toBe("Neu");
     expect(wrapper.get(".row-panel h2").text()).toBe(t("documents.tree.create.headingChild", { name: "LF 1 Optik" }));
+  });
+
+  it("asks before a concept's link leaves a changed row, the change kept where the user stays", async () => {
+    vi.spyOn(api, "getTree").mockResolvedValue(OPEN);
+    vi.spyOn(api, "getConcept").mockImplementation(() => new Promise(() => undefined));
+    vi.spyOn(api, "getStatementInterpretation").mockImplementation(() =>
+      Promise.resolve(readOf({ decompositions: [decompositionOf("z1", { links: [linkOf("l1", conceptOf("k1", "Spannung"))] })] })),
+    );
+    const wrapper = await open({ zeile: "statement:s1" });
+    await wrapper.get(".row-form textarea").setValue("Sie messen genau.");
+
+    await wrapper.get(".concept-links a").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("documents.tree.leave.title"));
+    await answer(wrapper, t("documents.tree.leave.cancel"));
+    expect(router.currentRoute.value.name).toBe("documentTree");
+    expect((wrapper.get(".row-form textarea").element as HTMLTextAreaElement).value).toBe("Sie messen genau.");
+
+    await wrapper.get(".concept-links a").trigger("click");
+    await flushPromises();
+    await answer(wrapper, t("documents.tree.leave.confirm"));
+    expect(router.currentRoute.value.path).toBe("/konzepte/k1");
   });
 
   it("lets a row to add asked about go with the row it was to go under", async () => {
