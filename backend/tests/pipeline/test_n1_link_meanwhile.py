@@ -244,6 +244,16 @@ async def test_a_half_settled_meanwhile_is_not_paid_for(
     assert requests == [["Strom", "Licht", "Kraft", "Masse"], ["Kraft", "Masse"]]
 
 
+async def test_with_both_halves_settled_meanwhile_nothing_more_is_asked(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    every = ["Strom", "Licht", "Kraft", "Masse"]
+    requests, result = await halved(setup, sync, tmp_path, database_url, {"Strom": every})
+
+    assert requests == [every]
+    assert (result["asked"], result["made"], result["reasons"]) == (0, 0, {"changed": 4})
+
+
 async def test_what_was_spared_in_a_half_is_counted_once(
     setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
 ) -> None:
