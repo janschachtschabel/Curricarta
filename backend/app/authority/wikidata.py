@@ -123,7 +123,10 @@ def _rows(
     places: list[int] = []
     creating = inserting = False
     for number, line in lines(path):
-        if creating:
+        if line is None:  # as one row, however many it has: how many is not known
+            count.read += 1
+            count.miss(number)
+        elif creating:
             if column := _COLUMN.match(line):
                 columns.append(column[1])
             elif line.startswith(b")"):

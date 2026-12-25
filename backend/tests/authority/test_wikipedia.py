@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from app.authority import dump_lines
 from app.authority.files import DUMPS, DumpUnreadable
 from app.authority.wikipedia import read_wikipedia
 from app.db.authority import Entry
@@ -34,9 +35,9 @@ def test_an_article_is_its_item_its_title_and_its_introduction(tmp_path: Path) -
     ]
 
 
-def test_a_text_past_the_limit_is_shortened_here_too(tmp_path: Path) -> None:
-    # whoever made the extract
-    [read] = read_wikipedia(tmp_path, wikipedia(tmp_path, [extract("Q900000001", "Wort", "wort " * 900)]))
+def test_a_text_is_shortened_here(tmp_path: Path) -> None:
+    # the extract holds up to 5000 signs of it
+    [read] = read_wikipedia(tmp_path, wikipedia(tmp_path, [extract("Q900000001", "Wort", "wort " * 1000)]))
 
     assert read.description is not None
     assert len(read.description) <= INTRODUCTION_SIGNS
@@ -68,14 +69,19 @@ def test_an_item_named_twice_is_kept_once_and_counted(
         extract("Q900000001\n", "Wort", "Text."), extract(900000001, "Wort", "Text."),
         extract("Q900000001", " ", "Text."), extract("Q900000001", "a" * 501, "Text."),
         extract("Q900000001", "Wo\x00rt", "Text."), extract("Q900000001", None, "Text."),
+        extract("Q900000001", "\u202eWort", "Text."), extract("Q900000001", "Wort\n", "Text."),
+        extract("Q900000001", "\u200b", "Text."), b"[" * 200_000 + b"\n", b" " * 2000 + b"\n",
         extract("Q900000001", "Wort", " "), extract("Q900000001", "Wort", ["Text."]),
     ],
     ids=["no-json", "a-list", "no-text", "no-utf-8", "blank", "no-item", "item-zero", "item-and-more",
-         "item-a-number", "title-blank", "title-long", "title-nul", "title-none", "text-blank", "text-list"],
+         "item-a-number", "title-blank", "title-long", "title-nul", "title-none",
+         "title-turned", "title-broken", "title-unseen", "nested", "line-long", "text-blank", "text-list"],
 )  # fmt: skip
 def test_a_line_that_cannot_be_read_is_counted(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, line: bytes
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, line: bytes
 ) -> None:
+    if not line.strip():
+        monkeypatch.setattr(dump_lines, "LINE_LIMIT", 1000)
     listed = wikipedia(tmp_path, [line, extract("Q900000001", "Danach", "Lesbar.")])
 
     with caplog.at_level(logging.INFO, "app.authority.wikipedia"):

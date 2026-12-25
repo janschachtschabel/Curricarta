@@ -8,6 +8,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from app.authority import dump_lines
 from app.authority.files import DumpUnreadable
 from app.authority.gnd import read_gnd
 from app.db.authority import Entry, replace_release
@@ -322,3 +323,18 @@ async def test_the_tables_take_what_is_read(tmp_path: Path, database_url: str) -
         )
 
     assert made.entries == 2
+
+
+def test_a_line_past_the_limit_makes_its_record_unreadable(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dump_lines, "LINE_LIMIT", 1000)
+    long = 'gndo:variantNameForTheSubjectHeading "' + "a" * 1000 + '"'
+    # in a record, which is not told without that name, and between two of them
+    text = f"# {long}\n" + record(ONE, preferred("Eins"), long) + record("9000000-2", preferred("Zwei"))
+
+    with caplog.at_level(logging.INFO, "app.authority.gnd"):
+        found = subjects(tmp_path, text)
+
+    assert found == [subject("Zwei", number="9000000-2")]
+    assert "2 unreadable ones" in caplog.text

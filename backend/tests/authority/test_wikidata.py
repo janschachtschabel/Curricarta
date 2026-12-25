@@ -8,6 +8,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from app.authority import dump_lines
 from app.authority.files import DumpUnreadable
 from app.authority.wikidata import read_wikidata
 from app.db.authority import Entry, replace_release
@@ -249,3 +250,17 @@ async def test_the_tables_take_what_is_read(tmp_path: Path, database_url: str) -
         )  # fmt: skip
 
     assert made.entries == 3
+
+
+def test_a_line_past_the_limit_is_passed_over_and_counted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dump_lines, "LINE_LIMIT", 1000)
+    props = [item(1, 900000001), item(2, 900000002), item(3, 900000003)]
+    pages = [page(1, "Eins"), sql_row((2, 0, "Zwei", 0, "9" * 1000)), page(3, "Drei")]
+
+    with caplog.at_level(logging.INFO, "app.authority.wikidata"):
+        found = list(read_wikidata(tmp_path, wikidata(tmp_path, props, pages, row_a_line=True)))
+
+    assert [each.label for each in found] == ["Eins", "Drei"]
+    assert "1 unreadable rows" in caplog.text
