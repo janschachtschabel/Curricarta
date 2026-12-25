@@ -56,7 +56,15 @@ onMounted(load);
       <p v-if="rivals.length > 1">{{ t("alignments.item.oneExact") }}</p>
       <ul>
         <li v-for="one in rivals" :key="one.id">
-          <AlignmentEntry :system="one.system" :iri="one.target.iri" :label="one.target.label" :version="one.target.version" :name-id="`${id}-${one.id}-name`" />
+          <AlignmentEntry
+            :system="one.system"
+            :iri="one.target.iri"
+            :label="one.target.label"
+            :version="one.target.version"
+            :name-id="`${id}-${one.id}-name`"
+            :introduction="concept.introductions[one.id]"
+            :relation="one.relation"
+          />
           <button
             :id="`${id}-${one.id}`"
             type="button"

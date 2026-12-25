@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, RouterView, type RouterHistory } fro
 import { vi } from "vitest";
 
 import * as api from "@/api";
-import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AlignmentSystem, AuthorityEntry, ConceptAlignments } from "@/api";
+import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AlignmentSystem, AuthorityEntry, ConceptAlignments, Introduction } from "@/api";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
 
 import { CV } from "./treeFixtures";
@@ -38,6 +38,17 @@ export function alignmentOf(id: string, label: string, changes: Partial<Alignmen
   };
 }
 
+/** What an article of this title says, its words the tests' own. */
+export const introductionOf = (title: string, changes: Partial<Introduction> = {}): Introduction => ({
+  title,
+  text: `${title} ist ein erfundenes Wort.`,
+  url: `https://de.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(" ", "_"))}`,
+  released_on: "2026-12-14",
+  license: "CC BY-SA 4.0",
+  license_url: "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+  ...changes,
+});
+
 /** A proposal: the concept `k<id>`, called `label`, and the entry of that name. */
 export function proposalOf(id: string, label: string, changes: Partial<AlignmentReviewItem> = {}): AlignmentReviewItem {
   const alignment = changes.alignment === undefined ? alignmentOf(id, `${label} (Eintrag)`) : changes.alignment;
@@ -47,6 +58,7 @@ export function proposalOf(id: string, label: string, changes: Partial<Alignment
     alignment,
     description: null,
     target_gone: false,
+    introduction: null,
     ...changes,
   };
 }
@@ -63,11 +75,12 @@ export const entryOf = (id: string, label: string, changes: Partial<AuthorityEnt
   code: null,
   ambiguous: false,
   version: "2026-12-01",
+  introduction: null,
   ...changes,
 });
 
 /** What a concept is linked with, read at the concept. */
-export const conceptWith = (id: string, label: string, alignments: Alignment[]): ConceptAlignments => ({
+export const conceptWith = (id: string, label: string, alignments: Alignment[], introductions: Record<string, Introduction> = {}): ConceptAlignments => ({
   id,
   revision: 3,
   concept_class: "content",
@@ -75,6 +88,7 @@ export const conceptWith = (id: string, label: string, alignments: Alignment[]):
   qualifier: "",
   definition: null,
   alignments,
+  introductions,
 });
 
 export function jobOf(changes: Partial<AlignmentJob> = {}): AlignmentJob {

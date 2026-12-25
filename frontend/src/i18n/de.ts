@@ -1112,6 +1112,22 @@ export const messages = {
       twins: "Als gleichwertig vorgesehen ist hier auch {names}.",
       oneExact: "Nur einer kann gleichwertig sein.",
     },
+    // the beginning of Wikipedia's article about an entry, cited (ArticleIntroduction.vue, PickerIntroductions.vue)
+    introduction: {
+      // the article's name follows, a link, and then where and when it is from
+      excerpt: "Auszug aus dem Artikel",
+      of: "der Wikipedia, Stand {day}.",
+      authors: "Autorinnen und Autoren",
+      ofArticle: "des Artikels {title}",
+      license: "Lizenz:",
+      // beside an entry that is wider, narrower or only related
+      notConcept: "Dieser Text erklärt den verknüpften Eintrag, nicht das Konzept.",
+      // in the list of a search, where no link can stand, and below it
+      short: "{text} (Wikipedia, {title}, {license})",
+      list: "Auszüge aus Artikeln der Wikipedia, Stand {day}. Lizenz:",
+      whole: "{count} {count|Auszug|Auszüge} ganz zeigen, mit Links {count|zum Artikel|zu den Artikeln}",
+      fold: "Auszüge ausblenden",
+    },
     // asked before a case is closed: nothing takes that back
     close: {
       title: "Passt wirklich kein Eintrag?",

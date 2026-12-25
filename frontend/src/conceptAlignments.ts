@@ -14,6 +14,7 @@ import {
   type AuthoritySource,
   type Concept,
   type ConceptClass,
+  type Introduction,
 } from "@/api";
 import type { DecisionList } from "@/alignmentDecisions";
 import { notEditor, type RelationFacts } from "@/alignmentList";
@@ -62,15 +63,16 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
   function rowsOf(found: Concept): AlignmentRow[] {
     if (found.state !== "confirmed") return [];
     const { id: own, revision, concept_class, label, qualifier, definition } = found;
-    const rowOf = (system: AlignmentSystem, alignment: Alignment | null): AlignmentRow => ({
+    const rowOf = (system: AlignmentSystem, alignment: Alignment | null, introduction: Introduction | null = null): AlignmentRow => ({
       system,
       concept: { id: own, revision, concept_class, label, qualifier, definition },
       alignment,
       // not told of a concept's own alignments
       description: null,
       target_gone: alignment?.target_gone ?? false,
+      introduction,
     });
-    const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment));
+    const read = found.alignments.map((alignment) => rowOf(alignment.system, alignment, found.introductions[alignment.id]));
     const named = new Set(read.map(keyOf));
     const before = items.value ?? [];
     return SYSTEMS.flatMap((system) => {
@@ -79,7 +81,7 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
       for (const [at, row] of before.filter((one) => one.system === system).entries()) {
         const key = keyOf(row);
         if (named.has(key) || decided.has(key) || !(kept(key) || row.withdrawn)) continue;
-        rows.splice(at, 0, { ...rowOf(system, row.alignment), withdrawn: row.alignment !== null && !isRejected(row.alignment) });
+        rows.splice(at, 0, { ...rowOf(system, row.alignment, row.introduction), withdrawn: row.alignment !== null && !isRejected(row.alignment) });
       }
       return rows.length || !ALIGNED[concept_class].includes(system) ? rows : [rowOf(system, null)];
     });

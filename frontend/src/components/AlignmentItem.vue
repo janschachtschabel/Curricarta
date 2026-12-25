@@ -175,6 +175,8 @@ async function letGo(): Promise<void> {
         :label="alignment.target.label"
         :version="alignment.target.version"
         :description="item.description"
+        :introduction="item.introduction"
+        :relation="relation"
       />
       <p class="alignment-item__marks">
         <span v-if="!item.withdrawn" class="status-badge alignment-item__badge" :class="REVIEW_TONES[status]">

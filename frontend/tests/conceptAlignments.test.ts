@@ -17,7 +17,7 @@ import { refusalText } from "@/refusals";
 import { clearSession, setSession } from "@/session";
 import ConceptView from "@/views/ConceptView.vue";
 
-import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf, runOf } from "./alignmentFixtures";
+import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf, introductionOf, runOf } from "./alignmentFixtures";
 import { button, buttonNames, field, items, press, said, words } from "./conceptReviewPage";
 import { conceptRead } from "./conceptReviewFixtures";
 import { conceptOf } from "./interpretationFixtures";
@@ -202,6 +202,22 @@ describe("the rows of a concept", () => {
     expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.gone"));
     expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.goneHint"));
     expect(rowOf(wrapper, "GND").text()).not.toContain(t("alignments.item.gone"));
+  });
+
+  it("shows what Wikipedia says of an entry, also of one rejected meanwhile while another is chosen", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)"), linked("5", "Spannung (GND)", { system: "gnd" })];
+    concepts.k1.introductions = { "1": introductionOf("Spannung") };
+    const wrapper = await open();
+    expect(rowOf(wrapper, "Wikidata").findAll("figure")).toHaveLength(1);
+    expect(rowOf(wrapper, "GND").find("figure").exists()).toBe(false);
+
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    concepts.k1.alignments = concepts.k1.alignments.slice(1);
+    concepts.k1.introductions = {};
+    await readAgain(wrapper);
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.withdrawn"));
+    expect(rowOf(wrapper, "Wikidata").findAll("figure")).toHaveLength(1);
   });
 
   it("names each row by its system, not by the concept the page is of", async () => {

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * What a concept is linked to in the authority data (plan M3d A1): each entry with its system, what it is to the
- * concept, and who linked it and how far that is reviewed. The entries' addresses are links: nothing is asked of a
+ * concept, what Wikipedia says of it, and who linked it and how far that is reviewed. The entries' addresses are links: nothing is asked of a
  * third party before one is followed. An editor's rows take the list's place (ConceptAlignmentEditor).
  */
-import type { Alignment, Labels } from "@/api";
+import type { Alignment, Introductions, Labels } from "@/api";
 import { alignmentMade } from "@/alignmentWords";
 import AlignmentEntry from "@/components/AlignmentEntry.vue";
 import AppIcon from "@/components/AppIcon.vue";
@@ -16,6 +16,7 @@ import { REVIEW_TONES, statusOf } from "@/reviewStatus";
 
 defineProps<{
   alignments: Alignment[];
+  introductions: Introductions;
   /** The relations by their German labels. */
   labels: Labels;
   /** Entries of ESCO can be searched here. */
@@ -38,6 +39,8 @@ const tone = ({ review_status }: Alignment) => REVIEW_TONES[statusOf(review_stat
             :iri="alignment.target.iri"
             :label="alignment.target.label"
             :version="alignment.target.version"
+            :introduction="introductions[alignment.id]"
+            :relation="alignment.relation"
           />
           <p>{{ t("alignments.item.relation") }}: {{ labels[alignment.relation] ?? alignment.relation }}</p>
           <p>

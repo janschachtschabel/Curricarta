@@ -48,6 +48,8 @@ defineExpose({ relation, focusSubmit });
         :version="entry.version"
         :description="entry.description"
         :code="entry.code"
+        :introduction="entry.introduction"
+        :relation="relation"
       />
       <p v-if="entry.ambiguous"><AppIcon name="warning" /> {{ t("alignments.picker.ambiguous") }}</p>
       <AlignmentRelation v-model="relation" :facts="facts" :heading="heading" />
