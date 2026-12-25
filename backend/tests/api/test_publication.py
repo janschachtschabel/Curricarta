@@ -387,6 +387,9 @@ def test_a_document_says_whether_its_reader_may_take_it_back(
     if entry_of == "another":
         with psycopg.connect(url, autocommit=True) as connection:
             connection.execute("UPDATE source SET owner_id = %s", (other,))
+    elsewhere = a_frozen(url, other, digest=b"\x02" * 32)  # another's publication makes this one none
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, elsewhere)
     asking = {"owner": header, "editor": editor, "stranger": stranger, "entry's owner": others}[who]
     path = f"/api/v1/documents/{document}"
     unpublished = client.get(path, headers=asking)
@@ -395,11 +398,12 @@ def test_a_document_says_whether_its_reader_may_take_it_back(
         publish(connection, document)
 
     told = client.get(path, headers=asking).json()["may_withdraw"]
-    [listed] = client.get("/api/v1/documents/page", headers=asking).json()["entries"]
+    entries = client.get("/api/v1/documents/page", headers=asking).json()["entries"]
+    [listed] = [entry for entry in entries if entry["id"] == str(document)]
     answer = client.delete(at(document), headers=asking)
 
     # as the route does: no second rule
-    assert told is listed["may_withdraw"] is (answer.status_code == 204) is (published(url) == [])
+    assert told is listed["may_withdraw"] is (answer.status_code == 204) is (document not in published(url))
     assert told is (who == "editor" or (who, entry_of) == ("owner", "theirs"))
 
 
@@ -441,18 +445,21 @@ def test_two_publications_at_once_are_one(url: str, tmp_path: Path, editor: Head
     document = a_frozen(url, owner)
     answers: list[Any] = []
 
-    def send() -> None:
-        app = create_app(make_settings(database_url=url, storage_dir=tmp_path))
-        with selector_client(app, base_url=PUBLIC) as client:
-            answers.append(client.put(at(document), headers=editor, json=ACCOUNTS))
+    def send(client: TestClient) -> None:
+        answers.append(client.put(at(document), headers=editor, json=ACCOUNTS))
 
-    sending = [threading.Thread(target=send) for _ in range(2)]
-    with lock_held(url, "LOCK audit_log IN EXCLUSIVE MODE", at_most_s=30):
+    first, second = (create_app(make_settings(database_url=url, storage_dir=tmp_path)) for _ in range(2))
+    with selector_client(first, base_url=PUBLIC) as one, selector_client(second, base_url=PUBLIC) as other:
+        # an app builds its routes at its first request, and two at once in one process fail in pydantic
+        for client in (one, other):
+            assert client.get(f"/api/v1/documents/{document}", headers=editor).status_code == 200
+        sending = [threading.Thread(target=send, args=(client,)) for client in (one, other)]
+        with lock_held(url, "LOCK audit_log IN EXCLUSIVE MODE", at_most_s=30):
+            for each in sending:
+                each.start()
+            until_waiting(url, 2)
         for each in sending:
-            each.start()
-        until_waiting(url, 2)
-    for each in sending:
-        each.join(30)
+            each.join(30)
 
     assert [answer.status_code for answer in answers] == [200, 200], [answer.text for answer in answers]
     assert answers[0].json()["published_at"] == answers[1].json()["published_at"]
