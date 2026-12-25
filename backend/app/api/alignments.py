@@ -26,6 +26,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from app.api.alignment_answers import IntroductionOut, introductions_told
 from app.api.concept_answers import NOT_EDITOR, editors_only
 from app.api.concept_decisions import INVALID
 from app.api.deps import require_account
@@ -109,6 +110,7 @@ class EntryOut(BaseModel):
     code: str | None
     ambiguous: bool  # a disambiguation page
     version: str  # of the release it is of
+    introduction: IntroductionOut | None  # of an item of Wikidata, where its article is loaded
 
 
 @router.post(
@@ -236,7 +238,9 @@ async def find_entries(
         raise Refusal(422, "invalid_field", "The source has no entries of that kind.", details=details)
     async with request.app.state.pool.connection() as connection:
         found = await entries_like(connection, system, q, kind=kind, limit=MOST_ENTRIES)
-    return [EntryOut.model_validate(vars(entry)) for entry in found]
+        items = [entry.id for entry in found] if system == "wikidata" else []
+        said = await introductions_told(connection, items)
+    return [EntryOut.model_validate(vars(entry) | {"introduction": said.get(entry.id)}) for entry in found]
 
 
 async def _releases(connection: psycopg.AsyncConnection) -> Releases:

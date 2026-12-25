@@ -16,6 +16,7 @@ from rdflib import RDF, RDFS, SKOS, Graph, Literal, URIRef
 from rdflib.namespace import DCTERMS
 
 from app.db.alignments import alignments_of
+from app.db.introductions import introductions_of
 from app.db.occupations import OccupationLink, occupations_of, review_occupation
 from app.domain.alignment import target_iri
 from app.exports import alignments_rows, concepts_rows
@@ -28,6 +29,7 @@ from app.exports.kern_rows import read_document
 from app.exports.occupations_rdf import BERUF, KLDB_SOURCE
 from app.pipeline.shacl_child import validate_graph
 from tests.db.alignment_rows import add_alignment
+from tests.db.authority_rows import entry, release
 from tests.db.concept_rows import add_concept, merge
 from tests.db.occupation_rows import BASE, FALTER, a_link, specification
 from tests.db.test_decompositions import CONFIRMED, REJECTED, sync
@@ -455,6 +457,26 @@ async def test_a_target_that_is_no_iri_is_left_out(
     assert list(graph.objects(None, CUR.target)) == [URIRef(ITEM)]
     assert counts(rows) == (1, 0, 0)
     assert [str(broken) in record.getMessage() for record in caplog.records] == [True]
+
+
+async def test_no_export_holds_an_introduction(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    confirmed(sync, the(sync, "Stromstärke"), ITEM)
+
+    async def exported() -> tuple[bytes, bytes]:
+        return (
+            concepts_turtle(await read_concepts(connection, document.id)),
+            turtle(await read_document(connection, document.id)),
+        )
+
+    before = await exported()
+    article = entry("Q900000001", "Glimmer", kind="article", description="Es glimmt.")
+    await release(connection, "wikipedia", article)
+
+    assert set(await introductions_of(connection, ["Q900000001"])) == {"Q900000001"}
+    assert await exported() == before
 
 
 async def test_kern_ttl_is_the_same_before_and_after(

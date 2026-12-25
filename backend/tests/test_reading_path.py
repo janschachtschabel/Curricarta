@@ -46,9 +46,10 @@ INTERNAL = "http://testserver:9000"
 # is in no empty answer
 DOCUMENT = "/api/v1/documents/{document_id}"
 ALIGNED = {
+    "/api/v1/concepts/{concept_id}": "wikipedia.org/wiki/Strom_%28Physik%29",
     "/api/v1/alignments/run": '"kldb"',
     "/api/v1/alignments/counts": '"wikidata"',
-    "/api/v1/alignments/review": "Strom (Technik)",
+    "/api/v1/alignments/review": "wikipedia.org/wiki/Strom_%28Technik%29",
     "/api/v1/concepts/{concept_id}/alignments": "Strom (Physik)",
     "/api/v1/authority/{system}": '"version"',
     f"{DOCUMENT}/occupations": "Stromfalter/in",
@@ -239,10 +240,13 @@ def vocational(url: str, owner: UUID) -> str:
 
 
 def aligned(url: str, link: UUID) -> UUID:
-    """A release of each source beside the KldB with an entry for "Strom", the introduction of one,
+    """A release of each source beside the KldB with an entry for "Strom", their introductions,
     and the concept ``link`` leads to aligned to one item for certain and to another as a proposal; its id."""
     load(url, "wikidata", entry(ITEMS[0], "Strom (Physik)"), entry(ITEMS[1], "Strom (Technik)"))
-    load(url, "wikipedia", entry(ITEMS[0], "Strom (Physik)", kind="article", description="Erfunden."))
+    load(url, "wikipedia", *(
+        entry(item, label, kind="article", description="Erfunden.")
+        for item, label in zip(ITEMS, ("Strom (Physik)", "Strom (Technik)"), strict=True)
+    ))  # fmt: skip
     load(url, "gnd", entry("900000001", "Strom"))
     load(url, "esco", entry(iri(1), "Strom messen", kind="skill"), of_esco(2, "Stromfalter"))
     with psycopg.connect(url, autocommit=True) as connection:

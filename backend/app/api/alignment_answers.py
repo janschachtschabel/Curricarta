@@ -1,9 +1,13 @@
-"""How the API tells an alignment of a concept to authority data, and its answers to what is refused of one
-(plan M3c D2; app/api/alignments.py, alignment_decisions.py, concepts.py).
+"""How the API tells an alignment of a concept to authority data, what Wikipedia says of the item it leads to
+(plan M3d B3), and its answers to what is refused of one (plan M3c D2; app/api/alignments.py,
+alignment_decisions.py, concepts.py).
 
 Each refusal has a code of its own; its details name rows by their ids and never by their words.
 """
 
+from collections.abc import Collection, Iterable
+from datetime import date
+from typing import Final
 from uuid import UUID
 
 import psycopg
@@ -17,8 +21,10 @@ from app.db.alignment_proposals import ReviewItem
 from app.db.alignment_review import ExactMatchExists, NoAlignment, StaleAlignment, UnknownTarget
 from app.db.alignments import AlignmentRow
 from app.db.concept_standing import ConceptDecided, NoConcept, StaleConcept
-from app.domain.alignment import System
+from app.db.introductions import introductions_of
+from app.domain.alignment import System, item_id
 from app.domain.interpretation import ConfidenceLevel, confidence_level
+from app.domain.introductions import article_address
 from app.vocab.form_values import FieldError
 
 # What a decision on an alignment may meet
@@ -30,6 +36,8 @@ EXACT_MATCH = (
     "exact_match_exists (details.alignment_id: the concept is the same as another entry by that one, "
     "details.concept_id: where it is read)"
 )
+_LICENSE: Final = "CC BY-SA 4.0"  # of Wikipedia's texts, and where its terms stand
+_LICENSE_URL: Final = "https://creativecommons.org/licenses/by-sa/4.0/deed.de"
 NOT_CONFIRMED = "concept_not_confirmed (details.concept_id, details.state: proposed, rejected or merged)"
 
 
@@ -39,6 +47,19 @@ class TargetOut(BaseModel):
     iri: str
     label: str
     version: str
+
+
+class IntroductionOut(BaseModel):
+    """What the German Wikipedia's article about an item says first. It is cited: in no answer the text stands
+    without its article, the day of the dump it was taken from and its licence, and never as a description,
+    which is what the entry's own source says."""
+
+    title: str
+    text: str
+    url: str
+    released_on: date
+    license: str
+    license_url: str
 
 
 class AlignmentOut(BaseModel):
@@ -71,6 +92,33 @@ def alignment_of(item: ReviewItem) -> AlignmentOut | None:
         return None
     told = vars(item) | {"id": item.alignment_id, "confidence": confidence_level(item.confidence)}
     return AlignmentOut.model_validate(told, from_attributes=True)
+
+
+async def introductions_told(
+    connection: psycopg.AsyncConnection, items: Collection[str]
+) -> dict[str, IntroductionOut]:
+    """What the articles about these items say, by QID; an item without one is left out."""
+    return {
+        item: IntroductionOut(
+            title=found.title,
+            text=found.text,
+            url=article_address(found.title),
+            released_on=found.released_on,
+            license=_LICENSE,
+            license_url=_LICENSE_URL,
+        )
+        for item, found in (await introductions_of(connection, items)).items()
+    }
+
+
+async def introductions_to(
+    connection: psycopg.AsyncConnection, alignments: Iterable[AlignmentOut]
+) -> dict[UUID, IntroductionOut]:
+    """What is said of the items these alignments lead to, by the alignment's id. It tells what they tell: so
+    those alone go in that the caller may see."""
+    items = {each.id: item for each in alignments if (item := item_id(each.target.iri)) is not None}
+    told = await introductions_told(connection, set(items.values()))
+    return {of: told[item] for of, item in items.items() if item in told}
 
 
 async def alignment_refusal(connection: psycopg.AsyncConnection, who: Principal, error: Exception) -> Refusal:

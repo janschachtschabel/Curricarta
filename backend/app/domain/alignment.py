@@ -6,6 +6,7 @@ several. Whoever looks for "Folge" has to see them all, or a word of two meaning
 """
 
 import hashlib
+import re
 import unicodedata
 from decimal import Decimal
 from typing import Final, Literal
@@ -23,6 +24,7 @@ _NAMESPACE: Final[dict[System, str]] = {
     "gnd": "https://d-nb.info/gnd/",
     "esco": "",
 }
+_ITEM = re.compile(re.escape(_NAMESPACE["wikidata"]) + r"(Q[1-9][0-9]{0,15})")
 # The steps a link's confidence has (app/domain/interpretation.py, link_confidence), so that both are shown
 # alike: assumed, not calibrated
 _SURE: Final = Decimal("0.9")
@@ -33,6 +35,12 @@ _RULES: Final = frozenset({"n2.title", "n2.item", "n2.name", "n2.skill", "n2.occ
 def target_iri(system: System, entry_id: str) -> str:
     """The IRI the system itself gives its entry (app/db/authority.py, Entry.id)."""
     return _NAMESPACE[system] + entry_id
+
+
+def item_id(iri: str) -> str | None:
+    """The id of the Wikidata item of this IRI, as ``target_iri`` gives it; None where it is of none."""
+    found = _ITEM.fullmatch(iri)
+    return found and found[1]
 
 
 def alignment_iri(concept: str, alignment_id: UUID) -> str:
