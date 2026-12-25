@@ -73,9 +73,76 @@ async def test_the_record_follows_the_item_an_editor_sets(
 
     await chosen(db, concept)
 
+    # the view rejects the title's proposal in a decision of its own, so it is there till the next run
     assert await linked(db, concept) == {TITLED: "n2.title", CHOSEN: None}
-    assert await aligned(db, context) == counted(linked=1, not_loaded=1)
-    assert await linked(db, concept) == {TITLED: "n2.title", CHOSEN: None, CHOSEN_RECORD: "n2.item"}
+    assert await aligned(db, context) == counted(kept=1, linked=1, not_loaded=1)
+    assert await linked(db, concept) == {CHOSEN: None, CHOSEN_RECORD: "n2.item"}
+    assert await aligned(db, context) == counted(not_loaded=1)
+
+    if merged:  # the merge taken back: the other concept is offered its title again
+        merge(sync, source, None)
+        assert await aligned(db, context) == counted(linked=2, not_loaded=1)
+        assert await linked(db, source) == {TITLED: "n2.title", ITS_RECORD: "n2.item"}
+
+
+@pytest.mark.parametrize("judged", [{}, {"revision": 3}, REJECTED | {"revision": 1}])
+async def test_what_the_model_proposed_leaves_the_list_once_an_editor_chose_another_entry(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection,
+    judged: dict[str, Any],
+) -> None:  # fmt: skip
+    concept, other = add_concept(sync, None, "Kette"), add_concept(sync, None, "Reihe")
+    await two_items(db)
+    await aligned(db, context)
+    of_now = {"target_iri": TITLED, "source_hash": source_hash("Kette", "")}
+    # what a person decided on, or took back, stays by its mark alone, whatever else the row says
+    add_alignment(sync, concept, **of_now | judged)
+    beside = add_alignment(sync, other, target_iri=TITLED, source_hash=source_hash("Reihe", ""))
+
+    await chosen(db, concept)
+    await aligned(db, context)
+
+    left = {CHOSEN, CHOSEN_RECORD} | ({TITLED} if judged else set())
+    assert set(await linked(db, concept)) == left
+    assert [row.id for row in await of(db, other)] == [beside]
+
+
+async def test_a_merge_taken_back_offers_again_what_was_pointless_beside_a_choice(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection
+) -> None:
+    """Chosen before the merge, so no decision has the other concept looked up again."""
+    concept, target = add_concept(sync, None, "Folge"), add_concept(sync, None, "Kette")
+    await two_items(db)
+    await chosen(db, target)
+    await aligned(db, context)
+    merge(sync, concept, target, uuid.uuid4())
+    rename(sync, target, "Verkettung")
+
+    await aligned(db, context)
+    assert set(await linked(db, target)) == {CHOSEN, ITS_RECORD, CHOSEN_RECORD}
+
+    merge(sync, concept, None)
+    await aligned(db, context)
+    assert await linked(db, concept) == {TITLED: "n2.title", ITS_RECORD: "n2.item"}
+    assert await linked(db, target) == {CHOSEN: None, CHOSEN_RECORD: "n2.item"}
+
+
+async def test_a_proposal_confirmed_as_it_is_keeps_its_record(
+    db: psycopg.AsyncConnection, context: JobContext, sync: psycopg.Connection
+) -> None:
+    concept = add_concept(sync, None, "Folge")
+    await two_items(db)
+    await aligned(db, context)
+    proposed = {row.system: row.id for row in await of(db, concept)}
+    await review_alignment(
+        db, proposed["wikidata"], "confirmed", revision=1, concept=(concept, 1), relation=None,
+        role="redaktion",
+    )  # fmt: skip
+
+    assert await aligned(db, context) == counted(kept=1, not_loaded=1)
+
+    # the record an editor may have open is the same proposal still
+    assert {row.system: row.id for row in await of(db, concept)} == proposed
+    assert await aligned(db, context) == counted(not_loaded=1)
 
 
 async def test_a_confirmed_entry_rejected_is_looked_up_again(

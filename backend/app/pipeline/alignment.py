@@ -15,11 +15,12 @@ and never the job's row after that - progress is told behind it. Under the lock 
 - Where Wikidata is loaded, the GND waits for its word on the present label in the present release: a
   concept that is due there gets no record (``changed``). The next run asks Wikidata first, so this ends.
 - What a person decided stays: a rejected entry is not proposed again, and beside one confirmed as the same
-  thing (``_SAME_THING``) the rule proposes no other (``kept``). It is noted as looked up all the same, and
-  this relies on whoever takes a confirmation away to delete the concept's look-up row of that system: else
-  nothing is proposed before the next label or release.
-- What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing, and
-  where another entry is confirmed as the same thing.
+  thing (``is_same_thing``) the rule proposes no other (``kept``). It is noted as looked up all the same, and
+  this relies on whoever makes or takes away such a confirmation to delete the concept's look-up row of that
+  system (app/db/alignment_again.py): else nothing goes, or is proposed, before the next label or release.
+- What a rule proposed before and nobody has seen goes where the rule says another thing now, or nothing.
+  Where an entry is confirmed as the same thing, all goes that nobody has seen, the model's and what was
+  proposed for a concept merged into this one too (``drop_settled``).
 - What rule or model proposed for another label and nobody has seen goes, whatever is found for this one.
 - Where this look-up in Wikidata changes the outcome or the items, the GND is due again (``gnd_due_again``).
   A merge brings items beside any look-up: neither it nor a new release of Wikidata that says the same makes
@@ -51,6 +52,7 @@ from app.db.alignment_again import is_same_thing, items_of
 from app.db.alignment_lookup import (
     DueSource,
     Outcome,
+    drop_settled,
     due_sources,
     gnd_due_again,
     note_lookups,
@@ -101,11 +103,13 @@ _COUNTS: Final = ("linked", "open", "none", "kept", "changed", "not_loaded")
 @dataclass(frozen=True)
 class _Item:
     """What Wikidata says of a concept, as the GND goes by it: the ``items`` it is linked to by QID, each with
-    whether that is confirmed, those ``refused``, and what the last look-up came to."""
+    whether that is confirmed, those ``refused``, and where there is no item what the last look-up came to:
+    else that decides nothing (``decide_record``), and an item confirmed as it was proposed, which has
+    Wikidata looked up again, would take the record's proposal away."""
 
     items: Mapping[str, bool]
     refused: frozenset[str]
-    outcome: Outcome | None  # None where it was never looked up
+    outcome: Outcome | None  # None where it was never looked up, too
 
     @property
     def has_title(self) -> bool:
@@ -188,6 +192,7 @@ class _Aligner:
             )
             looked: list[tuple[DueSource, Outcome]] = []
             wanted: dict[UUID, str | None] = {}
+            settled: list[UUID] = []
             new = []
             for each in read:
                 source, decision = each.source, each.decision
@@ -201,11 +206,12 @@ class _Aligner:
                 target = None if decision.target is None else target_iri(system, decision.target.id)
                 looked.append((source, decision.outcome))
                 of_system = [row for row in standing[source.id] if row.system == system]
-                same = {row.target_iri for row in of_system if is_same_thing(row)}
-                wanted[source.id] = None if same - {target} else target
-                if same or any(
-                    row.target_iri == target and row.review_status != PROPOSED for row in of_system
-                ):
+                wanted[source.id] = target
+                if any(is_same_thing(row) for row in of_system):
+                    settled.append(source.id)
+                    counts["kept"] += 1
+                    continue
+                if any(row.target_iri == target and row.review_status != PROPOSED for row in of_system):
                     counts["kept"] += 1
                     continue
                 counts[decision.outcome] += 1
@@ -213,6 +219,8 @@ class _Aligner:
                     new.append(self._proposal(source, system, decision, decision.target))
             await drop_outdated(connection, [(each.id, system, each.source_hash) for each, _ in looked])
             await drop_unwanted(connection, system, wanted)
+            if settled:
+                await drop_settled(connection, system, settled)
             await add_alignments(connection, new)
             await note_lookups(connection, system, release_id, looked)
             if system == "wikidata":
@@ -283,7 +291,7 @@ async def _items(
     said = {}
     for source in sources:
         items, refused = items_of(standing[source.id], source.source_hash)
-        said[source.id] = _Item(items, frozenset(refused), outcomes.get(source.id))
+        said[source.id] = _Item(items, frozenset(refused), None if items else outcomes.get(source.id))
     return said
 
 

@@ -1,7 +1,8 @@
 """What a person's decision on an alignment makes due to be looked up again (plan M3c D1; migration
-alignment_lookup): a system whose entry was let go, as beside one confirmed as the concept itself - exact or
-close - the rules propose nothing; and the GND where the Wikidata items it goes by are others. Which items
-those are is said here for the job of the rules, too (``items_of``; app/pipeline/alignment.py).
+alignment_lookup): a system where the entries confirmed as the concept itself - exact or close - are others,
+as beside one the rules propose nothing, and take away what they or the model had; and the GND where the
+Wikidata items it goes by are others. Which items those are is said here for the job of the rules, too
+(``items_of``; app/pipeline/alignment.py).
 """
 
 from collections.abc import Collection
@@ -44,13 +45,15 @@ async def look_up_again(
     system: System,
     before: Collection[AlignmentRow],
 ) -> None:
-    """Have the system looked up again where an entry ``before`` was the concept and is no more, and the GND
-    where the concept's items are others. The caller has held ``lock_concepts`` since it read those."""
+    """Have the system looked up again where the entries that are the concept itself are others than
+    ``before``, and the GND where the concept's items are. What the editor's choice made pointless goes with
+    that look-up, not here: whoever chose may be about to reject it. The caller has held ``lock_concepts``
+    since it read those ``before``."""
     now = await alignments_in(connection, concept.id, system)
     cursor = await connection.execute(_GROUP, (concept.id,))
     group = [each for (each,) in await cursor.fetchall()]
-    held = {row.target_iri for row in now if is_same_thing(row)}
-    if any(is_same_thing(row) and row.target_iri not in held for row in before):
+    held, held_before = ({row.target_iri for row in rows if is_same_thing(row)} for rows in (now, before))
+    if held != held_before:
         await connection.execute(_DUE, (group, system))
     if system != "wikidata":
         return

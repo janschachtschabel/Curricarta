@@ -14,7 +14,8 @@ import psycopg
 from psycopg.rows import class_row
 
 from app.db.alignment_source import ALIGNED, SOURCES
-from app.db.alignments import drop_unwanted
+from app.db.alignments import SAME, drop_unwanted
+from app.db.decompositions import HUMAN, PROPOSED
 from app.domain.alignment import System
 
 Outcome = Literal["linked", "open", "none"]
@@ -55,6 +56,17 @@ ON CONFLICT (source_id, system) DO UPDATE SET source_hash = EXCLUDED.source_hash
 """
 _OUTCOMES = "SELECT source_id, outcome FROM alignment_lookup WHERE system = %s AND source_id = ANY(%s)"
 _GND_DUE = "DELETE FROM alignment_lookup WHERE system = 'gnd' AND source_id = ANY(%s)"
+# Another's look-up goes with its proposal: it is offered that again once the merge is taken back
+_DROP_SETTLED = f"""
+{SAME}, gone AS (
+    DELETE FROM alignment a USING same
+    WHERE a.source_id = same.id AND a.system = %(system)s AND a.revision = 1
+        AND a.review_status_iri = %(proposed)s AND a.origin_iri <> %(human)s
+    RETURNING a.source_id
+)
+DELETE FROM alignment_lookup k USING gone
+WHERE k.source_id = gone.source_id AND k.system = %(system)s AND k.source_id <> ALL(%(sources)s::uuid[])
+"""  # noqa: S608 - fixed parts
 
 
 @dataclass(frozen=True)
@@ -130,6 +142,16 @@ async def gnd_due_again(connection: psycopg.AsyncConnection, source_ids: Collect
     leads to (``canonical``). The caller holds ``lock_concepts``."""
     await connection.execute(_GND_DUE, (list(source_ids),))
     await drop_unwanted(connection, "gnd", dict.fromkeys(source_ids))
+
+
+async def drop_settled(
+    connection: psycopg.AsyncConnection, system: System, source_ids: Collection[UUID]
+) -> None:
+    """Take away what rule or model proposed in ``system`` for each source, or for what was merged into it,
+    and nobody has seen: an entry is confirmed as the concept itself, and beside that none is proposed. The
+    caller holds ``lock_concepts``."""
+    values = {"system": system, "sources": list(source_ids), "human": HUMAN, "proposed": PROPOSED}
+    await connection.execute(_DROP_SETTLED, values)
 
 
 async def _sources(

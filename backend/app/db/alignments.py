@@ -36,7 +36,7 @@ _MERGED: Final[LiteralString] = """
     UNION
     SELECT same.asked, c.id FROM concept c JOIN same ON c.merged_into_id = same.id
 """
-_SAME: Final[LiteralString] = f"""
+SAME: Final[LiteralString] = f"""
 WITH RECURSIVE same (asked, id) AS (
     SELECT id, id FROM unnest(%(sources)s::uuid[]) AS asked (id) {_MERGED}
 )
@@ -75,7 +75,7 @@ WHERE a.source_id = wanted.source_id AND a.system = %(system)s
 """
 # What stands of a concept itself, and what was decided of any that is the same since they were merged
 _STANDING = f"""
-{_SAME}
+{SAME}
 SELECT same.asked, a.source_id, a.system, a.target_iri, {_DECIDED}
 FROM same JOIN alignment a ON a.source_id = same.id
 """  # noqa: S608 - fixed parts
@@ -88,7 +88,7 @@ VALUES (%(id)s, %(source_id)s, %(system)s, %(target_iri)s, %(target_label)s, %(t
     %(proposed)s, %(confidence)s, %(candidate_rank)s, %(source_hash)s, %(run_id)s)
 """
 _OF = f"""
-{_SAME}
+{SAME}
 {_TOLD_ONCE} same.asked AS read_at, a.id, a.source_id, a.system,
     a.target_iri, a.target_label, a.target_version, a.relation_iri AS relation, a.origin_iri AS origin,
     a.rule_id, a.method_iri AS method, a.review_status_iri AS review_status, a.confidence, a.candidate_rank,

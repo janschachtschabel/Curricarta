@@ -429,7 +429,8 @@ async def test_another_item_makes_the_gnd_due(
 
     await hand_set(connection, concept, "wikidata", SECOND, CLOSE, role="admin")
 
-    assert lookups(sync) == {(concept, "wikidata"), (bystander, "wikidata"), (bystander, "gnd")}
+    # Wikidata too: what was proposed there beside the item goes with its look-up
+    assert lookups(sync) == {(bystander, "wikidata"), (bystander, "gnd")}
     left = {row for (row,) in sync.execute("SELECT id FROM alignment WHERE system = 'gnd'")}
     assert old not in left
     assert left == {elsewhere}
@@ -636,8 +637,9 @@ async def test_a_proposed_item_counts_no_more_beside_a_confirmed_one(
     assert lookups(sync) == {(concept, "gnd")}  # it did not count before either
 
 
-LETS_GO: dict[str, tuple[dict[str, Any], str, str | None, bool]] = {
-    # how a confirmed entry stands, what is decided, with which relation, whether the rule may propose again
+OTHERS: dict[str, tuple[dict[str, Any], str, str | None, bool]] = {
+    # how a confirmed entry stands, what is decided, with which relation, whether the entries that are the
+    # concept itself are others by that
     "rejected": ({}, "rejected", None, True),
     "the exact one rejected": ({"relation_iri": EXACT}, "rejected", None, True),
     "taken back": ({}, "proposed", None, True),
@@ -645,16 +647,18 @@ LETS_GO: dict[str, tuple[dict[str, Any], str, str | None, bool]] = {
     "made exact": ({}, "confirmed", EXACT, False),
     "a broader one rejected": ({"relation_iri": BROAD}, "rejected", None, False),
     "a proposal rejected": ({"review_status_iri": PROPOSED}, "rejected", None, False),
+    "a proposal confirmed": ({"review_status_iri": PROPOSED}, "confirmed", None, True),
+    "a proposal confirmed as broader": ({"review_status_iri": PROPOSED}, "confirmed", BROAD, False),
 }
 
 
-@pytest.mark.parametrize("case", LETS_GO)
+@pytest.mark.parametrize("case", OTHERS)
 @pytest.mark.parametrize("system", ["wikidata", "gnd", "esco"])
-async def test_a_system_is_looked_up_again_once_its_entry_is_let_go(
+async def test_a_system_is_looked_up_again_once_the_entry_that_is_the_concept_is_another(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, concept: uuid.UUID, system: System,
     case: str,
 ) -> None:  # fmt: skip
-    standing, verdict, relation, due = LETS_GO[case]
+    standing, verdict, relation, due = OTHERS[case]
     source = add_competency(sync, None, concept) if system == "esco" else concept
     confirmed = item(sync, source, system=system, **{"review_status_iri": CONFIRMED} | standing)
     looked_up(sync, source, system)
@@ -670,7 +674,8 @@ async def test_an_entry_let_go_at_a_merged_concept_is_looked_up_at_its_target(
     target = add_concept(sync, None, "Strom")
     confirmed = item(sync, concept, review_status_iri=CONFIRMED)
     merge(sync, concept, target, uuid.uuid4())
-    looked_up(sync, target, "wikidata")
+    for source in (concept, target):  # its own too, for when the merge is taken back
+        looked_up(sync, source, "wikidata")
 
     await reviewed(connection, confirmed, "rejected")
 
