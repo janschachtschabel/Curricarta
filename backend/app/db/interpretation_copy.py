@@ -5,8 +5,10 @@ and the frozen one may be interpreted after it was copied. So N1 begins with it,
 Statements and nodes are one where their IRI is. A statement not decomposed in the copy yet takes the
 decompositions of the wording it has, a node or statement without a link there the links of its title or
 wording, with their origin, review status and revision, and no run: each of the nearest revision that has any
-for it, as one between may have been frozen without N1. What the copy's editors changed takes nothing: another
-wording, title or kind, a statement or node rejected, a competency where learners are no longer addressed.
+for it, as one between may have been frozen without N1. A node's contents and its areas are looked at apart: a
+copy linked before there were areas still takes what was decided on them. What the copy's editors changed
+takes nothing: another wording, title or kind, a statement or node rejected, a competency where learners are
+no longer addressed.
 
 A copy keeps the owner and the entry of what it copies (app/db/draft_copy.py), so whoever reads it reads every
 revision it goes back to. The way back ends all the same at a document of another owner or entry: what it
@@ -80,7 +82,9 @@ FROM concept_link l
     LEFT JOIN node n ON n.id = l.node_id
     LEFT JOIN node tn ON tn.document_id = %(copy)s AND tn.iri = n.iri
         AND tn.review_status_iri <> %(rejected)s
-        AND NOT EXISTS (SELECT FROM concept_link own WHERE own.node_id = tn.id)
+        AND NOT EXISTS (
+            SELECT FROM concept_link own WHERE own.node_id = tn.id AND own.relation = l.relation
+        )
     LEFT JOIN decomposition d ON d.id = l.decomposition_id
     LEFT JOIN statement s ON s.id = coalesce(l.statement_id, d.statement_id)
     LEFT JOIN statement ts ON ts.document_id = %(copy)s AND ts.iri = s.iri

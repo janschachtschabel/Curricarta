@@ -340,6 +340,40 @@ async def test_a_concept_confirmed_since_is_named_as_it_is(
     assert link.concept_id == own  # a merge taken back gives the link back as it was
 
 
+async def test_a_copy_linked_before_there_were_areas_takes_what_was_decided_on_them(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await ready(connection, document)
+    await write_subtree(connection, document.id, node(code="LF 2", original_title="Optik"))
+    await checked(connection, document)
+    await freeze(connection, document.id, BASE, accept_violations=False)
+    copy = await copied(connection, document)
+    of_titles = "SELECT id FROM node WHERE document_id = %s AND original_title = 'Optik' ORDER BY id"
+    named, read_there = add_concept(sync, None, "Licht"), add_concept(sync, None, "Sehen")
+    for each, content in ((document, named), (copy, read_there)):
+        for (holder,) in sync.execute(of_titles, (each.id,)).fetchall():
+            await linked(connection, each, Holder("node", holder), content, "Optik")
+    area = add_concept(sync, document.id, "Optik", concept_class="area")
+    links = [
+        NewLink(
+            Holder("node", holder), "inArea", area, text_hash("Optik"), origin=CV + "orig_rule",
+            rule_id="n1.area", method=CV + "meth_pattern", review_status=REJECTED,
+        )
+        for (holder,) in sync.execute(of_titles, (document.id,)).fetchall()
+    ]  # fmt: skip
+    assert await add_links(connection, document.id, links) == 2
+    assert (await areas_due(connection, copy.id)).anything
+
+    assert await adopt_interpretation(connection, copy.id) == 2
+
+    taken = (await interpretation_of(connection, copy.id)).links
+    # its own reading of the titles stays alone, beside the word on the areas
+    assert {link.concept_id for link in taken if link.relation == "mentions"} == {read_there}
+    assert [link.review_status for link in taken if link.relation == "inArea"] == [REJECTED, REJECTED]
+    assert not (await areas_due(connection, copy.id)).anything
+    assert await adopt_interpretation(connection, copy.id) == 0
+
+
 async def test_what_the_copy_read_itself_is_not_added_to(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
