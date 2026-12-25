@@ -234,7 +234,8 @@ def test_an_owner_takes_none_back_whose_entry_is_not_theirs(
     assert (published(url), rows(url, AUDITED)) == ([document], [])
 
 
-def test_the_entry_s_owner_takes_back_no_document_of_another(client: TestClient, url: str) -> None:
+def test_the_entry_s_owner_takes_back_another_s_document_of_it(client: TestClient, url: str) -> None:
+    # it is their file that is shown; more than to take that back is not theirs
     owner, header = an_account(url)
     a_frozen(url, owner, ownerless=False)
     other, _ = an_account(url, "Andere", ("redaktion",))
@@ -242,22 +243,40 @@ def test_the_entry_s_owner_takes_back_no_document_of_another(client: TestClient,
     with psycopg.connect(url, autocommit=True) as connection:
         made = frozen_document(connection, {"source": source, "conversion": conversion, "owner": other})
         publish(connection, made)
-
-    assert refused(client.delete(at(made), headers=header)) == (403, "not_yours_to_edit")
-
+    path = f"/api/v1/documents/{made}"
+    told = client.get(path, headers=header).json()
+    [listed] = client.get("/api/v1/documents/page", headers=header, params={"published": True}).json()[
+        "entries"
+    ]
+    assert told["may_withdraw"] is listed["may_withdraw"] is True
+    assert (told["own"], told["may_edit"]) == (False, False)
+    for answer in (
+        client.put(at(made), headers=header, json=ACCOUNTS),
+        client.patch(path, headers=header, json={"title": "Neu"}),
+        client.delete(path, headers=header),
+    ):
+        assert refused(answer) == (403, "not_yours_to_edit")
     assert published(url) == [made]
+
+    assert client.delete(at(made), headers=header).status_code == 204
+
+    assert published(url) == []
+    assert rows(url, "SELECT actor_id FROM audit_log WHERE action = 'document.withdraw'") == [(owner,)]
+    # and it is none to them any more, as to every other account
+    assert refused(client.delete(at(made), headers=header)) == (404, "no_document")
 
 
 def test_the_statement_itself_leaves_what_is_not_theirs_to_take_back(url: str) -> None:
-    # as above: who owns the entry alone, or the document alone, takes no row for a rollback to bring back
+    # as above: who owns the document alone, and who owns neither, takes no row for a rollback to bring back
     owner, _ = an_account(url)
     document = a_frozen(url, owner, ownerless=False)
     other, _ = an_account(url, "Andere")
+    neither, _ = an_account(url, "Fremd")
     with psycopg.connect(url) as connection:
         publish(connection, document)
         connection.execute("UPDATE source SET owner_id = %s", (other,))
 
-        for account in (owner, other):
+        for account in (owner, neither):
             found = connection.execute(
                 _WITHDRAW, Reader(account, sees_all=False).binds() | {"document": document}
             )
@@ -404,7 +423,7 @@ def test_a_document_says_whether_its_reader_may_take_it_back(
 
     # as the route does: no second rule
     assert told is listed["may_withdraw"] is (answer.status_code == 204) is (document not in published(url))
-    assert told is (who == "editor" or (who, entry_of) == ("owner", "theirs"))
+    assert told is (who == "editor" or (who, entry_of) in {("owner", "theirs"), ("entry's owner", "another")})
 
 
 def test_a_later_revision_is_not_published_with_the_one_before(

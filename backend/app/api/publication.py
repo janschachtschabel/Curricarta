@@ -6,8 +6,9 @@ the rights of its entry, then and later (app/db/access.py). Refused with 409: a 
 import from MEM-Schule (``mem_not_published``), and a document of another account's entry
 (``private_entry``), which that account alone publishes, where it is an editor's; and where the request
 names the rights status the editor was shown, one of an entry that has another by now (``rights_changed``).
-To take back is any editor's, and the owner's of an entry for their own document of it, editor or not: it
-shows less. Both may be asked again and change nothing then. A later revision is published for itself; the
+To take back is any editor's, and the owner's of its entry, editor or not and whoever made the document: it
+is their file that is shown. Both may be asked again and change nothing then; to who read the document only
+as it was published, it is none after that (404). A later revision is published for itself; the
 one before stays so until it is taken back. Audited as ``document.publish`` and ``document.withdraw`` with
 the audience and the rights status then.
 """
@@ -99,15 +100,16 @@ async def publish_a_document(
     "/documents/{document_id}/publication",
     status_code=204,
     summary="Take the document's publication back - the editors, and the owner of its entry",
-    responses=_refused("to take back is the editors', and an owner's whose own the document's entry is too"),
+    responses=_refused("to take back is the editors' and its entry's owner's"),
 )
 async def withdraw_a_document(document_id: UUID, request: Request, who: Account) -> Response:
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
-        await editable_document(connection, who, settings, document_id)
+        await visible_document(connection, who, settings, document_id)
         try:
             rights = await withdraw(connection, reader(who, settings), document_id)
         except NotTheirs:
+            await editable_document(connection, who, settings, document_id)  # to a mere reader, as everywhere
             raise Refusal(
                 403, "not_editor", "Only the editors and the owner of its entry take a publication back."
             ) from None

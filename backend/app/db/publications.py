@@ -8,8 +8,9 @@ the publication stands; so is whether these are still the ones the publisher was
 What may never be published - a draft, an import from MEM-Schule - the database refuses itself (``Unfit``).
 Who may publish at all is the API's to ask (app/api/publication.py).
 
-To take it back is any editor's, and without that role the owner's of both the document and its entry, as it
-shows less than before: asked in the statement that takes the row, the entry held as above (``NotTheirs``).
+To take it back is any editor's, and without that role the owner's of its entry, whoever made the document: it
+is their file that is shown. Asked in the statement that takes the row, the entry held as above
+(``NotTheirs``).
 """
 
 from typing import Literal
@@ -37,9 +38,9 @@ WITH asked AS MATERIALIZED (
 )
 SELECT a.theirs, a.as_seen, a.rights, EXISTS (SELECT FROM made) FROM asked a
 """
-# whose it is to take the publication of the document ``d``, of the entry ``s``, back: asked by the statement
+# whose it is to take the publication of a document of the entry ``s`` back: asked by the statement
 # that does, and told of a document to who reads it (app/db/documents.py)
-WITHDRAWABLE = "(%(all)s OR (d.owner_id = %(me)s AND coalesce(s.owner_id = %(me)s, false)))"
+WITHDRAWABLE = "(%(all)s OR coalesce(s.owner_id = %(me)s, false))"
 _WITHDRAW = f"""
 WITH asked AS MATERIALIZED (
     SELECT d.id, s.rights_status AS rights, {WITHDRAWABLE} AS theirs

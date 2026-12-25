@@ -853,16 +853,16 @@ ungültig.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
   /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion
-  und, auch ohne diese Rolle, das Konto, dem das Dokument und sein Eintrag gehören. Beide lassen sich
-  wiederholen und ändern dann nichts. Abgewiesen mit 409: ein Entwurf (`not_frozen`), ein Import aus MEM-Schule
-  (`mem_not_published`) und ein Dokument aus dem Eintrag eines anderen Kontos (`private_entry`) – das gibt nur
-  frei, wem der Eintrag gehört, mit Redaktionsrolle. Nennt die Anfrage in `rights_status` den Rechtestatus, den
-  die Redaktion vor sich hatte, und hat die Quelle inzwischen einen anderen, antwortet 409 `rights_changed`.
-  Eine spätere Revision ist nicht von selbst freigegeben, die frühere bleibt es, bis jemand sie zurücknimmt. In
-  jeder Antwort zum Dokument nennt `published_at`, seit wann es freigegeben ist, und `may_withdraw`, ob der
-  Aufrufer das zurücknehmen darf. Was andere vom Wortlaut lesen, folgt dem Rechtestatus der Quelle, auch wenn er
-  sich danach ändert. Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in
-  dem Augenblick.
+  und, auch ohne diese Rolle, das Konto, dem der Eintrag gehört, wer immer das Dokument angelegt hat. Beide
+  lassen sich wiederholen und ändern dann nichts. Abgewiesen mit 409: ein Entwurf (`not_frozen`), ein Import aus
+  MEM-Schule (`mem_not_published`) und ein Dokument aus dem Eintrag eines anderen Kontos (`private_entry`) – das
+  gibt nur frei, wem der Eintrag gehört, mit Redaktionsrolle. Nennt die Anfrage in `rights_status` den
+  Rechtestatus, den die Redaktion vor sich hatte, und hat die Quelle inzwischen einen anderen, antwortet 409
+  `rights_changed`. Eine spätere Revision ist nicht von selbst freigegeben, die frühere bleibt es, bis jemand
+  sie zurücknimmt. In jeder Antwort zum Dokument nennt `published_at`, seit wann es freigegeben ist, und
+  `may_withdraw`, ob der Aufrufer das zurücknehmen darf. Was andere vom Wortlaut lesen, folgt dem Rechtestatus
+  der Quelle, auch wenn er sich danach ändert. Audit `document.publish` und `document.withdraw` mit `audience`
+  und dem Rechtestatus in dem Augenblick.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
   freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
