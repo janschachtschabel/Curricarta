@@ -29,8 +29,17 @@ export const COUNTRIES: readonly CountryCode[] = (Object.keys(messages.sources.c
 /** The longest search the server reads (backend SearchText), in signs as Python counts them: code points. */
 export const MAX_SEARCH_SIGNS = 200;
 
-function single(value: LocationQuery[string]): string {
+/** The one value of a parameter of the address; none where it stands there twice. */
+export function single(value: LocationQuery[string]): string {
   return typeof value === "string" ? value : "";
+}
+
+/**
+ * The search the address holds: as the page sends it - trimmed -, so the address read back is no other search; cut by
+ * code point, never between the two halves of a sign beyond the BMP.
+ */
+export function searchOf(value: LocationQuery[string]): string {
+  return [...single(value).trim()].slice(0, MAX_SEARCH_SIGNS).join("");
 }
 
 /** The filter the address holds; what it holds that the filter does not know is left out. */
@@ -40,9 +49,7 @@ export function filtersFromQuery(query: LocationQuery): RegisterFilters {
   return {
     candidates: query.kandidaten === "1",
     status: status ?? "",
-    // as the page sends it - trimmed -, so the address read back is no other search; cut by code point, never
-    // between the two halves of a sign beyond the BMP
-    q: [...single(query.suche).trim()].slice(0, MAX_SEARCH_SIGNS).join(""),
+    q: searchOf(query.suche),
     country: country ?? "",
   };
 }
@@ -81,7 +88,7 @@ export function emptyAdvice(asked: SourceFilters): string {
 }
 
 /** Whether two questions to the server ask for the same entries. */
-export function sameAsked(a: SourceFilters, b: SourceFilters): boolean {
-  const names = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof SourceFilters>;
+export function sameAsked<Asked extends object>(a: Asked, b: Asked): boolean {
+  const names = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Asked>;
   return [...names].every((name) => a[name] === b[name]);
 }

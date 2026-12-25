@@ -11,7 +11,7 @@ import type { Row } from "@/documentTree";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { refusalText } from "@/refusals";
-import { statusIri, statusOf, statusWord, type ReviewStatus } from "@/reviewStatus";
+import { judgedWord, statusOf, type ReviewStatus } from "@/reviewStatus";
 import { CLOSING } from "@/rowRefusals";
 import type { AssessmentHolderRow, PlacementHolderRow } from "@/valueHolder";
 
@@ -105,7 +105,7 @@ async function reviewItem(documentId: string, item: ReviewItem, status: ReviewSt
  * where the panel's words say it (closed, refused).
  */
 export function namedReviewWords(done: Exclude<ReviewOutcome, { outcome: "failed" }>, name: string, stale: string): string | undefined {
-  if (done.outcome === "set") return t("documents.tree.values.reviewSet", { value: name, status: statusWord(statusIri(done.status)) });
+  if (done.outcome === "set") return t("documents.tree.values.reviewSet", { value: name, status: judgedWord(done.status) });
   return done.outcome === "stale" || done.outcome === "gone" ? stale : undefined;
 }
 
@@ -113,7 +113,7 @@ export function namedReviewWords(done: Exclude<ReviewOutcome, { outcome: "failed
 export function reviewWords(done: Exclude<ReviewOutcome, { outcome: "failed" }>): string {
   switch (done.outcome) {
     case "set":
-      return t("documents.tree.review.set", { status: statusWord(statusIri(done.status)) });
+      return t("documents.tree.review.set", { status: judgedWord(done.status) });
     case "stale":
       return t("documents.tree.review.stale");
     case "gone":

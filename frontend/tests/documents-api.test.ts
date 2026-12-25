@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { copyDocument, editDocument, freezeDocument, setWork } from "@/api";
+import {
+  copyDocument,
+  editDocument,
+  findWorks,
+  freezeDocument,
+  pageDocuments,
+  publishDocument,
+  setWork,
+  withdrawDocument,
+} from "@/api";
 
 function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -56,5 +65,35 @@ describe("a document's edition and freeze requests", () => {
 
     expect([call()[0], call()[1].method, call()[1].body]).toEqual(["/api/v1/documents/d1/draft-copy", "POST", undefined]);
     expect(copy).toEqual({ id: "d2", copy_of: "d1" });
+  });
+});
+
+describe("the requests of the page of curricula and of a publication", () => {
+  it("ask for a page of documents, sending only the filters given", async () => {
+    await pageDocuments({ q: "Physik & Chemie", region: "", sector: "school" }, { limit: 100, offset: 50 });
+    await pageDocuments();
+    await pageDocuments({ published: false });
+
+    expect(call(0)[0]).toBe("/api/v1/documents/page?q=Physik+%26+Chemie&sector=school&limit=100&offset=50");
+    expect(call(1)[0]).toBe("/api/v1/documents/page?limit=50&offset=0");
+    expect(call(2)[0]).toBe("/api/v1/documents/page?published=false&limit=50&offset=0"); // no is an answer, too
+  });
+
+  it("publish a document to every account, and take it back", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(answer(200, { id: "d1" })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    expect(await publishDocument("d/1", "amtlich")).toEqual({ id: "d1" });
+    await withdrawDocument("d/1");
+
+    expect([call(0)[0], call(0)[1].method]).toEqual(["/api/v1/documents/d%2F1/publication", "PUT"]);
+    expect(JSON.parse(call(0)[1].body as string)).toEqual({ audience: "accounts", rights_status: "amtlich" });
+    expect([call(1)[0], call(1)[1].method]).toEqual(["/api/v1/documents/d%2F1/publication", "DELETE"]);
+  });
+
+  it("look works up by their title", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(answer(200, { works: [], truncated: false }));
+
+    expect(await findWorks("Kernlehrplan Physik", 20)).toEqual({ works: [], truncated: false });
+    expect(call()[0]).toBe("/api/v1/works?q=Kernlehrplan+Physik&limit=20");
   });
 });

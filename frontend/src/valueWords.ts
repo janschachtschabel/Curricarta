@@ -8,7 +8,7 @@ import type { ApplicabilityContext, Form, HeldLevel, HeldTimeSpan, HeldValues, H
 import { valueLabel } from "@/formWords";
 import { LOCALE, messages, t } from "@/i18n/de";
 import { conceptWord } from "@/registerWords";
-import { CV, statusIri, statusWord } from "@/reviewStatus";
+import { CV, judgedWord, statusWord } from "@/reviewStatus";
 import type { ReviewedValue, ReviewOutcome } from "@/rowReview";
 import type { DraftKind } from "@/valueDraft";
 
@@ -188,7 +188,7 @@ export function valueReviewWords(
   value: string,
   table?: ValueTable,
 ): string | undefined {
-  if (done.outcome === "set") return t("documents.tree.values.reviewSet", { value, status: statusWord(statusIri(done.status)) });
+  if (done.outcome === "set") return t("documents.tree.values.reviewSet", { value, status: judgedWord(done.status) });
   if (done.outcome === "stale") {
     return t(table === "applicability_context" ? "documents.tree.values.reviewStaleContext" : "documents.tree.values.reviewStale", { value });
   }

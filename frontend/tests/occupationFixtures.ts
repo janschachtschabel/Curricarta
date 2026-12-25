@@ -3,7 +3,7 @@
 import { vi } from "vitest";
 
 import * as api from "@/api";
-import type { DocumentOccupations, OccupationLink, TrainedSpecification } from "@/api";
+import type { DocumentOccupations, OccupationLink, TrainedSpecification, Wording } from "@/api";
 
 import { CV } from "./treeFixtures";
 
@@ -30,8 +30,8 @@ export function trainedOf(id: string, links: OccupationLink[] = [], changes: Par
 }
 
 /** The server's answers from `held`, which a test changes as another would; decisions change it as the server does. */
-export function serveOccupations(specifications: TrainedSpecification[], directory: string | null = "2026"): DocumentOccupations {
-  const held: DocumentOccupations = { directory, specifications };
+export function serveOccupations(specifications: TrainedSpecification[], directory: string | null = "2026", wording: Wording = "full"): DocumentOccupations {
+  const held: DocumentOccupations = { directory, wording, specifications };
   const linksOf = () => held.specifications.flatMap(({ links }) => links);
   vi.spyOn(api, "getOccupations").mockImplementation(() => Promise.resolve(structuredClone(held)));
   vi.spyOn(api, "getOpenOccupations").mockImplementation(() => Promise.resolve([]));

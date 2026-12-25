@@ -9,25 +9,31 @@
  * as a step of the interpretation, which proposes it, has ended.
  * No repair is offered while a job of the document waits or runs: one followed under the extraction, or one just
  * started and not yet read with the document. Which revision it is stands at
- * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy); where it comes from
- * (DocumentSource) and its work and edition (DocumentEdition) beside its facts, the sections that edit it below
- * (DocumentEditors: its applicability, rules and assessments, a draft there asked about before the page goes);
- * an editor freezes it below its findings (DocumentFreeze, plan M1 9.10, Paket 9d1).
+ * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy) for who works on it; where it
+ * comes from (DocumentSource) beside its facts, the sections that edit it below (DocumentEditors: its applicability,
+ * rules and assessments, a draft there asked about before the page goes). What is about the curriculum stands first:
+ * its work, IRI and revision (DocumentEdition) below, and an editor freezes it there (DocumentFreeze, plan M1 9.10).
  * A document newly frozen - by the freeze, or a reading that finds it so under a form - is said: the keyboard, where
  * nothing holds it, goes to the notice, which names itself; held elsewhere, it stays and a region says it.
+ *
+ * Its publication is given and taken back below (DocumentPublication, plan M4v A5). An account that only reads it is
+ * shown what is told it (documentReading.ts), and nothing else is asked for: the document comes first, for it says so.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import { ApiError, getDocument, getRuns, type CurriculumDocument, type Run } from "@/api";
+import DocumentAbsent from "@/components/DocumentAbsent.vue";
 import DocumentEdition from "@/components/DocumentEdition.vue";
 import DocumentEditors from "@/components/DocumentEditors.vue";
 import DocumentExport from "@/components/DocumentExport.vue";
 import DocumentExtraction from "@/components/DocumentExtraction.vue";
+import DocumentFacts from "@/components/DocumentFacts.vue";
 import DocumentFindings from "@/components/DocumentFindings.vue";
 import DocumentFreeze from "@/components/DocumentFreeze.vue";
 import DocumentInterpretation from "@/components/DocumentInterpretation.vue";
 import DocumentKernExport from "@/components/DocumentKernExport.vue";
+import DocumentPublication from "@/components/DocumentPublication.vue";
 import DocumentRuns from "@/components/DocumentRuns.vue";
 import DocumentSource from "@/components/DocumentSource.vue";
 import DocumentOccupation from "@/components/DocumentOccupation.vue";
@@ -35,18 +41,19 @@ import DocumentMemOrigin from "@/components/DocumentMemOrigin.vue";
 import DocumentUnits from "@/components/DocumentUnits.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import ErrorState from "@/components/ErrorState.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import RevisionNotice from "@/components/RevisionNotice.vue";
+import WithheldNote from "@/components/WithheldNote.vue";
+import { curriculaBack } from "@/curriculaPlace";
+import { toldOf } from "@/documentReading";
 import { focusIsFree } from "@/focusRescue";
-import { messages, momentFormat, t } from "@/i18n/de";
+import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
-import { word } from "@/registerWords";
 
 const props = defineProps<{ id: string }>();
+const curricula = curriculaBack(useRouter());
 
 const document_ = ref<CurriculumDocument | null>(null);
 const runs = ref<Run[]>([]);
@@ -68,6 +75,8 @@ const said = ref("");
 const unitsRead = ref(0);
 // bumped as a step of the interpretation ended
 const interpreted = ref(0);
+// bumped as the publication found the entry's rights changed
+const rightsRead = ref(0);
 // a job of the document waits or runs, as DocumentExtraction follows it
 const jobOpen = ref(false);
 // a repair was started, the document not read again since
@@ -86,9 +95,7 @@ function ledHere(key: "ledToRunning" | "copied"): boolean {
 }
 
 const heading = computed(() => (document_.value ? document_.value.title || t("documents.untitled") : ""));
-const regions = computed(() =>
-  (document_.value?.regions ?? []).map((code) => word(messages.sources.countries, code)).join(", "),
-);
+const told = computed(() => (document_.value ? toldOf(document_.value) : null));
 
 async function load(): Promise<void> {
   const mine = ++generation;
@@ -96,7 +103,9 @@ async function load(): Promise<void> {
   failure.value = null;
   missing.value = false;
   try {
-    const [found, ran] = await Promise.all([getDocument(props.id), getRuns(props.id)]);
+    const found = await getDocument(props.id);
+    if (mine !== generation) return;
+    const ran = toldOf(found).runs ? await getRuns(props.id) : [];
     if (mine !== generation) return;
     document_.value = found;
     runs.value = ran;
@@ -126,8 +135,8 @@ function repairing(): void {
   moved();
 }
 
-// Frozen: the page shows it so at once and reads the rest again
-function frozen(document: CurriculumDocument): void {
+// Frozen, published or taken back: the page shows it so at once and reads the rest again
+function stands(document: CurriculumDocument): void {
   document_.value = document;
   void load();
 }
@@ -142,10 +151,6 @@ watch(
     else said.value = sayAnew(said.value, t("documents.page.revision.frozenSaid"));
   },
 );
-
-function moment(value: string): string {
-  return momentFormat.format(new Date(value));
-}
 
 onMounted(() => {
   led.value = ledHere("ledToRunning");
@@ -175,7 +180,10 @@ watch(
 <template>
   <div class="page document">
     <p v-if="document_" class="document__back">
-      <RouterLink v-if="sourceHidden" class="back-link" data-test="document-back" :to="{ name: 'sources' }">
+      <RouterLink v-if="!document_.may_edit" class="back-link" data-test="document-back" :to="curricula">
+        {{ t("documents.page.backToCurricula") }}
+      </RouterLink>
+      <RouterLink v-else-if="sourceHidden" class="back-link" data-test="document-back" :to="{ name: 'sources' }">
         {{ t("documents.page.backToRegister") }}
       </RouterLink>
       <RouterLink v-else class="back-link" data-test="document-back" :to="{ name: 'source', params: { id: document_.source_id } }">
@@ -187,58 +195,28 @@ watch(
     <!-- the main next step and a way to each of the page's sections, ahead of them -->
     <DocumentWays v-if="document_ && !missing" :document="document_" />
 
-    <LoadingState v-if="loading && !document_" />
-    <EmptyState
-      v-else-if="missing"
-      :level="2"
-      :title="t('documents.page.notFoundTitle')"
-      :body="t('documents.page.notFoundBody')"
-    />
-    <ErrorState
-      v-else-if="failure && !document_"
-      :message="failure.text"
-      :reason="failure.reason"
-      :explanation="failure.explanation"
-      @retry="load()"
-    />
-    <template v-else-if="document_">
+    <DocumentAbsent v-if="!document_" :loading="loading" :missing="missing" :failure="failure" @retry="load()" />
+    <template v-else-if="told">
       <PartialState :notice="failure" retry @retry="load()" />
-      <RevisionNotice ref="notice" :key="document_.id" :document="document_" :copied="copied" @changed="load()" />
-      <section class="document__section" aria-labelledby="document-facts">
-        <h2 id="document-facts" tabindex="-1">{{ t("documents.page.facts.heading") }}</h2>
-        <dl class="facts">
-          <dt>{{ t("documents.page.facts.sector") }}</dt>
-          <dd>{{ word(messages.documents.sectors, document_.sector) }}</dd>
-          <dt>{{ t("documents.page.facts.regions") }}</dt>
-          <dd>{{ regions || t("documents.page.noRegions") }}</dd>
-          <dt>{{ t("documents.page.facts.source") }}</dt>
-          <dd>
-            <span v-if="sourceHidden" data-test="document-source">{{ t("documents.page.sourceHidden") }}</span>
-            <RouterLink
-              v-else
-              data-test="document-source"
-              :to="{ name: 'source', params: { id: document_.source_id } }"
-            >
-              {{ t("documents.page.sourceLink") }}
-            </RouterLink>
-          </dd>
-          <dt>{{ t("documents.page.facts.created") }}</dt>
-          <dd><time :datetime="document_.created_at">{{ moment(document_.created_at) }}</time></dd>
-        </dl>
-      </section>
+      <RevisionNotice v-if="told.working || document_.own" ref="notice" :key="document_.id" :document="document_" :copied="copied" @changed="load()" />
+      <WithheldNote v-if="told.content" class="document__withheld" :document="document_" />
+      <!-- its entry closed to its owner: no retry changes whose content it is -->
+      <EmptyState v-else :level="2" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
+      <DocumentFacts class="document__section" :document="document_" :source-hidden="sourceHidden" />
       <DocumentSource
         :key="document_.source_id"
         class="document__section"
         :document="document_"
+        :refresh="rightsRead"
         @hidden="sourceHidden = true"
       />
       <!-- an import: the plan it was made of, its attribution and licence -->
       <DocumentMemOrigin v-if="document_.mem" class="document__section" :origin="document_.mem" />
-      <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
-      <DocumentEditors :key="document_.id" :document-id="document_.id" :sector="document_.sector" :refresh="unitsRead"
-        :frozen="document_.frozen_at !== null" @drafts="drafts = $event" />
+      <DocumentEditors v-if="told.content" :key="document_.id" :document-id="document_.id" :sector="document_.sector" :refresh="unitsRead"
+        :frozen="document_.frozen_at !== null" :reader="!document_.may_edit" @drafts="drafts = $event" />
       <!-- keyed: what a start of the document before gave back late stays with that one -->
       <DocumentExtraction
+        v-if="told.working"
         :key="document_.id"
         class="document__section"
         :document="document_"
@@ -250,13 +228,15 @@ watch(
       />
       <!-- an import has no work packages: no extraction splits it -->
       <DocumentUnits
-        v-if="!document_.mem"
+        v-if="told.working && !document_.mem"
         :key="document_.id"
         class="document__section"
         :document-id="document_.id"
         :refresh="unitsRead"
+        :frozen="document_.frozen_at !== null"
       />
       <DocumentFindings
+        v-if="told.working"
         :key="document_.id"
         class="document__section"
         :document-id="document_.id"
@@ -266,27 +246,29 @@ watch(
         :closed="document_.frozen_at !== null"
         @started="repairing()"
       />
-      <DocumentInterpretation :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead"
+      <DocumentInterpretation v-if="told.working" :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead"
         @ended="interpreted++" />
-      <DocumentOccupation v-if="document_.sector === 'vocational'" :key="document_.id" class="document__section"
-        :document-id="document_.id" :refresh="unitsRead + interpreted" />
-      <DocumentFreeze :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
-        @frozen="frozen" @changed="load()" />
+      <DocumentOccupation v-if="told.content && document_.sector === 'vocational'" :key="document_.id" class="document__section"
+        :document-id="document_.id" :refresh="unitsRead + interpreted" :frozen="document_.frozen_at !== null" />
+      <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
+      <DocumentFreeze v-if="told.working" :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
+        @frozen="stands" @changed="load()" />
+      <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" @rights="rightsRead++" />
       <DocumentKernExport
-        v-if="document_.frozen_at"
+        v-if="told.graph"
         :key="document_.id"
         class="document__section"
         :document="document_"
         @changed="load()"
       />
       <DocumentExport
-        v-if="document_.mem"
+        v-if="told.memExport"
         :key="document_.id"
         class="document__section"
         :document="document_"
         @changed="load()"
       />
-      <DocumentRuns class="document__section" :runs="runs" />
+      <DocumentRuns v-if="told.runs" class="document__section" :runs="runs" />
     </template>
     <!-- always in the page, so a screen reader hears what it says of the document -->
     <p class="visually-hidden" role="status" data-test="document-status">{{ said }}</p>
@@ -296,6 +278,10 @@ watch(
 <style scoped>
 .document__title {
   overflow-wrap: anywhere;
+}
+
+.document__withheld {
+  margin-block-start: var(--space-3);
 }
 
 .document__section {

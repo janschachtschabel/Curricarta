@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * The occupations one specification of a document trains for (plan M3c F2; DocumentOccupation): each by its name and
- * code, the document's words for it - to who is no editor these alone -, how it is reviewed and what it is linked with in ESCO. The editors confirm and
- * reject one, take that back, and choose another in its place or one more, by its name (OccupationPicker) or among
- * those the text leaves open. Decided, the keyboard goes to the occupation; let go, to the button that opened the search.
+ * code, the document's words for it - to who is no editor these alone -, how it is reviewed and what it is linked with
+ * in ESCO. The editors confirm and reject one, take that back, and choose another in its place or one more, by its
+ * name (OccupationPicker) or among those the text leaves open. Decided, the keyboard goes to the occupation; let go,
+ * to the button that opened the search.
  */
 import { computed, nextTick, ref, useId } from "vue";
 
@@ -29,6 +30,8 @@ const props = defineProps<{
   choosable: boolean;
   busy: boolean;
   problem: OccupationRefused | null;
+  /** The document's words are not told: an occupation without them goes by its code. */
+  withheld?: boolean;
   acts: OccupationActs;
 }>();
 
@@ -52,9 +55,13 @@ const isOpen = (link: string | null) => picking.value !== null && replaced.value
 const namedBy = (...parts: string[]) => [...parts, ...(props.named ? [titleId] : [])].join(" ");
 
 const inText = (words: string) => t("interpretation.concepts.mention", { words: isolate(words) });
+const releaseOf = ({ occupation }: OccupationLink) => t("occupations.release", { code: occupation.code, version: occupation.version });
+/** Only its code is told: the document's words, which would name it, are withheld. */
+const byCode = ({ occupation, mention_text }: OccupationLink) => Boolean(props.withheld) && occupation.name === null && !mention_text;
 /** What it is called: by the directory where that is told, else by the document's words. */
-function nameOf({ occupation, mention_text }: OccupationLink): string {
-  return occupation.name ?? (mention_text ? inText(mention_text) : t("occupations.unnamed"));
+function nameOf(link: OccupationLink): string {
+  if (byCode(link)) return t("occupations.byCode", { code: link.occupation.code, version: link.occupation.version });
+  return link.occupation.name ?? (link.mention_text ? inText(link.mention_text) : t("occupations.unnamed"));
 }
 
 /** The decisions a link's standing leaves. */
@@ -118,7 +125,7 @@ async function letGo(): Promise<void> {
       <li v-for="link in specification.links" :id="linkId(link.id)" :key="link.id" class="trained__item" tabindex="-1" data-test="occupation">
         <p>
           <bdi :id="`${linkId(link.id)}-name`" class="trained__name">{{ nameOf(link) }}</bdi>
-          <span class="trained__fact">{{ t("occupations.release", { code: link.occupation.code, version: link.occupation.version }) }}</span>
+          <span v-if="!byCode(link)" class="trained__fact">{{ releaseOf(link) }}</span>
         </p>
         <p v-if="link.occupation.name !== null && link.mention_text" class="trained__fact">
           {{ inText(link.mention_text) }}

@@ -187,6 +187,9 @@ h1, h2, h3, h4 {
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-tight);
   text-wrap: balance;
+  /* a long word that does not fit is hyphenated, by the page's language, before it is cut anywhere */
+  hyphens: auto;
+  overflow-wrap: break-word;
   margin: 0 0 var(--space-1);
 }
 
@@ -766,6 +769,22 @@ textarea[aria-invalid="true"]:not(:disabled) {
    and held equal to it by a test, so the two do not drift. */
 @media (max-width: 40rem) {
   .visually-hidden-narrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+/* The same for a table that is stacked from 50rem on (CurriculumTable.vue). */
+@media (max-width: 50rem) {
+  .visually-hidden-medium {
     position: absolute;
     width: 1px;
     height: 1px;

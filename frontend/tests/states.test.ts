@@ -247,7 +247,7 @@ describe("a node's placements", () => {
     form.node.push({ key: "obligation", kind: "concept", required: false, many: false, most: null,
       values: [{ iri: CV + "obl_binding", notation: null, label: "verbindlich", alt_labels: [], definition: null, note: null,
                  delimitation: null, examples: [], broader: [], group: null, dimension: null }] });
-    const tree = { editable: true, reviewable: false, closed: null, counts: { nodes: {}, statements: {} }, nodes: NODES, specifications: SPECIFICATIONS };
+    const tree = { editable: true, reviewable: false, closed: null, counts: { nodes: {}, statements: {} }, wording: "full" as const, nodes: NODES, specifications: SPECIFICATIONS };
     const wrapper = mount(NodePlacements, { props: { ...props, form, tree, editable: true }, attachTo: document.body });
     await wrapper.get(".node-placements__add").trigger("click");
     await wrapper.findAll(".node-placements select").at(-1)?.setValue(CV + "obl_binding");
@@ -269,7 +269,7 @@ describe("a node's placements", () => {
   });
 
   it("say where the node is placed nowhere, to a reader who may not change them, and where the document has no place", () => {
-    const tree = { editable: false, reviewable: false, closed: null, counts: { nodes: {}, statements: {} }, nodes: NODES };
+    const tree = { editable: false, reviewable: false, closed: null, counts: { nodes: {}, statements: {} }, wording: "full" as const, nodes: NODES };
     const read = mount(NodePlacements, { props: { ...props, tree: { ...tree, specifications: SPECIFICATIONS }, editable: false } });
     const nowhere = mount(NodePlacements, { props: { ...props, tree: { ...tree, specifications: [] }, editable: true } });
 

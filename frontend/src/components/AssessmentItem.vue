@@ -45,8 +45,8 @@ const props = defineProps<{
   actions: ItemActions;
 }>();
 
-const title = computed(() => assessmentTitle(props.assessment));
-const facts = computed(() => factsOf(props.assessment, props.names, props.kinds, props.levels));
+const title = computed(() => assessmentTitle(props.assessment, props.read.wording));
+const facts = computed(() => factsOf(props.assessment, props.names, props.kinds, props.levels, props.read.wording));
 const children = computed(() => props.parts.get(props.assessment.id) ?? []);
 const tone = computed(() => {
   const status = statusOf(props.assessment.review_status);

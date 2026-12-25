@@ -66,8 +66,6 @@ describe("a document's work and edition", () => {
 
     expect(named.get("h2").text()).toBe(t("documents.page.edition.heading"));
     expect(facts(named)).toEqual({
-      [t("documents.page.edition.issuer")]: "MSB NRW",
-      [t("documents.page.edition.edition")]: "2019",
       [t("documents.page.edition.workHeading")]: "Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)",
       [t("documents.page.edition.iri")]: "https://example.org/kk/doc/x",
       [t("documents.page.edition.revision")]: "2",
@@ -79,8 +77,6 @@ describe("a document's work and edition", () => {
     const bare = await edition(documentOf());
     const none = t("documents.page.edition.none");
     expect(facts(bare)).toMatchObject({
-      [t("documents.page.edition.issuer")]: none,
-      [t("documents.page.edition.edition")]: none,
       [t("documents.page.edition.workHeading")]: none,
       [t("documents.page.edition.iri")]: t("documents.page.edition.noIri"),
       [t("documents.page.edition.supersedes")]: none,

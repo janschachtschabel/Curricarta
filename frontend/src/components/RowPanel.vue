@@ -19,6 +19,9 @@
  * form's is, to the leave guard and where the tree closes under it. A node's placements stand under its values
  * (NodePlacements, plan M3a K), with the time spans and workloads of each, and are so too. What was read of the
  * row stands last (RowInterpretation, plan M3b H1).
+ *
+ * To who only reads the document (`reader`, plan M4v A5) nothing is offered to change nor asked for that is refused to
+ * them, and that it only reads is said by their role, not by the document's state, which no act of theirs would change.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
 
@@ -44,13 +47,25 @@ import { reviewWords, type ReviewOutcome } from "@/rowReview";
 import type { HolderKey } from "@/valueHolder";
 
 const props = withDefaults(
-  defineProps<{ row: Row | null; tree: Tree; form: Form; documentId: string; creating?: CreateTarget | null }>(),
-  { creating: null },
+  defineProps<{
+    row: Row | null;
+    tree: Tree;
+    form: Form;
+    documentId: string;
+    creating?: CreateTarget | null;
+    /** The caller may read the document, not edit it. */
+    reader?: boolean;
+    /** The page shows the source. */
+    source?: boolean;
+  }>(),
+  { creating: null, source: true },
 );
 const emit = defineEmits<{
   show: [page: number];
   changed: [];
   gone: [];
+  /** The document is no longer the caller's to read. */
+  lost: [];
   dirty: [open: boolean];
   create: [kind: "node" | "statement"];
   created: [key: RowKey, target: CreateTarget];
@@ -73,7 +88,7 @@ const draftOpen = computed(() => fieldsOpen.value || valuesOpen.value || placeme
 
 const editing = computed(() => !!props.row && (props.tree.editable || refused.value === props.row.key));
 const reason = computed(() => {
-  if (props.tree.editable) return null;
+  if (props.tree.editable || props.reader) return null;
   return props.tree.closed ? t(`documents.tree.closed.${props.tree.closed}`) : t("documents.tree.closed.noRole");
 });
 
@@ -270,12 +285,13 @@ defineExpose({ addAnchor, focus: toHeading });
         @placement-gone="placementGone"
         @dirty="(open) => dirty(open, 'placements')"
       />
-      <RowDetail :row="row" :form="form" :fields="!editing" @show="(page) => emit('show', page)" />
-      <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable"
-        :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" />
+      <RowDetail :row="row" :form="form" :fields="!editing" :source="source" :withheld="tree.wording !== 'full'" @show="(page) => emit('show', page)" />
+      <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable" :reader="reader"
+        :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" @lost="emit('lost')" />
     </template>
-    <p v-else>{{ t("documents.tree.detail.none") }}</p>
-    <InterpretationNext v-if="!row && !creating" :document-id="documentId" :kind="wayKind(documentId)" :after="null" />
+    <p v-else-if="source">{{ t("documents.tree.detail.none") }}</p>
+    <p v-else>{{ t("documents.tree.detail.noneNoSource") }}</p>
+    <InterpretationNext v-if="!row && !creating && !reader" :document-id="documentId" :kind="wayKind(documentId)" :after="null" />
     <!-- always in the page, so the first word is read out -->
     <p class="row-panel__status" role="status">{{ status }}</p>
   </section>

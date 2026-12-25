@@ -18,6 +18,8 @@ export const GLYPHS = {
   map: ["M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2v-13Z", "M9 4.5v13", "M15 6.5v13"],
   /* The register of curriculum documents: a page with its corner turned. */
   document: ["M6.5 3.5h7l4 4v13h-11v-17Z", "M13.5 3.5v4h4", "M9 12h6", "M9 15.5h6"],
+  /* The curricula: an outline, its entries under one another. */
+  curricula: ["M5 5.5h14", "M9 10h10", "M9 14.5h10", "M13 19h6", "M5 10h.01", "M5 14.5h.01", "M9 19h.01"],
   /* The concepts the editors review: one that several places lead to. */
   concepts: ["M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M19 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M12 18.5v-3.5", "M6.5 7l3.3 3", "M17.5 7l-3.3 3"],
   /* The links from concepts to authority data: two links of a chain. */

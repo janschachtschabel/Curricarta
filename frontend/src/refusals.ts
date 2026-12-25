@@ -24,6 +24,7 @@ export const REFUSAL_CODES = [
   "upload_too_slow",
   // an entry's content and its conversion (backend app/api/source_content.py, conversions.py)
   "file_hidden",
+  "wording_hidden",
   "no_file",
   "not_pdf",
   "too_many_conversions",

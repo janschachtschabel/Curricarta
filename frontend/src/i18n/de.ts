@@ -12,6 +12,7 @@ export const messages = {
       // Names the landmark, so a screen reader can list it and jump to it by name.
       label: "Hauptnavigation",
       start: "Start",
+      documents: "Lehrpläne",
       sources: "Quellen",
       concepts: "Konzepte",
       alignments: "Verknüpfungen",
@@ -25,6 +26,7 @@ export const messages = {
       sources: "Quellen",
       source: "Registereintrag",
       conversion: "Blöcke",
+      documents: "Lehrpläne",
       document: "Dokument",
       documentTree: "Baum des Dokuments",
       concepts: "Konzepte prüfen",
@@ -75,11 +77,22 @@ export const messages = {
   },
   start: {
     welcome: "Willkommen, {name}",
-    intro:
-      "Hier entsteht die Wissenslandkarte der Lehrpläne: erfassen, an Kompetenz- und " +
-      "Niveauschemata andocken, vernetzen. Unter „Quellen“ legst du die Lehrplandokumente an; " +
-      "weitere Werkzeuge folgen.",
-    toSources: "Zu den Quellen",
+    // where the navigation leads the account, by the destination's name, and what for
+    ways: {
+      documents: "Lies die freigegebenen Lehrpläne und deine eigenen.",
+      sources:
+        "Lade ein Lehrplandokument hoch oder gib seine Adresse an, und leg daraus einen Lehrplan an. Ihn sehen nur du " +
+        "und die Redaktion.",
+    },
+    waysOfEditors: {
+      documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.",
+      sources:
+        "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
+        "Wortlaut lesen.",
+      concepts: "Entscheide, welche vorgeschlagenen Konzepte für alle Lehrpläne gelten.",
+      alignments: "Entscheide, welche Konzepte mit Wikidata, der GND und ESCO verknüpft sind.",
+      lexicon: "Entscheide, welche Wörter im Text auf einen Typ hinweisen.",
+    },
     about: "Curricarta erfasst Lehrpläne aller Bildungsbereiche und verbindet sie zu einer Wissenslandkarte.",
     // What PUBLIC_ACCESS opens to a visitor without an account.
     visitor: {
@@ -94,6 +107,37 @@ export const messages = {
     accountRejected:
       "Das gespeicherte Zugangstoken gilt nicht mehr. " +
       "Melde dich ab und mit einem gültigen Zugangstoken neu an.",
+  },
+  // The curricula an account may read (DocumentsView.vue, plan M4v A5)
+  curricula: {
+    heading: "Lehrpläne",
+    intro: "Alle Lehrpläne, die du lesen kannst: die freigegebenen und deine eigenen.",
+    introOfEditors: "Alle Lehrpläne, auch die noch nicht freigegebenen. Welche freigegeben sind, steht beim Stand.",
+    listHeading: "Liste",
+    // names the box that scrolls the table on a narrow screen, for whoever reaches it by keyboard
+    scrollLabel: "Tabelle der Lehrpläne",
+    columns: { title: "Titel", region: "Land", edition: "Ausgabe", state: "Stand" },
+    none: "nicht angegeben",
+    frozen: "festgeschrieben am {date}",
+    draft: "Entwurf",
+    published: "freigegeben",
+    unpublished: "nicht freigegeben",
+    shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
+    loadFailed: "Die Lehrpläne wurden nicht geladen.",
+    moreFailed: "Weitere Lehrpläne wurden nicht geladen.",
+    reloadFailed: "Die Liste wurde nicht neu geladen; sie zeigt den Stand von vorher.",
+    emptyTitle: "Noch ist kein Lehrplan freigegeben.",
+    emptyBody: "Sobald die Redaktion einen freigibt, steht er hier. Eigene legst du unter „Quellen“ an.",
+    noMatchTitle: "Kein Lehrplan passt",
+    noMatchBody: "Ändere die Suche oder den Filter, oder nimm sie zurück.",
+    filter: {
+      search: "Titel, Herausgeber oder Werk durchsuchen",
+      // the server finds a Land's own alone; {all}: the choice for those of all Länder
+      regionHint: "Lehrpläne, die für alle Länder gelten, findest du unter „{all}“.",
+      anySector: "jeder Bildungsbereich",
+      anyPublished: "alle",
+      none: "Kein Lehrplan passt zu diesem Filter.",
+    },
   },
   // The source register: the curriculum documents and what may be done with them.
   sources: {
@@ -289,6 +333,53 @@ export const messages = {
       address: "Adresse",
       file: "Datei",
     },
+    // the rights status with its evidence and licence, set by an editor (SourceRights.vue)
+    rights: {
+      heading: "Rechtestatus ändern",
+      status: "Rechtestatus",
+      seen: "Das sehen andere von einem freigegebenen Lehrplan aus dieser Quelle:",
+      publishedNone: "Aus dieser Quelle ist noch kein Lehrplan freigegeben.",
+      publishedSome:
+        "Aus dieser Quelle {count|ist|sind} {count} {count|Lehrplan|Lehrpläne} freigegeben. Für {count|ihn|sie} gilt " +
+        "ein neuer Status, sobald du ihn speicherst.",
+      publishedUnknown:
+        "Ob aus dieser Quelle schon Lehrpläne freigegeben sind, wurde nicht geladen. Für sie gilt ein neuer Status, " +
+        "sobald du ihn speicherst.",
+      evidenceHint:
+        "Worauf sich der Status stützt, mit Fundstelle. Jeder neue Status außer „ungeklärt“ braucht seinen eigenen Beleg.",
+      tooLong: "Kürze den Text auf höchstens {most} {most|Zeichen|Zeichen}.",
+      // the server refuses the field's text, whatever was taken out of it before (plainText.ts)
+      unfit: "Der Server nimmt diesen Text nicht an. Tippe ihn von Hand, statt ihn einzufügen.",
+      evidenceMissing: "Gib an, worauf sich dieser Status stützt.",
+      licenseHint: "So, wie die Quelle sie nennt. Bei „offen lizenziert“ ist sie nötig.",
+      licenseMissing: "Nenne die Lizenz: „offen lizenziert“ geht nicht ohne sie.",
+      save: "Rechtestatus speichern",
+      saved: "Der Rechtestatus ist gespeichert.",
+      unchanged: "Nichts geändert: Es gilt weiter „{rights}“.",
+      // of the register's own file: an open status opens it to every account by itself
+      fileOpen:
+        "Auch ohne freigegebenen Lehrplan kann dann jedes Konto den vollständigen Text der Quelldatei lesen, falls die " +
+        "Administration ihn nicht sperrt.",
+      // asked once more before a status that opens the wording is saved; how many are published follows
+      opensTitle: "Wortlaut für andere öffnen?",
+      opens:
+        "Andere können dann den Wortlaut lesen: den der freigegebenen Lehrpläne und den vollständigen Text der " +
+        "Quelldatei, falls die Administration ihn nicht sperrt.",
+      // of an account's own file with nothing published of it: that alone opens it
+      opensLater:
+        "Sobald ein Lehrplan daraus freigegeben ist, können andere seinen Wortlaut lesen und den vollständigen Text der " +
+        "Quelldatei, falls die Administration ihn nicht sperrt.",
+      // others changed the entry, or what is published of it, since the page showed it (rightsSaving.ts): what of this
+      // is so, how it stands, how many are published, what to do
+      changedMeanwhile: "Es wurde nichts gespeichert, denn die Quelle hat sich inzwischen geändert.",
+      lostMeanwhile: "Ob deine Eingaben gespeichert wurden, ist nicht bekannt. Inzwischen hat jemand die Quelle geändert.",
+      nowStands: "Der Rechtestatus ist jetzt „{rights}“.",
+      checkAgain: "Prüfe deine Eingaben und speichere dann noch einmal.",
+      leave: "Deine Eingaben zum Rechtestatus sind nicht gespeichert. Gehst du weiter, gehen sie verloren.",
+      saveFailed: "Der Rechtestatus wurde nicht gespeichert.",
+      // the answer did not come, nor the entry read again
+      saveUnknown: "Ob der Rechtestatus gespeichert ist, ist nicht bekannt. Lade die Seite neu und sieh nach.",
+    },
     // How the entry's file came into the register, each time it came (Acquisition)
     acquisitions: {
       heading: "Erwerb der Datei",
@@ -365,6 +456,10 @@ export const messages = {
   // "conversion": the guards read "conversion.status" in a template as a key of the group.
   conversions: {
     heading: "Umwandlung in Blöcke",
+    // of an entry whose file is not the reader's: what is published of it stands below on the same page
+    hidden:
+      "Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen " +
+      "unter „Dokumente“.",
     intro:
       "Die Umwandlung liest die Datei in Blöcke: Absätze, Überschriften, Tabellen, bei PDFs auch Kopf- und " +
       "Fußzeilen, " +
@@ -1265,6 +1360,7 @@ export const messages = {
     no_pages:
       "Dein Konto hat kein Seitenkontingent mehr für die Umwandlung mit Docling. Bitte die Administration um mehr Seiten.",
     // an entry's content: its file and what the conversion read from it
+    wording_hidden: "Den Wortlaut dieses Lehrplans zeigen wir hier nicht.",
     file_hidden: "Die Datei dieses Eintrags und was aus ihr gelesen wurde, sieht nur die Redaktion.",
     no_file: "Der Eintrag hat noch keine Datei. Sie kommt mit dem Hochladen oder dem Abruf seiner Adresse.",
     not_pdf:
@@ -1443,10 +1539,15 @@ export const messages = {
     loadFailed: "Der Beruf wurde nicht geladen.",
     noneTitle: "Noch kein Beruf",
     noneBody: "Das Dokument hat noch keine Spezifikation, zu der ein Beruf gehört. Die Extraktion legt sie an.",
+    // of a frozen document: nothing is extracted any more
+    frozenNoneTitle: "Kein Beruf",
+    frozenNoneBody: "Zu diesem Lehrplan ist kein Beruf erfasst.",
     noLink: "Noch kein Beruf zugeordnet.",
     // to who is no editor, of one the document does not say in its own words: its code follows
     unnamed: "Im Dokument nicht wörtlich genannt",
     release: "KldB {code}, Fassung {version}",
+    // in place of its name, where nothing else is told of it
+    byCode: "Beruf nach KldB {code}, Fassung {version}",
     code: "KldB {code}",
     nameAndCode: "{name} ({code})",
     linkedWith: "Verknüpft mit",
@@ -1582,6 +1683,8 @@ export const messages = {
       loading: "Die Deutung wird geladen …",
       loadFailed: "Die Deutung dieser Zeile wurde nicht geladen.",
       // the tree closed to change, the interpretation not: it lies beside the document
+      // to who only reads the document: what is not confirmed is not told
+      noneConfirmed: "Zu dieser Zeile ist noch keine Deutung bestätigt.",
       beside: "Die Deutung liegt neben dem Dokument: Prüfen kannst du sie auch jetzt.",
       none: {
         statement:
@@ -1708,6 +1811,9 @@ export const messages = {
       competencyInstead: "Kompetenz suchen, die „{name}“ ersetzt",
       list: "Gefundene Konzepte",
       hint: "Tippe, was du suchst. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
+      // Enter, with nothing typed and with no hit marked
+      typeFirst: "Tippe zuerst, was du suchst.",
+      markFirst: "Geh mit den Pfeiltasten zu einem Treffer; die Eingabetaste übernimmt ihn.",
       searching: "Es wird gesucht …",
       found: "{count} {count|Konzept|Konzepte} gefunden.",
       foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
@@ -2027,6 +2133,16 @@ export const messages = {
   },
   // Documents of a conversion and their extraction (ExtractionStart.vue, DocumentView.vue, SourceDocuments.vue)
   documents: {
+    // the wording of a published curriculum, not told to who may not edit it (plan M4v A5): said once at the top
+    // (WithheldNote.vue), and in short wherever it would stand
+    withheld: {
+      // no reason: the rights of the source, or the administration - the page cannot tell which
+      note: "Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben.",
+      // where the original has an address, the link beside it
+      noteOriginal: "Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben; den Text findest du im Original.",
+      short: "Wortlaut hier nicht gezeigt",
+      original: "Zum Original",
+    },
     // by the notations of cv:EducationSectors (tests/documentWords.test.ts)
     sectors: {
       elementary: "Elementarbildung",
@@ -2068,6 +2184,8 @@ export const messages = {
       loadFailed: "Die Arbeitspakete ließen sich nicht laden.",
       noneTitle: "Noch keine Arbeitspakete",
       noneBody: "Sie stehen fest, sobald die Extraktion das Dokument geteilt hat.",
+      frozenNoneTitle: "Keine Arbeitspakete",
+      frozenNoneBody: "Zu diesem Dokument gibt es keine Arbeitspakete.",
       columns: { key: "Paket", path: "Abschnitt", pages: "Seiten", state: "Stand" },
       // E0: what stands before the first heading; a document without headings is one package
       titlePages: "Titelei",
@@ -2344,11 +2462,15 @@ export const messages = {
     },
     page: {
       loadFailed: "Das Dokument wurde nicht geladen.",
-      notFoundTitle: "Dieses Dokument gibt es nicht",
-      notFoundBody: "Oder dein Konto sieht es nicht. Deine Dokumente findest du auf den Seiten ihrer Registereinträge.",
+      notFoundTitle: "Dieser Lehrplan ist nicht zu sehen",
+      notFoundBody:
+        "Es gibt ihn nicht mehr, oder er ist für dein Konto nicht freigegeben. Welche du lesen kannst, steht unter „Lehrpläne“.",
+      toCurricula: "Zu den Lehrplänen",
       // under the heading: the way back, the first action, the page's sections (DocumentView.vue)
       back: "Zurück zum Eintrag",
       backToRegister: "Zurück zum Register",
+      // for who only reads the document
+      backToCurricula: "Zurück zu den Lehrplänen",
       sections: "Abschnitte dieser Seite",
       // a draft kept while the document was closed, a form again (closedDraft.ts)
       reopened: "Das Dokument ist wieder offen. Dein Entwurf ist noch nicht gespeichert; speichere ihn jetzt.",
@@ -2359,12 +2481,14 @@ export const messages = {
         sector: "Bildungsbereich",
         regions: "Länder",
         source: "Registereintrag",
+        original: "Original",
         created: "Angelegt",
       },
       sourceLink: "Zum Registereintrag",
       // in its place where the account does not see the entry (DocumentSource.vue says why)
       sourceHidden: "Für dein Konto nicht sichtbar",
       treeLink: "Baum öffnen",
+      treeLinkRead: "Lehrplan lesen",
       noRegions: "keine angegeben",
       extraction: "Extraktion",
       jobLabel: "Extraktion",
@@ -2460,6 +2584,9 @@ export const messages = {
         loadFailed: "Die Spezifikationen wurden nicht geladen.",
         noneTitle: "Noch keine Spezifikation",
         noneBody: "Die Extraktion legt sie an, sobald sie das Dokumentprofil gelesen hat.",
+        // of a frozen document: nothing is extracted any more
+        frozenNoneTitle: "Keine Angaben zur Geltung",
+        frozenNoneBody: "Zu diesem Lehrplan ist nicht erfasst, wo und für wen er gilt.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Geltung ist nur zu lesen.",
           job_open: "Zu diesem Dokument läuft gerade ein Auftrag: Die Geltung ist bis zu seinem Ende nur zu lesen.",
@@ -2532,12 +2659,12 @@ export const messages = {
         heading: "Regeln",
         intro:
           "Was das Dokument zur Auswahl, zu Voraussetzungen, zum Abschluss, zur Anrechnung und zum Verlauf vorgibt – " +
-          "im Wortlaut, mit den Werten daraus und dem, wofür die Regel gilt.",
+          "mit den Werten daraus und dem, wofür die Regel gilt.",
         loading: "Die Regeln werden geladen …",
         loadFailed: "Die Regeln wurden nicht geladen.",
         noneTitle: "Keine Regeln",
         noneBody: "Die Extraktion hat in diesem Dokument keine Regel gelesen. Du kannst eine anlegen.",
-        noneBodyReadOnly: "Die Extraktion hat in diesem Dokument keine Regel gelesen.",
+        noneBodyReadOnly: "Zu diesem Lehrplan sind keine Regeln erfasst.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Regeln sind nur zu lesen.",
           job_open: "Zu diesem Dokument läuft gerade ein Auftrag: Die Regeln sind bis zu seinem Ende nur zu lesen.",
@@ -2666,8 +2793,8 @@ export const messages = {
           "wie lange sie dauern, wie sie gewichtet und benotet sind und was sie prüfen.",
         loading: "Die Prüfungen werden geladen …",
         loadFailed: "Die Prüfungen wurden nicht geladen.",
-        noneTitle: "Noch keine Prüfung",
-        noneBody: "Das Dokument nennt noch keine Prüfung.",
+        noneTitle: "Keine Prüfungen",
+        noneBody: "Zu diesem Lehrplan sind keine Prüfungen erfasst.",
         noneBodyEditable: "Lege eine Prüfung an, wenn das Dokument eine vorsieht.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Prüfungen sind nur zu lesen.",
@@ -2796,6 +2923,7 @@ export const messages = {
         heading: "Werk und Fassung",
         iri: "IRI",
         revision: "Revision",
+        frozen: "Festgeschrieben am",
         none: "nicht angegeben",
         noIri: "noch keine; sie entsteht beim Festschreiben",
         saveFailed: "Die Angaben wurden nicht gespeichert.",
@@ -2819,15 +2947,17 @@ export const messages = {
         workIntro:
           "Das Werk fasst die Fassungen eines Lehrplans zusammen. Sein Land und sein Kurztitel gehen in die IRI des " +
           "Werks und des Dokuments ein.",
-        worksLoading: "Die bekannten Werke werden geladen …",
-        worksFailed: "Die bekannten Werke wurden nicht geladen; ein neues lässt sich trotzdem anlegen.",
-        workNone: "Noch ist kein Werk bekannt: Lege das erste an.",
         workWhich: "Welches Werk?",
         workExisting: "Ein bekanntes Werk",
         workNew: "Ein neues Werk",
-        workChosen: "Bekanntes Werk",
-        workChoosePlaceholder: "Werk wählen …",
-        workChoose: "Wähle ein Werk.",
+        // looked up as the title is typed (SearchPicker.vue)
+        workChosen: "Bekanntes Werk suchen",
+        workList: "Gefundene Werke",
+        workFound: "{count} {count|Werk|Werke} gefunden.",
+        workFoundMost: "Mehr als {count} {count|Werk|Werke} gefunden. Tippe mehr, um sie einzugrenzen.",
+        workFoundNone: "Kein Werk mit diesem Titel. Such ein anderes Wort, oder leg ein neues Werk an.",
+        workPicked: "Gewählt: {work}",
+        workChoose: "Such ein Werk und wähle es aus der Liste.",
         workTitle: "Titel des Werks",
         workRegion: "Land des Werks",
         workRegionPlaceholder: "Land wählen …",
@@ -2866,6 +2996,48 @@ export const messages = {
         hidden: "Den Registereintrag dieses Dokuments sieht dein Konto nicht.",
         failed: "Die Herkunft wurde nicht geladen.",
       },
+      // the frozen document published to every account, and taken back (DocumentPublication.vue)
+      publication: {
+        heading: "Freigabe",
+        loading: "Der Rechtestatus der Quelle wird geladen …",
+        unpublishedOwn: "Der Lehrplan ist nicht freigegeben: Nur du und die Redaktion sehen ihn.",
+        unpublished: "Der Lehrplan ist nicht freigegeben: Nur die Redaktion sieht ihn, und das Konto, dem er gehört.",
+        published: "Freigegeben am {date}: Jedes Konto kann den Lehrplan lesen.",
+        // what others see, by the rights of the source (publicationWords.ts); the service may hold the wording back all
+        // the same
+        seenOutline: "Beim Rechtestatus „{rights}“ sehen andere Gliederung und Angaben, nicht den Wortlaut.",
+        seenWhole:
+          "Beim Rechtestatus „{rights}“ sehen andere Gliederung, Angaben und Wortlaut. Den Wortlaut kann die " +
+          "Administration für alle sperren.",
+        // each row but one rejected, whatever its review status
+        seenContent: "Auch was noch nicht geprüft ist, sehen andere; nur Verworfenes nicht.",
+        // with open rights: the blocks of the whole file, were they extracted or not
+        seenFile: "Auch den vollständigen Text der Quelldatei können andere lesen, falls die Administration ihn nicht sperrt.",
+        seenOwnFile:
+          "Auch den vollständigen Text der Datei, die du selbst eingebracht hast, können andere lesen, falls die " +
+          "Administration ihn nicht sperrt.",
+        seenInterpretation: "Von der Deutung sehen andere nur, was bestätigt ist.",
+        rightsFollow: "Der Rechtestatus steht an der Quelle. Wird er dort geändert, gilt das auch für diese Freigabe.",
+        toSource: "Zur Quelle",
+        toRights: "Rechtestatus ändern",
+        byEditors: "Freigeben kann ihn die Redaktion.",
+        // what an account brought in: no editor but that account publishes it
+        byYou: "Die Quelle hast du selbst eingebracht. Freigeben kannst deshalb nur du, und nur mit der Redaktionsrolle.",
+        // before the press: who takes it back could not give it again
+        notAgainByYou: "Ohne die Redaktionsrolle kannst du ihn danach nicht wieder freigeben.",
+        notAgainByEditors: "Wieder freigeben kann ihn danach nur, wem die Quelle gehört, mit Redaktionsrolle.",
+        withdrawnByEditors: "Zurücknehmen kann die Freigabe nur die Redaktion.",
+        publish: "Für alle Konten freigeben",
+        withdraw: "Freigabe zurücknehmen",
+        publishedSaid: "Der Lehrplan ist freigegeben.",
+        withdrawnSaid: "Die Freigabe ist zurückgenommen.",
+        publishFailed: "Der Lehrplan wurde nicht freigegeben.",
+        withdrawFailed: "Die Freigabe wurde nicht zurückgenommen.",
+        // the answer did not come, nor the document read again
+        unknown: "Ob der Lehrplan freigegeben ist, ist nicht bekannt. Lade die Seite neu und sieh nach.",
+        // the refusal `not_frozen` here: its own words elsewhere are about changing a draft
+        notFrozen: "Freigeben lässt sich nur ein festgeschriebenes Dokument.",
+      },
       // the revisions of the document's IRI (RevisionList.vue)
       revisions: {
         heading: "Revisionen dieser IRI",
@@ -2877,6 +3049,8 @@ export const messages = {
       revision: {
         frozen: "Festgeschrieben am {date}, Revision {revision}.",
         frozenText: "Baum, Angaben und Werk bleiben, wie sie sind; weiter geht es in einer Entwurfskopie.",
+        // to who only reads it: a draft copy is not theirs to make
+        frozenTextRead: "Baum, Angaben und Werk bleiben, wie sie sind.",
         iri: "IRI: {iri}",
         // said where the keyboard was elsewhere as the document was frozen (DocumentView.vue)
         frozenSaid: "Das Dokument ist festgeschrieben.",
@@ -2911,8 +3085,12 @@ export const messages = {
     tree: {
       loadFailed: "Der Baum des Dokuments wurde nicht geladen.",
       heading: "Baum: {title}",
+      // to who only reads it
+      headingRead: "Lesen: {title}",
+      headingGone: "Lehrplan",
       back: "Zum Dokument",
       treeHeading: "Knoten und Aussagen",
+      treeHeadingRead: "Gliederung und Aussagen",
       // ways between the row chosen, its panel and the source on a long page (DocumentTreeView.vue)
       jump: {
         toPanel: "Zur Auswahl",
@@ -2924,6 +3102,8 @@ export const messages = {
       detail: {
         heading: "Auswahl",
         none: "Wähle im Baum eine Zeile: Hier stehen dann ihre Felder und Fundstellen, darunter ihre Stelle in der Quelle.",
+        // where the page shows no source
+        noneNoSource: "Wähle im Baum eine Zeile: Hier stehen dann ihre Felder und Fundstellen.",
         node: "Knoten {name}",
         statement: "Aussage",
       },
@@ -2977,6 +3157,8 @@ export const messages = {
         printedPage: "Seite {page} von {pages} (gedruckt {printed})",
         citedNote: "Mit „Beleg“ markiert: die Blöcke, die die gewählte Zeile nennt.",
         loadFailed: "Die Quelle wurde nicht geladen.",
+        // to who read it when its rights were closed (treeLost.ts)
+        closed: "Die Quelle zeigen wir hier nicht mehr.",
         // choosing a statement's anchor in the source (BlockList.vue, SourcePane.vue)
         pick: "Block {id} als Fundstelle wählen",
         pickLabel: "Als Fundstelle wählen",
@@ -3342,6 +3524,8 @@ export const messages = {
       },
       // cv:ReviewStatuses by notation without its "rev_" (reviewStatus.ts)
       statuses: { proposed: "Vorgeschlagen", confirmed: "Bestätigt", rejected: "Verworfen" },
+      // the first of them to who does not judge (reviewStatus.ts)
+      unchecked: "Noch nicht geprüft",
       filter: {
         label: "Nach Prüfstand filtern",
         option: "{label}: {nodes} {nodes|Knoten|Knoten}, {statements} {statements|Aussage|Aussagen}",

@@ -10,6 +10,8 @@ import { jobFailureText } from "@/jobMessages";
 import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 import DocumentEdition from "@/components/DocumentEdition.vue";
+import DocumentPublication from "@/components/DocumentPublication.vue";
+import DocumentSource from "@/components/DocumentSource.vue";
 import RevisionNotice from "@/components/RevisionNotice.vue";
 import DocumentView from "@/views/DocumentView.vue";
 
@@ -422,6 +424,19 @@ describe("a document's page", () => {
     expect(wrapper.find("[data-test=extraction-resume]").exists()).toBe(true);
   });
 
+  it("has the origin read again where the publication found the entry's rights changed", async () => {
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_());
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    const wrapper = await open();
+    const origin = wrapper.getComponent(DocumentSource);
+    const before = origin.props("refresh");
+
+    wrapper.getComponent(DocumentPublication).vm.$emit("rights");
+    await flushPromises();
+
+    expect(origin.props("refresh")).toBe((before ?? 0) + 1);
+  });
+
   it("shows the document's work packages and its findings between its extraction and its runs", async () => {
     vi.spyOn(api, "getDocument").mockResolvedValue(document_());
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
@@ -435,7 +450,6 @@ describe("a document's page", () => {
     expect(headings).toEqual([
       "document-facts",
       "document-source",
-      "document-edition",
       "document-scope",
       "document-rules",
       "document-assessments",
@@ -443,6 +457,8 @@ describe("a document's page", () => {
       "document-units",
       "document-findings",
       "document-interpretation",
+      // after what is about the curriculum
+      "document-edition",
       "document-runs",
     ]);
     expect(wrapper.get("section[aria-labelledby=document-units]").text()).toContain("Kompetenzen");
@@ -1185,14 +1201,15 @@ describe("a document's revision on its page", () => {
 
   it("keeps the keyboard on the notice where a reading finds the document frozen and its work set at once", async () => {
     setSession(EDITOR);
-    vi.spyOn(api, "listDocuments").mockResolvedValue([document_({ id: "d7", work: WORK })]);
+    vi.spyOn(api, "findWorks").mockResolvedValue({ works: [WORK], truncated: false });
     const frozen = document_({ work: WORK, iri: "https://example.org/kk/doc/x", frozen_at: "2026-10-31T10:00:00Z" });
     vi.spyOn(api, "getDocument").mockResolvedValueOnce(document_()).mockResolvedValue(frozen);
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
     vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "frozen"));
     const wrapper = await open();
-    const choose = wrapper.findAll(".work-form select")[0];
-    await choose.setValue("w1");
+    await wrapper.get(".work-form [role=combobox]").setValue("Physik");
+    await vi.waitFor(() => expect(wrapper.find(".work-form [role=option]").exists()).toBe(true), { timeout: 3000 });
+    await wrapper.get(".work-form [role=option]").trigger("click");
     const button = wrapper.get(".work-form button[type=submit]");
     (button.element as HTMLElement).focus();
 
@@ -1201,6 +1218,26 @@ describe("a document's revision on its page", () => {
 
     expect(wrapper.find(".work-form").exists()).toBe(false);
     expect(document.activeElement).toBe(wrapper.get(".revision-notice").element);
+  });
+
+  it("shows a curriculum published and taken back at once, and reads it again, the keyboard at the section", async () => {
+    setSession(EDITOR);
+    const frozen = document_({ iri: "https://example.org/kk/doc/x", frozen_at: "2026-10-31T10:00:00Z" });
+    const published = { ...frozen, published_at: "2026-11-04T10:00:00Z", may_withdraw: true };
+    const read = vi.spyOn(api, "getDocument").mockResolvedValueOnce(frozen).mockResolvedValue(published);
+    vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
+    vi.spyOn(api, "publishDocument").mockResolvedValue(published);
+    const wrapper = await open();
+    const button = wrapper.get("[data-test=publish]");
+    (button.element as HTMLElement).focus();
+
+    await button.trigger("click");
+    await flushPromises();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[data-test=withdraw]").exists()).toBe(true);
+    expect(wrapper.find("[data-test=publish]").exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get("#document-publication").element);
   });
 
   it("says a draft copy made where the page moves on to it from the frozen one", async () => {
