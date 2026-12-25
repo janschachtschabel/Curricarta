@@ -1,0 +1,76 @@
+"""A frozen document published to every account, and taken back (plan M4v A4; table publication): from then on
+whoever asks reads it, or reads it no more (app/db/access.py).
+
+Its entry is one of no account, or the publisher's own. Another account's is private to that account, and
+nobody publishes it in its place, whoever made the document (``PrivateEntry``). That is asked in the statement
+that writes the row, with the entry held, so that neither its account nor its rights change before the
+publication stands. What may never be published - a draft, an import from MEM-Schule - the database refuses
+itself (``Unfit``). Who may publish at all is the API's to ask (app/api/publication.py).
+"""
+
+from typing import Literal
+from uuid import UUID
+
+import psycopg
+from psycopg import errors
+
+from app.db.source_queries import Reader
+
+# the trigger's names of what is not published (publication_fits, migration publication)
+_UNFIT: dict[str | None, Literal["not_frozen", "mem_import"]] = {
+    "not_frozen": "not_frozen", "mem_import": "mem_import",
+}  # fmt: skip
+_PUBLISH = """
+WITH asked AS MATERIALIZED (
+    SELECT d.id, s.rights_status AS rights, (s.owner_id IS NULL OR s.owner_id = %(me)s) AS theirs
+    FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
+), made AS (
+    INSERT INTO publication (document_id, audience, published_by)
+    SELECT a.id, 'accounts', %(me)s FROM asked a WHERE a.theirs
+    ON CONFLICT (document_id) DO NOTHING RETURNING document_id
+)
+SELECT a.theirs, a.rights, EXISTS (SELECT FROM made) FROM asked a
+"""
+_WITHDRAW = """
+WITH gone AS (DELETE FROM publication p WHERE p.document_id = %s RETURNING p.document_id)
+SELECT s.rights_status FROM gone g JOIN document d ON d.id = g.document_id JOIN source s ON s.id = d.source_id
+"""
+
+
+class PrivateEntry(Exception):
+    """The document's entry is another account's."""
+
+
+class Unfit(Exception):
+    """A document that is never published as it is: ``code`` says why."""
+
+    def __init__(self, code: Literal["not_frozen", "mem_import"]) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def publish(connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID) -> str | None:
+    """Publish the document to every account, ``reader`` the one who does: the rights status its entry had
+    then, or None where it was published already or there is no such document. PrivateEntry or Unfit, and
+    then nothing is changed."""
+    try:
+        async with connection.transaction():
+            cursor = await connection.execute(_PUBLISH, reader.binds() | {"document": document_id})
+            found = await cursor.fetchone()
+    except errors.CheckViolation as refused:
+        if (code := _UNFIT.get(refused.diag.constraint_name)) is None:
+            raise
+        raise Unfit(code) from refused
+    if found is None:
+        return None
+    theirs, rights, made = found
+    if not theirs:
+        raise PrivateEntry(f"the entry of document {document_id} is another account's")
+    return str(rights) if made else None
+
+
+async def withdraw(connection: psycopg.AsyncConnection, document_id: UUID) -> str | None:
+    """Take the document's publication back: the rights status its entry has now, None where it had none."""
+    cursor = await connection.execute(_WITHDRAW, (document_id,))
+    found = await cursor.fetchone()
+    return None if found is None else str(found[0])

@@ -68,7 +68,7 @@ class Acquisition:
     received_name: str | None
 
 
-def _like(text: str) -> str:
+def like_pattern(text: str) -> str:
     """``text`` as a LIKE pattern that matches it anywhere, its wildcards escaped."""
     return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
@@ -92,7 +92,7 @@ async def list_sources(
         where.append("s.owner_id IS NULL AND s.file_id IS NULL")
     if filters.text:
         where.append("(s.title ILIKE %(pattern)s OR s.url ILIKE %(pattern)s)")
-        values["pattern"] = _like(filters.text)
+        values["pattern"] = like_pattern(filters.text)
     condition = " AND ".join(where)
     cursor = connection.cursor(row_factory=dict_row)
     await cursor.execute(

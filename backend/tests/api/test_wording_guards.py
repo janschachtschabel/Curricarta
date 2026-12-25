@@ -35,7 +35,7 @@ THE_SERVICE_READS = {
 # with sees_all would be the service under another name
 READERS_ARE_MADE = {
     "app.api.deleting.delete_source",
-    "app.api.documents._outs",
+    "app.api.documents.documents_out",
     "app.api.source_content.reader",
     "app.api.source_register._reader",
     "app.db.source_queries",  # SERVICE

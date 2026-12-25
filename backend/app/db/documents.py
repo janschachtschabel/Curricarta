@@ -34,23 +34,23 @@ _COLUMNS = """
 """
 # besides, to a reader: how they stand to it, and where its file came from - an entry's address is its owner's
 # to know, while it has one
-_TOLD = f"""{_COLUMNS}, {CONTENT_EDITABLE} AS may_edit, {WORDING} AS wording,
-    EXISTS (SELECT FROM publication p WHERE p.document_id = d.id) AS published,
+TOLD = f"""{_COLUMNS}, {CONTENT_EDITABLE} AS may_edit, {WORDING} AS wording,
+    (SELECT p.published_at FROM publication p WHERE p.document_id = d.id) AS published_at,
     (SELECT u.url FROM source u WHERE u.id = d.source_id AND (u.owner_id IS NULL OR {CONTENT_EDITABLE}))
         AS origin_url
 """  # noqa: S608 - fixed parts
 _BY_ID = f"SELECT {_COLUMNS} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
-_TOLD_BY_ID = f"SELECT {_TOLD} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
+_TOLD_BY_ID = f"SELECT {TOLD} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
 _READABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_READABLE}"
 _EDITABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_EDITABLE}"
 _READABLE = f"""
-SELECT {_TOLD} FROM document d
+SELECT {TOLD} FROM document d
 WHERE {DOCUMENT_READABLE} AND (%(source)s::uuid IS NULL OR d.source_id = %(source)s)
     AND (%(work)s::uuid IS NULL OR d.work_id = %(work)s)
 ORDER BY d.created_at DESC, d.id DESC LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 _MADE_OF = f"""
-SELECT {_TOLD} FROM document d
+SELECT {TOLD} FROM document d
 WHERE d.owner_id = %(me)s AND d.source_id = %(source)s AND d.conversion_id = %(conversion)s
 ORDER BY d.created_at DESC, d.id DESC
 """  # noqa: S608 - fixed parts
@@ -124,9 +124,18 @@ class Document:
     supersedes_id: UUID | None = None  # the edition of its work it supersedes (plan M3a B2)
     # as it was read for somebody (``Reader``); read for a job it says nothing, and names nobody who may
     may_edit: bool = False  # and read its entry's content: is told all of it
-    published: bool = False  # to every account
+    published_at: datetime | None = None  # to every account
     wording: Level = "hidden"  # how much of its wording the reader is told
     origin_url: str | None = None  # its entry's address, where the reader may know it
+
+    @property
+    def published(self) -> bool:
+        return self.published_at is not None
+
+
+def document_of(row: dict[str, Any]) -> Document:
+    """The document of a row of ``TOLD``."""
+    return Document(**{**row, "regions": tuple(row["regions"])})
 
 
 async def create_document(
@@ -221,7 +230,7 @@ async def _documents(
     async with connection.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, params)
         rows = await cursor.fetchall()
-    return [Document(**{**row, "regions": tuple(row["regions"])}) for row in rows]
+    return [document_of(row) for row in rows]
 
 
 async def document_for_job(connection: psycopg.AsyncConnection, document_id: UUID) -> Document | None:
@@ -273,6 +282,4 @@ async def _document(
     async with connection.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, params)
         row = await cursor.fetchone()
-    if row is None:
-        return None
-    return Document(**{**row, "regions": tuple(row["regions"])})
+    return None if row is None else document_of(row)

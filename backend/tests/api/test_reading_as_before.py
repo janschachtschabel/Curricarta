@@ -32,7 +32,7 @@ PATHS = [
     "/api/v1/concepts?q=Konzept&document_id={document}",
 ]  # fmt: skip
 # what the answers tell besides since then
-ADDED = frozenset({"wording", "may_edit", "origin_url"})
+ADDED = frozenset({"wording", "may_edit", "origin_url", "published_at"})
 # lists in the order of their rows' ids, which a new document has others of
 BY_ID = frozenset({"anchors", "links"})
 _ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

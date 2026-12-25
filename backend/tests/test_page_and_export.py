@@ -76,7 +76,8 @@ EMPTY_FIELDS = {
 # what the pages say and no file, by the answer's row and field
 ON_THE_PAGE_ALONE = {
     "a row's id, revision and place in the service": """
-        Document.id Document.source_id Document.conversion_id Document.created_at Document.wording Work.id
+        Document.id Document.source_id Document.conversion_id Document.created_at Document.wording
+        Document.published_at Work.id
         Specification.revision Specification.key Variant.key Node.revision
         Statement.revision Statement.by_hand Rule.id Rule.revision Rule.by_hand
         Assessment.revision Placement.id Placement.revision Level.id Level.revision TimeSpan.id

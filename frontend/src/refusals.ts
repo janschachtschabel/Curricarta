@@ -77,6 +77,11 @@ export const REFUSAL_CODES = [
   "draft_open",
   "vocabulary_changed",
   "not_extractable",
+  // a published document: who only reads it, and what is not published (backend app/api/document_access.py,
+  // publication.py)
+  "not_yours_to_edit",
+  "private_entry",
+  "mem_not_published",
   // an import from MEM-Schule (backend app/api/mem.py)
   "mem_no_conversion",
   "mem_unknown_plan",

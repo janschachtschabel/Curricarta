@@ -1331,6 +1331,13 @@ export const messages = {
     not_extractable:
       "Dieses Dokument wird nicht extrahiert: Eine Entwurfskopie und ein Import aus MEM-Schule bringen ihren " +
       "Baum mit. Bearbeite und prüfe es. Brach der Import ab, bevor er den Baum schrieb: Starte den Import erneut.",
+    // a published document: who only reads it, and what is not published
+    not_yours_to_edit:
+      "Dieses Dokument kannst du nur lesen. Bearbeiten und seinen Arbeitsstand sehen können sein Eigentümer und " +
+      "die Redaktion.",
+    private_entry:
+      "Die Quelle gehört einem anderen Konto. Freigeben kann nur, wem sie gehört, mit Redaktionsrolle.",
+    mem_not_published: "Ein Import aus MEM-Schule lässt sich nicht freigeben.",
     // an import from MEM-Schule
     mem_no_conversion:
       "Zu diesem Eintrag gibt es keine fertige Umwandlung, in die sich der Lehrplan importieren lässt. " +

@@ -157,6 +157,7 @@ class DocumentOut(BaseModel):
     iri: str | None  # given when it was first frozen; a draft copy carries its revision's
     revision: int  # of its edition: a draft copy is the next one
     frozen_at: datetime | None
+    published_at: datetime | None  # since when every account reads it (PUT …/publication); none: they do not
     copy_of: UUID | None  # the frozen revision a draft copy copies, where the caller reads that too
     # the edition of its work it supersedes (PATCH, plan M3a B2), where the caller reads that too
     supersedes: SupersededOut | None
@@ -250,7 +251,7 @@ async def make_document(
         except _BeingExtracted as found:  # rolled back, the document asked and its admission with it
             response.status_code = 200
             document, job_id = found.document, found.job_id
-        [out] = await _outs(connection, [document], who)
+        [out] = await documents_out(connection, [document], who)
         made = response.status_code != 200
         return StartedOut(document=out, job=await _job(connection, job_id, who), made=made)
 
@@ -367,15 +368,24 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
         return await _job(connection, job_id, who)
 
 
-@router.get("/documents", summary="The documents the caller may read, the newest first")
+@router.get(
+    "/documents",
+    summary="The documents of an entry or of a work the caller may read, the newest first",
+    description="Asked without a filter, for the newest 100, it is deprecated: GET /api/v1/documents/page"
+    " gives all of them, page by page. By `source_id` or `work_id` it stays, and is whole.",
+    deprecated=True,
+)
 async def list_documents(
     request: Request,
     who: Account,
-    source_id: Annotated[UUID | None, Query(description="Those of this register entry only")] = None,
+    source_id: Annotated[
+        UUID | None, Query(description="Those of this register entry only, all of them")
+    ] = None,
     work_id: Annotated[UUID | None, Query(description="Those of this work only, all of them")] = None,
 ) -> list[DocumentOut]:
-    # a work's editions and their revisions are few: listed whole, so none an edition may supersede is cut
-    limit = None if work_id is not None else MOST_LISTED
+    # an entry's documents and a work's editions are few: listed whole, so that none is missing unsaid - an
+    # edition to supersede, a revision
+    limit = MOST_LISTED if source_id is None and work_id is None else None
     async with request.app.state.pool.connection() as connection:
         found = await documents_of(
             connection,
@@ -384,7 +394,7 @@ async def list_documents(
             work_id=work_id,
             limit=limit,
         )
-        return await _outs(connection, found, who)
+        return await documents_out(connection, found, who)
 
 
 @router.get(
@@ -511,11 +521,11 @@ async def document_out(
     connection: psycopg.AsyncConnection, document: Document, who: Principal
 ) -> DocumentOut:
     """The document as the API gives it (app/api/document_meta.py, as here)."""
-    [out] = await _outs(connection, [document], who)
+    [out] = await documents_out(connection, [document], who)
     return out
 
 
-async def _outs(
+async def documents_out(
     connection: psycopg.AsyncConnection, documents: list[Document], who: Principal
 ) -> list[DocumentOut]:
     """The documents, read for the caller, as the API gives them, in four queries however many they are."""
@@ -573,6 +583,7 @@ async def _outs(
             iri=document.iri,
             revision=document.revision,
             frozen_at=document.frozen_at,
+            published_at=document.published_at,
             copy_of=document.copy_of if document.copy_of in others else None,
             supersedes=superseded(document),
             origin_url=document.origin_url,

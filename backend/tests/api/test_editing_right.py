@@ -160,6 +160,8 @@ def requests(rows: dict[str, UUID]) -> dict[tuple[str, str], dict[str, Any]]:
         ("POST", f"{DOCUMENT}/check"): {},
         ("POST", f"{DOCUMENT}/freeze"): {},
         ("POST", f"{DOCUMENT}/draft-copy"): {},
+        ("PUT", f"{DOCUMENT}/publication"): {"json": {"audience": "accounts"}},
+        ("DELETE", f"{DOCUMENT}/publication"): {},
         ("POST", f"{DOCUMENT}/review"): {
             "json": {"status": "confirmed", "items": [{"kind": "node", "id": node, "revision": 1}]}
         },

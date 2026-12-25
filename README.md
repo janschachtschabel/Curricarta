@@ -431,8 +431,9 @@ ungültig.
   /api/v1/documents/{id}/extraction` startet sie neu, nur durch den Eigentümer (403 `not_owner`) und solange
   er den Inhalt des Eintrags lesen darf (403 `file_hidden`), nicht für ein festgeschriebenes Dokument (409
   `frozen`), keine Entwurfskopie und kein Import aus MEM-Schule (409 `not_extractable`; wie die Reparatur); `GET
-  /api/v1/documents?source_id=…` (die neuesten 100; mit `work_id=…` alle des Werks, die der Aufrufer
-  lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste), `GET /documents/{id}`,
+  /api/v1/documents?source_id=…` (alle des Eintrags, mit `work_id=…` alle des Werks, die der Aufrufer
+  lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste; ohne beides die neuesten 100,
+  veraltet, dafür gibt es `GET /documents/page`), `GET /documents/{id}`,
   `GET /documents/{id}/runs`, `GET /documents/{id}/units`,
   `GET /documents/{id}/findings` lesen sie (`units` und `findings` nur, wer auch den Inhalt des Eintrags lesen
   darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut)
@@ -849,6 +850,21 @@ ungültig.
   dort nicht mehr an. Unter „Herkunft“ nennt die Seite Herkunft, Rechte, Lizenz und Quelltyp des Eintrags und wie
   seine Datei geholt wurde; unter „Werk und Fassung“ die übrigen Revisionen derselben IRI. Ein Befund an einem
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
+- Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
+  403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
+  /api/v1/documents/{id}/publication` (204, jede Redaktion) nimmt die Freigabe zurück, ab der nächsten Antwort.
+  Beide lassen sich wiederholen und ändern dann nichts. Abgewiesen mit 409: ein Entwurf (`not_frozen`), ein Import
+  aus MEM-Schule (`mem_not_published`) und ein Dokument aus dem Eintrag eines anderen Kontos (`private_entry`) –
+  das gibt nur frei, wem der Eintrag gehört, mit Redaktionsrolle. Eine spätere Revision ist nicht von selbst
+  freigegeben, die frühere bleibt es, bis jemand sie zurücknimmt. `published_at` nennt in jeder Antwort zum
+  Dokument, seit wann. Was andere vom Wortlaut lesen, folgt dem Rechtestatus der Quelle, auch wenn er sich danach
+  ändert. Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in dem Augenblick.
+- Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
+  freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, wie
+  geschrieben, höchstens 200 Zeichen), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
+  `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
+  Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes

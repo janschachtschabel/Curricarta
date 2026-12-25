@@ -23,6 +23,7 @@ from app.api import (
     document_check,
     document_findings,
     document_meta,
+    document_page,
     document_tree,
     documents,
     exports,
@@ -41,6 +42,7 @@ from app.api import (
     occupations,
     placements,
     profiles,
+    publication,
     review,
     rules,
     source_checks,
@@ -51,6 +53,7 @@ from app.api import (
     system,
     usage,
     values,
+    works,
 )
 from app.api.body_limit import JSON_BODY_LIMIT, MIB, BodyLimit
 from app.api.errors import ERROR_RESPONSES, install_error_handlers
@@ -173,6 +176,7 @@ def create_app(
     app.include_router(kern_export.router)
     app.include_router(concepts_export.router)
     app.include_router(conversions.router)
+    app.include_router(document_page.router)  # before documents: /documents/page is no document's id
     app.include_router(documents.router)
     app.include_router(document_findings.router)
     app.include_router(document_check.router)
@@ -186,6 +190,8 @@ def create_app(
     app.include_router(review.router)
     app.include_router(document_meta.router)
     app.include_router(freeze.router)
+    app.include_router(publication.router)
+    app.include_router(works.router)
     app.include_router(deleting.router)
     app.include_router(interpretation.router)
     app.include_router(interpretation_next.router)
