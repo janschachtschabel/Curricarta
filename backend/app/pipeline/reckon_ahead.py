@@ -4,12 +4,17 @@ the estimate a batch is released by. Nothing is asked, nothing written.
 X1's requests are counted as the stage asks them (app/pipeline/x1_reckoned.py), of a document that is stored
 nowhere: its questions read the sector and the regions alone. X4's units are guessed from the skeleton
 (``guessed_units``), of which X2 cut half to all in the acceptance, so rather too many. The prefix is the
-document as X4's requests send it, without what X1 and X3 add to it; ``figures`` reckons the rest by it.
+document as X4's requests send it, without what X1 and X3 add to it, before the cache breakpoint where the
+model takes one (app/llm/calls.py cached_up_to). Of these ``figures`` makes the requests of X3 and X4, and
+charges them as the watch after X2 does (app/pipeline/reckoned.py): the first asked at once read the prefix
+whole. ``room`` is what the requests asked at once hold beyond their charge, which the watch asks for beside:
+a batch released with its unfavourable sum and that room is not stopped by it.
 
 What it does not know: how long the answers are (the measured mean is taken), whether the provider keeps the
-prefix in its cache (it is taken to), how many answers are asked for again, and how a document that fits no
-window whole is cut (``reads_in_windows``: each unit is reckoned at the largest prefix a window holds). The
-cap of the batch holds whatever comes (app/db/batch_budget.py).
+prefix in its cache (it is taken to, where a breakpoint is sent), how many answers are asked for again, and
+how a document that fits no window whole is cut (``reads_in_windows``: each unit is reckoned at the largest
+prefix a window holds, and so many windows as would hold each section and its two neighbours). The cap of the
+batch holds whatever comes (app/db/batch_budget.py).
 """
 
 import asyncio
@@ -30,8 +35,9 @@ from app.db.conversions import all_blocks, printed_pages
 from app.db.documents import Document, DocumentError, unknown_regions
 from app.db.sources import sector_by_notation
 from app.llm.budget import count_tokens
+from app.llm.calls import cached_up_to
 from app.llm.client import context_tokens, cost_weights
-from app.llm.metering import Spent, Weights
+from app.llm.metering import MARGIN, Weights
 from app.llm.settings import LLMSettings
 from app.pipeline.ground import ground_of
 from app.pipeline.prefix import prefix_budget, render_blocks
@@ -41,6 +47,7 @@ from app.pipeline.reckoned import (
     Request,
     expected_charge,
     request_of,
+    room_for,
     stage_agent,
 )
 from app.pipeline.unit_question import statement_lists
@@ -49,6 +56,15 @@ from app.pipeline.x1_reckoned import Prompts, counting_model, guessed_units, x1_
 # The unfavourable case: answers twice as long, X1 and X3 half as much again
 _LONGER_ANSWERS = 2
 _MORE_BEFORE = 1.5
+# A window holds a section with the one before and the one after (app/pipeline/prefix.py)
+_WINDOWS_OVER_A_SECTION = 3
+# What a unit's request holds besides the document and its instructions, not known yet: X1's profile, in the
+# prefix, and the words of the task; some 70 to 240 tokens as tried
+_PROFILE_TOKENS = 200
+_TASK_TOKENS = 200
+# Raised with whatever changes the figures and no setting tells: prompts, schemas, this module's formula. The
+# sources reckoned before are then reckoned anew
+RECKONING = 1
 
 
 @dataclass(frozen=True)
@@ -57,14 +73,29 @@ class Ahead:
     prefix_tokens: int  # as each of them reads it, counted plainly
     expected: int  # tokens weighed as the budget counts them
     unfavourable: int
+    room: int  # what the requests asked at once hold beyond that, for their time
     reads_in_windows: bool = False  # the document fits no request whole
 
 
-def reckoned_for(llm: LLMSettings, release: int | None) -> str:
-    """What a reckoning holds for: the model, its weights, the cap of an answer, the vocabularies' release."""
+def price_of(llm: LLMSettings) -> str:
+    """What a weighed token is a token of: the provider's interface, the model, its weights. A batch is
+    released for one; another is a price nobody released."""
     weights = cost_weights(llm)
-    parts = (llm.openai_model, weights.cached_input, weights.output, llm.llm_max_output_tokens, release)
-    return "|".join(str(part) for part in parts)
+    return "|".join((llm.llm_provider, llm.openai_model, str(weights.cached_input), str(weights.output)))
+
+
+def reckoned_for(llm: LLMSettings, at_once: int, release: int | None) -> str:
+    """What a reckoning holds for: the price, the cap of an answer, the model's window, the units asked at
+    once, the way it is reckoned, and the vocabularies' release."""
+    parts = (
+        llm.llm_max_output_tokens,
+        context_tokens(llm),
+        at_once,
+        EXPECTED_ANSWER_TOKENS,
+        RECKONING,
+        release,
+    )
+    return "|".join((price_of(llm), *(str(part) for part in parts)))
 
 
 async def reckon_ahead(
@@ -74,8 +105,11 @@ async def reckon_ahead(
     conversion_id: UUID,
     sector: str,
     regions: Sequence[str],
+    *,
+    at_once: int,
 ) -> Ahead:
-    """The reckoning of a document of this conversion in this sector and these regions, by their notations;
+    """The reckoning of a document of this conversion in this sector and these regions, by their notations,
+    its units asked ``at_once`` (app/pipeline/side_by_side.py);
     DocumentError where none could be made. No connection is held over the counting."""
     async with pool.connection() as connection:
         document = await _unsaved(connection, conversion_id, sector, regions)
@@ -91,58 +125,73 @@ async def reckon_ahead(
         counted = await asyncio.to_thread(
             _counted, model, ontology_dir, prompts, blocks, printed, x4.prefix_lists("", lists.text)
         )
-    prefix = min(counted.text_tokens, prefix_budget(context_tokens(llm), llm.llm_max_output_tokens))
-    ahead = figures(
+    return figures(
         counted.x1,
         units,
-        prefix,
+        counted.reading,
         counted.text_tokens,
         beside=counted.beside,
-        cap=counted.cap,
+        budget=prefix_budget(context_tokens(llm), llm.llm_max_output_tokens),
         weights=cost_weights(llm),
+        at_once=at_once,
     )
-    return replace(ahead, reads_in_windows=prefix < counted.text_tokens)
 
 
 def figures(
     x1: Sequence[Request],
     units: int,
-    prefix_tokens: int,
+    reading: Request,
     text_tokens: int,
     *,
     beside: int,
-    cap: int,
+    budget: int,
     weights: Weights,
+    at_once: int,
 ) -> Ahead:
-    """What the stages are expected to charge, and in the unfavourable case, weighed by ``weights``: X1 as
-    counted; X3 the prefix whole; X4 for each of ``units`` the prefix from the cache and the unit's share of
-    ``text_tokens``, which stands for its task and the lexicon's lines over it. X3 and X4 send ``beside``
-    tokens of instructions and schema with each request; an answer has EXPECTED_ANSWER_TOKENS, ``cap`` at the
-    most."""
-    share = math.ceil(text_tokens / units) if units else 0
-    answer = min(EXPECTED_ANSWER_TOKENS, cap)
-    longer = min(EXPECTED_ANSWER_TOKENS * _LONGER_ANSWERS, cap)
+    """What the stages are expected to charge, in the unfavourable case too, and the room they need beside,
+    weighed by ``weights``: X1 as counted; X3 and each of ``units`` as ``reading`` - a request of the prefix,
+    whose text counts ``text_tokens``, with ``beside`` tokens of instructions and schema -, a unit with its
+    share of the text, which stands for its task and the lexicon's lines over it. A prefix holds ``budget``
+    tokens at the most: a longer text is read in windows."""
+    windows = 1
+    prefix_tokens = min(text_tokens, budget)
+    if prefix_tokens < text_tokens:
+        windows = min(max(units, 1), math.ceil(_WINDOWS_OVER_A_SECTION * text_tokens / prefix_tokens))
+        in_window = math.ceil((reading.input_tokens - beside) * prefix_tokens / text_tokens)
+        shared = min(reading.shared_tokens, prefix_tokens)
+        reading = replace(reading, input_tokens=in_window + beside, shared_tokens=shared)
+    share = math.ceil(text_tokens / units * MARGIN) if units else 0
+    frame = replace(reading, purpose="x3.frame")
+    asked = [
+        replace(reading, input_tokens=reading.input_tokens + share, window=str(unit * windows // units))
+        for unit in range(units)
+    ]
 
-    def of_units(answer_tokens: int) -> int:
-        spent = Spent(prefix_tokens + beside + share, prefix_tokens, answer_tokens)
-        return units * weights.charged(spent)
+    def charge(requests: Sequence[Request], answer_tokens: int = EXPECTED_ANSWER_TOKENS) -> int:
+        return expected_charge(requests, weights, uncached_first=at_once, answer_tokens=answer_tokens)
 
-    before = expected_charge(x1, weights, uncached_first=0)
-    before += weights.charged(Spent(prefix_tokens + beside, 0, answer))
+    before = charge([*x1, frame])
+    room = max(
+        room_for([*x1, frame], weights, at_once=1, units=1),  # one after the other
+        room_for(asked, weights, at_once=at_once, units=units),
+    )
     return Ahead(
         units,
         prefix_tokens,
-        expected=before + of_units(answer),
-        unfavourable=math.ceil(before * _MORE_BEFORE) + of_units(longer),
+        expected=before + charge(asked),
+        unfavourable=math.ceil(before * _MORE_BEFORE)
+        + charge(asked, EXPECTED_ANSWER_TOKENS * _LONGER_ANSWERS),
+        room=room,
+        reads_in_windows=prefix_tokens < text_tokens,
     )
 
 
 @dataclass(frozen=True)
 class _Counted:
     x1: list[Request]
-    text_tokens: int  # the document as X4's prefix writes it
-    beside: int
-    cap: int
+    text_tokens: int  # the document as X4's prefix writes it, counted plainly
+    reading: Request  # a request of X4 with that prefix, and no text of a unit
+    beside: int  # its instructions and schema
 
 
 def _counted(
@@ -159,12 +208,15 @@ def _counted(
         "x1.outline": stage_agent(model, ontology_dir, x1_outline),
     }
     units = stage_agent(model, ontology_dir, x4)
-    bare = request_of("x4.unit", "", units)
+    text = render_blocks(blocks, printed) + lists
+    read = request_of("x4.unit", cached_up_to(text, "", model), units)
+    beside = math.ceil((_PROFILE_TOKENS + _TASK_TOKENS) * MARGIN)
+    shared = read.shared_tokens + _PROFILE_TOKENS if read.shared_tokens else 0
     return _Counted(
         [request_of(purpose, prompt, stages[purpose]) for purpose, prompt in prompts],
-        count_tokens(render_blocks(blocks, printed) + lists),
-        bare.input_tokens,
-        bare.output_tokens,
+        count_tokens(text),
+        replace(read, input_tokens=read.input_tokens + beside, shared_tokens=shared),
+        request_of("x4.unit", "", units).input_tokens,
     )
 
 

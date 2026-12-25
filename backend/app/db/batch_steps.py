@@ -17,21 +17,24 @@ _TO_RECKON = f"""{ITEMS} AND (
         OR (i.state = 'prepared' AND i.reckoned_for IS DISTINCT FROM %(current)s
             AND (i.document_id IS NOT NULL OR coalesce(c.source_file_id = s.file_id, false))))
 ORDER BY i.position LIMIT %(limit)s"""
-# Each source prepared or being read, with what is still expected of it. ``free``: it may be begun now - no
-# job works on its document, and none of a batch reads its conversion for another entry
+# Each source prepared or being read, with what the cap must still hold for it: what is expected of it beyond
+# what it spent, and its room - of one being read, less what its requests hold already. ``free``: it
+# may be begun now - no job works on its document, and none of a batch reads its conversion for another entry
 _AHEAD = """
 SELECT i.position, i.state, i.reckoned_for IS DISTINCT FROM %(current)s,
-    greatest(i.expected_tokens - coalesce(u.spent, 0), 0),
+    greatest(i.expected_tokens - u.spent, 0)
+        + CASE WHEN i.state = 'extracting' THEN greatest(i.room_tokens - u.held, 0) ELSE i.room_tokens END,
     NOT EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id
             AND o.status IN ('queued', 'running'))
         AND NOT EXISTS (SELECT FROM batch_item t WHERE t.conversion_id = i.conversion_id
             AND t.state = 'extracting' AND (t.batch_id, t.position) <> (i.batch_id, i.position))
-FROM batch_item i LEFT JOIN LATERAL (
-    SELECT sum(x.charged_tokens) AS spent FROM batch_job b CROSS JOIN LATERAL (
-        SELECT charged_tokens FROM llm_usage WHERE job_id = b.job_id
-        UNION ALL SELECT charged_tokens FROM usage_reservation WHERE job_id = b.job_id
+FROM batch_item i CROSS JOIN LATERAL (
+    SELECT coalesce(sum(x.spent), 0) AS spent, coalesce(sum(x.held), 0) AS held
+    FROM batch_job b CROSS JOIN LATERAL (
+        SELECT charged_tokens AS spent, 0 AS held FROM llm_usage WHERE job_id = b.job_id
+        UNION ALL SELECT 0, charged_tokens FROM usage_reservation WHERE job_id = b.job_id
     ) x WHERE b.batch_id = i.batch_id AND b.position = i.position
-) u ON true
+) u
 WHERE i.batch_id = %(batch)s AND i.state IN ('prepared', 'extracting') ORDER BY i.position
 """
 _BATCH_JOB = "INSERT INTO batch_job (job_id, batch_id, position) VALUES (%s, %s, %s)"
@@ -40,15 +43,15 @@ SELECT i.conversion_id, i.sector, i.regions FROM batch_item i JOIN conversion c 
 WHERE i.batch_id = %s AND i.position = %s AND i.state = 'reckoning' AND i.job_id = %s AND c.status = 'done'
 """
 _WRITE = """
-UPDATE batch_item SET expected_tokens = %s, unfavourable_tokens = %s, reckoned_for = %s, reckoned_at = now(),
-    code = %s, changed_at = now()
+UPDATE batch_item SET expected_tokens = %s, unfavourable_tokens = %s, room_tokens = %s,
+    reckoned_for = %s, reckoned_at = now(), code = %s, changed_at = now()
 WHERE batch_id = %s AND position = %s AND state = 'reckoning' AND job_id = %s AND conversion_id = %s
 """
 
 
 @dataclass(frozen=True)
 class Waiting:
-    """A prepared source, and what is still expected of it."""
+    """A prepared source, and what the cap must still hold for it."""
 
     position: int
     stale: bool  # reckoned for something else than what would read it
@@ -63,6 +66,7 @@ class Figures:
     conversion_id: UUID
     expected: int
     unfavourable: int
+    room: int
     reckoned_for: str
     code: str | None  # what makes it less sure
 
@@ -77,7 +81,7 @@ async def to_reckon(
 async def ahead_of(
     connection: psycopg.AsyncConnection, batch: Batch, current: str
 ) -> tuple[list[Waiting], int]:
-    """The prepared sources by position, and what those being read are still expected to spend."""
+    """The prepared sources by position, and what the cap must still hold for those being read."""
     cursor = await connection.execute(_AHEAD, {"batch": batch.id, "current": current})
     waiting, under_way = [], 0
     for position, state, stale, tokens, free in await cursor.fetchall():
@@ -107,6 +111,6 @@ async def write_reckoning(
     connection: psycopg.AsyncConnection, batch_id: UUID, position: int, job_id: UUID, figures: Figures
 ) -> bool:
     """The figures at the source, while it still waits for them of this job; whether it did."""
-    of = (figures.expected, figures.unfavourable, figures.reckoned_for, figures.code)
+    of = (figures.expected, figures.unfavourable, figures.room, figures.reckoned_for, figures.code)
     cursor = await connection.execute(_WRITE, (*of, batch_id, position, job_id, figures.conversion_id))
     return cursor.rowcount == 1

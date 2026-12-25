@@ -20,7 +20,7 @@ _BEAT_LOCK = (0x6261_7463, 1)
 _OPEN = "('queued', 'running')"
 # A batch cancelled is looked at until its last source is at its end
 _NEXT = """
-SELECT b.id, b.account_id, b.state FROM batch b
+SELECT b.id, b.account_id, b.state, b.released_for FROM batch b
 WHERE b.id <> ALL(%(passing)s) AND b.state <> 'done' AND (b.state <> 'cancelled' OR EXISTS (
     SELECT FROM batch_item i WHERE i.batch_id = b.id AND i.state <> ALL(%(ended)s)
 ))
@@ -46,6 +46,7 @@ UPDATE batch_item i SET rests = 0, code = NULL, wait_until = NULL, job_id = NULL
     conversion_id = CASE WHEN i.document_id IS NOT NULL OR x.converted THEN i.conversion_id END,
     expected_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.expected_tokens END,
     unfavourable_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.unfavourable_tokens END,
+    room_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.room_tokens END,
     reckoned_for = CASE WHEN i.document_id IS NOT NULL THEN i.reckoned_for END,
     reckoned_at = CASE WHEN i.document_id IS NOT NULL THEN i.reckoned_at END
 FROM (
@@ -63,6 +64,9 @@ class Batch:
     id: UUID
     account_id: UUID
     state: BatchState
+    released_for: str | None = (
+        None  # the price its cap was released for (app/pipeline/reckon_ahead.py price_of)
+    )
 
 
 async def take_beat(connection: psycopg.AsyncConnection) -> bool:
@@ -124,7 +128,7 @@ async def under_way(connection: psycopg.AsyncConnection, batch: Batch) -> bool:
 async def held_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> Batch | None:
     """The batch as it is now, its row held."""
     cursor = await connection.execute(
-        "SELECT id, account_id, state FROM batch WHERE id = %s FOR UPDATE", (batch_id,)
+        "SELECT id, account_id, state, released_for FROM batch WHERE id = %s FOR UPDATE", (batch_id,)
     )
     found = await cursor.fetchone()
     return None if found is None else Batch(*found)

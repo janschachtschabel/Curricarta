@@ -20,7 +20,9 @@ from pydantic_ai.usage import RequestUsage
 from app.core.ids import new_id
 from app.jobs.handlers import beat_for, make_handlers
 from app.jobs.worker import Worker
+from app.pipeline.reckon_ahead import price_of
 from tests.db.document_of import an_owner, converted_source
+from tests.llm.test_client import llm_settings
 from tests.pipeline.test_run import Model, context_of, rows, setup
 from tests.pipeline.test_x4_statements import FIELDS
 from tests.support import make_settings
@@ -114,7 +116,9 @@ async def until(connection: psycopg.AsyncConnection, *states: str) -> str:
 
 async def release(connection: psycopg.AsyncConnection, batch: UUID, cap: int) -> None:
     await connection.execute(
-        "UPDATE batch SET state = 'running', held_code = NULL, cap_tokens = %s WHERE id = %s", (cap, batch)
+        "UPDATE batch SET state = 'running', held_code = NULL, cap_tokens = %s,"
+        " released_for = %s WHERE id = %s",
+        (cap, price_of(llm_settings()), batch),
     )
 
 

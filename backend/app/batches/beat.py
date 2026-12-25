@@ -28,7 +28,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.api.source_content import EDITORS
 from app.batches.prepare import NoPlace, go_on, prepare_one, take_converted
-from app.batches.spend import Act, Take, read_next, reckon_next
+from app.batches.spend import Act, Take, hold_for_price, read_next, reckon_next
 from app.core import metrics
 from app.core.auth import Principal
 from app.core.logging import current_request_id
@@ -129,6 +129,7 @@ async def _look_after(
         return moved, moved >= _MOVES
     assert who is not None  # noqa: S101 - given up otherwise
     batch = await held_batch(connection, batch.id) or batch  # held, where a source ended for want of money
+    batch = await hold_for_price(connection, llm, batch)
     started = False
 
     async def take(item: Item, act: Act) -> bool:
@@ -137,11 +138,12 @@ async def _look_after(
     if moved < _MOVES:
         moved += await take_converted(connection, settings, batch, who, take, _MOVES - moved)
     if moved < _MOVES:
-        steps, started = await _start_one(connection, settings, llm, batch, who, take)
+        steps, started = await _start_one(connection, settings, llm, batch, who, take, moved)
         tally.started += started
         moved += steps
     await settle(connection, await held_batch(connection, batch.id) or batch)
-    return moved, started or moved >= _MOVES
+    put_off = batch.state == "running" and moved > 0  # reading a source: see _start_one
+    return moved, started or put_off or moved >= _MOVES
 
 
 async def _give_up(connection: psycopg.AsyncConnection, batch: Batch) -> Batch:
@@ -175,16 +177,19 @@ async def _start_one(
     batch: Batch,
     who: Principal,
     take: Take,
+    before: int,
 ) -> tuple[int, bool]:
     """Begin the next step of one source, where the batches together have room for a job: a reckoning first,
-    then a fetch or a conversion, and at last, in a batch released, an extraction."""
+    then a fetch or a conversion, and at last, in a batch released, an extraction - that in a transaction
+    which moved no source, ``before`` or now: it locks the document's tree, and who deletes a document holds
+    that and then wants the source's row."""
     if await jobs_open(connection) >= settings.batch_jobs_at_once:
         return 0, False
-    moved, started = await reckon_next(connection, llm, batch, take)
+    moved, started = await reckon_next(connection, settings, llm, batch, take)
     if not started:
         steps, started = await prepare_one(connection, settings, batch, who, take)
         moved += steps
-    if not started and batch.state == "running":
+    if not started and not before + moved and batch.state == "running":
         steps, started = await read_next(connection, settings, llm, batch, who, take)
         moved += steps
     if started:

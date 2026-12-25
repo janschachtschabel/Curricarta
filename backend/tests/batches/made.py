@@ -11,9 +11,11 @@ from psycopg.types.json import Jsonb
 
 from app.core.ids import new_id
 from app.db.runs import stage_iri
-from app.pipeline.reckon_ahead import reckoned_for
+from app.pipeline.reckon_ahead import price_of, reckoned_for
+from app.pipeline.side_by_side import at_once
 from tests.db.l1 import add_document, add_run
 from tests.llm.test_client import llm_settings
+from tests.support import make_settings
 
 HOST = "lehrplaene.example"
 LLM = llm_settings()  # what a source is reckoned for
@@ -66,6 +68,8 @@ class World:
     def batch(self, *sources: UUID | None, who: UUID | None = None, **columns: Any) -> UUID:
         batch = new_id()
         values = {"id": batch, "account_id": who or self.who, "title": "Physik", **columns}
+        if values.get("state") in ("running", "held"):
+            values = {"released_for": price_of(LLM)} | values
         names, marks = ", ".join(values), ", ".join(["%s"] * len(values))
         with psycopg.connect(self.url) as connection:
             connection.execute(
@@ -150,15 +154,17 @@ class World:
         if row["job_id"]:
             self.end(row["job_id"], status, code=code)
 
-    def reckoned(self, batch: UUID, position: int = 1, *, expected: int = 100, **columns: Any) -> None:
+    def reckoned(
+        self, batch: UUID, position: int = 1, *, expected: int = 100, room: int = 0, **columns: Any
+    ) -> None:
         """The figures of the item's reckoning, as its job writes them, for the settings of ``LLM``."""
         [release] = self.rows("SELECT max(id) AS id FROM vocab_release")
-        figures = {"expected_tokens": expected, "unfavourable_tokens": 2 * expected}
-        figures["reckoned_for"] = reckoned_for(LLM, release["id"])  # type: ignore[assignment]
+        figures = {"expected_tokens": expected, "unfavourable_tokens": 2 * expected, "room_tokens": room}
+        figures["reckoned_for"] = reckoned_for(LLM, at_once(make_settings()), release["id"])  # type: ignore[assignment]
         self.set_item(batch, position, **figures | columns)
 
-    def prepared(self, *expected: int, **columns: Any) -> UUID:
-        """A batch of sources converted and reckoned, one for each of ``expected``."""
+    def prepared(self, *expected: int, room: int = 0, **columns: Any) -> UUID:
+        """A batch of sources converted and reckoned, one for each of ``expected``; ``room``: each one's."""
         batch = self.batch(*(self.entry(file=True) for _ in expected), **columns)
         for position, tokens in enumerate(expected, start=1):
             conversion = new_id()
@@ -171,7 +177,9 @@ class World:
                 self.item(batch, position)["source_id"],
             )
             self.converted(conversion)
-            self.reckoned(batch, position, expected=tokens, state="prepared", conversion_id=conversion)
+            self.reckoned(
+                batch, position, expected=tokens, room=room, state="prepared", conversion_id=conversion
+            )
         return batch
 
     def spend(self, job_id: UUID, tokens: int) -> None:
@@ -191,7 +199,11 @@ class World:
     def raise_cap(self, batch: UUID, cap: int) -> None:
         """As a new release does it."""
         self.rows(
-            "UPDATE batch SET state = 'running', held_code = NULL, cap_tokens = %s WHERE id = %s", cap, batch
+            "UPDATE batch SET state = 'running', held_code = NULL, cap_tokens = %s,"
+            " released_for = %s WHERE id = %s",
+            cap,
+            price_of(LLM),
+            batch,
         )
 
     def document(self, batch: UUID, position: int = 1, *, read: bool = False, **columns: Any) -> UUID:

@@ -2,6 +2,7 @@
 extraction (plan M4v B3): nothing starts past the cap, and what held a batch is told apart. The jobs are ended
 by hand here; test_cap_runs.py and test_batch_whole.py run them."""
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -10,7 +11,9 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
+from app.db.batch_budget import proposed_cap
 from app.db.batch_state import cancel_batch
+from app.db.nodes import lock_tree
 from app.jobs.queue import account_lane, claim, enqueue
 from app.pipeline.extraction import unique_key
 from tests.batches.made import LLM, World
@@ -76,8 +79,10 @@ async def test_another_model_reckons_anew(
 
     await beat(pool, settings, dearer)
 
-    # a release waits for the new figures: the batch is no longer ready; and none is read by the old ones
-    assert (world.state(ready), world.state(running)) == ("preparing", "running")
+    # a release waits for the new figures: the batch is no longer ready; and the one released waits for
+    # another: nobody released a token at this price
+    assert (world.state(ready), world.state(running)) == ("preparing", "held")
+    assert world.held(running) == "price_changed"
     assert {job["kind"] for job in world.jobs()} == {"batch.reckon"}
     for batch in (ready, running):
         item = world.item(batch)
@@ -85,7 +90,36 @@ async def test_another_model_reckons_anew(
         assert item["conversion_id"] is not None
 
 
-async def test_no_source_is_read_by_figures_of_another_model(
+async def test_a_model_changed_under_a_running_batch_waits_for_a_new_release(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(100, 100, state="running", cap_tokens=999)
+    await beat(pool, settings, LLM)
+    [first, _] = jobs_of(world)
+    dearer = llm_settings(llm_output_weight=9)
+    world.set_item(batch, 2, state="prepared", job_id=None)
+
+    await beat(pool, settings, dearer)
+    assert (world.state(batch), world.held(batch)) == ("held", "price_changed")
+    # the source under way goes to its end, and is not told to have run out of money
+    world.read(world.item(batch)["document_id"])
+    world.end(first["id"])
+    await beat(pool, settings, dearer)
+    assert [state for state, _ in world.states(batch)] == ["done", "reckoning"]
+    assert (world.state(batch), world.held(batch)) == ("held", "price_changed")
+
+
+async def test_a_batch_whose_release_names_no_price_begins_nothing(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(100, state="running", cap_tokens=999, released_for=None)
+
+    await beat(pool, settings, LLM)
+
+    assert (world.held(batch), world.jobs()) == ("price_changed", [])
+
+
+async def test_no_source_is_read_by_stale_figures(
     pool: AsyncConnectionPool,
     settings: Settings,
     world: World,
@@ -98,8 +132,9 @@ async def test_no_source_is_read_by_figures_of_another_model(
 
     monkeypatch.setattr("app.batches.beat.reckon_next", none_begun)
     fits, too_dear = (world.prepared(tokens, state="running", cap_tokens=999) for tokens in (100, 5_000))
+    world.rows("UPDATE batch_item SET reckoned_for = 'an earlier release of the vocabulary'")
 
-    await beat(pool, settings, llm_settings(llm_output_weight=9))
+    await beat(pool, settings, LLM)
 
     assert (world.state(fits), world.state(too_dear), world.jobs()) == ("running", "running", [])
 
@@ -152,6 +187,76 @@ async def test_nothing_starts_past_the_cap(
     assert (world.states(batch), world.jobs()) == ([("prepared", None)] * 2, [])
     assert (world.state(batch), world.held(batch)) == ("held", "cap_reached")
     assert world.rows("SELECT id FROM document") == []
+
+
+async def test_a_source_is_begun_only_with_the_room_its_requests_hold(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    # its watch would end it after X1 was paid
+    batch = world.prepared(600, room=401, state="running", cap_tokens=1_000)
+    await beat(pool, settings, LLM)
+    assert (world.held(batch), world.jobs()) == ("cap_reached", [])
+
+    world.raise_cap(batch, 1_001)
+    await beat(pool, settings, LLM)
+    assert world.states(batch) == [("extracting", None)]
+
+
+async def test_beside_a_source_under_way_its_room_is_left_free(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(300, 300, room=250, state="running", cap_tokens=1_000)
+
+    await beat(pool, settings, LLM)
+
+    assert [state for state, _ in world.states(batch)] == ["extracting", "prepared"]
+
+
+async def test_the_cap_proposed_reaches_for_each_source_at_its_dearest(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(300, 500, state="ready")
+    world.set_item(batch, 1, room_tokens=90)
+    world.set_item(batch, 2, room_tokens=70)
+    async with pool.connection() as connection:
+        proposed = await proposed_cap(connection, batch)
+    assert proposed == 600 + 1_000 + 90
+
+    world.raise_cap(batch, proposed)
+    for position, spends in ((1, 600), (2, 1_000)):
+        await beat(pool, settings, LLM)
+        assert world.states(batch)[position - 1] == ("extracting", None)
+        [job] = jobs_of(world)[:1]
+        world.spend(job["id"], spends)
+        world.read(world.item(batch, position)["document_id"])
+        world.end(job["id"])
+    await beat(pool, settings, LLM)
+    assert world.state(batch) == "done"
+    async with pool.connection() as connection:  # over the batch's life: what is spent stays in it
+        assert await proposed_cap(connection, batch) == 1_600
+
+
+async def test_a_document_deleted_while_its_batch_goes_on_waits_for_no_beat(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    # reckoned anew with its document, the source goes on to "prepared" and then is read: in two transactions,
+    # or the beat would hold the source's row and wait for the document's tree, the deletion the other way
+    # round
+    batch = world.prepared(100, state="running", cap_tokens=999)
+    document = world.document(batch)
+    world.set_item(batch, state="reckoning", document_id=document)
+    async with pool.connection() as connection, connection.transaction():
+        await lock_tree(connection, document)
+        beating = asyncio.create_task(beat(pool, settings, LLM))
+        async with asyncio.timeout(10):
+            while not world.rows(
+                "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                " AND datname = current_database()"
+            ):
+                await asyncio.sleep(0.01)
+        await connection.execute("SET LOCAL lock_timeout = '500ms'")
+        await connection.execute("DELETE FROM document WHERE id = %s", (document,))
+    await beating
 
 
 async def test_a_smaller_one_goes_before_a_batch_is_held(

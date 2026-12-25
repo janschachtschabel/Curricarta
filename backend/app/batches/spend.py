@@ -1,11 +1,11 @@
 """What the beat of the batches begins of a source once it is converted (plan M4v B3): its reckoning, and in a
 batch released its extraction, as far as the cap reaches.
 
-The foresight here is a convenience: a source is begun only where what is still expected of it, beside those
-being read, fits what is left of the cap, so that none is left half paid; a smaller one goes before a larger
-one that does not fit, and where none fits and nothing is under way any more, the batch is held. What holds
-the cap is each paid request's reservation (app/usage/ledger.py, app/db/batch_budget.py), whatever was
-reckoned here.
+The foresight here is a convenience: a source is begun only where what is still expected of it and the room
+its requests hold at once, beside those being read, fit what is left of the cap, so that its watch
+(app/pipeline/watch.py) does not end it half paid; a smaller one goes before a larger one that does not fit,
+and where none fits and nothing is under way any more, the batch is held. What holds the cap is each paid
+request's reservation (app/usage/ledger.py, app/db/batch_budget.py), whatever was reckoned here.
 """
 
 from collections.abc import Awaitable, Callable
@@ -28,7 +28,8 @@ from app.domain.batches import HAS_DOCUMENT, OUT_OF_MONEY
 from app.jobs.queue import account_lane, enqueue
 from app.llm.settings import LLMSettings
 from app.pipeline.extraction import BATCH_KIND
-from app.pipeline.reckon_ahead import reckoned_for
+from app.pipeline.reckon_ahead import price_of, reckoned_for
+from app.pipeline.side_by_side import at_once
 from app.pipeline.start import ExtractionRefused, begin_document, begin_extraction
 from app.usage.admission import NoBudget, TooManyJobs
 from app.vocab.lookup import current_release
@@ -40,11 +41,11 @@ _TRIES = 20  # sources tried for one start
 
 
 async def reckon_next(
-    connection: psycopg.AsyncConnection, llm: LLMSettings, batch: Batch, take: Take
+    connection: psycopg.AsyncConnection, settings: Settings, llm: LLMSettings, batch: Batch, take: Take
 ) -> tuple[int, bool]:
     """Begin the reckoning of the first source that has none for these settings: how many sources went on,
     and whether a job was started."""
-    current = reckoned_for(llm, await current_release(connection))
+    current = reckoned_for(llm, at_once(settings), await current_release(connection))
     moved, started = 0, False
 
     async def reckon(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
@@ -82,7 +83,7 @@ async def read_next(
     """Begin the extraction of the first prepared source the cap reaches for, or hold the batch where there
     is none, and none to come: how many sources went on, and whether a job was started."""
     waiting, promised = await ahead_of(
-        connection, batch, reckoned_for(llm, await current_release(connection))
+        connection, batch, reckoned_for(llm, at_once(settings), await current_release(connection))
     )
     if not waiting:
         return 0, False
@@ -151,6 +152,15 @@ async def _read(
         connection, batch, item.position, "prepared", "extracting", job_id=job_id, document_id=document_id
     )
     return True
+
+
+async def hold_for_price(connection: psycopg.AsyncConnection, llm: LLMSettings, batch: Batch) -> Batch:
+    """The batch, held where a token costs something else than when its cap was released: another model, or
+    other weights. Its sources are reckoned anew, and read once somebody released it for the new price."""
+    if batch.state != "running" or batch.released_for == price_of(llm):
+        return batch
+    await set_state(connection, batch, "held", "price_changed")
+    return await held_batch(connection, batch.id) or batch
 
 
 async def hold_after(connection: psycopg.AsyncConnection, batch: Batch, code: str | None) -> None:

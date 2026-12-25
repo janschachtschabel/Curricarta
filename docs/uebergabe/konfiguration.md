@@ -124,13 +124,22 @@ ein Test schlägt an, wenn sie veraltet.
 - `BATCH_JOBS_AT_ONCE` ist, wie viele Jobs alle Stapel zusammen zugleich haben dürfen: höchstens die Zahl der
   Worker weniger einen, damit den übrigen Konten einer bleibt.
 - Stapel führt nur ein Worker weiter, der `batch.extract` nimmt. Mit gesetztem `WORKER_KINDS` brauchen dieselben
-  Pods auch `batch.reckon` (die Schätzung vor der Freigabe, ohne Modell). Modell, Gewichte und Ausgabedeckel des
-  Modells (`LLM_…`) gelten für alle Worker gleich: Eine Schätzung hält nur für die, mit denen sie gerechnet ist,
-  und Worker mit verschiedenen rechneten einander immer wieder neu.
+  Pods auch `batch.reckon` (die Schätzung vor der Freigabe, ohne Modell). Die Einstellungen des
+  Modells (`OPENAI_MODEL`, `LLM_…`) und `EXTRACT_CONCURRENCY` gelten für alle diese Worker gleich: Eine Schätzung
+  hält nur für die, mit denen sie gerechnet ist, und Worker mit verschiedenen rechneten einander immer wieder neu.
+- Wechselt unter einem freigegebenen Stapel das Modell, sein Anbieter (`LLM_PROVIDER`) oder ein Gewicht, beginnt der
+  Stapel keine weitere Quelle und wartet auf eine neue Freigabe (`price_changed`): Diesen Preis hat niemand
+  freigegeben. Eine Quelle, deren Extraktion schon eingereiht ist oder läuft, geht bis zu ihrem Ende, nach einem
+  Neustart des Workers mit dem neuen Modell; der Deckel in Token gilt auch für sie.
 - Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
   kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
   abrechnet, als für sie reserviert war, und dann nur um dieses Mehr der Anfragen, die gerade unterwegs sind: höchstens
-  `BATCH_JOBS_AT_ONCE` × `EXTRACT_CONCURRENCY`.
+  `BATCH_JOBS_AT_ONCE` × `EXTRACT_CONCURRENCY`. Verliert ein Worker die Lease, können Anfragen seines Versuchs noch
+  unterwegs sein, während der nächste schon fragt: Dann kommen deren Anfragen dazu. Jede zählt mit ihrer vollen
+  Reservierung; was eine verspätete Antwort darüber hinaus kostet, bucht die App nicht.
+- Der Deckel gilt für das, was der Stapel selbst auslesen lässt. Startet jemand die Extraktion eines seiner Dokumente
+  von Hand (`extract.run`), auch während der Stapel angehalten oder abgebrochen ist, zahlt das allein das Kontingent
+  des Kontos: Der Deckel hält es nicht auf, und beim Stapel zählt es nicht mit.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in

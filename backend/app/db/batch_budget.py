@@ -25,6 +25,18 @@ _LEFT = f"""{_LEFT_OF}, b.account_id = %(account)s
 FROM batch_job j JOIN batch b ON b.id = j.batch_id WHERE j.job_id = %(job)s
 """
 _LEFT_NOW = f"{_LEFT_OF} FROM batch b WHERE b.id = %s"
+# Each source not at its end at its unfavourable figure, or what it spent where that is more; beside them the
+# most room one of them holds
+_PROPOSED = """
+SELECT coalesce(sum(CASE WHEN i.state IN ('done', 'failed', 'skipped') THEN s.spent
+        ELSE greatest(i.unfavourable_tokens, s.spent) END), 0)
+    + coalesce(max(i.room_tokens) FILTER (WHERE i.state NOT IN ('done', 'failed', 'skipped')), 0)
+FROM batch_item i CROSS JOIN LATERAL (
+    SELECT coalesce(sum(u.charged_tokens), 0) AS spent
+    FROM batch_job o JOIN llm_usage u ON u.job_id = o.job_id
+    WHERE o.batch_id = i.batch_id AND o.position = i.position
+) s WHERE i.batch_id = %s
+"""
 _IS_BATCH_S = "SELECT kind = %s FROM job WHERE id = %s"
 
 
@@ -47,3 +59,12 @@ async def left_of_batch(connection: psycopg.AsyncConnection, batch_id: UUID) -> 
     cursor = await connection.execute(_LEFT_NOW, (batch_id,))
     found = await cursor.fetchone()
     return 0 if found is None else max(0, int(found[0]))
+
+
+async def proposed_cap(connection: psycopg.AsyncConnection, batch_id: UUID) -> int:
+    """The cap under which each source of the batch is read to its end though it costs what was reckoned as
+    unfavourable, with what the batch spent so far: a cap counts over its whole life. It means something only
+    once each source has its figures."""
+    cursor = await connection.execute(_PROPOSED, (batch_id,))
+    found = await cursor.fetchone()
+    return int(found[0]) if found else 0
