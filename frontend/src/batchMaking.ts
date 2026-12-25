@@ -12,12 +12,14 @@ export function useBatchMaking() {
   /** The batch's id; else throws the refusal, or that no answer came: then the same may be sent again. */
   return async function make(ask: Omit<BatchAsk, "request_key">): Promise<string> {
     const contents = JSON.stringify(ask);
-    const key = keys.get(contents) ?? requestKey();
+    const known = keys.get(contents);
+    const key = known ?? requestKey();
     keys.set(contents, key);
     try {
-      const { id } = await makeBatch({ request_key: key, ...ask });
+      const { id, state } = await makeBatch({ request_key: key, ...ask });
       keys.clear();
-      return id;
+      // made by the lost request, and cancelled since: it is not the one asked for now
+      return known && state === "cancelled" ? await make(ask) : id;
     } catch (error) {
       if (error instanceof ApiError && error.code === "key_taken") keys.delete(contents);
       throw error;

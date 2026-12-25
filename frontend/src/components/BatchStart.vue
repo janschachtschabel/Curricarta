@@ -135,9 +135,9 @@ async function submit(): Promise<void> {
       sector: withoutSector.value ? sector.value || undefined : undefined,
       regions: withoutLand.value ? regions.value : [],
     });
-    drop(ids);
-    // who left meanwhile is not pulled back
+    // who left meanwhile is not pulled back. Dropped after: the page left asks nobody to choose sources
     if (!left) await router.push({ name: "batch", params: { id } });
+    drop(ids);
   } catch (error) {
     await failed(error);
   } finally {

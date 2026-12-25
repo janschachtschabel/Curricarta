@@ -1655,6 +1655,7 @@ export const messages = {
     },
     // ready by the server's word, with a source that still waits or is reckoned (badgeOf)
     notReadyYet: "noch nicht bereit",
+    endsItself: "wird abgeschlossen",
     sentences: {
       preparing: "Die Dateien werden abgerufen, umgewandelt und geschätzt. Ein Sprachmodell wird dabei nicht gefragt.",
       ready: "Die Quellen sind vorbereitet, so weit es gerade geht. Ausgelesen wird erst, wenn die Kosten freigegeben sind.",
@@ -1680,7 +1681,7 @@ export const messages = {
     },
     // why no cap is proposed yet (WaitsFor)
     waits: {
-      nothing_to_read: "In diesem Stapel ist keine Quelle mehr auszulesen.",
+      nothing_to_read: "In diesem Stapel ist keine Quelle mehr auszulesen. Er wird gleich von selbst abgeschlossen.",
       host_rests:
         "Bei {count} {count|Quelle|Quellen} möchte der Server gerade nicht gefragt werden. Danach geht es von selbst weiter; so " +
         "lange lassen sich die Kosten nicht freigeben.",
@@ -1801,11 +1802,11 @@ export const messages = {
       figuresOfAnother: "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}.",
       share: "Das sind etwa {share} deines restlichen Kontingents.",
       shareAtLeast: "Voraussichtlich sind das mindestens etwa {share} deines restlichen Kontingents.",
-      restOnly: "Bei angefangenen Quellen zählt hier nur, was noch zu lesen ist.",
+      restOnly: "Bei angefangenen Quellen zählt hier nur der Rest; er sinkt erst, wenn ein ganzer Abschnitt fertig ist.",
       withoutAny: "{count} {count|Quelle ist|Quellen sind} noch nicht geschätzt.",
       readSince:
         "{count} {count|Quelle ist|Quellen sind} inzwischen anderswo ausgelesen, in einem anderen Stapel oder einzeln. Der " +
-        "Stapel überspringt sie: Hier {count|kostet sie|kosten sie} nichts und {count|ist|sind} in keiner Zahl enthalten.",
+        "Stapel überspringt sie: Hier {count|kostet sie|kosten sie} nichts und {count|ist|sind} in keiner dieser Zahlen enthalten.",
       without: "{count} {count|Quelle ist|Quellen sind} noch nicht geschätzt und {count|fehlt|fehlen} in dieser Zahl.",
       begunBefore:
         "{count} der Quellen {count|ist|sind} schon zum Teil ausgelesen, in einem anderen Lehrplan. Hier {count|wird|werden} " +
@@ -1845,6 +1846,10 @@ export const messages = {
       elsewhere:
         "Die Kosten sind schon an anderer Stelle freigegeben, etwa in einem anderen Fenster: bis zur Obergrenze {cap}. Was du " +
         "hier eingegeben hast, gilt nicht.",
+      endedItself: "Es war nichts mehr auszulesen: Der Stapel ist von selbst fertig geworden, ausgegeben ist dafür nichts.",
+      budgetMoved:
+        "Die Kosten sind nicht freigegeben. Dein Kontingent ist inzwischen ein anderes: Sieh dir die neue Obergrenze an und " +
+        "drück dann noch einmal.",
       figuresMoved: "Die geschätzten Kosten haben sich geändert.",
     },
     page: {
@@ -1879,7 +1884,7 @@ export const messages = {
       retryUnknown: "Es kam keine Antwort. Ob die gescheiterten Quellen noch einmal versucht werden, ist nicht bekannt.",
       cancel: "Stapel abbrechen",
       cancelNot: "Nicht abbrechen",
-      cancelAsked: "Was schon gefragt ist, wird noch bezahlt.",
+      cancelHeld: "Laufende Anfragen werden mit bis zu {held} gewichteten Token angerechnet.",
       cancelSpent: "Ausgegeben sind bisher {spent} gewichtete Token; mehr kommt nicht dazu.",
       cancelNothing: "Bisher ist nichts ausgegeben.",
       cancelTitle: "Diesen Stapel abbrechen?",

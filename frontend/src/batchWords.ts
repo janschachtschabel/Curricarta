@@ -101,9 +101,15 @@ const TONE: Record<BatchState, string> = {
   cancelled: "neutral",
 };
 
+/** Nothing is left to read: the server ends it within moments, without a release. */
+export function endsItself(batch: Batch | BatchDetail): boolean {
+  return "waits_for" in batch && batch.waits_for?.code === "nothing_to_read" && (batch.state === "ready" || batch.state === "held");
+}
+
 /** Its pill. The server calls it ready while a source still waits for its host: no release is possible then. */
 export function badgeOf(batch: Batch | BatchDetail): { words: string; tone: string } {
   const releasable = "proposal" in batch ? batch.proposal !== null : openCount(batch) === batch.counts.prepared;
+  if (endsItself(batch)) return { words: t("batches.endsItself"), tone: "info" };
   if (batch.state === "ready" && !releasable) return { words: t("batches.notReadyYet"), tone: "info" };
   return { words: messages.batches.states[batch.state], tone: TONE[batch.state] };
 }

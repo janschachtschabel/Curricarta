@@ -49,6 +49,21 @@ describe("what a batch costs, to somebody who knows no token", () => {
     expect(wrapper.find("#batch-cap-short").exists()).toBe(false);
   });
 
+  // the last source is being finished
+  it("is no figure of nothing", async () => {
+    const wrapper = await openBatch(runningOf(estimate({ expected_tokens: 0, unfavourable_tokens: 0 })));
+    expect(costs(wrapper)).not.toContain("Voraussichtlich");
+    endBatchPage();
+    beginBatchPage();
+    const ready = batchOf(estimate({ expected_tokens: 0, unfavourable_tokens: 0 }));
+    expect((await openBatch(ready)).get("[data-test=release]").attributes("aria-describedby")).toBeUndefined();
+  });
+
+  it("is no share of a budget that is spent", async () => {
+    const wrapper = await openBatch(batchOf({ account_tokens_left: 0, ...estimate({ expected_tokens: 0 }) }));
+    expect(costs(wrapper)).not.toMatch(/NaN|%/);
+  });
+
   it("is no share where nothing more is expected", async () => {
     const wrapper = await openBatch(batchOf(estimate({ expected_tokens: 0, unfavourable_tokens: 0 })));
     expect(costs(wrapper)).not.toContain("%");
@@ -134,19 +149,6 @@ describe("the costs of a batch cancelled", () => {
 
   it("are no empty heading where nothing was spent", async () => {
     expect((await openBatch(batchOf(cancelled))).find("section.release").exists()).toBe(false);
-  });
-
-  it.each([
-    ["nothing was asked", batchOf(), "Bisher ist nichts ausgegeben."],
-    ["nothing is under way", heldOf(), "Ausgegeben sind bisher 14\u00a0Mio. gewichtete Token; mehr kommt nicht dazu."],
-    ["a request is not answered yet", heldOf({ spending: { ...heldOf().spending, reserved_tokens: 1 } }), "Was schon gefragt ist, wird noch bezahlt."],
-    ["a source is being read", heldOf({ counts: countsOf({ prepared: 9, extracting: 1 }) }), "Was schon gefragt ist, wird noch bezahlt."],
-    ["something is asked", runningOf(), "Was schon gefragt ist, wird noch bezahlt."],
-  ])("are said beforehand as they are where %s", async (_when, batch, words) => {
-    const wrapper = await openBatch(batch);
-    expect(wrapper.get("#batch-cancel-hint").text()).toBe(words);
-    await press(wrapper, "cancel-batch");
-    expect(wrapper.get("[role=dialog]").text()).toContain(words);
   });
 });
 

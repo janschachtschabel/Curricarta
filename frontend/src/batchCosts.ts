@@ -12,7 +12,7 @@ export const isOver = ({ state }: BatchDetail): boolean => state === "done" || s
 export function figuresText(batch: BatchDetail): string {
   const { estimate, account_tokens_left: left, mine } = batch;
   const count = openCount(batch) - estimate.sources_without - estimate.sources_read_since;
-  if (count <= 0) return "";
+  if (count <= 0 || estimate.unfavourable_tokens === 0) return "";
   const cost = { tokens: rangeText(estimate.expected_tokens, estimate.unfavourable_tokens), count };
   if (!mine) return t("batches.release.figuresOfAnother", cost);
   return left === null ? t("batches.release.figuresNoLimit", cost) : t("batches.release.figures", { ...cost, left: tokensText(left, "left") });
@@ -21,14 +21,22 @@ export function figuresText(batch: BatchDetail): string {
 /** The same as a share of what the paying account has left; nothing for another, without a limit, or where it is more. */
 export function shareText({ estimate, account_tokens_left: left, mine }: BatchDetail): string {
   const { expected_tokens: from, unfavourable_tokens: to } = estimate;
-  if (!mine || left === null || from > left || to === 0) return "";
+  if (!mine || !left || from > left || to === 0) return "";
   const [low, high] = [from, to].map((tokens) => Math.ceil((100 * tokens) / left));
   if (to > left) return t("batches.release.shareAtLeast", { share: percentText(low) });
   return t("batches.release.share", { share: low === high ? percentText(high) : t("batches.range", { from: low, to: percentText(high) }) });
 }
 
-/** What a cancel now leaves to pay: nothing, what was spent, or what is asked just now as well. */
-export function cancelText({ state, spending, counts }: BatchDetail): string {
-  if (state === "running" || spending.reserved_tokens > 0 || counts.extracting > 0) return t("batches.page.cancelAsked");
-  return spending.spent_tokens ? t("batches.page.cancelSpent", { spent: tokensText(spending.spent_tokens) }) : t("batches.page.cancelNothing");
+/** What requests under way may still cost: one cut off is booked at what is held for it. Nothing where none is held. */
+export function heldTokensText({ spending: { reserved_tokens: held } }: BatchDetail): string {
+  return held > 0 ? t("batches.page.cancelHeld", { held: tokensText(held) }) : "";
+}
+
+/** What a cancel now leaves to pay: what was spent, and what is held. */
+export function cancelText(batch: BatchDetail): string {
+  const { state, spending, counts } = batch;
+  const [spent, held] = [tokensText(spending.spent_tokens), heldTokensText(batch)];
+  if (!spending.spent_tokens) return [t("batches.page.cancelNothing"), held].filter(Boolean).join(" ");
+  const still = !held && state !== "running" && !counts.extracting;
+  return still ? t("batches.page.cancelSpent", { spent }) : [t("batches.release.spentWithoutCap", { spent }), held].filter(Boolean).join(" ");
 }

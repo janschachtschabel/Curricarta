@@ -5,7 +5,7 @@ import * as api from "@/api";
 import { ApiError } from "@/api";
 import { t } from "@/i18n/de";
 
-import { batchOf, heldOf, PRICE, runningOf } from "./batchFixtures";
+import { batchOf, countsOf, heldOf, PRICE, runningOf } from "./batchFixtures";
 import { beginBatchPage, endBatchPage, openBatch, press, said, settle, wait } from "./batchPage";
 import { deferred } from "./registerEntries";
 
@@ -86,6 +86,101 @@ describe("a release refused", () => {
     expect(said(wrapper)).not.toContain(t("batches.release.released"));
     expect(problem(wrapper)).toBe(t("batches.release.elsewhere", { cap: "5.000.000" }));
     expect(wrapper.find("[data-test=release]").exists()).toBe(false);
+  });
+});
+
+describe("a refusal", () => {
+  const tooLow = () => refused("cap_too_low", 422, { least_tokens: 165_848 });
+  const short = batchOf({ account_tokens_left: 67_308 });
+
+  it("of the cap goes once the budget is another, and with it the red field", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(tooLow());
+    const wrapper = await openBatch(short, short, batchOf());
+    await press(wrapper, "release");
+    expect(wrapper.find("#batch-cap-error").exists()).toBe(true);
+    await press(wrapper, "reload");
+    expect(wrapper.find("#batch-cap-error").exists()).toBe(false);
+    expect(cap(wrapper).attributes("aria-invalid")).toBeUndefined();
+  });
+
+  it("of the cap that brings another budget along is said by that one, and goes with the next reading", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(tooLow());
+    const wrapper = await openBatch(short, batchOf());
+    await press(wrapper, "release");
+    // what was sent is not what stands in the field now
+    expect(cap(wrapper).element.value).toBe("21.000.000");
+    expect(wrapper.find("#batch-cap-error").exists()).toBe(false);
+    expect(problem(wrapper)).toBe(t("batches.release.budgetMoved"));
+  });
+
+  it("found by the page itself goes the same way", async () => {
+    const wrapper = await openBatch(batchOf(), batchOf());
+    await cap(wrapper).setValue("x");
+    await press(wrapper, "release");
+    expect(wrapper.find("#batch-cap-error").exists()).toBe(true);
+    settle(2000);
+    window.dispatchEvent(new Event("focus"));
+    await wait(0);
+    expect(wrapper.find("#batch-cap-error").exists()).toBe(false);
+  });
+
+  it("beside the form goes too, though the batch stands as before", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("figures_changed"));
+    const wrapper = await openBatch(batchOf());
+    await press(wrapper, "release");
+    expect(problem(wrapper)).toContain(t("refusals.figures_changed"));
+    settle(2000);
+    window.dispatchEvent(new Event("focus"));
+    await wait(0);
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+
+  it("of a retry stays: no figure is meant", async () => {
+    vi.spyOn(api, "retryBatch").mockRejectedValue(refused("still_reading"));
+    const wrapper = await openBatch(batchOf({ counts: countsOf({ prepared: 4, failed: 2 }) }));
+    await press(wrapper, "retry");
+    settle(2000);
+    window.dispatchEvent(new Event("focus"));
+    await wait(0);
+    expect(problem(wrapper)).toContain(t("refusals.still_reading"));
+  });
+
+  it("is no refusal where the costs were released elsewhere: that stays while the batch runs", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready"));
+    const wrapper = await openBatch(batchOf(), runningOf({ spending: { ...runningOf().spending, cap_tokens: 5 * MIO } }));
+    await press(wrapper, "release");
+    await wait(10_000);
+    expect(problem(wrapper)).toBe(t("batches.release.elsewhere", { cap: "5.000.000" }));
+  });
+});
+
+describe("a batch that ended by itself as the costs were released", () => {
+  const ended = heldOf({ state: "done", held_code: null, proposal: null });
+
+  it.each(["20.000.000", "15.000.000"])("is not said to be released, by nobody: %s typed", async (typed) => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready"));
+    const wrapper = await openBatch(heldOf(), ended);
+    await cap(wrapper).setValue(typed);
+    await press(wrapper, "release");
+    expect(said(wrapper)).not.toContain(t("batches.release.released"));
+    expect(problem(wrapper)).toBe(t("batches.release.endedItself"));
+  });
+
+  it("is not said to be released for what was still to be booked", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready"));
+    const before = heldOf({ spending: { ...heldOf().spending, reserved_tokens: 1000 } });
+    const wrapper = await openBatch(before, { ...ended, spending: { ...ended.spending, spent_tokens: 14 * MIO + 1000 } });
+    await press(wrapper, "release");
+    expect(problem(wrapper)).toBe(t("batches.release.endedItself"));
+  });
+
+  it("is said to be released where it was read to its end meanwhile", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready"));
+    const read = { ...ended, spending: { ...ended.spending, spent_tokens: 15 * MIO - 1 } };
+    const wrapper = await openBatch(heldOf(), read);
+    await cap(wrapper).setValue("15.000.000");
+    await press(wrapper, "release");
+    expect(said(wrapper)).toContain(t("batches.release.released"));
   });
 });
 

@@ -135,6 +135,29 @@ describe("the key of a batch", () => {
     expect(new Set(keys()).size).toBe(2);
   });
 
+  it("that gives back a batch cancelled meanwhile is not used for another", async () => {
+    const make = vi
+      .spyOn(api, "makeBatch")
+      .mockRejectedValueOnce(network())
+      .mockResolvedValueOnce(batchOf({ id: "old", state: "cancelled" }))
+      .mockResolvedValue(batchOf({ id: "new" }));
+    const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
+    const wrapper = await filled();
+    await submit(wrapper);
+    await submit(wrapper);
+    expect(make).toHaveBeenCalledTimes(3);
+    expect(keys()[1]).toBe(keys()[0]);
+    expect(keys()[2]).not.toBe(keys()[0]);
+    expect(push.mock.calls).toEqual([[{ name: "batch", params: { id: "new" } }]]);
+  });
+
+  it("asks once for a batch that is cancelled as soon as it is made", async () => {
+    const make = vi.spyOn(api, "makeBatch").mockResolvedValue(batchOf({ state: "cancelled" }));
+    vi.spyOn(router, "push").mockResolvedValue(undefined);
+    await submit(await filled());
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
   it("taken by other contents says to look first, and is drawn anew", async () => {
     vi.spyOn(api, "makeBatch").mockRejectedValue(new ApiError("server", 409, "key_taken"));
     const wrapper = await filled();
@@ -157,6 +180,18 @@ describe("a batch too many", () => {
 });
 
 describe("a batch whose making takes long", () => {
+  it("asks nobody to choose sources while its page opens", async () => {
+    vi.spyOn(api, "makeBatch").mockResolvedValue(batchOf());
+    const opening = deferred<undefined>();
+    vi.spyOn(router, "push").mockReturnValue(opening.promise);
+    const wrapper = await filled();
+    await submit(wrapper);
+    expect(wrapper.get("[data-test=chosen]").text()).toBe("2 Quellen ausgewählt");
+    opening.resolve(undefined);
+    await flushPromises();
+    expect(useBatchChoice().chosen.value.size).toBe(0);
+  });
+
   it("does not pull back who left the page meanwhile; its sources are chosen no longer", async () => {
     const answer = deferred<api.BatchDetail>();
     vi.spyOn(api, "makeBatch").mockReturnValue(answer.promise);

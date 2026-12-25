@@ -10,7 +10,7 @@
 import { computed, ref, watch } from "vue";
 
 import type { BatchDetail, BatchRelease } from "@/api";
-import { figuresText, isOver, shareText } from "@/batchCosts";
+import { figuresText, heldTokensText, isOver, shareText } from "@/batchCosts";
 import { capOf, capText, priceText, tokensText } from "@/batchWords";
 import AppIcon from "@/components/AppIcon.vue";
 import { useFieldFaults } from "@/fieldFaults";
@@ -51,7 +51,7 @@ const withoutText = computed(() => {
 /** Which hints the button is described by. */
 const describedBy = computed(() => {
   const { sources_read_since: since, sources_begun_before: twice } = props.batch.estimate;
-  return ["batch-figures", since && "batch-read-since", twice && "batch-begun"].filter(Boolean).join(" ");
+  return [figures.value && "batch-figures", since && "batch-read-since", twice && "batch-begun"].filter(Boolean).join(" ") || undefined;
 });
 
 /** What was typed; null: nothing, the field follows the figures. */
@@ -87,10 +87,12 @@ const { faults, faultsAt, clear } = useFieldFaults<"cap">({
     said.value = t("forms.fieldProblem", { field: t("batches.release.cap"), problem });
   },
 });
+// a refusal is of the figures it was said for: read anew, it goes. One watcher for both, as they come together
 watch(
-  () => props.leastCap,
-  (least) => {
-    if (least === null) return;
+  () => [props.batch, props.leastCap] as const,
+  ([, least], [, before]) => {
+    clear();
+    if (least === null || least === before) return;
     const count = capText(least);
     // no number would be taken: said as that, not as a least and then a most
     const over = most.value !== null && least > most.value;
@@ -148,6 +150,7 @@ function press(event: MouseEvent): void {
       {{ t("batches.release.spent", { spent: tokensText(spent), cap: tokensText(batch.spending.cap_tokens) }) }}
     </p>
     <p v-else-if="spent" data-test="spent">{{ t("batches.release.spentWithoutCap", { spent: tokensText(spent) }) }}</p>
+    <p v-if="over && heldTokensText(batch)">{{ heldTokensText(batch) }}</p>
     <p v-if="proposal && priceText(proposal.price)" class="field__hint">{{ priceText(proposal.price) }}</p>
     <p v-if="!batch.mine && !over">{{ t("batches.release.anothers") }}</p>
     <template v-if="offered">

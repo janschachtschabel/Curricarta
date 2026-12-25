@@ -123,10 +123,10 @@ describe("the end of a batch before its time", () => {
   it("is asked about, with what is still paid for", async () => {
     const cancel = vi.spyOn(api, "cancelBatch").mockResolvedValue(cancelled);
     const wrapper = await openBatch(runningOf());
-    expect(wrapper.text()).toContain("Was schon gefragt ist, wird noch bezahlt.");
+    expect(wrapper.text()).toContain("Laufende Anfragen werden mit bis zu 1\u00a0Mio. gewichteten Token angerechnet.");
 
     await press(wrapper, "cancel-batch");
-    expect(wrapper.get("[role=dialog]").text()).toContain("Was schon gefragt ist, wird noch bezahlt.");
+    expect(wrapper.get("[role=dialog]").text()).toContain("Laufende Anfragen werden mit bis zu 1\u00a0Mio. gewichteten Token angerechnet.");
     // the dialog came over the button: the second click of a double click answers nothing
     await press(wrapper, "confirm", 2);
     await press(wrapper, "confirm");

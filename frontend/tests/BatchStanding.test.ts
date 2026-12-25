@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { messages, t } from "@/i18n/de";
 
-import { batchOf, countsOf, itemOf } from "./batchFixtures";
+import { batchOf, countsOf, heldOf, itemOf } from "./batchFixtures";
 import { beginBatchPage, endBatchPage, openBatch } from "./batchPage";
 
 const state = "[data-test=batch-state]";
@@ -43,6 +43,17 @@ describe("a batch whose costs cannot be released yet", () => {
     const wrapper = await openBatch(batchOf({ ...resting, mine: false }));
     expect(wrapper.text()).toContain(t("batches.release.anothers"));
     expect(wrapper.text()).not.toContain(t("batches.withoutResting"));
+  });
+
+  it.each([
+    ["ready", batchOf],
+    ["held", heldOf],
+  ])("with nothing left to read says that it ends by itself, and nothing of a release: %s", async (_state, made) => {
+    const wrapper = await openBatch(made({ proposal: null, waits_for: { code: "nothing_to_read", rests_until: null } }));
+    const words = wrapper.get(".standing").text();
+    expect(wrapper.get(state).text()).toBe("wird abgeschlossen");
+    expect(words.split(t("batches.waits.nothing_to_read"))).toHaveLength(2);
+    expect(words).not.toMatch(/freigegeben|Obergrenze/);
   });
 
   it("waits for the release once there is a cap to release", async () => {

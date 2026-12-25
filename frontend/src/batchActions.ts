@@ -24,6 +24,8 @@ interface Action {
   unknown: string;
   /** What is so where somebody else did it, otherwise, meanwhile; nothing where nobody did. */
   instead?: (now: BatchDetail, before: BatchDetail) => string;
+  /** The cap sent. */
+  cap?: number;
 }
 
 /** The proposal a refusal for changed figures brings along. */
@@ -31,6 +33,19 @@ function movedTo(error: unknown): BatchProposal | null {
   if (!(error instanceof ApiError) || error.code !== "figures_changed") return null;
   const { tokens, rest_tokens, price } = error.details;
   return typeof tokens === "number" && typeof rest_tokens === "number" && typeof price === "string" ? { tokens, rest_tokens, price } : null;
+}
+
+/** The most its account can pay for the batch. */
+const mostOf = ({ spending, account_tokens_left: left }: BatchDetail): number => (left === null ? Infinity : spending.spent_tokens + left);
+
+/**
+ * Whether the batch, no longer to be released, was released since: it runs, has another cap, or ended with more spent
+ * than was spent and held. It may as well have ended by itself, with nothing left to read.
+ */
+function releasedSince({ state, spending: now }: BatchDetail, { spending: was }: BatchDetail): boolean {
+  if (now.cap_tokens === null) return false;
+  const other = now.cap_tokens !== was.cap_tokens;
+  return state === "running" || (state === "held" && other) || (state === "done" && (other || now.spent_tokens > was.spent_tokens + was.reserved_tokens));
 }
 
 export function useBatchActions(page: BatchPageState, heading: () => HTMLElement | null) {
@@ -42,10 +57,13 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
   /** The least cap the server takes, where the one sent was less. */
   const leastCap = ref<number | null>(null);
 
+  /** A refusal of the release is of the figures it was sent with: it goes with the next reading. */
+  let ofFigures = false;
+
   // read anew, it is known; and what was refused in another state says nothing of this one
   watch(batch, (now, before) => {
     if (busy.value) return;
-    if (unknown.value || now?.state !== before?.state) problem.value = null;
+    if (unknown.value || ofFigures || now?.state !== before?.state) problem.value = null;
     unknown.value = false;
   });
 
@@ -57,7 +75,11 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
     else if (moved && batch.value) page.take({ ...batch.value, proposal: moved });
     const least = error instanceof ApiError && error.code === "cap_too_low" ? error.details.least_tokens : null;
     if (typeof least === "number") {
-      leastCap.value = least;
+      // the budget the cap came from is another by now: the field proposes one that is taken
+      if (read && action.cap === mostOf(before) && mostOf(read.now) >= least) {
+        ofFigures = true;
+        problem.value = { text: t("batches.release.budgetMoved"), failed: true };
+      } else leastCap.value = least;
       return;
     }
     const instead = read && action.instead?.(read.now, before);
@@ -65,6 +87,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       problem.value = { text: instead, failed: true };
       return;
     }
+    ofFigures = action.cap !== undefined;
     const lost = answerLost(error);
     unknown.value = lost && read === null;
     const stands = !read || read.now.state === before.state ? action.notYet : t("refusals.not_ready");
@@ -78,6 +101,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
     if (busy.value || !before) return; // the buttons stay focusable while busy, so they can be pressed again
     busy.value = true;
     problem.value = null;
+    ofFigures = false;
     unknown.value = false;
     leastCap.value = null;
     try {
@@ -93,19 +117,18 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
 
   const release = (consent: BatchRelease): Promise<void> =>
     act({
+      cap: consent.cap_tokens,
       send: () => releaseBatch(batch.value?.id ?? "", consent),
       // held again with the cap just sent, too, it was released; with the cap it had before, nobody can tell
-      isDone: (now, before) =>
-        now.spending.cap_tokens === consent.cap_tokens &&
-        (now.state === "running" || now.state === "done" || (now.state === "held" && before.spending.cap_tokens !== consent.cap_tokens)),
+      isDone: (now, before) => now.spending.cap_tokens === consent.cap_tokens && releasedSince(now, before),
       done: t("batches.release.released"),
       failed: t("batches.release.failed"),
       notYet: t("batches.release.notYet"),
       unknown: t("batches.release.unknown"),
-      instead: ({ state, spending: { cap_tokens: cap } }, before) =>
-        cap !== null && (state === "running" || state === "done" || (state === "held" && cap !== before.spending.cap_tokens))
-          ? t("batches.release.elsewhere", { cap: capText(cap) })
-          : "",
+      instead: (now, before) => {
+        if (releasedSince(now, before)) return t("batches.release.elsewhere", { cap: capText(now.spending.cap_tokens ?? 0) });
+        return now.state === "done" ? t("batches.release.endedItself") : "";
+      },
     });
 
   const retry = (): Promise<void> =>

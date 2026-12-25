@@ -21,8 +21,9 @@ const POLL_MS = 10_000;
 /** A window that comes to the front may say so twice. */
 const ONCE_MS = 1000;
 
-/** Whether the batch changes without anybody's word: its sources move, or its figures are reckoned anew. */
+/** Whether the batch changes without anybody's word: its sources move, its figures are reckoned anew, or requests are to be booked. */
 function moves(batch: BatchDetail): boolean {
+  if (batch.spending.reserved_tokens > 0) return true;
   switch (batch.state) {
     case "preparing":
     case "running":
