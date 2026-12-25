@@ -528,6 +528,8 @@ ungültig.
   nicht mehr im Abzug (`target_gone`) und das Modell noch zu fragen (`to_ask`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
   `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
   `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
+  in ESCO und KldB nach Wörtern, in Wikidata und GND nach dem ganzen Namen, der Kennung oder, ab drei Zeichen,
+  nach dem Anfang eines Namens, die kürzesten zuerst;
   mit `kind` nur eine Art; bei ESCO lassen sich Kompetenzen nur mit `skill` verknüpfen, Berufe nur mit
   `occupation`).
   `GET /api/v1/concepts/{id}/alignments` liest zu einem Konzept oder einem Beruf, wie sie heißen und womit sie

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import AuthorityPicker from "@/components/AuthorityPicker.vue";
+import { t } from "@/i18n/de";
 
 import { entryOf } from "./alignmentFixtures";
 import { describeViolations, violations } from "./axe";
@@ -73,6 +74,24 @@ describe("an entry to choose", () => {
 
     expect(asked.mock.calls).toEqual([["esco", "messen", "competency"]]);
     expect(wrapper.get("[role=status]").text()).toContain("Kein Eintrag gefunden.");
+  });
+
+  it("says what is searched: beginnings and ids where the names are searched, words in ESCO", async () => {
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([]));
+    const described = (wrapper: VueWrapper) =>
+      (input(wrapper).attributes("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent?.trim());
+
+    for (const system of ["wikidata", "gnd"] as const) {
+      const wrapper = picker(system);
+      expect(described(wrapper)).toContain(t("alignments.picker.byBeginning"));
+      await type(wrapper, "lampe");
+      expect(wrapper.get("[role=status]").text()).toBe(t("alignments.picker.foundNoneByBeginning"));
+      wrapper.unmount();
+    }
+    const wrapper = picker("esco", "competency");
+    expect(wrapper.text()).not.toContain(t("alignments.picker.byBeginning"));
+    await type(wrapper, "lampe");
+    expect(wrapper.get("[role=status]").text()).toBe(t("alignments.picker.foundNone"));
   });
 
   it("is told by its description and id, a page that only lists meanings as one, and its words are text", async () => {

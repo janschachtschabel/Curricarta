@@ -1121,6 +1121,9 @@ export const messages = {
       found: "{count} {count|Eintrag|Einträge} gefunden.",
       foundMost: "Mindestens {count} {count|Eintrag|Einträge} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
       foundNone: "Kein Eintrag gefunden. Versuch es mit einem anderen Wort.",
+      // Wikidata and the GND are searched by names, not by the words in them
+      byBeginning: "Gefunden wird der ganze Name, sein Anfang ab drei Zeichen oder die Kennung, aber kein Wort mitten im Namen.",
+      foundNoneByBeginning: "Kein Eintrag gefunden. Versuch es mit einem anderen Anfang des Namens oder mit der Kennung.",
       failed: "Die Suche hat nicht geklappt.",
       ambiguous: "Begriffsklärung: Die Seite listet nur auf, was das Wort heißen kann.",
       chosen: "Gewählter Eintrag",
@@ -1662,7 +1665,7 @@ export const messages = {
       contentInstead: "Inhalt suchen, der „{name}“ ersetzt",
       competencyInstead: "Kompetenz suchen, die „{name}“ ersetzt",
       list: "Gefundene Konzepte",
-      hint: "Tippe ein Wort. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
+      hint: "Tippe, was du suchst. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
       searching: "Es wird gesucht …",
       found: "{count} {count|Konzept|Konzepte} gefunden.",
       foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
