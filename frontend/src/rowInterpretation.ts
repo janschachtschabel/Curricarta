@@ -18,7 +18,7 @@ import {
   type LinkHolder,
 } from "@/api";
 import { isolate } from "@/bidi";
-import { labelFailure, linkInTheWay, namedConcepts } from "@/conceptByLabel";
+import { isMerged, labelFailure, linkFailure, linkInTheWay, namedConcepts } from "@/conceptByLabel";
 import { codeOf } from "@/conceptRefusals";
 import type { Row } from "@/documentTree";
 import { t } from "@/i18n/de";
@@ -110,8 +110,12 @@ export function rowActs(documentId: Ref<string>, { load, say, linked, settle, la
   const seen = ({ id, revision }: ConceptLink) => ({ id, revision });
 
   /** What went wrong, told as `problem`, elsewhere where the section is gone; a row changed meanwhile is read again. */
-  async function failed(error: unknown, problem: Notice, what: string): Promise<{ changed: boolean; problem: Notice }> {
-    const changed = isChanged(error);
+  async function failed(
+    error: unknown,
+    problem: Notice,
+    what: string,
+    changed = isChanged(error),
+  ): Promise<{ changed: boolean; problem: Notice }> {
     const line = changed ? t("interpretation.row.changedLate") : [problem.text, problem.explanation].filter(Boolean).join(" ");
     if (!late(what, line) && changed) await load();
     return { changed, problem: changed ? { text: t("interpretation.row.changed"), failed: true } : problem };
@@ -138,12 +142,12 @@ export function rowActs(documentId: Ref<string>, { load, say, linked, settle, la
     return null;
   }
 
-  /** Links the holder to `concept`, in place of `replaced`; `there`: its link to it already. `why` a failure means. */
+  /** Links the holder to `concept`, in place of `replaced`; `there`: its link to it already; `label`: typed for it. */
   async function link(
     holder: LinkHolder,
     concept: ConceptNamed & { id: string },
     { replaced, there }: { replaced?: ConceptLink; there?: ConceptLink },
-    why = (error: unknown) => failureNotice(error, t("interpretation.concepts.linkFailed")),
+    label?: string,
   ): Promise<Linked> {
     const name = isolate(conceptName(concept));
     const was = replaced && replaced.id !== there?.id && isolate(conceptName(replaced.concept));
@@ -159,7 +163,9 @@ export function rowActs(documentId: Ref<string>, { load, say, linked, settle, la
         ({ id: link } = await linkConcept(documentId.value, holder, concept.id, instead ? seen(instead) : null));
       }
     } catch (error) {
-      const { changed, problem } = await failed(error, why(error), quoted(conceptName(concept)));
+      const why = label === undefined ? linkFailure(error, conceptName(concept)) : labelFailure(error, label);
+      const moved = isChanged(error) || (label !== undefined && isMerged(error));
+      const { changed, problem } = await failed(error, why, quoted(conceptName(concept)), moved);
       // what is asked for is no longer to be had here: the picker went, and its problem with it
       if (changed && (await settle())) say(problem.text);
       return { problem };
@@ -200,9 +206,9 @@ export function rowActs(documentId: Ref<string>, { load, say, linked, settle, la
       ({ id } = await proposeConcept(documentId.value, holder, label, replaced ? seen(replaced) : null));
     } catch (error) {
       const there = linkInTheWay(error, links);
-      if (there) return link(holder, there.concept, { replaced, there }, labelFailure);
+      if (there) return link(holder, there.concept, { replaced, there }, label);
       const named = codeOf(error) === "label_taken" ? await namedConcepts(error) : undefined;
-      const { changed, problem } = await failed(error, labelFailure(error), quoted(label));
+      const { changed, problem } = await failed(error, labelFailure(error, label), quoted(label));
       if (changed && (await settle())) say(problem.text);
       return { problem, named };
     }

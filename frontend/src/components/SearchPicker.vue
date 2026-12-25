@@ -28,6 +28,8 @@ const props = defineProps<{
   failure: Notice | null;
   busy?: boolean;
   problem?: Notice | null;
+  /** The id of what else describes the field. */
+  note?: string;
 }>();
 const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
 defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
@@ -42,7 +44,7 @@ const marked = ref(-1);
 
 const found = computed(() => props.hits ?? []);
 const open = computed(() => !closed.value && found.value.length > 0);
-const described = computed(() => [`${id}-hint`, ...(props.problem ? [`${id}-problem`] : [])].join(" "));
+const described = computed(() => [`${id}-hint`, ...(props.note ? [props.note] : []), ...(props.problem ? [`${id}-problem`] : [])].join(" "));
 
 watch(
   () => props.hits,

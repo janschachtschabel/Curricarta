@@ -152,7 +152,7 @@ describe("a concept to choose", () => {
     const asked = vi.spyOn(api, "findConcepts").mockResolvedValueOnce([]);
     const wrapper = picker();
     await type(wrapper, "Qwertz");
-    expect(wrapper.get("[role=status]").text()).toBe(t("interpretation.picker.foundNone"));
+    expect(wrapper.get("[role=status]").text()).toBe(t("interpretation.picker.foundNoneYet"));
     expect(input(wrapper).attributes("aria-expanded")).toBe("false");
 
     asked.mockResolvedValueOnce(Array.from({ length: 20 }, (_, at) => hitOf(`k${at}`, `Wort ${at}`)));
@@ -190,9 +190,9 @@ describe("a concept to choose", () => {
     await options(wrapper)[0]?.trigger("click");
     expect(wrapper.emitted("choose")).toBeUndefined();
 
-    await wrapper.setProps({ busy: false, problem: { text: t("interpretation.concepts.linkFailed"), failed: true } });
+    await wrapper.setProps({ busy: false, problem: { text: t("interpretation.concepts.linkFailed", { name: "Spannung" }), failed: true } });
     const alert = wrapper.get("[role=alert]");
-    expect(alert.text()).toContain(t("interpretation.concepts.linkFailed"));
+    expect(alert.text()).toContain(t("interpretation.concepts.linkFailed", { name: "Spannung" }));
     expect(input(wrapper).attributes("aria-describedby")?.split(" ")).toContain(alert.attributes("id"));
     expect(input(wrapper).element.value).toBe("Spann");
   });
@@ -248,7 +248,10 @@ describe("a concept the search does not have", () => {
     await type(wrapper, "Strom messen");
 
     expect(proposing(wrapper, "Strom messen")).toBeUndefined();
-    expect(wrapper.text()).toContain(t("interpretation.picker.noCompetency"));
+    expect(wrapper.get("[role=status]").text()).toBe(t("interpretation.picker.foundNone"));
+    // said with the field, not left to be come upon
+    const described = input(wrapper).attributes("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(t("interpretation.picker.noCompetency"));
   });
 
   it.each(["content", "competency"])("is not to be proposed where one is only looked up, for no document: %s", async (conceptClass) => {
@@ -258,6 +261,7 @@ describe("a concept the search does not have", () => {
 
     expect(proposing(wrapper, "Strom")).toBeUndefined();
     expect(wrapper.text()).not.toContain(t("interpretation.picker.noCompetency"));
+    expect(wrapper.get("[role=status]").text()).toBe(t("interpretation.picker.foundNone"));
   });
 
   it("shows those the label may mean in place of what was found, until other words are typed", async () => {
@@ -282,6 +286,15 @@ describe("a concept the search does not have", () => {
     await type(wrapper, "Strom (Gewässer)");
     expect(options(wrapper)).toHaveLength(2);
     expect(proposing(wrapper, "Strom (Gewässer)")).toBeDefined();
+  });
+
+  it("shows none of them where nothing was proposed here", async () => {
+    const wrapper = picker();
+
+    await wrapper.setProps({ named: [hitOf("k7", "Strom")] });
+
+    expect(options(wrapper)).toHaveLength(0);
+    expect(wrapper.get("[role=status]").text()).toBe("");
   });
 
   it("keeps what was found where none the label may mean could be read", async () => {

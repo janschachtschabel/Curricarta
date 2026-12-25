@@ -18,6 +18,7 @@ import ConceptPicker from "@/components/ConceptPicker.vue";
 import InterpretationMarks from "@/components/InterpretationMarks.vue";
 import InterpretationReview from "@/components/InterpretationReview.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { conceptName, foreign, quoted } from "@/interpretationWords";
 import type { Notice } from "@/notice";
@@ -40,6 +41,9 @@ const id = useId();
 const picking = ref<{ replaces: string | null; relation: ConceptLink["relation"] } | null>(null);
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
+/** The picker the problem is of: an answer may come once it is closed, or another one open. */
+const about = ref<typeof picking.value>(null);
+const atPicker = computed(() => picking.value !== null && picking.value === about.value);
 /** The concepts the label proposed last may mean. */
 const named = ref<ConceptHit[] | null>(null);
 /** The link a choice made in part left standing: the problem is told until it is rejected or gone. */
@@ -77,11 +81,15 @@ function pick(link: ConceptLink | null): void {
   picking.value = same ? null : { replaces: link?.id ?? null, relation: link?.relation ?? "mentions" };
 }
 
-/** Closes the picker, the keyboard to `target`, else to the button that opened it, or the one to add where that went. */
+/**
+ * Closes the picker, the keyboard to `target`, else to the button that opened it, or the one to add where that went -
+ * where it rests nowhere: somebody may have gone on elsewhere.
+ */
 async function close(target?: string): Promise<void> {
   const from = picking.value?.replaces ?? null;
   picking.value = null;
   await nextTick();
+  if (!focusIsFree()) return;
   const places = [target, openerId(from), openerId(null)].map((place) => (place ? document.getElementById(place) : null));
   places.find(Boolean)?.focus();
 }
@@ -101,15 +109,18 @@ async function propose(label: string): Promise<void> {
 
 /** Links by `how`, told the link to replace as it stands now, and shows how it went. */
 async function act(how: (replaced?: ConceptLink) => Promise<Linked>): Promise<void> {
-  const replaced = props.links.find((link) => link.id === picking.value?.replaces);
+  const asked = picking.value;
+  const replaced = props.links.find((link) => link.id === asked?.replaces);
   busy.value = true;
   forget();
   const done = await how(replaced);
   busy.value = false;
-  named.value = done.named ?? named.value;
+  const open = picking.value === asked;
+  if (open && done.named) named.value = done.named;
   problem.value = done.problem ?? null;
+  about.value = asked;
   if (done.link && done.problem) left.value = replaced?.id ?? null;
-  if (done.link) await close(`${id}-${done.link}`);
+  if (done.link && open) await close(`${id}-${done.link}`);
 }
 </script>
 
@@ -174,14 +185,14 @@ async function act(how: (replaced?: ConceptLink) => Promise<Linked>): Promise<vo
         :concept-class="conceptClass"
         :document-id="documentId"
         :busy="busy"
-        :problem="problem"
+        :problem="atPicker ? problem : null"
         :named="named"
         @choose="choose"
         @propose="propose"
         @cancel="forget(), close()"
       />
-      <!-- of a choice made in part, its picker gone -->
-      <p v-else-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
+      <!-- of a choice made in part, or whose picker went -->
+      <p v-if="problem && !atPicker" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
     </template>
   </div>
 </template>

@@ -1618,7 +1618,7 @@ export const messages = {
       chosenInstead: "„{name}“ steht jetzt statt „{was}“ und ist bestätigt.",
       // the new one linked, the old one not turned down
       halfDone: "„{name}“ ist zugeordnet, aber „{was}“ wurde nicht verworfen. Verwirf es selbst.",
-      linkFailed: "Das Konzept wurde nicht zugeordnet.",
+      linkFailed: "„{name}“ wurde nicht zugeordnet.",
       // linked by a label typed (rowInterpretation.ts): to the concept there was, or to a new proposal
       linked: "„{name}“ ist zugeordnet.",
       linkedInstead: "„{name}“ steht jetzt statt „{was}“.",
@@ -1626,10 +1626,15 @@ export const messages = {
       asConfirmed: "Das Konzept gab es schon, und es ist bestätigt.",
       // the row not read again
       linkedUnread: "Für „{label}“ ist jetzt ein Konzept zugeordnet. Du siehst es, sobald die Deutung neu geladen ist.",
-      // no answer came (conceptByLabel.ts)
-      linkUnknown:
-        "Es kam keine Antwort. Ob das Konzept zugeordnet wurde, ist deshalb nicht bekannt. Versuch es noch einmal: " +
-        "Doppelt zugeordnet wird dabei nichts.",
+      // whether it was linked is not known (conceptByLabel.ts)
+      linkUnknown: {
+        noAnswer:
+          "Bei „{name}“ ist nicht bekannt, ob die Zuordnung gespeichert wurde: Vom Server kam keine Antwort. " +
+          "Versuch es noch einmal; doppelt zugeordnet wird dabei nichts.",
+        serverError:
+          "Bei „{name}“ ist nicht bekannt, ob die Zuordnung gespeichert wurde: Der Server hat einen Fehler gemeldet. " +
+          "Versuch es noch einmal; doppelt zugeordnet wird dabei nichts.",
+      },
       labelRejected:
         "Die Redaktion hat einen Vorschlag mit dieser Bezeichnung verworfen. Wähle ein anderes Konzept. Meinst du etwas " +
         "anderes, setze einen anderen Zusatz in Klammern dahinter, etwa „Folge (Mathematik)“.",
@@ -1644,6 +1649,8 @@ export const messages = {
       found: "{count} {count|Konzept|Konzepte} gefunden.",
       foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
       foundNone: "Kein Konzept gefunden. Versuch es mit einem anderen Wort.",
+      // where the button to propose it stands below
+      foundNoneYet: "Kein Konzept gefunden. Versuch es mit einem anderen Wort, oder schlag es unten selbst vor.",
       failed: "Die Suche hat nicht geklappt.",
       proposal: "Vorschlag aus diesem Dokument, noch nicht bestätigt",
       broader: "gehört zu: {label}",

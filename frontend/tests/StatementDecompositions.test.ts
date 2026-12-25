@@ -809,8 +809,8 @@ describe("a concept proposed by its label", () => {
 
     await propose(wrapper, t("interpretation.concepts.add"));
 
-    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown"));
-    expect(wrapper.text()).not.toContain(t("interpretation.concepts.linkFailed"));
+    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown.noAnswer", { name: isolate("Strom") }));
+    expect(wrapper.text()).not.toContain(t("interpretation.concepts.linkFailed", { name: isolate("Strom") }));
     expect(typed(wrapper)).toBe("Strom");
     expect(read).toHaveBeenCalledTimes(1);
 
@@ -859,7 +859,24 @@ describe("a concept proposed by its label", () => {
 
     await propose(wrapper, t("interpretation.concepts.add"));
 
-    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown"));
+    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown.noAnswer", { name: isolate("Strom") }));
+  });
+
+  it("reads again where the concept of the link in the way was merged meanwhile, which nobody rejected", async () => {
+    const strom = (id: string, label: string) => linkOf("l2", conceptOf(id, label), { revision: 7, review_status: REJECTED });
+    const read = reading(withLinks(spannung(), strom("k2", "Strom")), withLinks(spannung(), strom("k5", "Elektrischer Strom")));
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(refused("stale_revision", { stale: [{ kind: "concept_link", id: "l2", current: 7 }] }));
+    const linked = vi.spyOn(api, "linkConcept").mockRejectedValueOnce(refused("concept_decided", { concept_id: "k2", state: "merged" })).mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.row.changed"));
+    expect(typed(wrapper)).toBe("Strom");
+    await again(wrapper);
+    expect(linked).toHaveBeenLastCalledWith("d1", HOLDER, "k5", { id: "l2", revision: 7 });
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
   });
 
   it.each([
@@ -873,7 +890,7 @@ describe("a concept proposed by its label", () => {
 
     await propose(wrapper, t("interpretation.concepts.add"));
 
-    expect(wrapper.get("[role=alert]").text()).toBe(`${t("interpretation.concepts.linkFailed")} ${words()}`);
+    expect(wrapper.get("[role=alert]").text()).toBe(`${t("interpretation.concepts.linkFailed", { name: isolate("Strom") })} ${words()}`);
     expect(typed(wrapper)).toBe("Strom");
   });
 
@@ -902,8 +919,130 @@ describe("a concept proposed by its label", () => {
     answer.reject(new ApiError("network", 0));
     await flushPromises();
 
-    expect(late.mock.calls.map(([words]) => words)).toEqual([expect.stringContaining(t("interpretation.concepts.linkUnknown"))]);
+    expect(late.mock.calls.map(([words]) => words)).toEqual([expect.stringContaining(t("interpretation.concepts.linkUnknown.noAnswer", { name: isolate("Strom") }))]);
     expect(late.mock.calls[0]?.[0]).toContain("Aussage s1");
+  });
+});
+
+describe("an answer that comes late", () => {
+  const byHand = { origin: CV + "orig_human", review_status: CV + "rev_confirmed", confidence: null };
+  const links = (...more: ConceptLink[]) => [linkOf("l1", conceptOf("k1", "Spannung")), ...more];
+  const before = () => readOf({ decompositions: [decompositionOf("z1"), decompositionOf("z2", { action_text: "berechnen", links: [] })] });
+  const after = () =>
+    readOf({
+      decompositions: [
+        decompositionOf("z1", { links: links(linkOf("l2", conceptOf("k2", "Strom"), byHand)) }),
+        decompositionOf("z2", { action_text: "berechnen", links: [] }),
+      ],
+    });
+  const field = (wrapper: VueWrapper) => wrapper.get<HTMLInputElement>("[role=combobox]");
+  const TAKEN = new ApiError("server", 409, "label_taken", undefined, { concepts: ["k7"] });
+
+  /** Asks for "Strom" under "Konzept hinzufügen", by the list or by its label; its answer is still to come. */
+  async function asked(way: "link" | "propose") {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const answer = deferred<{ id: string }>();
+    vi.spyOn(api, "linkConcept").mockReturnValue(answer.promise);
+    vi.spyOn(api, "proposeConcept").mockReturnValue(answer.promise);
+    vi.spyOn(api, "getConcept").mockImplementation((id) => Promise.resolve({ ...conceptOf(id, "Strom", { state: "confirmed" }), broader: [] } as unknown as api.Concept));
+    vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve([hitOf("k2", "Strom")]));
+    reading(before(), after());
+    const wrapper = await open();
+    await button(wrapper, t("interpretation.concepts.add"))[0]?.trigger("click");
+    await type(wrapper, "Strom");
+    const taken = way === "link" ? wrapper.get("[role=option]") : button(wrapper, t("interpretation.picker.propose", { label: isolate("Strom") }))[0];
+    await taken?.trigger("click");
+    return { wrapper, answer };
+  }
+  async function type(wrapper: VueWrapper, words: string): Promise<void> {
+    await field(wrapper).setValue(words);
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+  }
+
+  it("does not offer what a label may mean in a picker opened since, for another link", async () => {
+    const { wrapper, answer } = await asked("propose");
+    await button(wrapper, t("interpretation.concepts.other"))[0]?.trigger("click");
+
+    answer.reject(TAKEN);
+    await flushPromises();
+
+    expect(wrapper.findAll("[role=option]")).toHaveLength(0);
+    expect(wrapper.getComponent(ConceptPicker).find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.concepts.linkFailed", { name: isolate("Strom") }));
+  });
+
+  it.each(["link", "propose"] as const)("refused, is told apart from a picker opened since, by its name: %s", async (way) => {
+    const { wrapper, answer } = await asked(way);
+    await button(wrapper, t("interpretation.concepts.other"))[0]?.trigger("click");
+    await type(wrapper, "Leistung");
+
+    answer.reject(new ApiError("server", 409, "concept_decided", undefined, { concept_id: "k2", state: "rejected" }));
+    await flushPromises();
+
+    expect(wrapper.getComponent(ConceptPicker).find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.concepts.linkFailed", { name: isolate("Strom") }));
+    expect(field(wrapper).element.value).toBe("Leistung");
+  });
+
+  it.each(["link", "propose"] as const)("leaves a picker opened since, and what was typed there: %s", async (way) => {
+    const { wrapper, answer } = await asked(way);
+    await button(wrapper, t("interpretation.concepts.other"))[0]?.trigger("click");
+    await type(wrapper, "Leistung");
+
+    answer.resolve({ id: "l2" });
+    await flushPromises();
+
+    expect(field(wrapper).element.value).toBe("Leistung");
+    expect(document.activeElement).toBe(field(wrapper).element);
+    expect(status(wrapper)).toContain(isolate("Strom"));
+  });
+
+  it.each(["link", "propose"] as const)("closes its picker, but takes the keyboard from no other place: %s", async (way) => {
+    const { wrapper, answer } = await asked(way);
+    await button(wrapper, t("interpretation.concepts.add"))[1]?.trigger("click");
+    const [, other] = wrapper.findAll<HTMLInputElement>("[role=combobox]");
+    expect(document.activeElement).toBe(other?.element);
+
+    answer.resolve({ id: "l2" });
+    await flushPromises();
+
+    expect(wrapper.findAll("[role=combobox]")).toHaveLength(1);
+    expect(document.activeElement).toBe(other?.element);
+  });
+
+  it("names the label it is about where other words were typed since, which nothing was asked of", async () => {
+    const { wrapper, answer } = await asked("propose");
+    await type(wrapper, "Stromkreis");
+
+    answer.reject(TAKEN);
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.concepts.linkFailed", { name: isolate("Strom") }));
+    expect(field(wrapper).element.value).toBe("Stromkreis");
+    expect(wrapper.findAll("[role=option]").map((one) => one.text())).toEqual(["Strom"]);
+    expect(wrapper.getComponent(ConceptPicker).get("[role=status]").text()).toBe(t("interpretation.picker.found", { count: 1 }));
+  });
+
+  it.each([
+    ["link", new ApiError("network", 0), "noAnswer"],
+    ["link", new ApiError("server", 502), "serverError"],
+    ["propose", new ApiError("network", 0), "noAnswer"],
+    ["propose", new ApiError("server", 502), "serverError"],
+  ] as const)("or not at all leaves it unknown whether it was linked, here and from another row: %s, %s", async (way, error, why) => {
+    const words = t(`interpretation.concepts.linkUnknown.${why}`, { name: isolate("Strom") });
+    const here = await asked(way);
+    here.answer.reject(error);
+    await flushPromises();
+    expect(here.wrapper.get("[role=alert]").text()).toBe(words);
+    here.wrapper.unmount();
+
+    const { wrapper, answer } = await asked(way);
+    wrapper.unmount();
+    shown = null;
+    answer.reject(error);
+    await flushPromises();
+    expect(late.mock.calls).toEqual([[expect.stringContaining(words)]]);
   });
 });
 

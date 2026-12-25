@@ -8,7 +8,7 @@
  * (plan M3d A5): Enter in the field makes nothing. Those the words may mean (`named`) then stand in the list in place
  * of what was found, as long as the words do.
  */
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 
 import { findConcepts, type ConceptClass, type ConceptHit } from "@/api";
 import { isolate } from "@/bidi";
@@ -35,10 +35,13 @@ const { hits, searching, failure, ask } = useWordSearch(
   (asked) => findConcepts(asked, { documentId: props.documentId, conceptClass: props.conceptClass, limit: MOST_FOUND }),
   t("interpretation.picker.failed"),
 );
+const noteId = useId();
+/** What a document may ask to have proposed: contents, where a competency comes about by itself; else nothing. */
+const makes = computed(() => (props.documentId ? props.conceptClass : null));
 const label = computed(() => words.value.trim());
 /** What was proposed last. */
 const proposed = ref("");
-const meant = computed(() => (props.named?.length && label.value === proposed.value ? props.named : null));
+const meant = computed(() => (props.named?.length && proposed.value && label.value === proposed.value ? props.named : null));
 const field = ref<{ focus: () => void } | null>(null);
 const own = ref<HTMLElement | null>(null);
 
@@ -62,7 +65,7 @@ const status = computed(() => {
   if (meant.value) return t("interpretation.picker.named", { count: meant.value.length });
   const count = hits.value?.length;
   if (count === undefined) return "";
-  if (!count) return t("interpretation.picker.foundNone");
+  if (!count) return t(makes.value === "content" ? "interpretation.picker.foundNoneYet" : "interpretation.picker.foundNone");
   return t(count < MOST_FOUND ? "interpretation.picker.found" : "interpretation.picker.foundMost", { count });
 });
 </script>
@@ -79,6 +82,7 @@ const status = computed(() => {
     :failure="failure"
     :busy="busy"
     :problem="problem"
+    :note="makes === 'competency' ? noteId : undefined"
     @choose="emit('choose', $event)"
     @cancel="emit('cancel')"
     @again="ask()"
@@ -88,11 +92,11 @@ const status = computed(() => {
       <span v-if="hit.broader" class="search-picker__fact">{{ t("interpretation.picker.broader", { label: hit.broader }) }}</span>
       <span v-if="!hit.confirmed" class="search-picker__fact">{{ t("interpretation.picker.proposal") }}</span>
     </template>
-    <template v-if="documentId" #beside>
-      <p v-if="conceptClass === 'competency'" class="search-picker__fact">{{ t("interpretation.picker.noCompetency") }}</p>
+    <template #beside>
+      <p v-if="makes === 'competency'" :id="noteId" class="search-picker__fact">{{ t("interpretation.picker.noCompetency") }}</p>
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
       <button
-        v-else-if="hits"
+        v-else-if="makes && hits"
         ref="own"
         type="button"
         class="btn btn-sm secondary concept-picker__propose"
