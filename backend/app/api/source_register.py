@@ -15,7 +15,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.api.deps import principal, require_account
 from app.api.downloads import ObjectDownload
@@ -164,6 +164,14 @@ class SourceChange(BaseModel):
     source_type: SourceType | None = None
     rights_status: RightsStatus | None = None
     rights_evidence: EvidenceText | None = None
+    # no field of the entry: what the change was made on
+    rights_status_seen: Annotated[
+        RightsStatus | None,
+        Field(
+            description="the entry's rights status the caller was shown: the change is refused (409"
+            " rights_changed) where it is another by now; by itself no change, and left out, it is not asked"
+        ),
+    ] = None
 
 
 @router.get("/sources", summary="The register's entries the caller sees, newest first")
@@ -235,11 +243,21 @@ def _fields(row: dict[str, Any], who: Principal) -> dict[str, Any]:
     }
 
 
-@router.patch("/sources/{source_id}", summary="Change an entry: its description, or (editors) its terms")
+@router.patch(
+    "/sources/{source_id}",
+    summary="Change an entry: its description, or (editors) its terms",
+    responses={
+        409: {
+            "model": ErrorBody,
+            "description": "rights_changed: the entry's rights status is no more the one given as seen",
+        }
+    },
+)
 async def edit_register_entry(
     source_id: UUID, body: SourceChange, request: Request, who: Account
 ) -> SourceDetail:
     given = body.model_dump(exclude_unset=True)
+    seen = given.pop("rights_status_seen", None)
     if not given:
         raise Refusal(422, "nothing_to_change", "The change names no field.")
     if "title" in given and given["title"] is None:
@@ -258,6 +276,8 @@ async def edit_register_entry(
             raise HTTPException(403, "Only the editors change an entry that is not yours.")
         if not editor and TERMS & given.keys():
             raise HTTPException(403, "Only the editors set the terms of use.")
+        if seen not in (None, row["rights_status"]):
+            raise Refusal(409, "rights_changed", "The rights of the entry have changed: look at them again.")
         _check_terms(given, row)
         changes = {name: value for name, value in given.items() if name != "sector"}
         if "sector" in given:

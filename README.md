@@ -358,7 +358,9 @@ ungültig.
 - Register: `GET /api/v1/sources` nennt die Einträge, die das Konto sieht, die neuesten zuerst;
   `POST /api/v1/sources` lädt eine Datei hoch (`multipart/form-data`, bis `MAX_UPLOAD_MB`),
   `POST /api/v1/sources/import` holt sie von ihrer Adresse; `PATCH /api/v1/sources/{id}` ändert einen
-  Eintrag (sein Eigentümer die Beschreibung, Redaktion und Admin auch die Nutzungsbedingungen);
+  Eintrag (sein Eigentümer die Beschreibung, Redaktion und Admin auch die Nutzungsbedingungen); nennt die
+  Anfrage in `rights_status_seen` den Rechtestatus, der vor Augen stand, und hat der Eintrag inzwischen einen
+  anderen, antwortet 409 `rights_changed`, und nichts ist geändert;
   `GET /api/v1/sources/{id}/file` gibt die Datei eines Eintrags als Download aus (wer sie bekommt:
   `docs/uebergabe/anforderungen.md`, „Datei-Download?“).
   `GET /api/v1/info` nennt ohne Token Name und Version des Dienstes, was Besucher dürfen, und die
