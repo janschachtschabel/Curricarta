@@ -1752,10 +1752,11 @@ oben berühren die Quelle nicht, und kein Alarm meldet, dass sie fehlt.
 
 **1. Tag wählen.** Unter <https://dumps.wikimedia.org/other/cirrus_search_index/> liegt je Tag ein Ordner, rund vier Wochen
 lang. Einen nehmen, dessen Ordner `index_name=dewiki_content` die Datei `_SUCCESS` enthält, und dort die Teile
-`…-00000.json.bz2` bis zum letzten zählen (im Dezember 2026 waren es 20).
+`…-00000.json.bz2` bis zum letzten zählen (am 20.12.2026 waren es 20).
 
-**2. Auszug holen.** 12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 560 MB. Es dauert ein bis
-drei Stunden (3 bis 8 Minuten je Teil) und braucht keinen Zugang zur Datenbank. Unter Git Bash vorher
+**2. Auszug holen.** 12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 505 MB. Gemessen am
+25.12.2026 mit dem Abzug vom 20.12.2026: 1 h 25 min an einem Hausanschluss, rund eine Stunde Rechenzeit eines Kerns, 82 MB
+Spitze, 2,78 von 3,17 Mio. Artikeln mit Einleitung. Der Befehl braucht keinen Zugang zur Datenbank. Unter Git Bash vorher
 `export MSYS_NO_PATHCONV=1`:
 
 ```bash
@@ -1786,7 +1787,8 @@ docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "
 ```
 
 Dieselbe Liste gehört zu jedem späteren Laden, das `wikipedia` nennt. Wer die Quelle dort weglässt, berührt sie nicht.
-PostgreSQL braucht dafür rund 1,5 GB (gerechnet, nicht am ganzen Abzug gemessen), ab dem zweiten Laden das Doppelte.
+Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: gut 6 Minuten, 347 MB Spitze, 2,78 Mio. Einträge; PostgreSQL wuchs um
+1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
 
 **4. Auszug und Liste aufheben**, zusammen und außerhalb des Rechners: Nach vier Wochen kann niemand sie noch einmal herstellen,
 und ein Laden auf einem neuen Rechner braucht beide.

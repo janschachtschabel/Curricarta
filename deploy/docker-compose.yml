@@ -202,12 +202,12 @@ services:
 
   # The introductions of Wikipedia's articles, where they are wanted: taken out of the search dump of one day,
   # which the operator names behind this command (README, "Einleitungen der Wikipedia"); without it the command
-  # ends with 2. Some 12 GB pass through, 560 MB stay. As the fetch it asks the net and holds no secret
+  # ends with 2. Some 12 GB pass through, 505 MB stay. As the fetch it asks the net and holds no secret
   authority-intros:
     <<: *app
     profiles: [authority]
     command: [python, -m, app.authority.intros, /authority]
-    # the dump of December 2026 took 82 MB; one line of it may have 32 MiB, and more once it is read
+    # measured on 2026-12-25, the dump of 2026-12-20: 82 MB at the peak; one line of it may have 32 MiB, and more once it is read
     mem_limit: 512m
     secrets: []
     environment: {}
@@ -220,7 +220,8 @@ services:
     <<: *app
     profiles: [authority]
     command: [python, -m, app.authority.load, /authority]
-    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries)
+    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries); Wikipedia's
+    # introductions took 347 MB (measured on 2026-12-25, the dump of 2026-12-20)
     mem_limit: 1g
     secrets: [database_url]
     environment:

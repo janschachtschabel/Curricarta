@@ -322,7 +322,7 @@ authorityLoad:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: 500m, memory: 512Mi }
   command: [python, -m, app.authority.load, /authority, wikidata, gnd, kldb]
-  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026
+  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026; Wikipedia's 347
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: 500m, memory: 1Gi }
   secrets:
@@ -341,11 +341,11 @@ authorityIntros:
   podFailurePolicy:
     rules:
       - { action: FailJob, onExitCodes: { operator: In, values: [2, 3] } }
-  activeDeadlineSeconds: 21600   # 20 parts of 600 MB, each 3 to 8 minutes in December 2026
+  activeDeadlineSeconds: 21600   # 12 GB: 1 h 25 min on 2026-12-25 (dump of 2026-12-20)
   command: [python, -m, app.authority.intros, /authority, "<YYYYMMDD>"]
   volumes:
     authority: { mountPath: /authority, readOnly: false, existingClaim: curricarta-authority }
-  resources:                  # 82 MB at the peak with the dump of December 2026; one line may have 32 MiB
+  resources:                  # 82 MB at the peak (as measured then); one line may have 32 MiB
     requests: { cpu: 500m, memory: 128Mi }
     limits: { cpu: "1", memory: 512Mi }
 
