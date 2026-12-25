@@ -197,7 +197,8 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
   async function stillEmpty(row: AlignmentRow, error: unknown, rejected: number | null): Promise<void> {
     if (rejected !== null && row.alignment) {
       const words = { name: nameOf(row), target: isolate(row.alignment.target.label) };
-      say(error instanceof NoAnswer ? t("alignments.said.rejected", words) : t("alignments.said.rejectedAlone", words), rejected);
+      const unknown = error instanceof NoAnswer || error instanceof UnknownOutcome;
+      say(t(unknown ? "alignments.said.rejected" : "alignments.said.rejectedAlone", words), rejected);
     }
     if (isOutdated(error, row)) {
       const now = await getConceptAlignments(row.concept.id).catch(() => null); // unread, the row stays as it is
@@ -230,30 +231,49 @@ export function useAlignmentDecisions(list: DecisionList, recount: () => void) {
   }
 
   /**
+   * What takes a link set by hand back: to the relation it had as `link`, else to a proposal. None where it stood so
+   * already. Another's change in between, told by the revision, was not seen here: that is not confirmed again.
+   */
+  function wayBack(alignment: AtRevision, link: Alignment | null, relation: string, concept: AtRevision): WayBack | null {
+    if (link?.id !== alignment.id || alignment.revision > link.revision + 1) return { alignment, status: "proposed", concept };
+    return link.relation === relation ? null : { alignment, status: "confirmed", concept, relation: link.relation };
+  }
+
+  /**
    * Links an entry chosen by hand. The row's own, where that is another, is rejected with it: "this one, not that". The
    * two are decisions of their own, each taken back by itself. The link comes first, so that it stands where the
    * rejection does not go through, and what waits on is said; only an exact link in the way of another goes before it.
+   * Where the entry is linked already and only the relation changes, that is a verdict on the link as it is shown:
+   * refused where another changed it meanwhile, so that taking it back restores nothing the reader has not seen.
    */
   function set(item: AlignmentRow, entry: AuthorityEntry, relation: string): Promise<AlignmentRefused | null> {
     const { concept, system, alignment } = item;
+    const before = list.items.value?.find(
+      (one) => one.concept.id === concept.id && one.system === system && one.alignment && !isEmptied(one) && isTo(one.alignment, entry),
+    )?.alignment;
+    const link = before && isConfirmed(before) ? before : null;
+    // what is done already where the answer to one of the two was lost, and is looked for
+    let row = item;
+    let rejected: number | null = null;
+    let sent = false;
     return attempt(t("alignments.failed.set"), item, async (lookOnly) => {
-      // the entry may be linked already, and only what it is to the concept be changed
-      const before = list.items.value?.find(
-        (one) => one.concept.id === concept.id && one.system === system && one.alignment && !isEmptied(one) && isTo(one.alignment, entry),
-      )?.alignment;
-      let row = item;
-      let rejected: number | null = null;
-      if (alignment && relation === EXACT && standsInWay(alignment, entry)) ({ rejected, row } = await clearWay(item, alignment, lookOnly));
+      if (rejected === null && alignment && relation === EXACT && standsInWay(alignment, entry)) {
+        ({ rejected, row } = await clearWay(item, alignment, lookOnly));
+      }
       let made: AtRevision;
       try {
-        made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
+        if (link && link.relation !== relation) {
+          const again = lookOnly && sent;
+          sent = true;
+          made = await judge(link.id, { status: "confirmed", revision: link.revision, concept: seen(concept), relation }, concept.id, again);
+        } else {
+          made = await repeatable(setAlignment(concept.id, { system, entry_id: entry.id, relation, revision: concept.revision }));
+        }
       } catch (error) {
         if (isEmptied(row)) await stillEmpty(row, error, rejected);
         throw error;
       }
-      const was: Pick<WayBack, "status" | "relation"> =
-        before?.id === made.id && isConfirmed(before) ? { status: "confirmed", relation: before.relation } : { status: "proposed" };
-      const id = keep("set", item, entry.label, { alignment: made, concept: seen(concept), ...was });
+      const id = keep("set", item, entry.label, wayBack(made, link, relation, seen(concept)));
       const words = { name: nameOf(item), target: isolate(entry.label) };
       if (!alignment || alignment.id === made.id || isEmptied(item)) {
         say(t("alignments.said.linked", words), id);

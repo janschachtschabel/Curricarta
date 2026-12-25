@@ -478,44 +478,167 @@ describe("a decision on a concept's page", () => {
     expect(rowOf(wrapper, "Wikidata").text().toLowerCase()).not.toContain("verworfen");
   });
 
-  it("on the relation of a link is taken back to the relation it had, the link confirmed as before", async () => {
-    concepts.k1.alignments = [linked("0009", "Gefunden", { relation: BROAD, revision: 4 })];
-    const wrapper = await open();
-    await press(rowOf(wrapper, "Wikidata"), OTHER);
-    await pick(wrapper);
-    await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(EXACT);
-    await press(rowOf(wrapper, "Wikidata"), LINK);
-    expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[EXACT]);
+  describe("on the relation of a link", () => {
+    const relationSent = (relation: string, revision: number) => ["0009", { status: "confirmed", revision, concept: { id: "k1", revision: 3 }, relation }];
 
-    await press(decided(wrapper), UNDO);
+    /** The link's own entry chosen again, with another relation or the one it has. */
+    async function choose(relation: string): Promise<VueWrapper> {
+      concepts.k1.alignments = [linked("0009", "Gefunden", { relation: BROAD, revision: 4 }), alignmentOf("5", "Spannung (GND)", { system: "gnd" })];
+      const wrapper = await open();
+      await press(rowOf(wrapper, "Wikidata"), OTHER);
+      await pick(wrapper);
+      await field(rowOf(wrapper, "Wikidata"), "Beziehung").setValue(relation);
+      return wrapper;
+    }
 
-    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([
-      ["0009", { status: "confirmed", revision: 5, concept: { id: "k1", revision: 3 }, relation: BROAD }],
-    ]);
-    expect(said(wrapper)).toBe("„Spannung“ ist wieder so mit „Gefunden“ verknüpft wie zuvor.");
-    expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[BROAD]);
-    expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+    it("is sent at the revision shown, and taken back to the relation it had, the link confirmed as before", async () => {
+      const wrapper = await choose(EXACT);
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[EXACT]);
+
+      await press(decided(wrapper), UNDO);
+
+      expect(api.setAlignment).not.toHaveBeenCalled();
+      expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([relationSent(EXACT, 4), relationSent(BROAD, 5)]);
+      expect(said(wrapper)).toBe("„Spannung“ ist wieder so mit „Gefunden“ verknüpft wie zuvor.");
+      expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[BROAD]);
+      expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+    });
+
+    it("does not go over what another made of it meanwhile, and is taken back to that once it was seen", async () => {
+      const wrapper = await choose(EXACT);
+      Object.assign(concepts.k1.alignments[0], { relation: CLOSE, revision: 5 });
+      vi.mocked(api.reviewAlignment).mockRejectedValueOnce(refusal("stale_revision"));
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      expect(rowOf(wrapper, "Wikidata").get("[role=alert]").text()).toContain(t("conceptReview.failed.meanwhile"));
+      expect(rowOf(wrapper, "Wikidata").text()).toContain(LABELS[CLOSE]);
+      expect(concepts.k1.alignments[0].relation).toBe(CLOSE);
+
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await press(decided(wrapper), UNDO);
+      expect(vi.mocked(api.reviewAlignment).mock.calls.slice(1)).toEqual([relationSent(EXACT, 5), relationSent(CLOSE, 6)]);
+    });
+
+    it("never confirms again by the way back what another rejected meanwhile", async () => {
+      const wrapper = await choose(EXACT);
+      const [gone] = concepts.k1.alignments;
+      concepts.k1.alignments = concepts.k1.alignments.slice(1);
+      vi.mocked(api.reviewAlignment).mockRejectedValueOnce(refusal("stale_revision"));
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.withdrawn"));
+      expect(api.setAlignment).not.toHaveBeenCalled();
+
+      // the reader links it all the same, having seen that
+      vi.mocked(api.setAlignment).mockImplementationOnce(() => {
+        concepts.k1.alignments.unshift({ ...gone, relation: EXACT, revision: 6 });
+        return Promise.resolve({ id: "0009", revision: 6 });
+      });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await press(decided(wrapper), UNDO);
+      expect(vi.mocked(api.reviewAlignment).mock.lastCall).toEqual(["0009", { status: "proposed", revision: 6 }]);
+      expect(said(wrapper)).toContain("„Gefunden“ ist jetzt ein Vorschlag.");
+    });
+
+    it("left as it was has nothing to take back", async () => {
+      const wrapper = await choose(BROAD);
+      vi.mocked(api.setAlignment).mockResolvedValueOnce({ id: "0009", revision: 4 });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+
+      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft.");
+      expect(buttonNames(decided(wrapper))).toEqual([]);
+    });
+
+    it("left as it was, but over another's rejection nobody saw here: is taken back to a proposal, not confirmed", async () => {
+      const wrapper = await choose(BROAD);
+      vi.mocked(api.setAlignment).mockResolvedValueOnce({ id: "0009", revision: 6 });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await press(decided(wrapper), UNDO);
+
+      expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["0009", { status: "proposed", revision: 6 }]]);
+      expect(said(wrapper)).toContain("„Gefunden“ ist jetzt ein Vorschlag.");
+    });
+
+    it("without an answer is looked up, then on the reader's word, and the form closes once it is found saved", async () => {
+      const wrapper = await choose(EXACT);
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+        Object.assign(concepts.k1.alignments[0], { relation: EXACT, revision: 5 });
+        return Promise.reject(new ApiError("network", 0));
+      });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await press(rowOf(wrapper, "Wikidata"), t("conceptReview.failed.lookAgain"));
+
+      expect(api.reviewAlignment).toHaveBeenCalledTimes(1);
+      expect(buttonNames(rowOf(wrapper, "Wikidata"))).toEqual([REJECT, OTHER]);
+      await press(decided(wrapper), UNDO);
+      expect(vi.mocked(api.reviewAlignment).mock.lastCall).toEqual(relationSent(BROAD, 5));
+    });
+
+    it("sent again after the rows were read claims no way back to what was", async () => {
+      const wrapper = await choose(EXACT);
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+        Object.assign(concepts.k1.alignments[0], { relation: EXACT, revision: 5 });
+        return Promise.reject(new ApiError("network", 0));
+      });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+      await readAgain(wrapper);
+      vi.mocked(api.setAlignment).mockResolvedValueOnce({ id: "0009", revision: 5 });
+      await press(rowOf(wrapper, "Wikidata"), LINK);
+
+      const own = decided(wrapper).findAll("ol > li").filter((one) => one.text().includes("Gefunden"));
+      expect(own.map((one) => buttonNames(one))).toEqual([[]]);
+    });
+
+    it("in place of another exact link whose rejection had no answer: is sent once that is found", async () => {
+      concepts.k1.alignments = [linked("1", "Spannung (alt)", { relation: EXACT }), linked("0009", "Gefunden", { relation: BROAD, revision: 4 })];
+      const wrapper = await open();
+      await press(rowsOf(wrapper, "Wikidata")[0], OTHER);
+      await pick(wrapper);
+      await field(rowsOf(wrapper, "Wikidata")[0], "Beziehung").setValue(EXACT);
+      vi.mocked(api.reviewAlignment).mockImplementationOnce(() => {
+        concepts.k1.alignments = concepts.k1.alignments.slice(1);
+        return Promise.reject(new ApiError("network", 0));
+      });
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      await press(rowsOf(wrapper, "Wikidata")[0], LINK);
+      await press(rowsOf(wrapper, "Wikidata")[0], t("conceptReview.failed.lookAgain"));
+
+      expect(vi.mocked(api.reviewAlignment).mock.calls.slice(1)).toEqual([relationSent(EXACT, 4)]);
+      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
+    });
+
+    it("in place of another exact link, without an answer: does not say that nothing is linked, nor rejects twice", async () => {
+      concepts.k1.alignments = [linked("1", "Spannung (alt)", { relation: EXACT }), linked("0009", "Gefunden", { relation: BROAD, revision: 4 })];
+      const wrapper = await open();
+      await press(rowsOf(wrapper, "Wikidata")[0], OTHER);
+      await pick(wrapper);
+      await field(rowsOf(wrapper, "Wikidata")[0], "Beziehung").setValue(EXACT);
+      const answers = vi.mocked(api.reviewAlignment).getMockImplementation();
+      vi.mocked(api.reviewAlignment).mockImplementation((id, verdict) => {
+        const answer = answers?.(id, verdict) ?? Promise.reject(new Error("no server"));
+        return id === "0009" ? answer.then(() => Promise.reject(new ApiError("network", 0))) : answer;
+      });
+      vi.mocked(api.getConceptAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+      await press(rowsOf(wrapper, "Wikidata")[0], LINK);
+      expect(said(wrapper)).toBe("„Spannung (alt)“ ist für „Spannung“ verworfen.");
+
+      await press(rowsOf(wrapper, "Wikidata")[0], t("conceptReview.failed.lookAgain"));
+      expect(said(wrapper)).toBe("„Spannung“ ist mit „Gefunden“ verknüpft, „Spannung (alt)“ ist verworfen.");
+      expect(decided(wrapper).findAll("ol > li")).toHaveLength(2);
+      expect(rowsOf(wrapper, "Wikidata")).toHaveLength(1);
+    });
   });
 
-  it.each([
-    ["a proposal of that entry", alignmentOf("0009", "Gefunden"), null],
-    // the server gives the concept one of its own beside it
-    ["a link a concept merged into this one brought along", linked("0009", "Gefunden", { relation: BROAD }), { id: "own", revision: 1 }],
-  ])("on an entry chosen by hand is taken back to a proposal where there was %s", async (_, before, made) => {
-    concepts.k1.alignments = [before];
+  it("on an entry that was proposed, chosen by hand, is taken back to a proposal", async () => {
+    concepts.k1.alignments = [alignmentOf("0009", "Gefunden")];
     const wrapper = await open();
     await press(rowOf(wrapper, "Wikidata"), OTHER);
     await pick(wrapper);
-    if (made) vi.mocked(api.setAlignment).mockResolvedValueOnce(made);
     await press(rowOf(wrapper, "Wikidata"), LINK);
-    vi.mocked(api.reviewAlignment).mockClear();
-    vi.mocked(api.reviewAlignment).mockResolvedValueOnce({ id: "any", revision: 9 });
-    const last = decided(wrapper).findAll("ol > li").filter((one) => !one.text().includes("verworfen"));
-    await press(last[0], UNDO);
+    await press(decided(wrapper), UNDO);
 
-    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([
-      [made?.id ?? "0009", { status: "proposed", revision: made?.revision ?? 2 }],
-    ]);
+    expect(vi.mocked(api.reviewAlignment).mock.calls).toEqual([["0009", { status: "proposed", revision: 2 }]]);
     expect(said(wrapper)).toContain("„Gefunden“ ist jetzt ein Vorschlag.");
   });
 
@@ -705,6 +828,16 @@ describe("an entry chosen and not saved", () => {
 
     expect(rowsOf(wrapper, "Wikidata").map((row) => row.text().includes("Gefunden"))).toEqual([false, true]);
     expect(holdsKeyboard(rowsOf(wrapper, "Wikidata")[1])).toBe(true);
+  });
+
+  it("refused for the role keeps its row, beside another's link too, and the reason in it", async () => {
+    const wrapper = await chosen();
+    concepts.k1.alignments.push(linked("7", "Spannung (fremd)"));
+    await readAgain(wrapper);
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 403, "not_editor"));
+    await press(rowsOf(wrapper, "Wikidata")[0], LINK);
+
+    expect(rowsOf(wrapper, "Wikidata")[0].get("[role=alert]").text()).toContain(refusalText("not_editor"));
   });
 
   it("made anew in a row whose link could not be read, stays at the next reading", async () => {

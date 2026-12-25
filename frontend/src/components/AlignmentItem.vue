@@ -108,13 +108,14 @@ async function act(todo: () => Promise<AlignmentRefused | null>): Promise<boolea
 const confirm = (row: Alignment) => act(() => props.acts.confirm(props.item, row, relation.value));
 const reject = (row: Alignment) => act(() => props.acts.reject(props.item, row));
 
-async function link(entry: AuthorityEntry, as: string): Promise<void> {
-  await act(async () => {
-    const answer = await props.acts.set(props.item, entry, as);
-    if (!answer) choosing.value = false;
-    return answer;
-  });
+/** The choice is made once its entry is linked, also where that is found out later. */
+function chosenUnless(answer: AlignmentRefused | null): AlignmentRefused | null {
+  const again = answer?.again;
+  if (!answer) choosing.value = false;
+  return answer && again ? { ...answer, again: async () => chosenUnless(await again()) } : answer;
 }
+
+const link = (entry: AuthorityEntry, as: string) => act(async () => chosenUnless(await props.acts.set(props.item, entry, as)));
 
 async function close(): Promise<void> {
   asking.value = false;

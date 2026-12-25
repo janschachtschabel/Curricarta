@@ -151,11 +151,11 @@ export function useConceptAlignments(id: Ref<string>, kept: (key: string) => boo
 
   /**
    * Nothing is chosen in the row any more. One there for that alone goes: an empty one beside a link another made, one
-   * whose entry is there no more. Not where that itself took the choice away: then the row says why.
+   * whose entry is there no more. Not where that itself took the choice away, or the role went: then the row says why.
    */
   function release(key: string): void {
     const row = items.value?.find((item) => keyOf(item) === key);
-    if (!row || showing) return;
+    if (!row || showing || closed.value) return;
     const beside = items.value?.some((item) => item !== row && item.system === row.system);
     if (!(row.alignment ? isEmptied(row) : beside)) return;
     decided.add(key);
