@@ -12,11 +12,12 @@ the rule ``n1.label``: a text that is the label of one concept, beyond doubt, is
 asked; a homonym is not guessed (app/db/link_choice.py). The others the model is asked about, ten at a time
 and one request after the other: each offers the candidates found just before it (app/db/candidates.py) -
 confirmed concepts and the document's own proposals, what the batch before proposed among them -, and the
-answer chooses some by their numbers or names a new label, which is proposed. Before each batch is paid for
-its texts are looked at once more: one whose label a batch before proposed is linked by the rule, one an
-editor settled since is left out. Last, the rule ``n1.competency``: a decomposition of learners with a known
-operator expresses the competency of that and of its content, a content a person chose too; where that is
-another by now, the link of the one before is replaced, unless a person decided on it, and the proposal stays.
+answer chooses some by their numbers or names a new label, which is proposed. Before each batch is paid for,
+and each half of one that failed, its texts are looked at once more: one whose label a batch before proposed
+is linked by the rule, one an editor settled since is left out. Last, the rule ``n1.competency``: a
+decomposition of learners with a known operator expresses the competency of that and of its content, a content
+a person chose too; where that is another by now, the link of the one before is replaced, unless a person
+decided on it, and the proposal stays.
 
 The document is not asked to stand checked, unlike in the first step: editors change it beside the chain, and
 the texts are read as they are now. Each answer is written as soon as it is there, in one transaction
@@ -34,13 +35,13 @@ budget spent and a provider's error end the run as they end interpret.run's, onc
 linked are made.
 
 A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
-notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
-(links to them), ``areas`` (links to areas), ``occupations`` (links to them) and
-``occupations_open`` (specifications that name one, but not which), ``dropped`` and of it ``reasons`` - those
-of app/pipeline/n1_link_read.py and app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and
-``counts``, the texts by what became of them: ``known`` (linked by their label), ``linked`` (by the model),
-``none`` (no concept), ``rejected``, ``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before),
-``too_long`` and ``nameless`` (signs alone).
+notes, and of a run done ``asked`` (texts put to the model, but for those settled before a half of their batch
+was), ``made`` (links to contents), ``competencies`` (links to them), ``areas`` (links to areas),
+``occupations`` (links to them) and ``occupations_open`` (specifications that name one, but not which),
+``dropped`` and of it ``reasons`` - those of app/pipeline/n1_link_read.py and app/db/link_choice.py,
+``changed`` and ``candidate_gone`` -, and ``counts``, the texts by what became of them: ``known`` (linked by
+their label), ``linked`` (by the model), ``none`` (no concept), ``rejected``, ``cut``, ``unformed``,
+``unanswered``, ``held`` (noted by a run before), ``too_long`` and ``nameless`` (signs alone).
 """
 
 import asyncio
@@ -236,7 +237,7 @@ async def _ask_all(
         if requests.stopped:
             break
         if still := await writer.still_open(batch):
-            await ask_in_halves(still, ask, requests.in_vain)
+            await ask_in_halves(still, ask, requests.in_vain, writer.still_open)
     if requests.to_settle:
         await writer.settle(requests.in_vain)
     return requests

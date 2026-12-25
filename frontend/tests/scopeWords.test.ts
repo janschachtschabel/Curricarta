@@ -63,8 +63,8 @@ describe("the words of a specification's values and contexts", () => {
       target_group_text: "Erwachsene", level_assignments: [level()], time_spans: [span()],
     };
     expect(contextWords(context, labels)).toEqual([
-      "Schulbildung", "formal", "Einrichtung: Gymnasium", "Zielgruppe: Erwachsene", "EQR 4 (Vorgeschlagen)",
-      "Jahrgangsstufe 5–6 (Vorgeschlagen)",
+      "Schulbildung", "formal", "Einrichtung: Gymnasium", "Zielgruppe: Erwachsene", "EQR 4 (Noch nicht geprüft)",
+      "Jahrgangsstufe 5–6 (Noch nicht geprüft)",
     ]);
   });
 

@@ -25,6 +25,7 @@ from tests.pipeline.n1_link_support import (
     MEASURE,
     Chooser,
     a_plan_of,
+    asked_in,
     choice,
     concepts_of,
     first_candidate,
@@ -36,7 +37,7 @@ from tests.pipeline.n1_link_support import (
     new_label,
     sync,
 )
-from tests.pipeline.n1_support import n1_context, n1_runs
+from tests.pipeline.n1_support import n1_context, n1_runs, unformed
 from tests.pipeline.test_run import CV, a_document, rows, setup
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
@@ -207,6 +208,60 @@ async def test_a_text_an_editor_settled_since_is_not_paid_for(
     assert model.texts == [["Strom"]]
     [(_, result)] = await n1_runs(connection, document)
     assert (result["asked"], result["reasons"]) == (1, {"changed": 1})
+
+
+async def halved(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str, settled: dict[str, list[str]]
+) -> tuple[list[list[str]], dict[str, Any]]:
+    """The requests about four texts, each once, and the run's result: the model fails on a request about
+    the first text of ``settled``, and an editor settles the texts named with it meanwhile."""
+    pool, connection = setup
+    document = await a_plan_of(connection, "Strom", "Licht", "Kraft", "Masse")
+    other, requests, model = add_concept(sync, None, "Energie"), list[list[str]](), Chooser()
+
+    async def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        texts = [entry.text for entry in asked_in(messages)]
+        again = texts in requests  # a request out of form is repeated by itself before it is halved
+        if not again:
+            requests.append(texts)
+        if len(texts) == 1 or texts[0] not in settled:
+            return model(messages, info)
+        for text in [] if again else settled[texts[0]]:
+            holder = await holder_of(connection, document, text)
+            await set_link(connection, document.id, holder, other, replaces=None)
+        return unformed(info)
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, answer, database_url)) == "done"
+    [(_, result)] = await n1_runs(connection, document)
+    return requests, result
+
+
+async def test_a_half_settled_meanwhile_is_not_paid_for(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    requests, _ = await halved(setup, sync, tmp_path, database_url, {"Strom": ["Strom", "Licht"]})
+
+    assert requests == [["Strom", "Licht", "Kraft", "Masse"], ["Kraft", "Masse"]]
+
+
+async def test_with_both_halves_settled_meanwhile_nothing_more_is_asked(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    every = ["Strom", "Licht", "Kraft", "Masse"]
+    requests, result = await halved(setup, sync, tmp_path, database_url, {"Strom": every})
+
+    assert requests == [every]
+    assert (result["asked"], result["made"], result["reasons"]) == (0, 0, {"changed": 4})
+
+
+async def test_what_was_spared_in_a_half_is_counted_once(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    settled = {"Strom": ["Strom"], "Kraft": ["Kraft"]}  # one in a half, one in a half of the other
+    requests, result = await halved(setup, sync, tmp_path, database_url, settled)
+
+    assert requests == [["Strom", "Licht", "Kraft", "Masse"], ["Licht"], ["Kraft", "Masse"], ["Masse"]]
+    assert (result["asked"], result["counts"]["linked"], result["reasons"]) == (2, 2, {"changed": 2})
 
 
 @pytest.mark.parametrize("when", ["before", "while the model answers"])

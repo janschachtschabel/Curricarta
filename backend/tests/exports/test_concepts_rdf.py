@@ -14,6 +14,7 @@ from rdflib import RDF, SKOS, Graph, Literal, URIRef
 from app.db.concept_editing import ConceptLabel, edit_concept
 from app.db.decompositions import NewDecomposition
 from app.db.freezing import freeze
+from app.db.source_queries import SERVICE
 from app.exports.concepts_rdf import ELEM, concepts_graph, concepts_turtle
 from app.exports.concepts_rows import ConceptExportRows, StatedConcept, StatedDecomposition, read_concepts
 from app.exports.kern_child import turtle
@@ -81,8 +82,8 @@ async def test_kern_and_concepts_together_pass_the_shapes(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await interpreted(connection, sync, document)
-    kern = turtle(await read_document(connection, document.id))
-    concepts = concepts_turtle(await read_concepts(connection, document.id))
+    kern = turtle(await read_document(connection, document.id, SERVICE))
+    concepts = concepts_turtle(await read_concepts(connection, document.id, SERVICE))
 
     together = Graph().parse(data=kern, format="turtle").parse(data=concepts, format="turtle")
 
@@ -106,7 +107,7 @@ async def test_an_area_confirmed_is_exported_at_its_nodes(
     for area in (judging, proposed):
         linked(sync, document, "node_id", top, area, "Optik", relation="inArea")
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     graph = concepts_graph(rows)
 
     [stated] = graph.subjects(RDF.type, CUR.AreaConcept)
@@ -115,7 +116,7 @@ async def test_an_area_confirmed_is_exported_at_its_nodes(
     assert (None, CUR.mentions, stated) not in graph
     counted = rows.counted()
     assert (counted["links"], counted["unreviewed-links"]) == (4, 1)
-    kern = turtle(await read_document(connection, document.id))
+    kern = turtle(await read_document(connection, document.id, SERVICE))
     assert violations(graph + Graph().parse(data=kern, format="turtle")) == []
 
 
@@ -123,7 +124,7 @@ async def test_the_graph_says_what_was_read_and_only_names_the_statements(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await interpreted(connection, sync, document)
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     graph = concepts_graph(rows)
 
@@ -164,7 +165,7 @@ async def test_each_label_is_in_its_own_language(
     await edit_concept(connection, concept, 1, {"labels": names})
     linked(sync, document, "decomposition_id", None, concept)
 
-    graph = concepts_graph(await read_concepts(connection, document.id))
+    graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
 
     subject = URIRef(f"{SCHEME}{concept}")
     assert set(graph.objects(subject, SKOS.prefLabel)) == {Literal("current", lang="en")}
@@ -185,7 +186,7 @@ async def test_no_urn_uuid_leaves_the_service(
     )
     internal = [row for (row,) in await cursor.fetchall()]
 
-    text = concepts_turtle(await read_concepts(connection, document.id)).decode()
+    text = concepts_turtle(await read_concepts(connection, document.id, SERVICE)).decode()
 
     assert "urn:uuid:" not in text
     assert len(internal) > 5 and [each for each in internal if each in text] == []

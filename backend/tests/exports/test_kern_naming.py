@@ -18,6 +18,7 @@ from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
 from app.db.review import ReviewItem, set_review
 from app.db.runs import x5_owed
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values
 from app.domain.l2 import Holder, LevelDraft, TimeSpanDraft, ValueDrafts, WorkloadDraft
 from app.exports.kern_naming import draft_naming, frozen_naming
@@ -42,7 +43,7 @@ async def frozen_rows(connection: psycopg.AsyncConnection, document: Any) -> Ker
     """The rows of a document frozen under BASE: its work, a node with a child, two statements, anchors."""
     await ready(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    return await read_document(connection, document.id)
+    return await read_document(connection, document.id, SERVICE)
 
 
 def value_ids(rows: KernRows) -> list[UUID | None]:
@@ -66,7 +67,7 @@ def under_frozen_names(draft: Graph, rows: KernRows) -> Graph:
     names: dict[Node, Node] = {
         URIRef(f"urn:uuid:{row['id']}"): URIRef(row["iri"]) for row in [*named, *filter(None, [rows.work])]
     }
-    names |= {URIRef(f"urn:uuid:{row['id']}"): BNode() for row in [*rows.anchors, rows.file]}
+    names |= {URIRef(f"urn:uuid:{row['id']}"): BNode() for row in [*rows.anchors, *filter(None, [rows.file])]}
     names |= {URIRef(f"urn:uuid:{row.id}"): URIRef(str(row.iri)) for row in rows.assessments}  # plan M3a J
     names |= {URIRef(f"urn:uuid:{row.id}"): URIRef(str(row.iri)) for row in rows.placements}  # plan M3a K
     names |= {URIRef(f"urn:uuid:{value}"): BNode() for value in value_ids(rows)}
@@ -110,7 +111,7 @@ async def test_a_review_after_the_check_changes_the_status_alone_and_owes_no_che
     for kind in KINDS:
         await add(connection, document, kind)
     await checked(connection, document)
-    before = kern_graph(await read_document(connection, document.id))
+    before = kern_graph(await read_document(connection, document.id, SERVICE))
     cursor = await connection.execute(
         "SELECT 'node', id, revision FROM node UNION ALL SELECT 'assessment', id, revision FROM assessment"
         " UNION ALL SELECT 'placement', id, revision FROM placement UNION ALL"
@@ -120,7 +121,7 @@ async def test_a_review_after_the_check_changes_the_status_alone_and_owes_no_che
 
     await set_review(connection, document.id, CV + "rev_confirmed", items)
 
-    after = kern_graph(await read_document(connection, document.id))
+    after = kern_graph(await read_document(connection, document.id, SERVICE))
     assert {item.kind for item in items} == {"node", "statement", "assessment", "placement"}
     assert {predicate for _, predicate, _ in after ^ before} == {CUR.reviewStatus}
     assert len(after - before) == len(items)
@@ -141,7 +142,7 @@ async def test_the_frozen_graph_with_values_is_the_draft_graph_under_other_names
     await replace_values(connection, owner(document), Holder("node", top), 1, drafts)
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
 
@@ -182,7 +183,7 @@ async def test_a_frozen_graph_names_specifications_and_variants_by_the_iris_free
     await ready(connection, document)
     await specified(connection, document.id, "lp", "g8")
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
 
@@ -199,7 +200,7 @@ async def test_the_graph_states_what_the_document_supersedes(
     # by the IRI of the edition it supersedes - frozen, so it has one - whatever the naming
     older = await frozen_rows(connection, document)
     newer = await an_edition(connection, document, "2030", freezing=True, superseding=True)
-    rows = await read_document(connection, newer.id)
+    rows = await read_document(connection, newer.id, SERVICE)
     newer_iri = URIRef(DOC.removesuffix("2024") + "2030")
 
     for graph, subject in (
@@ -216,7 +217,7 @@ async def test_the_frozen_naming_refuses_the_rows_of_a_document_not_frozen(
     # a draft copy's rows carry the IRIs of the revision it copies: its graph is no frozen document's
     await frozen_rows(connection, document)
     copy = await copy_document(connection, document.id)
-    rows = await read_document(connection, copy)
+    rows = await read_document(connection, copy, SERVICE)
 
     with pytest.raises(ValueError, match=f"document {copy} is not frozen"):
         kern_graph(rows, frozen_naming())
@@ -245,7 +246,7 @@ async def test_the_document_is_a_version_of_its_work_and_says_its_revision(
 async def test_a_document_without_a_work_states_none(connection: psycopg.AsyncConnection) -> None:
     ids = await a_document(connection)
 
-    draft = kern_graph(await read_document(connection, ids["doc"]))
+    draft = kern_graph(await read_document(connection, ids["doc"], SERVICE))
 
     assert not list(draft.objects(None, CUR.versionOf))
     assert not list(draft.subjects(RDF.type, CUR.Work))
@@ -278,7 +279,8 @@ async def test_x5_checks_the_graph_it_checked_before(connection: psycopg.AsyncCo
     # a document without a work, as X5 builds it (no naming): the graph of before, plus its revision and
     # its file - and the shapes find on it no more than on the graph of before
     ids = await a_document(connection)
-    rows = await read_document(connection, ids["doc"])
+    rows = await read_document(connection, ids["doc"], SERVICE)
+    assert rows.file is not None
 
     made = kern_graph(rows)
 

@@ -9,10 +9,12 @@
  * is said in a region of its own; where the keyboard lost what it rested on, it goes to the section's heading.
  * What stands open of it, more than one, may be confirmed at once. From here it goes on to the next row still to be seen
  * to (InterpretationNext), or hears that this one is gone. Who comes by that way arrives here (treeJumps.ts), the row's
- * form out of sight: the section names the row by its own words, and its place on the way.
+ * form out of sight: the section names the row by its own words, and its place on the way. Who only reads the document
+ * (`reader`) is told what is confirmed of it, and reviews nothing.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from "vue";
 
+import { ApiError } from "@/api";
 import { isolate } from "@/bidi";
 import AppIcon from "@/components/AppIcon.vue";
 import ConceptLinks from "@/components/ConceptLinks.vue";
@@ -34,16 +36,19 @@ import { rowName } from "@/rowHeading";
 import { linkIn, openItems, readRow, rowActs, type RowReading } from "@/rowInterpretation";
 import { useSectionReading } from "@/sectionReading";
 import { INTERPRETATION_ID } from "@/treeJumps";
+import { isWithheld } from "@/treeRowWords";
 
 const props = defineProps<{
   row: Row;
   documentId: string;
   /** Whether the tree itself is open to change. */
   editable: boolean;
+  /** The caller may read the document, not edit it. */
+  reader?: boolean;
   /** Told what did not succeed once another row was chosen, this section gone. */
   onLate?: (words: string) => void;
 }>();
-const emit = defineEmits<{ gone: [words: string] }>();
+const emit = defineEmits<{ gone: [words: string]; /** The document itself is no longer the caller's to read. */ lost: [] }>();
 
 const rowId = useId();
 const onward = ref<InstanceType<typeof InterpretationNext> | null>(null);
@@ -52,7 +57,14 @@ const status = ref("");
 /** What was done about the row so far: after each act, nothing may be left to see to. */
 const acted = ref(0);
 const { shown, failure, hidden, load, retry } = useSectionReading<RowReading>(
-  () => readRow(props.documentId, props.row),
+  async () => {
+    try {
+      return await readRow(props.documentId, props.row);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "no_document") emit("lost");
+      throw error;
+    }
+  },
   t("interpretation.row.loadFailed"),
   heading,
 );
@@ -78,12 +90,15 @@ const acts = rowActs(toRef(props, "documentId"), {
   },
 });
 
+/** The row by its own words, in quotation marks; what stands in place of words withheld is no quotation. */
+const named = computed(() => (isWithheld(props.row) ? rowName(props.row) : quoted(rowName(props.row))));
 const stored = computed(() => (props.row.kind === "node" ? props.row.node : props.row.statement));
 const holder = computed(() => ({ kind: props.row.kind, id: stored.value.id }));
 /** Whether a concept may be linked to the row itself: not to one rejected, nor to a node without a title. */
 const linkable = computed(
   () =>
     !hidden.value &&
+    !props.reader &&
     statusOf(stored.value.review_status) !== "rejected" &&
     (props.row.kind === "statement" || Boolean(props.row.node.fields.original_title)),
 );
@@ -93,7 +108,7 @@ const ownLinks = computed(() => shown.value !== null && (shown.value.links.lengt
 
 const place = computed(() => (hereBy.value?.documentId === props.documentId && hereBy.value.key === props.row.key ? placeWords(hereBy.value) : ""));
 /** What stands open, to be confirmed at once where it is more than one. */
-const open = computed(() => (hidden.value ? [] : openItems(shown.value)));
+const open = computed(() => (hidden.value || props.reader ? [] : openItems(shown.value)));
 const confirming = ref(false);
 const problem = ref<Notice | null>(null);
 
@@ -123,7 +138,7 @@ watch(
     <!-- tabindex -1: where the way through the document arrives, and the keyboard goes once what it rested on went -->
     <h3 :id="INTERPRETATION_ID" ref="heading" tabindex="-1" :aria-describedby="rowId">{{ t("interpretation.row.heading") }}</h3>
     <p v-if="place" class="row-interpretation__note" data-test="row-interpretation-place">{{ place }}</p>
-    <p :id="rowId" class="row-interpretation__row" data-test="row-interpretation-row">{{ quoted(rowName(row)) }}</p>
+    <p :id="rowId" class="row-interpretation__row" data-test="row-interpretation-row">{{ named }}</p>
     <template v-if="!shown">
       <!-- no retry: none changes whose content it is -->
       <p v-if="hidden">{{ t("refusals.file_hidden") }}</p>
@@ -137,8 +152,8 @@ watch(
       <LoadingState v-else quiet :label="t('interpretation.row.loading')" />
     </template>
     <template v-else>
-      <p v-if="empty">{{ t(`interpretation.row.none.${row.kind}`) }}</p>
-      <p v-if="!editable && (!empty || linkable)" class="row-interpretation__note">{{ t("interpretation.row.beside") }}</p>
+      <p v-if="empty">{{ reader ? t("interpretation.row.noneConfirmed") : t(`interpretation.row.none.${row.kind}`) }}</p>
+      <p v-if="!editable && !reader && (!empty || linkable)" class="row-interpretation__note">{{ t("interpretation.row.beside") }}</p>
       <template v-if="shown.decompositions.length">
         <h4>{{ t("interpretation.decomposition.heading") }}</h4>
         <StatementDecompositions
@@ -146,6 +161,7 @@ watch(
           :labels="shown.labels"
           :document-id="documentId"
           :acts="acts"
+          :reader="reader"
         />
       </template>
       <template v-if="ownLinks">
@@ -160,7 +176,7 @@ watch(
       </template>
     </template>
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
-    <div class="row-interpretation__onward">
+    <div v-if="!reader" class="row-interpretation__onward">
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
       <button v-if="open.length > 1" type="button" class="btn secondary btn-sm" :aria-disabled="confirming || undefined" @click="confirmAll">
         {{ t("interpretation.row.confirmAll") }}

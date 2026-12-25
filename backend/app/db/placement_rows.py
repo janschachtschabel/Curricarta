@@ -8,30 +8,36 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.access import SHOWN
 from app.db.counted_names import name_by_counter
+from app.db.source_queries import Reader
 from app.db.value_rows import values_of
 from app.domain.l2 import HeldValues, Holder, Stated, Values
 from app.domain.placements import PlacementRow
 
-_PLACEMENTS = """
-SELECT id, node_id, position, specification_id, variant_id, in_node_id, obligation_iri, grade_weight, iri,
-    origin_iri, review_status_iri, rule_id, revision
-FROM placement WHERE document_id = %s ORDER BY node_id, position
-"""
+_PLACEMENTS = f"""
+WITH RECURSIVE {SHOWN}
+SELECT p.id, p.node_id, p.position, p.specification_id, p.variant_id, p.in_node_id, p.obligation_iri,
+    p.grade_weight, p.iri, p.origin_iri, p.review_status_iri, p.rule_id, p.revision
+FROM placement p CROSS JOIN asked a LEFT JOIN shown w ON w.id = p.id
+WHERE p.document_id = %(document)s AND (a.edits OR w.id IS NOT NULL)
+ORDER BY p.node_id, p.position
+"""  # noqa: S608 - fixed parts
 
 
 async def placements_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, *, values: Values | None = None
-) -> list[PlacementRow]:
-    """The document's placements, by node and in each node's order, in one snapshot - of a read-only
-    transaction of its own, or of the caller's; their time spans and workloads from ``values``, the document's
-    values where the caller read them already in that snapshot (app/exports/kern_rows.py, app/db/tree.py), so
-    they are read once."""
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, *,
+    values: Values | None = None,
+) -> list[PlacementRow]:  # fmt: skip
+    """The document's placements, those ``reader`` is told, by node and in each node's order, in one snapshot
+    - of a read-only transaction of its own, or of the caller's; their time spans and workloads from
+    ``values``, the document's values where the caller read them already in that snapshot
+    (app/exports/kern_rows.py, app/db/tree.py), so they are read once."""
     if connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
-        return await _read(connection, document_id, values)
+        return await _read(connection, document_id, reader, values)
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        return await _read(connection, document_id, values)
+        return await _read(connection, document_id, reader, values)
 
 
 async def name_placements(connection: psycopg.AsyncConnection, document_id: UUID, iri: str) -> int:
@@ -42,13 +48,13 @@ async def name_placements(connection: psycopg.AsyncConnection, document_id: UUID
 
 
 async def _read(
-    connection: psycopg.AsyncConnection, document_id: UUID, values: Values | None
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, values: Values | None
 ) -> list[PlacementRow]:
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_PLACEMENTS, (document_id,))
+        await rows.execute(_PLACEMENTS, reader.binds() | {"document": document_id})
         found = await rows.fetchall()
     if values is None:
-        values = await values_of(connection, document_id)
+        values = await values_of(connection, document_id, reader)
     return [
         PlacementRow(
             id=row["id"],

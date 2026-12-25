@@ -27,11 +27,12 @@ from types import ModuleType
 
 import pytest
 
-from app.db import assessment_rows, placement_rows, rule_rows, value_rows
+from app.db import access, assessment_rows, placement_rows, rule_rows, value_rows
 from app.exports import (
     kern_assessments,
     kern_child,
     kern_naming,
+    kern_others,
     kern_placements,
     kern_rdf,
     kern_rows,
@@ -41,6 +42,7 @@ from app.exports import (
     mem_gate,
 )
 from app.exports.kern_child import KERN_EXPORT
+from app.exports.kern_others import KERN_OTHERS
 from app.exports.kern_rdf import KERN_GRAPH_VERSION
 from app.pipeline import shacl_child
 from app.pipeline.shacl_child import MEM_MODEL, MEM_SHAPE_FILES, SHAPE_FILES, model_paths
@@ -57,11 +59,12 @@ from app.vocab.loader import MODEL_DIRS
 # rdflib and owlrl, on which pyshacl runs (the kept exports' fingerprint holds rdflib's version)
 # assessment_rows, kern_assessments: the assessments read and stated (plan M3a J)
 # placement_rows, kern_placements: the placements read and stated (plan M3a K)
+# access: which rows and wordings the readers above are told - the service all (plan M4v A2)
 # kern_naming: the draft naming, which X5's findings are read back by; iris: what becomes an IRI and what a
 # literal (storable_iri)
 GRAPH_MODULES = (
     kern_rows, value_rows, kern_rdf, kern_values, kern_scope, shacl_child, rule_rows, kern_rules,
-    assessment_rows, kern_assessments, placement_rows, kern_placements,
+    assessment_rows, kern_assessments, placement_rows, kern_placements, access,
     kern_naming, iris,
 )  # fmt: skip
 ONTOLOGY = Path(__file__).resolve().parents[3] / "ontology"
@@ -82,6 +85,10 @@ GRAPH_DIGESTS = {
     10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
     # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
     11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
+    # no change of X5's graph: its rows are read as its reader is told them, the service all (plan M4v A2, A3,
+    # A6). 12 is on no main and in no installation yet - main has 11 - and is taken once for the whole of the
+    # plan's group A: its later tasks pin their digest here again, in place of this one, until 12 is merged
+    12: "3c13973f5a618bb8d105aa70a3c3de0539233cb94bd185a9ab6b264d601de4f7",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {
@@ -102,7 +109,9 @@ GATE_DIGESTS = {
     # the shapes and class chain of the Lehrplan Ontology 1.0.0rc7
     "mem-gate/3": "35dd17b811a37eebec0f4fe80f9d36e59e8ed2f84090286f393a1ddaa2e9c9ac",
 }
-_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "GATE_VERSION"})
+# what the kept file for others adds to both (plan M4v A3)
+OTHERS_DIGESTS = {"kern-others-ttl/1": "a886f81714a8da18453d68a56d6c0440dba9f42ce76a82884f5ad2108a6f3497"}
+_VERSIONS = frozenset({"KERN_GRAPH_VERSION", "KERN_EXPORT", "KERN_OTHERS", "GATE_VERSION"})
 
 
 def source_digest(*modules: ModuleType) -> str:
@@ -188,6 +197,11 @@ def test_another_pyshacl_or_another_shape_file_is_another_check(
 def test_the_export_s_version_names_what_the_kept_file_adds_to_the_graph() -> None:
     assert list(EXPORT_DIGESTS)[-1] == KERN_EXPORT
     assert source_digest(kern_child, kern_naming) == EXPORT_DIGESTS[KERN_EXPORT]
+
+
+def test_the_others_version_names_what_their_kept_file_adds_to_the_graph() -> None:
+    assert list(OTHERS_DIGESTS)[-1] == KERN_OTHERS
+    assert source_digest(kern_others) == OTHERS_DIGESTS[KERN_OTHERS]
 
 
 def test_a_docstring_or_a_comment_is_no_change_of_what_is_written() -> None:

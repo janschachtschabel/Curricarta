@@ -39,8 +39,14 @@ describe("checking a document's tree again", () => {
     expect(await startTreeCheck("d1")).toEqual({ outcome: "refused", code });
   });
 
-  it("says another failure as one", async () => {
+  it("does not say the check failed to start where no answer came", async () => {
     vi.spyOn(api, "startDocumentCheck").mockRejectedValue(new ApiError("network", 0));
+
+    expect(await startTreeCheck("d1")).toEqual({ outcome: "failed", problem: { text: t("states.startUnknown"), failed: true } });
+  });
+
+  it("says another failure as one", async () => {
+    vi.spyOn(api, "startDocumentCheck").mockRejectedValue(new ApiError("server", 404, "no_document"));
 
     expect(await startTreeCheck("d1")).toMatchObject({ outcome: "failed", problem: { text: t("documents.tree.check.failed") } });
   });

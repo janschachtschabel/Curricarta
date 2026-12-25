@@ -18,14 +18,20 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
-from app.api.document_access import readable_content, readable_document, reader, visible_document
+from app.api.document_access import (
+    CONTENT_EDITED,
+    editable_content,
+    readable_document,
+    reader,
+)
 from app.api.document_tree import Closed, closed_of
 from app.api.edit_answers import HIDDEN, REFUSED, TAKE_RESPONSES, Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.source_content import EDITORS
 from app.api.value_answers import Number, StatedOut, ValuesOut, values_out
 from app.api.values import VALUE_RESPONSES, Iri, ValuesIn, set_values
 from app.core.auth import Principal
+from app.core.settings import Settings
+from app.db.access import Level
 from app.db.assessment_choices import choices_of, kinds_of
 from app.db.assessment_rows import assessments_of
 from app.db.assessments import DOCUMENT_OF_ASSESSMENT, add_assessment, drop_assessment, edit_assessment
@@ -58,7 +64,7 @@ Targets = Annotated[list[UUID], Field(max_length=MOST_TARGETS)]
 class TargetOut(BaseModel):
     kind: str  # node, statement
     id: UUID
-    label: str | None  # a node's code and title, a statement's wording cut
+    label: str | None  # a node's code and title, a statement's wording cut - null where it is not told
 
 
 class AssessmentOut(StatedOut):
@@ -87,6 +93,7 @@ class KindOut(BaseModel):
 
 
 class AssessmentsOut(BaseModel):
+    wording: Level  # how much of its wording the caller is told: less than full, its words are null
     editable: bool  # the caller may edit them now
     closed: Closed | None  # why nobody may now, whoever reads
     assessments: list[AssessmentOut]  # each part after the assessment it is a part of
@@ -135,19 +142,20 @@ class DroppedOut(BaseModel):
     },
 )
 async def read_assessments(document_id: UUID, request: Request, who: Account) -> AssessmentsOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        document = await visible_document(connection, who, document_id)
-        await readable_content(connection, who, request.app.state.settings, document)
-        found = await assessments_of(connection, document_id)
-        choices = await choices_of(connection, document_id)
+        document = await readable_document(connection, who, settings, document_id)
+        found = await assessments_of(connection, document_id, reader(who, settings))
+        choices = await choices_of(connection, document_id, reader(who, settings))
         kinds = await kinds_of(connection)
         job = await open_job(connection, unique_key(document_id))
         all_there = await extracted(connection, document_id)
     closed = closed_of(frozen=document.frozen_at is not None, job_open=job is not None, extracted=all_there)
     return AssessmentsOut(
-        editable=closed is None and (bool(who.roles & EDITORS) or document.owner_id == who.account_id),
+        editable=closed is None and document.may_edit,
         closed=closed,
+        wording=document.wording,
         assessments=[_assessment(row) for row in found],
         choices=[ChoiceOut(kind=each.kind, id=each.id, label=each.label) for each in choices],
         kinds=[KindOut(iri=kind.iri, label=kind.label) for kind in kinds],
@@ -158,24 +166,25 @@ async def read_assessments(document_id: UUID, request: Request, who: Account) ->
     "/documents/{document_id}/assessments",
     status_code=201,
     summary="Add an assessment after the parts of its parent - an editor's proposal",
-    responses=answers("no_document: none the caller may read", EDIT_RESPONSES) | HIDDEN,
+    responses=answers("no_document: none the caller may read", EDIT_RESPONSES) | CONTENT_EDITED,
 )
 async def add_an_assessment(
     document_id: UUID, body: NewAssessmentIn, request: Request, who: Account
 ) -> AssessmentOut:
+    settings = request.app.state.settings
     draft = AssessmentDraft(**body.model_dump(exclude={"targets"}), targets=tuple(body.targets))
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, request.app.state.settings, document_id)
-                made = await add_assessment(connection, reader(who), document_id, draft)
+                await editable_content(connection, who, settings, document_id)
+                made = await add_assessment(connection, reader(who, settings), document_id, draft)
                 if made is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 details = {"document": str(document_id), "targets": len(draft.targets)}
                 await audit(connection, who, "assessment.add", f"assessment:{made}", details)
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, made)
+        return await _read(connection, who, settings, made)
 
 
 @router.patch(
@@ -186,6 +195,7 @@ async def add_an_assessment(
 async def edit_an_assessment(
     assessment_id: UUID, body: AssessmentEditIn, request: Request, who: Account
 ) -> AssessmentOut:
+    settings = request.app.state.settings
     given: dict[str, Any] = body.model_dump(include=body.model_fields_set - {"expected_revision"})
     if given.get("parent_id", False) is None or given.get("assessment_kind", False) is None:
         raise Refusal(422, "invalid_field", "An assessment has a parent and a kind.", details={
@@ -200,17 +210,19 @@ async def edit_an_assessment(
             async with connection.transaction():
                 document_id = await _document_of(connection, request, who, assessment_id)
                 revision = await edit_assessment(
-                    connection, reader(who), assessment_id, body.expected_revision, given
+                    connection, reader(who, settings), assessment_id, body.expected_revision, given
                 )
                 if revision is None:  # taken away meanwhile
                     raise _gone()
                 details = {"document": str(document_id), "revision": revision, "fields": sorted(given)}
                 await audit(connection, who, "assessment.edit", f"assessment:{assessment_id}", details)
         except StaleRevision as error:
-            raise stale("assessment", await assessment_as_read(connection, who, assessment_id)) from error
+            raise stale(
+                "assessment", await assessment_as_read(connection, who, settings, assessment_id)
+            ) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, assessment_id)
+        return await _read(connection, who, settings, assessment_id)
 
 
 @router.delete(
@@ -221,18 +233,23 @@ async def edit_an_assessment(
 async def drop_an_assessment(
     assessment_id: UUID, expected_revision: Revision, request: Request, who: Account
 ) -> DroppedOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
                 document_id = await _document_of(connection, request, who, assessment_id)
-                dropped = await drop_assessment(connection, reader(who), assessment_id, expected_revision)
+                dropped = await drop_assessment(
+                    connection, reader(who, settings), assessment_id, expected_revision
+                )
                 if dropped is None:
                     raise _gone()
                 details = {"document": str(document_id), "assessments": dropped}
                 await audit(connection, who, "assessment.drop", f"assessment:{assessment_id}", details)
         except StaleRevision as error:
-            raise stale("assessment", await assessment_as_read(connection, who, assessment_id)) from error
+            raise stale(
+                "assessment", await assessment_as_read(connection, who, settings, assessment_id)
+            ) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
     return DroppedOut(assessments=dropped)
@@ -254,18 +271,20 @@ async def set_assessment_values(
 
 
 async def assessment_as_read(
-    connection: psycopg.AsyncConnection, who: Principal, assessment_id: UUID
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, assessment_id: UUID
 ) -> AssessmentOut | None:
-    """The assessment as its document's list has it, where the caller sees it."""
-    target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who), assessment_id)
+    """The assessment as its document's list has it, where the caller edits it."""
+    target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:
         return None
-    found = await assessments_of(connection, target.document_id)
+    found = await assessments_of(connection, target.document_id, reader(who, settings))
     return next((_assessment(row) for row in found if row.id == assessment_id), None)
 
 
-async def _read(connection: psycopg.AsyncConnection, who: Principal, assessment_id: UUID) -> AssessmentOut:
-    read = await assessment_as_read(connection, who, assessment_id)
+async def _read(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, assessment_id: UUID
+) -> AssessmentOut:
+    read = await assessment_as_read(connection, who, settings, assessment_id)
     if read is None:  # taken away right after
         raise _gone()
     return read
@@ -274,11 +293,12 @@ async def _read(connection: psycopg.AsyncConnection, who: Principal, assessment_
 async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, assessment_id: UUID
 ) -> UUID:
-    """The assessment's document, whose content the caller reads; 404 where it sees none."""
-    target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who), assessment_id)
+    """The assessment's document, whose content the caller edits; 404 where it edits none."""
+    settings = request.app.state.settings
+    target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:
         raise _gone()
-    await readable_document(connection, who, request.app.state.settings, target.document_id)
+    await editable_content(connection, who, settings, target.document_id)
     return target.document_id
 
 

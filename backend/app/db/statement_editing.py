@@ -22,8 +22,8 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import write_anchor
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.drop_cascade import count_cut
 from app.db.editing import (
     CV,
@@ -59,7 +59,7 @@ from app.vocab.value_forms import value_form_of
 REJECTED = CV + "rev_rejected"
 DOCUMENT_OF_STATEMENT = f"""
 SELECT d.id, sector.notation FROM statement s JOIN document d ON d.id = s.document_id {SECTOR}
-WHERE s.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE s.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 _STATEMENT = """
 SELECT s.revision, s.verbatim, s.lead_in, s.statement_kind_iri AS statement_kind, s.subkind_iri AS subkind,
@@ -121,7 +121,7 @@ async def edit_statement(
 ) -> int | None:
     """Set the statement's fields ``given`` by the form's keys - and its anchors, where ``anchors`` names
     them, in place of those it has - on its revision ``revision``; its revision after, None where
-    ``reader`` sees no such statement. StaleRevision, FieldError or a refusal of ``guard``, and then
+    ``reader`` edits no such statement. StaleRevision, FieldError or a refusal of ``guard``, and then
     nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_STATEMENT, reader, statement_id)
@@ -186,7 +186,7 @@ async def add_statement(
     anchors: Sequence[HandAnchor],
 ) -> UUID | None:
     """A new statement of the fields ``given`` and ``anchors`` - one at least - at the node, after its
-    others, an editor's proposal; its id. None where ``reader`` sees no such node. FieldError (a field the
+    others, an editor's proposal; its id. None where ``reader`` edits no such node. FieldError (a field the
     form asks for missing too) or a refusal of ``guard``."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_NODE, reader, node_id)
@@ -234,7 +234,7 @@ async def drop_or_reject_statement(
     """Take the statement away on its revision ``revision``: delete it where an editor wrote it - an
     editor's from the first (``by_hand``) -, with the findings on it and its anchors, what names it counted
     on (app/db/drop_cascade.py); else reject it, where it is not so already. Which was done; None where
-    ``reader`` sees no such statement. StaleRevision, or a refusal of ``guard``, and then nothing changes."""
+    ``reader`` edits no such statement. StaleRevision, or a refusal of ``guard``, and then nothing changes."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_STATEMENT, reader, statement_id)
         if target is None:

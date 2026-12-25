@@ -26,6 +26,7 @@ from app.db.interpretation_review import (
     set_link,
 )
 from app.db.interpretations import DecompositionRow, LinkRow, interpretation_of
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.vocab.form_values import FieldError
@@ -53,7 +54,7 @@ __all__ = ["connection", "document", "homes", "sync", "url"]  # the fixtures, sh
 
 async def measured(connection: psycopg.AsyncConnection, document: Any) -> DecompositionRow:
     """The one decomposition of the document, as it stands."""
-    (found,) = (await interpretation_of(connection, document.id)).decompositions
+    (found,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     return found
 
 
@@ -208,7 +209,7 @@ async def test_a_link_set_to_a_text_changed_since_is_of_the_text_there_is(
 
     await set_link(connection, document.id, holder, concept, replaces=None)
 
-    (now,) = (await interpretation_of(connection, document.id)).links
+    (now,) = (await interpretation_of(connection, document.id, SERVICE)).links
     assert (now.stale, now.text_hash, now.mention_text) == (False, text_hash("Strom"), None)
 
 

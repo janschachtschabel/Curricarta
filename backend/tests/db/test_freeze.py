@@ -175,7 +175,7 @@ async def test_works_of_two_countries_named_alike_freeze_their_documents_under_i
     # one issuer's name, one short title, one edition: the work's country tells the documents apart
     await ready(connection, document)
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await extracted(connection, other)
@@ -288,7 +288,7 @@ async def test_a_document_beside_its_job_or_before_x4_is_not_frozen(
 ) -> None:
     await ready(connection, document)
     early = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await an_open_job(connection, document)
@@ -308,7 +308,7 @@ async def test_the_conditions_are_asked_in_their_order_each_once_the_one_before_
     # a document that meets none: each refusal names the first condition unmet, every later one unmet too
     # (no base until the base is asked), and nothing is changed
     frozen_beside_a_job = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await an_open_job(connection, frozen_beside_a_job)
@@ -317,7 +317,7 @@ async def test_the_conditions_are_asked_in_their_order_each_once_the_one_before_
         (BASE + "doc/a/b/c/1", frozen_beside_a_job.id),
     )
     lacking = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     job = await an_open_job(connection, lacking)
@@ -370,7 +370,7 @@ async def test_an_iri_another_document_or_work_holds_is_refused(
 ) -> None:
     await ready(connection, document)
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await connection.execute("UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s", (DOC, other.id))
@@ -378,7 +378,7 @@ async def test_an_iri_another_document_or_work_holds_is_refused(
         await freeze(connection, document.id, BASE, accept_violations=False)
     # the work's IRI is looked at first
     third = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     work = await set_work(connection, owner(document), third.id, NewWork("Andere", "DE-BY", "andere"))
@@ -398,7 +398,7 @@ async def test_of_two_documents_frozen_at_once_under_one_iri_the_second_is_told_
     # neither sees the other's IRI before it commits: the unique keys decide, the second waits for them
     await ready(connection, document)
     second = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await extracted(connection, second)

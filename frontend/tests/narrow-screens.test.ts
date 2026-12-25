@@ -11,9 +11,12 @@ import { SRC, cssRules, stylesOf } from "./sources";
  */
 const source = (path: string) => readFileSync(join(SRC, ...path.split("/")), "utf8");
 
-/** The body of the rule for `selector` inside `@media (max-width: 40rem)`. */
+/** Where a table is stacked: at 40rem, that of the curricula, one column wider, at 50rem already (second look, N3). */
+const widthOf = (file: string) => (file.includes("CurriculumTable") ? "50rem" : "40rem");
+
+/** The body of the rule for `selector` where the file's table is stacked. */
 function narrowRule(file: string, selector: string): string | undefined {
-  const narrow = /@media \(max-width: 40rem\) \{([\s\S]*?)\n\}/.exec(stylesOf(source(file)))?.[1] ?? "";
+  const narrow = new RegExp(`@media \\(max-width: ${widthOf(file)}\\) \\{([\\s\\S]*?)\\n\\}`).exec(stylesOf(source(file)))?.[1] ?? "";
   return cssRules(narrow).find(({ selectors }) => selectors.includes(selector))?.body;
 }
 
@@ -21,6 +24,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/CurriculumTable.vue", ".curricula__table"],
   ])("stacks each row as a block: %s", (file, table) => {
     expect(narrowRule(file, `${table} tr`)).toMatch(/display:\s*block/);
     expect(narrowRule(file, `${table} td`)).toMatch(/display:\s*block/);
@@ -33,10 +37,11 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/CurriculumTable.vue", ".curricula__table"],
   ])("keeps its column heads and its table's roles: %s", (file, table) => {
     // its heads clipped below 40rem by the shared rule, not taken out by display: none
     expect(narrowRule(file, `${table} thead`) ?? "").not.toMatch(/display:\s*none/);
-    expect(source(file)).toMatch(/<thead role="rowgroup" class="visually-hidden-narrow">/);
+    expect(source(file)).toContain(`<thead role="rowgroup" class="visually-hidden-${widthOf(file) === "50rem" ? "medium" : "narrow"}">`);
     const roles: Record<string, string> = { table: "table", thead: "rowgroup", tbody: "rowgroup", tr: "row", th: "columnheader", td: "cell" };
     const tags = [...source(file).matchAll(/<(table|thead|tbody|tr|th|td)(?![\w-])((?:[^>"']|"[^"]*"|'[^']*')*)>/g)];
     expect(tags.length).toBeGreaterThan(6);
@@ -46,18 +51,35 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", 2],
     ["components/SourceTable.vue", 4],
+    ["components/CurriculumTable.vue", 4],
   ])("names the cells a stacked row labels by their column: %s", (file, count) => {
     expect(source(file).match(/:data-label="t\(/g)).toHaveLength(count);
   });
 });
 
 describe("the column heads of a stacked table", () => {
-  it("are clipped below 40rem as visually-hidden clips, by one rule beside it", () => {
+  it.each([
+    ["40rem", "narrow"],
+    ["50rem", "medium"],
+  ])("are clipped below %s as visually-hidden clips, by one rule beside it", (width, name) => {
     const stylesheet = source("style.css");
     const hidden = cssRules(stylesheet).find(({ selectors }) => selectors.includes(".visually-hidden"))?.body;
-    const narrow = /@media \(max-width: 40rem\) \{\s*\.visually-hidden-narrow \{([^}]*)\}/.exec(stylesheet)?.[1];
+    const narrow = new RegExp(`@media \\(max-width: ${width}\\) \\{\\s*\\.visually-hidden-${name} \\{([^}]*)\\}`).exec(stylesheet)?.[1];
     expect(hidden).toBeDefined();
     expect(narrow?.replace(/\s+/g, " ").trim()).toBe(hidden?.replace(/\s+/g, " ").trim());
+  });
+});
+
+describe("words that do not fit", () => {
+  // seen in a browser: "Niedersachse/n" at 800 px, headings cut without a hyphen at 320 px
+  it("are hyphenated in headings, and widen the table of curricula before they are cut by a letter", () => {
+    const headings = cssRules(source("style.css")).filter(({ selectors }) => selectors.includes("h1")).map((rule) => rule.body).join(" ");
+    expect(headings).toMatch(/hyphens:\s*auto/);
+    expect(headings).toMatch(/overflow-wrap:\s*break-word/);
+    const table = cssRules(stylesOf(source("components/CurriculumTable.vue")));
+    const cell = table.filter(({ selectors }) => selectors.includes(".curricula__table td")).map((rule) => rule.body).join(" ");
+    expect(cell).toMatch(/overflow-wrap:\s*break-word/);
+    expect(cell).not.toMatch(/anywhere/);
   });
 });
 
@@ -72,6 +94,17 @@ describe("a document's occupation on a narrow screen", () => {
     // the line that says what was done holds a name too: seen in a browser to widen the page
     const section = cssRules(stylesOf(source("components/DocumentOccupation.vue")));
     expect(section.find(({ selectors }) => selectors.includes(".occupation p"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
+// a long word of the title pushed the page sideways at 320 px (browser trial, I3)
+describe("a curriculum's name on a narrow screen", () => {
+  it.each([
+    ["views/DocumentView.vue", ".document__title"],
+    ["views/DocumentTreeView.vue", ".document-tree__title"],
+  ])("breaks anywhere rather than widen the page: %s", (file, selector) => {
+    expect(source(file)).toContain(`<bdi class="${selector.slice(1)}">`);
+    expect(cssRules(stylesOf(source(file))).find(({ selectors }) => selectors.includes(selector))?.body).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
 

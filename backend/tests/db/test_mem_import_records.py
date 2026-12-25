@@ -57,7 +57,7 @@ async def a_document(
         with psycopg.connect(url, autocommit=True) as sync:
             made = add_conversion(sync)
     return await create_document(
-        connection, Reader(made["owner"], sees_all=False), third_party_content=False,
+        connection, Reader(made["owner"], sees_all=False),
         source_id=made["source"], conversion_id=made["conversion"], sector="school",
     )  # fmt: skip
 

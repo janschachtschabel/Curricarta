@@ -36,6 +36,7 @@ export function rulesOf(more: Partial<Rules> = {}): Rules {
   return {
     editable: true,
     closed: null,
+    wording: "full",
     rules: [ruleOf()],
     targets: [
       { id: "s1", kind: "specification", label: "Physik" },

@@ -63,7 +63,7 @@ export function holds(kind: string, field: RuleField): boolean {
 export function draftOf(rule: Rule): RuleDraft {
   return {
     kind: rule.kind,
-    verbatim: rule.verbatim,
+    verbatim: rule.verbatim ?? "", // withheld from who may not edit alone
     min_count: written(rule.min_count),
     max_count: written(rule.max_count),
     min_amount: written(rule.min_amount),

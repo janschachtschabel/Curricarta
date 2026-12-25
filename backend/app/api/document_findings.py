@@ -2,7 +2,7 @@
 - X5's checks, the SHACL gate, the reading of the model's answers - gravest first, each with the kind
 and the wording or title of the row it is about - a value named by its holder (plan M3a F2) -, the
 counts of all beside and at most
-``MOST_FINDINGS`` listed. Who may read the document reads them (app/api/document_access.py); its
+``MOST_FINDINGS`` listed. Who edits the document reads them (app/api/document_access.py); its
 owner reads too which work packages a repair would ask again (POST /documents/{id}/repair).
 """
 
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.errors import AUTH_RESPONSES, ErrorBody
 from app.core.auth import Principal
 from app.db.findings import findings_of
@@ -68,17 +68,14 @@ class FindingsOut(BaseModel):
     "/documents/{document_id}/findings",
     summary="The document's findings, gravest first",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     },
 )
 async def read_findings(document_id: UUID, request: Request, who: Account) -> FindingsOut:
     async with request.app.state.pool.connection() as connection:
         # a finding names its row's wording or title: the entry's content
-        document = await readable_document(connection, who, request.app.state.settings, document_id)
+        document = await editable_content(connection, who, request.app.state.settings, document_id)
         page = await findings_of(connection, document_id)
         repairable: list[str] = []
         if document.owner_id == who.account_id and "X5" in await done_stages(connection, document_id):

@@ -107,7 +107,7 @@ describe("a row's values as they read", () => {
       "Jahrgangsstufe 7–8",
       "80 Unterrichtsstunden, Richtwert",
     ]);
-    expect(wrapper.findAll(".value-list__stated")[1]?.text()).toBe("vom Modell · Vorgeschlagen");
+    expect(wrapper.findAll(".value-list__stated")[1]?.text()).toBe("vom Modell · Noch nicht geprüft");
     // nothing to change where the tree only reads
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.find("button").exists()).toBe(false);

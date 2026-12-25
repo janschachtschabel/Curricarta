@@ -27,7 +27,7 @@ PHYSICS = NewWork("Lehrplan Physik", "DE-NW", "lp-physik")
 
 async def another(connection: psycopg.AsyncConnection, document: Any) -> Any:
     return await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
 

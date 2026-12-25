@@ -13,8 +13,8 @@ name gone, its review status proposed - and notes the document edited (``documen
 owes X5 a check. A change that changes no field leaves the row as it was. Dropped rows take the findings
 on them along; their entities stay.
 
-simplify: who sees a document edits it - its owner and the editors (Redaktion, Admin), as
-DOCUMENT_VISIBLE has it in M1; once others may read documents (M5), editing needs its own check.
+Its owner and the editors (Redaktion, Admin) edit a document (DOCUMENT_EDITABLE, app/db/access.py): to who
+only reads it, as a published one, its rows are none here.
 """
 
 from collections.abc import Mapping, Sequence
@@ -26,7 +26,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from app.db.documents import DOCUMENT_VISIBLE, DocumentError
+from app.db.access import DOCUMENT_EDITABLE
+from app.db.documents import DocumentError
 from app.db.nodes import lock_tree, write_subtree
 from app.db.runs import done_stages
 from app.db.source_queries import Reader
@@ -41,9 +42,11 @@ HUMAN, PROPOSED = CV + "orig_human", CV + "rev_proposed"
 SECTOR = "JOIN vocab_concept sector ON sector.iri = d.sector_iri"  # the document's, for its form
 DOCUMENT_OF_NODE = f"""
 SELECT d.id, sector.notation FROM node n JOIN document d ON d.id = n.document_id {SECTOR}
-WHERE n.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE n.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
-DOCUMENT = f"SELECT d.id, sector.notation FROM document d {SECTOR} WHERE d.id = %(id)s AND {DOCUMENT_VISIBLE}"  # noqa: S608
+DOCUMENT = (
+    f"SELECT d.id, sector.notation FROM document d {SECTOR} WHERE d.id = %(id)s AND {DOCUMENT_EDITABLE}"  # noqa: S608
+)
 NODE = """
 SELECT revision, original_title, function_iri AS function, node_type_iri AS node_type, code,
     obligation_iri AS obligation
@@ -115,7 +118,7 @@ async def edit_node(
     given: Mapping[str, object],
 ) -> int | None:
     """Set the node's fields ``given`` by the form's keys, on its revision ``revision``; its revision after,
-    None where ``reader`` sees no such node. A new title leaves the anchors of the node for X5 to check
+    None where ``reader`` edits no such node. A new title leaves the anchors of the node for X5 to check
     anew. StaleRevision, FieldError, or a refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_NODE, reader, node_id)
@@ -151,7 +154,7 @@ async def add_node(
     given: Mapping[str, object],
 ) -> UUID | None:
     """A new node of the fields ``given`` under ``parent_id`` - the document's top where None -, after the
-    siblings there, an editor's proposal; its id. None where ``reader`` sees no such document, or the
+    siblings there, an editor's proposal; its id. None where ``reader`` edits no such document, or the
     parent is no node of it. FieldError (a field the form asks for missing too) or a refusal of ``guard``."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)
@@ -183,8 +186,8 @@ async def add_node(
 async def target_of(
     connection: psycopg.AsyncConnection, query: str, reader: Reader, row_id: UUID
 ) -> Target | None:
-    """The document of the row ``row_id`` by ``query``, where ``reader`` sees it."""
-    cursor = await connection.execute(query, {"id": row_id, "me": reader.account_id, "all": reader.sees_all})
+    """The document of the row ``row_id`` by ``query``, where ``reader`` may edit it."""
+    cursor = await connection.execute(query, reader.binds() | {"id": row_id})
     found = await cursor.fetchone()
     return None if found is None else Target(found[0], found[1])
 

@@ -41,6 +41,7 @@ ein Test schlägt an, wenn sie veraltet.
 | `MAX_CONCURRENT_UPLOADS` | Zahl ≥ 1, ≤ 64 | 2 | – | Dienst |
 | `UPLOAD_READ_TIMEOUT_S` | Zahl ≥ 5, ≤ 3600 | 120 | – | Dienst |
 | `THIRD_PARTY_MARKDOWN` | `hidden` \| `accounts` \| `public` | `hidden` | – | Dienst |
+| `THIRD_PARTY_VERBATIM` | `full` \| `quote` \| `hidden` | `full` | – | Dienst |
 | `URL_IMPORTS_PER_MINUTE` | Zahl ≥ 1 | 20 | – | Dienst |
 | `CONVERSIONS_PER_MINUTE` | Zahl ≥ 1 | 20 | – | Dienst |
 | `MAX_JOBS_IN_FLIGHT` | Zahl ≥ 1, ≤ 1000 | 20 | – | Dienst |
@@ -222,9 +223,15 @@ ein Test schlägt an, wenn sie veraltet.
   und Umfängen und je 50 Regeln, Prüfungen und Verwendungen dazu 5–6 s und 210 MiB, mit je 5.000 dazu 8 s
   und 280 MiB. Den Bau begrenzt `KERN_EXPORT_TIMEOUT_S`
   (Standard 30 s, höchstens 45 s); das Warten davor teilt sich mit ihm dieselben 55 s wie beim MEM-Export.
-  Die Datei bleibt unter `exports/<Dokument>/` wie dort. Den Export der Konzepte
-  (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben Kindprozesse unter derselben Frist,
-  höchstens einer zur gleichen Zeit, damit der Kern-Export den anderen findet; er wird nirgends abgelegt.
+  Die Datei bleibt unter `exports/<Dokument>/` wie dort. Die Fassung für Konten, die das freigegebene Dokument
+  lesen, aber nicht bearbeiten, liegt daneben unter eigenem Schlüssel (`kern-others-…`). Beide bleiben auch
+  liegen, wenn die Freigabe zurückgenommen oder der Rechtestatus geändert wird; ausgeliefert werden sie dann
+  niemandem mehr, der das Dokument nur liest. Wer einen Wortlaut löschen muss, leert auch
+  `exports/<Dokument>/`. Den Export der Konzepte
+  (`GET /api/v1/documents/{id}/concepts.ttl`) bauen dieselben Kindprozesse unter derselben Frist; er wird
+  nirgends abgelegt. Von den zwei Kindprozessen belegen die Konten, die nur lesen, höchstens einen, für beide
+  Exporte zusammen, und jedes dieser Konten wartet auf höchstens eine Datei; wer bearbeitet, hat für den
+  Export der Konzepte einen eigenen Platz.
 - Sitzungen der Datenbank: API und Worker öffnen ihre Verbindungen mit `options` (`-c …`); ein `options=`
   aus `DATABASE_URL` bleibt und steht davor (beim selben Parameter gilt der Wert des Dienstes). Eine
   Transaktion, die `DB_IDLE_IN_TRANSACTION_TIMEOUT_S` lang (Standard 300 s) nichts tut, beendet der
@@ -316,5 +323,70 @@ ein Test schlägt an, wenn sie veraltet.
 - `THIRD_PARTY_MARKDOWN=public` gibt die Dateien der Einträge ohne Eigentümer (Saat, Recherche:
   Texte Dritter) jedem Besucher ohne Token aus, sobald `PUBLIC_ACCESS` nicht `off` ist. Nur setzen, wo
   die Rechte an diesen Texten eine öffentliche Weitergabe erlauben; der Standard `hidden` gibt sie nur
-  Redaktion und Admin.
+  Redaktion und Admin. Unter `accounts` und `public` öffnen sich nur Einträge mit dem Rechtestatus
+  `amtlich` oder `offen_lizenziert`, und nur unter `THIRD_PARTY_VERBATIM=full`; ein Eintrag mit `unklar`, `geschuetzt` oder ohne Status bleibt zu
+  (403 `file_hidden`, Besucher 401), und kein Konto kann aus ihm ein Dokument machen. Wer unter
+  `accounts` schon ein Dokument aus einem solchen Eintrag hat, bekommt dort seit dieser Regel
+  `file_hidden`, bis die Redaktion den Status des Eintrags setzt; der Standard `hidden` ist nicht betroffen.
+- Die Rechte hängen am Eintrag, nicht an der Datei: Gleiche Dateien in mehreren Einträgen teilen sich die
+  Umwandlung, jeder Eintrag hat seinen eigenen Status. Wer einen Plan sperren will, sperrt jeden seiner
+  Einträge. Ein geänderter Status gilt ab der nächsten Anfrage, auch für festgeschriebene Dokumente.
+- `THIRD_PARTY_VERBATIM` begrenzt, was andere Konten vom Wortlaut freigegebener Dokumente lesen, über den
+  Rechtestatus der Quelle hinaus; es gilt das Strengere von beiden. Unter `quote` und `hidden` bekommen sie
+  auch keinen Export; eine schon geladene Datei holt keine Einstellung zurück. Die Blöcke eines freigegebenen Dokuments
+  sind die ganze Datei und bleiben darum zusätzlich zu, solange `THIRD_PARTY_MARKDOWN` `hidden` ist. Umgekehrt
+  schließen `quote` und `hidden` Datei, Umwandlung und Blöcke jedes Eintrags ohne Eigentümer für alle außer Redaktion
+  und Admin, was immer `THIRD_PARTY_MARKDOWN` sagt (403 `file_hidden`, Besucher 401). Ein Konto ohne Redaktionsrolle
+  liest dann auch den Inhalt seiner eigenen Entwürfe aus solchen Einträgen nicht mehr (403 `file_hidden`), genau
+  wie unter `THIRD_PARTY_MARKDOWN=hidden`.
 - `LOG_FORMAT=json` für die zentrale Logsammlung.
+
+## Wer was liest
+
+Wer ein Dokument bearbeitet – sein Eigentümer, Redaktion und Admin –, liest es ganz, der Eigentümer nur, solange er
+den Inhalt des Eintrags lesen darf. Alle anderen Konten lesen ein festgeschriebenes Dokument, sobald die Redaktion es
+freigibt. Was sie von seinem Wortlaut sehen, entscheidet der Rechtestatus der Quelle zusammen mit
+`THIRD_PARTY_VERBATIM`, bei jeder Anfrage neu:
+
+| Freigegebenes Dokument, anderes Konto | `amtlich`, `offen_lizenziert` | `geschuetzt`, `unklar` |
+|---|---|---|
+| Titel, Werk, Ausgabe, Land, Bildungsbereich | ja | ja |
+| Adresse des Originals | ja, außer beim Eintrag eines Kontos | ebenso |
+| Gliederung: Titel der Knoten, Codes, Art, Niveaus, Zeiten, Verwendungen | ja | ja |
+| Deutung, nur Bestätigtes: Zerlegungen, Konzepte, Berufe | ja | ohne Wortlaut: Operator, Stufe, Verknüpfungen, Prüfstand |
+| Aussagen, Einleitungssätze, Zitate der Fundstellen, Texte der Regeln, Prüfungen und Geltung, Fachangaben | ja | nein; die Seite sagt es |
+| Blöcke der Umwandlung | nur wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist, sonst 403 `file_hidden` | 403 `wording_hidden` |
+| `kern.ttl`, `concepts.ttl` | ja, mit dem, was die Seite demselben Konto zeigt | 403 `wording_hidden` |
+| Zählwerte und Befunde im Baum, Stand der Extraktion | leer | leer |
+| Läufe, Einheiten, Befunde, Stand der Deutung, `export.ttl` | 403 `not_yours_to_edit` | 403 `not_yours_to_edit` |
+
+Unter `THIRD_PARTY_VERBATIM=quote` und `hidden` gilt für jeden Rechtestatus die rechte Spalte, und Datei, Umwandlung
+und Blöcke der Einträge ohne Konto sind zu. Verworfenes sieht außer
+denen, die das Dokument bearbeiten, niemand; Vorgeschlagenes nur vom Inhalt, mit seinem Prüfstand. Ein Entwurf, ein nicht
+freigegebenes Dokument und jeder Import aus MEM-Schule sind für andere Konten 404 `no_document`, wie eines, das es nicht
+gibt; ein Import lässt sich nicht freigeben, auch nicht in der Datenbank. Allen Konten sichtbar bleiben ein aus ihm
+bestätigtes Konzept mit seinen Zuordnungen und, wenn der Import an einem Eintrag ohne Konto hängt, dessen Angaben.
+
+| Was | Besucher ohne Token | anderes Konto | Eigentümer | Redaktion, Admin |
+|---|---|---|---|---|
+| Dokument, seine Listen und Werke | – | freigegeben, Tabelle oben | ja | ja |
+| Eintrag ohne Konto (Saat, Recherche): Angaben, auch Rechtestatus und Beleg, Name und Prüfsumme der Datei und wie sie kam | – | ja | – | ja |
+| dessen Datei, Umwandlung, Blöcke; nur `amtlich` und `offen_lizenziert`, nur unter `THIRD_PARTY_VERBATIM=full` | bei `THIRD_PARTY_MARKDOWN=public` und `PUBLIC_ACCESS` ≠ `off` | bei `accounts` und `public` | – | ja, bei jedem Status |
+| Eintrag eines Kontos mit Datei, Umwandlung, Blöcken | – | – (404); die Blöcke eines freigegebenen Dokuments daraus über das Dokument, Tabelle oben | ja | ja |
+| Bestätigtes Konzept mit bestätigten Zuordnungen zu Normdaten und den Einleitungen der Wikipedia | – | ja | ja | ja |
+| Vorgeschlagenes Konzept | – | – (404 `no_concept`) | aus dem eigenen Dokument | ja |
+| Prüflisten, Suche in Normdaten und Berufen, Lexikon, MEM-Pläne | – | – (403) | – (403) | ja |
+| Job | – | – (404) | der eigene | der eigene, Admin alle |
+| Verbrauch | – | der eigene | der eigene | der eigene |
+
+Besucher bekommen auf alles andere 401; ohne Token antworten daneben nur `GET /api/v1/info` und die Beschreibung der
+API (`/openapi.json`). `backend/tests/test_third_party_reading.py` fragt jede lesende Route als fremdes Konto und als
+Besucher und sucht in Körper und Kopf jeder Antwort nach verborgenem Wortlaut und nach dem, was nur das Konto des
+Eintrags angeht; eine neue Route ohne Eintrag in `backend/tests/third_party.py` lässt ihn scheitern.
+
+**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann das Web-Image. Die
+neue Oberfläche fragt `/api/v1/documents/page`; eine API des vorigen Images liest `page` als Kennung eines Dokuments und
+antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort noch nicht: Sie gibt Datei und Blöcke eines
+Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den
+Status eines Dokuments nennt ihr Export so, wie er beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Was
+sofort gesperrt sein muss, sperrt bis dahin `THIRD_PARTY_MARKDOWN=hidden`.

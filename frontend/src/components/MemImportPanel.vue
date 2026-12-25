@@ -23,6 +23,7 @@ import { messages, momentFormat, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { focusIsFree } from "@/focusRescue";
 import { failureNotice, type Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   sourceId: string;
@@ -145,7 +146,7 @@ async function start(): Promise<void> {
     });
     await router.push({ name: "document", params: { id: started.document.id } });
   } catch (error) {
-    failure.value = failureNotice(error, t("mem.import.failed"));
+    failure.value = startNotice(error, t("mem.import.failed"), t("states.startUnknown"));
     if (error instanceof ApiError && error.code === "mem_plan_taken") {
       const id = error.details.document_id;
       takenBy.value = typeof id === "string" ? id : null;

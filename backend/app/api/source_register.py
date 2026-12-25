@@ -3,8 +3,8 @@
 Who sees which entry is decided in SQL (app/db/source_queries.py): another account's upload is the
 404 of an entry that does not exist. Visitors read no register. Editors set an entry's terms of use;
 its owner describes it. The file of an entry of no account goes, beside its editors, to whom
-THIRD_PARTY_MARKDOWN names (visitors only where PUBLIC_ACCESS is not off); it goes out as a
-download in pieces, never to be shown in the browser.
+THIRD_PARTY_MARKDOWN names (visitors only where PUBLIC_ACCESS is not off), while its wording may be told
+whole; it goes out as a download in pieces, never to be shown in the browser.
 """
 
 import logging
@@ -15,13 +15,13 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.api.deps import principal, require_account
 from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_checks import CheckOut
-from app.api.source_content import EDITORS, content_row, refuse_visitor, visitors_may_read
+from app.api.source_content import EDITORS, content_row, refuse_visitor, viewer, visitors_may_read
 from app.api.sources import MAX_TITLE_SIGNS, SourceFileOut
 from app.conversion.base import EngineName, offered_engines
 from app.conversion.readers import readers
@@ -29,7 +29,7 @@ from app.core.auth import Principal, one_spelling, shows_whole, visible_only
 from app.core.logging import current_request_id
 from app.core.storage import ObjectNotFound
 from app.db.accounts import record_audit
-from app.db.source_queries import Filters, Reader, get_source, list_sources, seed_of
+from app.db.source_queries import Filters, get_source, list_sources, seed_of
 from app.db.sources import sector_by_notation, update_source
 from app.db.url_checks import check_of
 from app.sources.register import (
@@ -164,6 +164,14 @@ class SourceChange(BaseModel):
     source_type: SourceType | None = None
     rights_status: RightsStatus | None = None
     rights_evidence: EvidenceText | None = None
+    # no field of the entry: what the change was made on
+    rights_status_seen: Annotated[
+        RightsStatus | None,
+        Field(
+            description="the entry's rights status the caller was shown: the change is refused (409"
+            " rights_changed) where it is another by now; by itself no change, and left out, it is not asked"
+        ),
+    ] = None
 
 
 @router.get("/sources", summary="The register's entries the caller sees, newest first")
@@ -182,7 +190,7 @@ async def list_register(
 ) -> SourcePage:
     filters = Filters(status=status, provenance=provenance, country=country, text=q, candidates=candidates)
     async with request.app.state.pool.connection() as connection:
-        rows, total = await list_sources(connection, _reader(who), filters, limit=limit, offset=offset)
+        rows, total = await list_sources(connection, viewer(who), filters, limit=limit, offset=offset)
     entries = [SourceEntry.model_validate(_fields(row, who)) for row in rows]
     return SourcePage(entries=entries, total=total, limit=limit, offset=offset)
 
@@ -190,7 +198,7 @@ async def list_register(
 @router.get("/sources/{source_id}", summary="One entry of the register, with how its file came")
 async def get_register_entry(source_id: UUID, request: Request, who: Account) -> SourceDetail:
     async with request.app.state.pool.connection() as connection:
-        found = await get_source(connection, _reader(who), source_id)
+        found = await get_source(connection, viewer(who), source_id)
         if found is None:
             raise HTTPException(404, "No such register entry.")
         return await _detail(connection, *found, who, request.app.state.settings.conversion_engine_list)
@@ -215,11 +223,6 @@ async def _detail(
     )
 
 
-def _reader(who: Principal) -> Reader:
-    assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    return Reader(account_id=who.account_id, sees_all=bool(who.roles & EDITORS))
-
-
 def _fields(row: dict[str, Any], who: Principal) -> dict[str, Any]:
     file = None
     if row["file_name"] is not None:
@@ -240,11 +243,21 @@ def _fields(row: dict[str, Any], who: Principal) -> dict[str, Any]:
     }
 
 
-@router.patch("/sources/{source_id}", summary="Change an entry: its description, or (editors) its terms")
+@router.patch(
+    "/sources/{source_id}",
+    summary="Change an entry: its description, or (editors) its terms",
+    responses={
+        409: {
+            "model": ErrorBody,
+            "description": "rights_changed: the entry's rights status is no more the one given as seen",
+        }
+    },
+)
 async def edit_register_entry(
     source_id: UUID, body: SourceChange, request: Request, who: Account
 ) -> SourceDetail:
     given = body.model_dump(exclude_unset=True)
+    seen = given.pop("rights_status_seen", None)
     if not given:
         raise Refusal(422, "nothing_to_change", "The change names no field.")
     if "title" in given and given["title"] is None:
@@ -255,7 +268,7 @@ async def edit_register_entry(
         raise Refusal(422, "rights_status_missing", "An entry keeps a rights status, unklar at least.")
     async with request.app.state.pool.connection() as connection, connection.transaction():
         # locked: two changes at once would each check the terms against the entry before either
-        found = await get_source(connection, _reader(who), source_id, for_update=True)
+        found = await get_source(connection, viewer(who), source_id, for_update=True)
         if found is None:
             raise HTTPException(404, "No such register entry.")
         row, _ = found
@@ -263,6 +276,8 @@ async def edit_register_entry(
             raise HTTPException(403, "Only the editors change an entry that is not yours.")
         if not editor and TERMS & given.keys():
             raise HTTPException(403, "Only the editors set the terms of use.")
+        if seen not in (None, row["rights_status"]):
+            raise Refusal(409, "rights_changed", "The rights of the entry have changed: look at them again.")
         _check_terms(given, row)
         changes = {name: value for name, value in given.items() if name != "sector"}
         if "sector" in given:
@@ -279,7 +294,7 @@ async def edit_register_entry(
             details,
             current_request_id(),
         )
-        changed = await get_source(connection, _reader(who), source_id)
+        changed = await get_source(connection, viewer(who), source_id)
         assert changed is not None  # noqa: S101 - changed in this transaction
         return await _detail(connection, *changed, who, request.app.state.settings.conversion_engine_list)
 
@@ -325,7 +340,7 @@ async def get_register_file(
     source_id: UUID, request: Request, who: Annotated[Principal, Depends(principal)]
 ) -> ObjectDownload:
     """Its owner and the editors get it, and whom THIRD_PARTY_MARKDOWN names for an entry of no
-    account (app/api/source_content.py)."""
+    account whose wording is told whole (app/api/source_content.py)."""
     if who.anonymous and not visitors_may_read(request.app.state.settings):
         raise refuse_visitor()
     async with request.app.state.pool.connection() as connection:

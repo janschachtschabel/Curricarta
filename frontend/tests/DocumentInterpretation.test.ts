@@ -284,6 +284,46 @@ describe("a document's interpretation", () => {
     expect(start(wrapper).exists()).toBe(true);
   });
 
+  it("does not say the interpretation failed to start where no answer came", async () => {
+    reading({ statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
+  it("shows the step that runs where the answer to its start was lost", async () => {
+    reading({ statements: { due: 3 } }, { step: stepOf({ status: "running" }), statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    start(wrapper).element.focus();
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findComponent({ name: "JobProgress" }).props("jobId")).toBe("j1");
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(said(wrapper)).toContain(t("jobs.status.running"));
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+  });
+
+  it("keeps what it said of a lost start where the state cannot be read again either", async () => {
+    reading({ statements: { due: 3 } });
+    vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+    const again = vi.mocked(api.getInterpretation).mockClear().mockRejectedValue(new ApiError("network", 0));
+
+    await start(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+    expect(start(wrapper).exists()).toBe(true);
+  });
+
   it("reads it again where a start is refused for how the document stands by now", async () => {
     reading({ statements: { due: 3 } }, { closed: "not_checked", statements: { due: 3 } });
     vi.spyOn(api, "startInterpretation").mockRejectedValue(new ApiError("server", 409, "not_checked"));

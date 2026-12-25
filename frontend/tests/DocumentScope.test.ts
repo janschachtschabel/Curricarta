@@ -45,11 +45,11 @@ describe("a document's applicability on its page", () => {
     const text = wrapper.get("section").text();
     expect(wrapper.get("h2").text()).toBe(t("documents.page.scope.heading"));
     expect(wrapper.get("h3").text()).toBe("Physik");
-    for (const said of ["Lehrplan", "Naturwissenschaften", "G8", "EQR 4 (Vorgeschlagen)", "80 Unterrichtsstunden insgesamt (Vorgeschlagen)"]) {
+    for (const said of ["Lehrplan", "Naturwissenschaften", "G8", "EQR 4 (Noch nicht geprüft)", "80 Unterrichtsstunden insgesamt (Noch nicht geprüft)"]) {
       expect(text).toContain(said);
     }
     const [context] = wrapper.findAll("[data-test=scope-context]");
-    expect(context.text()).toBe("Vorgeschlagen Schulbildung · formal · Einrichtung: Gymnasium · Jahrgangsstufe 5–6 (Vorgeschlagen)");
+    expect(context.text()).toBe("Noch nicht geprüft Schulbildung · formal · Einrichtung: Gymnasium · Jahrgangsstufe 5–6 (Noch nicht geprüft)");
     expect(await violations(wrapper.element)).toEqual([]);
   });
 

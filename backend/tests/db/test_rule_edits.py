@@ -13,6 +13,7 @@ import pytest
 from app.db.editing import StaleRevision
 from app.db.nodes import write_subtree
 from app.db.rules import Link, edit_rule, rules_of
+from app.db.source_queries import SERVICE
 from app.vocab.form_values import FieldError
 from tests.db.l1 import add_conversion
 from tests.db.test_editing import document, edited_at, one
@@ -45,7 +46,7 @@ async def test_an_edit_sets_values_and_links_and_makes_the_rule_an_editor_s_prop
 
     revision = await edit_rule(connection, owner(document), made, 1, given)
 
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert revision == rule.revision == 2
     assert (rule.origin, rule.review_status, rule.max_count, rule.max_amount, rule.amount_unit) == (
         HUMAN, PROPOSED, 3, Decimal("12.5"), CV + "unit_hour",
@@ -75,7 +76,7 @@ async def test_a_prerequisite_rule_requires_a_statement_a_specification_and_a_va
         "applies_to": [specification],
     })  # fmt: skip
 
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert rule.requires == (Link(said, "statement"), Link(variant, "variant"))
     assert rule.applies_to == (Link(specification, "specification"),)
     assert rule.requirement_kind == CV + "req_recommended"
@@ -91,7 +92,7 @@ async def test_an_edit_that_changes_nothing_leaves_the_rule_as_it_was(
         "min_count": 2, "amount_unit": CV + "unit_ectsCredit", "options": [], "kind": "selection",
     })  # fmt: skip
 
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (revision, rule.revision, rule.origin) == (1, 1, MODEL)
     assert await edited_at(connection, document) == before
 
@@ -128,7 +129,7 @@ async def test_an_edit_the_rule_may_not_take_changes_nothing(
         await edit_rule(connection, owner(document), made, 1, given)
 
     assert (refused.value.key, refused.value.problem) == (field, problem)
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (rule.revision, rule.options, rule.kind) == (1, (), "selection")
 
 
@@ -141,7 +142,7 @@ async def test_a_row_of_another_document_is_no_target(
     from app.db.documents import create_document  # the other document of the same owner
 
     elsewhere = await create_document(
-        connection, owner(document), third_party_content=False, source_id=other["source"],
+        connection, owner(document), source_id=other["source"],
         conversion_id=other["conversion"], sector="school",
     )  # fmt: skip
     foreign = await write_subtree(connection, elsewhere.id, node())
@@ -200,7 +201,7 @@ async def test_two_editors_of_a_rule_at_once_one_wins(
                     await waiting
 
     assert lost.value.current == 2
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (rule.max_count, rule.revision) == (3, 2)
 
 
@@ -212,5 +213,5 @@ async def test_a_confirmed_rule_an_editor_changes_is_proposed_again(
 
     await edit_rule(connection, owner(document), made, 1, {"verbatim": "Drei aus vier."})
 
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (rule.verbatim, rule.review_status, rule.origin) == ("Drei aus vier.", PROPOSED, HUMAN)

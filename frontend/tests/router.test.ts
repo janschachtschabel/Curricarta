@@ -104,7 +104,17 @@ describe("the guards", () => {
     expect(tree.name).toBe("documentTree");
     expect(tree.params).toEqual({ id: "0190-d1" });
     expect(tree.matched[0].props).toEqual({ default: true });
-    expect(tree.meta.section).toBe("sources");
+    // the navigation marks the curricula as where the reader is
+    expect(tree.meta.section).toBe("documents");
+    expect(router.resolve("/dokumente/0190-d1").meta.section).toBe("documents");
+  });
+
+  it("keep the page of curricula for accounts, whatever their role", async () => {
+    await router.push("/dokumente?land=DE-TH");
+    expect(router.currentRoute.value.query[RETURN_PARAM]).toBe("/dokumente?land=DE-TH");
+
+    const page = router.resolve("/dokumente");
+    expect([page.name, page.meta.requiresAuth, page.meta.requiresRoles]).toEqual(["documents", true, undefined]);
   });
 
   it("keep a concept's page for accounts, whatever their role, and hand it the concept's id", async () => {

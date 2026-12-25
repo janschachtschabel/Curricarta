@@ -41,6 +41,7 @@ import { isolate } from "@/bidi";
 import AppIcon from "@/components/AppIcon.vue";
 import JobProgress from "@/components/JobProgress.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { isLost } from "@/conceptRefusals";
 import { jobLabel, lastStatus, startedWords } from "@/documentJobs";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -48,8 +49,9 @@ import { jobFailureText } from "@/jobMessages";
 import { progressText } from "@/jobProgress";
 import { askWithBackoff, hasEnded, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
 import { isEditor } from "@/session";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   document: CurriculumDocument;
@@ -73,6 +75,8 @@ const section = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
 // the keyboard was in the section when the extraction moved on: it stays there once it has
 let focusWasHere = false;
+// no answer came to a start: the document read again tells whether its job runs
+let startLost = false;
 let asking: JobWatch | null = null;
 // the step of the followed job said last: a count within it is shown, not said
 let stepSaid = "";
@@ -160,6 +164,7 @@ async function launch(start: () => Promise<Job>, failed: string): Promise<void> 
   if (starting.value) return; // the button stays focusable while busy, so it can be pressed again
   starting.value = true;
   startFailure.value = null;
+  startLost = false;
   try {
     const job = await start();
     started.value = job.id;
@@ -170,9 +175,10 @@ async function launch(start: () => Promise<Job>, failed: string): Promise<void> 
     await nextTick();
     if (focusIsFree()) heading.value?.focus();
   } catch (error) {
-    startFailure.value = failureNotice(error, failed);
-    // the import was started meanwhile, or wrote the tree: the document says how it stands now
-    if (error instanceof ApiError && error.code === "mem_plan_taken") movedOn();
+    startFailure.value = startNotice(error, failed, t("states.startUnknown"));
+    startLost = isLost(error);
+    // the import was started meanwhile, or wrote the tree; or a job may run: the document says how it stands now
+    if (startLost || (error instanceof ApiError && error.code === "mem_plan_taken")) movedOn();
   } finally {
     starting.value = false;
   }
@@ -214,6 +220,11 @@ watch(
   () => props.document,
   async () => {
     started.value = null; // the document names its latest job now
+    if (open.value && latest.value) {
+      startFailure.value = null; // else said again once that job has ended
+      if (startLost) say(stateLine(latest.value.status));
+    }
+    startLost = false;
     if (!focusWasHere) return;
     focusWasHere = false;
     await nextTick();

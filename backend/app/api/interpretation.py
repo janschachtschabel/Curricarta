@@ -13,8 +13,8 @@ to hand to a provider (``not_interpretable``). Its status says so before a start
 it start beside a repair (409 ``job_open``), which writes statements anew, as no repair starts beside it
 (app/api/documents.py); a start alone says so, as it passes with the job.
 
-The status is for who reads the document and its entry's content, as is all that was read of it
-(app/api/interpretation_rows.py); reading and reviewing go on while the switch is off. A step's job is
+The status is for who edits the document and reads its entry's content; what was read of it is for its
+readers (app/api/interpretation_rows.py). Reading and reviewing go on while the switch is off. A step's job is
 followed and cancelled at /api/v1/jobs by the owner and the admins: only to them it is named.
 """
 
@@ -27,7 +27,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from app.api.deps import require_account
-from app.api.document_access import readable_content, readable_document, visible_document
+from app.api.document_access import (
+    CONTENT_EDITED,
+    NOT_YOURS_TO_EDIT,
+    editable_content,
+    editable_document,
+    readable_content,
+)
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
@@ -108,7 +114,7 @@ class InterpretationOut(BaseModel):
         200: {"model": JobOut, "description": "The step waiting or running: no new one is made"},
         403: {
             "model": ErrorBody,
-            "description": "no_budget: no tokens left; not_owner: another's document; "
+            "description": f"no_budget: no tokens left; not_owner: another's document; {NOT_YOURS_TO_EDIT}; "
             "file_hidden: the entry's content is no longer the owner's to read",
         },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
@@ -129,7 +135,7 @@ async def start_interpretation(
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its interpretation.")
                 await lock_tree(connection, document.id)
@@ -160,10 +166,7 @@ async def start_interpretation(
     "/documents/{document_id}/interpretation",
     summary="How far the document's interpretation has come",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     },
 )
@@ -171,7 +174,7 @@ async def read_interpretation(document_id: UUID, request: Request, who: Account)
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
-        document = await readable_document(connection, who, settings, document_id)
+        document = await editable_content(connection, who, settings, document_id)
         step = await last_step(connection, document.id)
         counts = await statement_counts(connection, document.id)
         titles = await linked_titles(connection, document.id)

@@ -87,15 +87,24 @@ describe("the start of the seed's check", () => {
   });
 
   it("says when the check did not start, and why", async () => {
-    vi.spyOn(api, "startCheck").mockRejectedValue(new ApiError("server", 503, "service_unavailable"));
+    vi.spyOn(api, "startCheck").mockRejectedValue(new ApiError("forbidden", 403, "forbidden"));
     const wrapper = mountCheck();
 
     await confirm(wrapper);
 
     const alert = wrapper.get("[role=alert]");
     expect(alert.text()).toContain(t("sources.check.failed"));
-    expect(alert.text()).toContain(t("refusals.service_unavailable"));
+    expect(alert.text()).toContain(t("refusals.forbidden"));
     expect(wrapper.emitted("started")).toBeUndefined();
+  });
+
+  it("does not say a check failed to start where no answer came", async () => {
+    vi.spyOn(api, "startCheck").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = mountCheck();
+
+    await confirm(wrapper);
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
   });
 
   it("starts once however often it is pressed while the start is under way", async () => {

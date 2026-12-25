@@ -11,7 +11,16 @@ from psycopg.types.json import Jsonb
 from app.api.app import create_app
 from app.core.ids import new_id
 from tests.api.test_document_tree import a_document
-from tests.api.test_documents import PUBLIC, a_conversion, an_account, client, end_job, make, url
+from tests.api.test_documents import (
+    PUBLIC,
+    a_conversion,
+    an_account,
+    client,
+    end_job,
+    make,
+    opened_to_all,
+    url,
+)
 from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
@@ -93,7 +102,7 @@ def test_a_document_whose_entry_is_no_longer_the_owner_s_to_read_shows_no_blocks
     owner, header = an_account(url)
     made = a_conversion(url, owner)
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("UPDATE source SET owner_id = NULL WHERE id = %s", (made["source"],))
+        opened_to_all(connection, made["source"])
     opened = make_settings(database_url=url, storage_dir=tmp_path, third_party_markdown="accounts")
     with selector_client(create_app(opened), base_url=PUBLIC) as while_open:
         started = make(while_open, url, header, made)

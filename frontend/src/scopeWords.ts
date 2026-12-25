@@ -65,9 +65,9 @@ export function joined(parts: readonly string[], separator = t("documents.page.s
 
 /**
  * All a context states, each part in words: its sector, formality, institution, target group, levels and time spans
- * with their review status; a context that states nothing, said so.
+ * with their review status; a context that states nothing, said so, or that its words are `withheld`.
  */
-export function contextWords(context: ApplicabilityContext, labels: Labels): string[] {
+export function contextWords(context: ApplicabilityContext, labels: Labels, withheld = false): string[] {
   const parts = [
     ...[context.sector, context.formality].filter((iri) => iri !== null).map((iri) => conceptLabel(iri, labels)),
     ...(context.institution_text ? [t("documents.page.scope.institution", { text: context.institution_text })] : []),
@@ -75,5 +75,5 @@ export function contextWords(context: ApplicabilityContext, labels: Labels): str
     ...context.level_assignments.map((level) => stated(levelWords(level, labels), level.review_status)),
     ...context.time_spans.map((span) => stated(spanWords(span, labels), span.review_status)),
   ];
-  return parts.length ? parts : [t("documents.page.scope.emptyContext")];
+  return parts.length ? parts : [t(withheld ? "documents.withheld.short" : "documents.page.scope.emptyContext")];
 }

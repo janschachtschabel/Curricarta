@@ -17,7 +17,7 @@ import DocumentScope from "@/components/DocumentScope.vue";
 import { t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
 
-const props = defineProps<{ documentId: string; sector: string; refresh: number; frozen: boolean }>();
+const props = defineProps<{ documentId: string; sector: string; refresh: number; frozen: boolean; reader: boolean }>();
 const emit = defineEmits<{ drafts: [headings: string[]] }>();
 
 // each section's heading, and its words for its own draft, in the order the page shows them
@@ -48,12 +48,12 @@ const reading = computed(() => props.refresh + frozenRead.value);
 </script>
 
 <template>
-  <DocumentScope class="document__section" :document-id="documentId" :sector="sector" :refresh="reading" :frozen="frozen"
+  <DocumentScope class="document__section" :document-id="documentId" :sector="sector" :refresh="reading" :frozen="frozen" :reader="reader"
     @dirty="drafts.scope = $event" />
-  <DocumentRules class="document__section" :document-id="documentId" :refresh="reading" :frozen="frozen"
+  <DocumentRules class="document__section" :document-id="documentId" :refresh="reading" :frozen="frozen" :reader="reader"
     @dirty="drafts.rules = $event" />
   <DocumentAssessments class="document__section" :document-id="documentId" :sector="sector" :refresh="reading"
-    :frozen="frozen" @dirty="drafts.assessments = $event" />
+    :frozen="frozen" :reader="reader" @dirty="drafts.assessments = $event" />
   <ConfirmDialog v-if="leaving" :title="t('documents.page.scope.leave.title')" :message="leaveMessage"
     :confirm-label="t('documents.page.scope.leave.confirm')" :cancel-label="t('documents.page.scope.leave.cancel')"
     @confirm="answer(true)" @cancel="answer(false)" />

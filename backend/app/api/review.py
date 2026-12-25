@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
-from app.api.document_access import visible_document
+from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document
 from app.api.edit_answers import REFUSED, REVIEW_RESPONSES, answers, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
@@ -54,14 +54,19 @@ class ReviewOut(BaseModel):
     "/documents/{document_id}/review",
     summary="Set the review status of rows and values at once - the editors alone",
     responses=answers("no_document: none the caller may read", REVIEW_RESPONSES)
-    | {403: {"model": ErrorBody, "description": "not_editor: the editors alone review"}},
+    | {
+        403: {
+            "model": ErrorBody,
+            "description": f"not_editor: the editors alone review; {NOT_YOURS_TO_EDIT}",
+        }
+    },
 )
 async def review_rows(document_id: UUID, body: ReviewIn, request: Request, who: Account) -> ReviewOut:
     items = [ReviewItem(item.kind, item.id, item.revision) for item in body.items]
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await visible_document(connection, who, document_id)
+                await editable_document(connection, who, request.app.state.settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors set a review status.")
                 reviewed = await set_review(connection, document_id, CV + "rev_" + body.status, items)

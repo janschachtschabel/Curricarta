@@ -13,6 +13,7 @@ import pytest
 from app.db.frame_parts import FramePartDraft, write_frame_parts
 from app.db.nodes import write_subtree
 from app.db.rules import rules_of
+from app.db.source_queries import SERVICE
 from app.domain.l1 import AnchorDraft
 from tests.db.l1 import add_run
 from tests.db.test_editing import document, one
@@ -79,7 +80,7 @@ async def test_a_run_s_rule_is_read_with_its_values_named_by_their_concepts(
         run = add_run(sync, document.id, "stage_X3")
     await write_frame_parts(connection, document.id, document.conversion_id, [operators], run_id=run)
 
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
 
     assert (rule.id, rule.kind, rule.verbatim, rule.origin, rule.review_status) == (
         made, "selection", RULE["verbatim"], MODEL, PROPOSED,

@@ -12,10 +12,12 @@ refuses: what started beside the request is followed whatever the admission says
 document's owner starts its extraction - the owner is charged for it (plan M1 5.6) and follows its
 job in their own lane - and only while the entry's content is still theirs to read (403
 ``file_hidden``); following the one waiting or running reads none. Another who sees the document
-(editors) is told 403, one who does not the 404 of no document. A start is admitted as a model job (budget,
-jobs in flight, starts a minute) in the transaction that makes it, so a refusal takes the
-document back too. Who may read a document reads its runs (app/db/documents.py, DOCUMENT_VISIBLE);
-its job is followed and cancelled at /api/v1/jobs (app/api/jobs.py).
+is told 403 - an editor ``not_owner``, who reads a published one ``not_yours_to_edit`` -, one who does not
+the 404 of no document. A start is admitted as a model job (budget, jobs in flight, starts a minute) in
+the transaction that makes it, so a refusal takes the document back too. Its runs and work packages are its
+working state: who edits it reads them (app/api/document_access.py), and they alone are told in the answer how
+its extraction stands, once it is published; its job is followed and cancelled at
+/api/v1/jobs (app/api/jobs.py).
 
 A repair (plan M1 8b, app/pipeline/x6_repair.py) is started alike, by the owner, admitted alike, and
 shares the extraction's key: a start of either while one of them waits or runs gives that one back.
@@ -38,12 +40,23 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import require_account
-from app.api.document_access import readable_content, readable_document, reader, visible_document
+from app.api.document_access import (
+    CONTENT_EDITED,
+    EDITED,
+    NOT_YOURS_TO_EDIT,
+    editable_content,
+    editable_document,
+    readable_content,
+    reader,
+    visible_document,
+)
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
 from app.api.limits import admit_beside
+from app.api.source_content import viewer
 from app.core.auth import Principal
 from app.core.logging import current_request_id
+from app.db.access import DOCUMENT_READABLE, Level
 from app.db.accounts import record_audit
 from app.db.documents import (
     Document,
@@ -55,6 +68,7 @@ from app.db.documents import (
 from app.db.editing import frozen
 from app.db.nodes import lock_tree
 from app.db.runs import RunState, done_stages, runs_of
+from app.db.source_queries import Reader
 from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue, last_jobs, open_job, open_jobs
 from app.jobs.state import job_state
 from app.pipeline.extraction import KIND, REPAIR_KIND, unique_key
@@ -127,6 +141,9 @@ class MemOrigin(BaseModel):
 
 class DocumentOut(BaseModel):
     id: UUID
+    wording: Level  # how much of its wording the caller is told, wherever they read of it
+    # false to an owner whose entry was closed, though they may still change its metadata and read its runs
+    may_edit: bool  # the caller may change the document and its content, and is told its working state
     source_id: UUID
     conversion_id: UUID
     own: bool  # the caller's: who may start its extraction
@@ -140,10 +157,16 @@ class DocumentOut(BaseModel):
     iri: str | None  # given when it was first frozen; a draft copy carries its revision's
     revision: int  # of its edition: a draft copy is the next one
     frozen_at: datetime | None
-    copy_of: UUID | None  # the frozen revision a draft copy copies
-    supersedes: SupersededOut | None  # the edition of its work it supersedes (PATCH, plan M3a B2)
+    published_at: datetime | None  # since when every account reads it (PUT …/publication); none: they do not
+    may_withdraw: bool  # it is published, and the caller's to take back (DELETE …/publication)
+    copy_of: UUID | None  # the frozen revision a draft copy copies, where the caller reads that too
+    # the edition of its work it supersedes (PATCH, plan M3a B2), where the caller reads that too
+    supersedes: SupersededOut | None
+    # where its file was fetched: null too where it is another account's own entry
+    origin_url: str | None
     created_at: datetime
-    extraction: ExtractionRef | None  # the latest extraction job, whatever became of it
+    # the latest extraction job, whatever became of it; of a published document to who edits it alone
+    extraction: ExtractionRef | None
     mem: MemOrigin | None  # an import's plan; none for an extracted document
 
 
@@ -196,8 +219,7 @@ async def make_document(
                 try:
                     document = await create_document(
                         connection,
-                        reader(who),
-                        third_party_content=settings.third_party_markdown != "hidden",
+                        reader(who, settings),
                         source_id=body.source_id,
                         conversion_id=body.conversion_id,
                         sector=body.sector,
@@ -209,7 +231,9 @@ async def make_document(
                     connection,
                     owner,
                     settings,
-                    lambda: _being_extracted(connection, owner, body.source_id, body.conversion_id),
+                    lambda: _being_extracted(
+                        connection, reader(who, settings), body.source_id, body.conversion_id
+                    ),
                 )
                 job_id = await _enqueue(connection, owner, document.id, KIND)
                 await record_audit(
@@ -228,7 +252,7 @@ async def make_document(
         except _BeingExtracted as found:  # rolled back, the document asked and its admission with it
             response.status_code = 200
             document, job_id = found.document, found.job_id
-        [out] = await _outs(connection, [document], who)
+        [out] = await documents_out(connection, [document], who)
         made = response.status_code != 200
         return StartedOut(document=out, job=await _job(connection, job_id, who), made=made)
 
@@ -242,7 +266,7 @@ async def make_document(
         **START_REFUSALS,
         403: {
             "model": ErrorBody,
-            "description": "no_budget: no tokens left; not_owner: another's document; "
+            "description": f"no_budget: no tokens left; not_owner: another's document; {NOT_YOURS_TO_EDIT}; "
             "file_hidden: the entry's content is no longer the owner's to read",
         },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
@@ -256,10 +280,10 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                settings = request.app.state.settings
+                document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its extraction.")
-                settings = request.app.state.settings
                 key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # an edit's look and write see no job begun between
                 await _open(connection, key)  # following the one waiting or running reads no content
@@ -291,7 +315,7 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
         **START_REFUSALS,
         403: {
             "model": ErrorBody,
-            "description": "no_budget: no tokens left; not_owner: another's document; "
+            "description": f"no_budget: no tokens left; not_owner: another's document; {NOT_YOURS_TO_EDIT}; "
             "file_hidden: the entry's content is no longer the owner's to read",
         },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
@@ -308,10 +332,10 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                settings = request.app.state.settings
+                document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its repair.")
-                settings = request.app.state.settings
                 key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # as the extraction's start
                 await _open(connection, key)
@@ -345,18 +369,33 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
         return await _job(connection, job_id, who)
 
 
-@router.get("/documents", summary="The documents the caller may read, the newest first")
+@router.get(
+    "/documents",
+    summary="The documents of an entry or of a work the caller may read, the newest first",
+    description="Asked without a filter, for the newest 100, it is deprecated: GET /api/v1/documents/page"
+    " gives all of them, page by page. By `source_id` or `work_id` it stays, and is whole.",
+    deprecated=True,
+)
 async def list_documents(
     request: Request,
     who: Account,
-    source_id: Annotated[UUID | None, Query(description="Those of this register entry only")] = None,
+    source_id: Annotated[
+        UUID | None, Query(description="Those of this register entry only, all of them")
+    ] = None,
     work_id: Annotated[UUID | None, Query(description="Those of this work only, all of them")] = None,
 ) -> list[DocumentOut]:
-    # a work's editions and their revisions are few: listed whole, so none an edition may supersede is cut
-    limit = None if work_id is not None else MOST_LISTED
+    # an entry's documents and a work's editions are few: listed whole, so that none is missing unsaid - an
+    # edition to supersede, a revision
+    limit = MOST_LISTED if source_id is None and work_id is None else None
     async with request.app.state.pool.connection() as connection:
-        found = await documents_of(connection, reader(who), source_id=source_id, work_id=work_id, limit=limit)
-        return await _outs(connection, found, who)
+        found = await documents_of(
+            connection,
+            reader(who, request.app.state.settings),
+            source_id=source_id,
+            work_id=work_id,
+            limit=limit,
+        )
+        return await documents_out(connection, found, who)
 
 
 @router.get(
@@ -366,17 +405,19 @@ async def list_documents(
 )
 async def read_document(document_id: UUID, request: Request, who: Account) -> DocumentOut:
     async with request.app.state.pool.connection() as connection:
-        return await document_out(connection, await visible_document(connection, who, document_id), who)
+        return await document_out(
+            connection, await visible_document(connection, who, request.app.state.settings, document_id), who
+        )
 
 
 @router.get(
     "/documents/{document_id}/runs",
     summary="The runs of the document's extraction stages, in the order they began",
-    responses={404: {"model": ErrorBody, "description": "no_document: none the caller may read"}},
+    responses={**EDITED, 404: {"model": ErrorBody, "description": "no_document: none the caller may read"}},
 )
 async def read_runs(document_id: UUID, request: Request, who: Account) -> list[RunOut]:
     async with request.app.state.pool.connection() as connection:
-        await visible_document(connection, who, document_id)
+        await editable_document(connection, who, request.app.state.settings, document_id)
         return [RunOut.model_validate(run.__dict__) for run in await runs_of(connection, document_id)]
 
 
@@ -384,17 +425,14 @@ async def read_runs(document_id: UUID, request: Request, who: Account) -> list[R
     "/documents/{document_id}/units",
     summary="The document's units, each with how far the extraction has come with it",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     },
 )
 async def read_units(document_id: UUID, request: Request, who: Account) -> list[UnitOut]:
     async with request.app.state.pool.connection() as connection:
         # a unit's path is the titles above it: the entry's content
-        await readable_document(connection, who, request.app.state.settings, document_id)
+        await editable_content(connection, who, request.app.state.settings, document_id)
         units = await document_units(connection, document_id)
     return [
         UnitOut(
@@ -447,12 +485,12 @@ async def _open(connection: psycopg.AsyncConnection, key: str) -> None:
 
 
 async def _being_extracted(
-    connection: psycopg.AsyncConnection, owner: UUID, source_id: UUID, conversion_id: UUID
+    connection: psycopg.AsyncConnection, maker: Reader, source_id: UUID, conversion_id: UUID
 ) -> None:
     # an import from MEM-Schule is no extraction, whatever its job (app/api/mem.py)
     made = [
         document
-        for document in await documents_made_of(connection, owner, source_id, conversion_id)
+        for document in await documents_made_of(connection, maker, source_id, conversion_id)
         if document.mem_iri is None
     ]
     found = await open_jobs(connection, [unique_key(document.id) for document in made])
@@ -484,30 +522,38 @@ async def document_out(
     connection: psycopg.AsyncConnection, document: Document, who: Principal
 ) -> DocumentOut:
     """The document as the API gives it (app/api/document_meta.py, as here)."""
-    [out] = await _outs(connection, [document], who)
+    [out] = await documents_out(connection, [document], who)
     return out
 
 
-async def _outs(
+async def documents_out(
     connection: psycopg.AsyncConnection, documents: list[Document], who: Principal
 ) -> list[DocumentOut]:
-    """The documents as the API gives them, in four queries however many they are."""
+    """The documents, read for the caller, as the API gives them, in four queries however many they are."""
+    assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     sectors = await notations_by_iri(connection, {document.sector_iri for document in documents})
-    found = await last_jobs(connection, [unique_key(document.id) for document in documents])
+    # a job is working state: of a published document nobody else is told of it
+    watched = [document for document in documents if document.may_edit or not document.published]
+    found = await last_jobs(connection, [unique_key(document.id) for document in watched])
     cursor = await connection.execute(
         "SELECT id, title, region, short_title, iri FROM work WHERE id = ANY(%s)",
         ([document.work_id for document in documents if document.work_id is not None],),
     )
     works = {row[0]: WorkOut(id=row[0], title=row[1], region=row[2], short_title=row[3], iri=row[4])
              for row in await cursor.fetchall()}  # fmt: skip
-    # what they supersede: frozen, so named by its IRI - as the Kern graph states it to each reader
+    # what they supersede or copy, where the caller reads it: frozen, so named by its IRI
+    named = {row for each in documents for row in (each.supersedes_id, each.copy_of) if row is not None}
     cursor = await connection.execute(
-        "SELECT id, iri, edition FROM document WHERE id = ANY(%s) AND iri IS NOT NULL",
-        ([document.supersedes_id for document in documents if document.supersedes_id is not None],),
+        f"SELECT d.id, d.iri, d.edition FROM document d WHERE d.id = ANY(%(named)s) AND {DOCUMENT_READABLE}",  # noqa: S608 - fixed parts
+        viewer(who).binds() | {"named": list(named)},
     )
-    superseded = {
-        row[0]: SupersededOut(id=row[0], iri=row[1], edition=row[2]) for row in await cursor.fetchall()
-    }
+    others = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
+
+    def superseded(document: Document) -> SupersededOut | None:
+        if document.supersedes_id is None or (other := others.get(document.supersedes_id)) is None:
+            return None
+        iri, edition = other
+        return None if iri is None else SupersededOut(id=document.supersedes_id, iri=iri, edition=edition)
 
     def extraction(document: Document) -> ExtractionRef | None:
         if (latest := found.get(unique_key(document.id))) is None:
@@ -523,6 +569,8 @@ async def _outs(
     return [
         DocumentOut(
             id=document.id,
+            wording=document.wording,
+            may_edit=document.may_edit,
             source_id=document.source_id,
             conversion_id=document.conversion_id,
             own=document.owner_id == who.account_id,
@@ -536,8 +584,11 @@ async def _outs(
             iri=document.iri,
             revision=document.revision,
             frozen_at=document.frozen_at,
-            copy_of=document.copy_of,
-            supersedes=None if document.supersedes_id is None else superseded.get(document.supersedes_id),
+            published_at=document.published_at,
+            may_withdraw=document.may_withdraw,
+            copy_of=document.copy_of if document.copy_of in others else None,
+            supersedes=superseded(document),
+            origin_url=document.origin_url,
             mem=None
             if document.mem_iri is None
             else MemOrigin(

@@ -15,6 +15,7 @@ from app.db.assessments import edit_assessment
 from app.db.editing import StaleRevision
 from app.db.placements import replace_placements
 from app.db.review import ReviewItem, StaleItems, set_review
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values, values_of
 from app.domain.l2 import Holder, ValueDrafts
 from app.domain.placements import PlacementDraft
@@ -71,7 +72,7 @@ async def test_a_level_at_an_assessment_reviewed_counts_the_assessment_s_revisio
     await replace_values(
         connection, owner(document), Holder("assessment", exam), 1, ValueDrafts(levels=(GRADE,))
     )
-    [level] = (await values_of(connection, document.id))[Holder("assessment", exam)].levels
+    [level] = (await values_of(connection, document.id, SERVICE))[Holder("assessment", exam)].levels
     assert level.value.id is not None
 
     reviewed = await set_review(

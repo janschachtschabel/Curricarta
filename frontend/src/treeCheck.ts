@@ -5,7 +5,8 @@
 // failure as one.
 import { ApiError, startDocumentCheck } from "@/api";
 import { t } from "@/i18n/de";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 export type CheckStart =
   | { outcome: "started"; jobId: string; kind: string }
@@ -21,6 +22,6 @@ export async function startTreeCheck(documentId: string): Promise<CheckStart> {
   } catch (error) {
     const code = error instanceof ApiError ? error.code : undefined;
     if (code && REFUSED.has(code)) return { outcome: "refused", code };
-    return { outcome: "failed", problem: failureNotice(error, t("documents.tree.check.failed")) };
+    return { outcome: "failed", problem: startNotice(error, t("documents.tree.check.failed"), t("states.startUnknown")) };
   }
 }

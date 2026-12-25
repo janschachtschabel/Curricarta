@@ -12,7 +12,8 @@ const NAMED = 80; // signs of a rule's wording a button's name carries
 
 /** What a button names a rule by: its kind and the start of its wording. */
 export function ruleName(rule: Pick<Rule, "kind" | "verbatim">): string {
-  const wording = rule.verbatim.length > NAMED ? `${rule.verbatim.slice(0, NAMED - 1)}…` : rule.verbatim;
+  const words = rule.verbatim ?? t("documents.withheld.short");
+  const wording = words.length > NAMED ? `${words.slice(0, NAMED - 1)}…` : words;
   return t("documents.page.rules.named", { kind: kindWord(rule.kind), wording });
 }
 
@@ -48,9 +49,10 @@ export function valueWords(rule: Rule, units: readonly RuleChoice[], requirement
   return found;
 }
 
-/** The rows a role names, each by what the editors know it by. */
-export function linkWords(links: readonly RuleLink[]): string[] {
-  return links.map((link) => link.label ?? t("documents.page.rules.unnamed", { kind: messages.documents.findings.kinds[link.kind] }));
+/** The rows a role names, each by what the editors know it by; a statement by its wording, or that this is `withheld`. */
+export function linkWords(links: readonly RuleLink[], withheld = false): string[] {
+  const said = t("documents.withheld.short");
+  return links.map((link) => link.label ?? (withheld && link.kind === "statement" ? said : t("documents.page.rules.unnamed", { kind: messages.documents.findings.kinds[link.kind] })));
 }
 
 /** Where the rule stands: the pages of its anchors. */

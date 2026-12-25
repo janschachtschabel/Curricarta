@@ -10,12 +10,13 @@ a person decided on stays, whatever the specification or a new release of the Kl
 from collections.abc import Collection
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Final, LiteralString
+from typing import Any, Final
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import class_row, dict_row
 
+from app.db.access import SHOWN, interpretation_shown
 from app.db.anchors import CV, new_entity
 from app.db.concept_review import NoIriBase
 from app.db.concept_standing import CONFIRMED
@@ -23,16 +24,25 @@ from app.db.concepts import lock_concepts
 from app.db.decompositions import HUMAN, LINK_DECIDED, PROPOSED, REJECTED
 from app.db.interpretation_review import StaleInterpretation
 from app.db.nodes import lock_tree
+from app.db.source_queries import Reader
 from app.domain.l1 import REVIEW_STATUSES
 from app.domain.occupation import OccupationName, occupation_iri, occupation_key
 from app.vocab.form_values import FieldError
 
-_SPECIFICATIONS = "SELECT id, field_text, title FROM specification WHERE document_id = %s ORDER BY key, id"
-_STANDING: Final[LiteralString] = f"""
-SELECT l.specification_id, l.id, o.kldb_code, o.label_key, l.mention_text, {LINK_DECIDED} AS decided,
+_SPECIFICATIONS = f"""
+WITH RECURSIVE {SHOWN}
+SELECT s.id, CASE WHEN a.whole THEN s.field_text END, s.title FROM specification s CROSS JOIN asked a
+WHERE s.document_id = %(document)s ORDER BY s.key, s.id
+"""  # noqa: S608 - fixed parts
+# a link its reader is told: every one who edits the document, a confirmed one others
+_LINK_TOLD = f"(a.edits OR {interpretation_shown('l')})"
+_STANDING: Final = f"""
+WITH RECURSIVE {SHOWN}
+SELECT l.specification_id, l.id, o.kldb_code, o.label_key,
+    CASE WHEN a.whole THEN l.mention_text END AS mention_text, {LINK_DECIDED} AS decided,
     l.review_status_iri = %(rejected)s AS rejected
-FROM occupation_link l JOIN occupation o ON o.id = l.occupation_id
-WHERE l.document_id = %(document)s ORDER BY l.id
+FROM occupation_link l JOIN occupation o ON o.id = l.occupation_id CROSS JOIN asked a
+WHERE l.document_id = %(document)s AND {_LINK_TOLD} ORDER BY l.id
 """  # noqa: S608 - fixed parts
 _KNOWN = "SELECT id FROM occupation WHERE kldb_code = %s AND label_key = %s"
 _NEW = """
@@ -45,14 +55,17 @@ INSERT INTO occupation_link (id, document_id, specification_id, occupation_id, m
 VALUES (%(id)s, %(document)s, %(specification_id)s, %(occupation_id)s, %(mention_text)s, %(origins)s,
     %(origin)s, %(rule_id)s, %(methods)s, %(method)s, %(statuses)s, %(proposed)s, %(confidence)s, %(run_id)s)
 """
-_OF = """
-SELECT l.id, l.specification_id, l.occupation_id, o.name, o.kldb_code, o.kldb_version, o.iri, l.mention_text,
+_OF = f"""
+WITH RECURSIVE {SHOWN}
+SELECT l.id, l.specification_id, l.occupation_id,
+    CASE WHEN %(all)s THEN o.name END AS name, o.kldb_code, o.kldb_version, o.iri,
+    CASE WHEN a.whole THEN l.mention_text END AS mention_text,
     l.origin_iri AS origin, l.rule_id, l.method_iri AS method, l.review_status_iri AS review_status,
     l.confidence, l.revision
 FROM occupation_link l JOIN occupation o ON o.id = l.occupation_id
-    JOIN specification s ON s.id = l.specification_id
-WHERE l.document_id = %s ORDER BY s.key, l.id
-"""
+    JOIN specification s ON s.id = l.specification_id CROSS JOIN asked a
+WHERE l.document_id = %(document)s AND {_LINK_TOLD} ORDER BY s.key, l.id
+"""  # noqa: S608 - fixed parts
 _REVIEWED = """
 SELECT l.revision, l.review_status_iri, l.occupation_id, o.iri
 FROM occupation_link l JOIN occupation o ON o.id = l.occupation_id WHERE l.document_id = %s AND l.id = %s
@@ -113,7 +126,7 @@ class OccupationLink:
     id: UUID
     specification_id: UUID
     occupation_id: UUID
-    name: str
+    name: str | None  # the directory's, which the editors alone are told, and the service
     kldb_code: str
     kldb_version: str
     iri: str | None
@@ -127,16 +140,17 @@ class OccupationLink:
 
 
 async def specifications_said(
-    connection: psycopg.AsyncConnection, document_id: UUID
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> list[SpecificationSaid]:
-    """The document's specifications with their links, rejected ones too."""
+    """The document's specifications with their links, rejected ones too, as ``reader`` is told them: who does
+    not edit the document only the confirmed ones, and the words where its wording is told."""
+    asked = reader.binds() | {"document": document_id}
     links: dict[UUID, list[LinkStanding]] = {}
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_STANDING, {"document": document_id, "human": HUMAN, "proposed": PROPOSED,
-                                         "rejected": REJECTED})  # fmt: skip
+        await rows.execute(_STANDING, asked | {"human": HUMAN, "proposed": PROPOSED, "rejected": REJECTED})
         for row in await rows.fetchall():
             links.setdefault(row.pop("specification_id"), []).append(LinkStanding(**row))
-    cursor = await connection.execute(_SPECIFICATIONS, (document_id,))
+    cursor = await connection.execute(_SPECIFICATIONS, asked)
     return [
         SpecificationSaid(row, field_text, title, tuple(links.get(row, ())))
         for row, field_text, title in await cursor.fetchall()
@@ -193,10 +207,13 @@ async def drop_occupation_links(connection: psycopg.AsyncConnection, ids: Collec
     await connection.execute("DELETE FROM occupation_link WHERE id = ANY(%s)", (list(ids),))
 
 
-async def occupations_of(connection: psycopg.AsyncConnection, document_id: UUID) -> list[OccupationLink]:
-    """The document's links to occupations, rejected ones too, by its specifications."""
+async def occupations_of(
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
+) -> list[OccupationLink]:
+    """The document's links to occupations, rejected ones too, by its specifications, as ``reader`` is told
+    them (``specifications_said``)."""
     async with connection.cursor(row_factory=class_row(OccupationLink)) as rows:
-        await rows.execute(_OF, (document_id,))
+        await rows.execute(_OF, reader.binds() | {"document": document_id})
         return await rows.fetchall()
 
 

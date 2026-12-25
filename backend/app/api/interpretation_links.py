@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.api.concept_answers import DECIDED, REFUSED, STALE, SeenRow, refusal
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody
 from app.api.interpretation_rows import READ_RESPONSES
@@ -52,6 +52,7 @@ class LinkedOut(BaseModel):
     "/documents/{document_id}/interpretation/links",
     summary="Link a node, a statement or a decomposition to a concept, in place of another link where named",
     responses=READ_RESPONSES
+    | CONTENT_EDITED
     | {
         404: {
             "model": ErrorBody,
@@ -70,7 +71,7 @@ async def put_link(document_id: UUID, body: LinkIn, request: Request, who: Accou
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, request.app.state.settings, document_id)
                 holder = Holder(body.holder.kind, body.holder.id)
                 link, changed = await set_link(
                     connection, document_id, holder, body.concept_id, replaces=replaces
@@ -89,6 +90,7 @@ async def put_link(document_id: UUID, body: LinkIn, request: Request, who: Accou
     "/documents/{document_id}/interpretation/concepts",
     summary="Link a passage to the content a label names, proposed in the document where there is none",
     responses=READ_RESPONSES
+    | CONTENT_EDITED
     | {
         404: {
             "model": ErrorBody,
@@ -109,7 +111,7 @@ async def propose_concept(
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, request.app.state.settings, document_id)
                 holder = Holder(body.holder.kind, body.holder.id)
                 link, changed = await link_by_label(
                     connection, document_id, holder, body.label, replaces=replaces

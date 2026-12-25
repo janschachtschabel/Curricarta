@@ -46,6 +46,7 @@ from app.db.documents import Document
 from app.db.findings import Finding, add_findings, drop_stage_findings
 from app.db.nodes import lock_tree
 from app.db.runs import RunStart, done_stages, finish_run, lock_for_stage, start_run
+from app.db.source_queries import SERVICE
 from app.domain.l1 import Severity
 from app.exports.kern_rdf import kern_graph
 from app.exports.kern_rows import read_document
@@ -125,8 +126,9 @@ async def _checked(
                 )
             )
         kinds = await match_kinds(connection, document.id)  # as they stand: an attempt before set some
-        rows = await read_document(connection, document.id)
+        rows = await read_document(connection, document.id, SERVICE)
     graph = await asyncio.to_thread(kern_graph, rows)  # a second for a long document: beside the loop
+    assert rows.file is not None  # noqa: S101 - told to the service
     settings = context.settings
     told = ChildLog.of(settings)
     shacl = "done"

@@ -7,7 +7,7 @@
  * to the entry's page; another failure offers to read again, as
  * sectionReading.ts reads: waiting meanwhile, the keyboard to the section's heading once the button went.
  */
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 
 import { ApiError, getSource, type CurriculumDocument, type SourceDetail } from "@/api";
 import AcquisitionList from "@/components/AcquisitionList.vue";
@@ -17,7 +17,7 @@ import { messages, t } from "@/i18n/de";
 import { word } from "@/registerWords";
 import { useSectionReading } from "@/sectionReading";
 
-const props = defineProps<{ document: CurriculumDocument }>();
+const props = defineProps<{ document: CurriculumDocument; /** Counts up as the entry is known to have changed: read again. */ refresh?: number }>();
 const emit = defineEmits<{ hidden: [] }>();
 
 // an entry the account does not see is an answer, not a failure: no retry changes it
@@ -40,6 +40,7 @@ const {
 } = useSectionReading(read, t("documents.page.source.failed"), heading);
 
 onMounted(load);
+watch(() => props.refresh, load);
 </script>
 
 <template>

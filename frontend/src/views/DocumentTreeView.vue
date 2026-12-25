@@ -19,31 +19,37 @@
  * is said above the tree and the panel and by a region the page holds from the start, and leaves the address
  * (Paket 9d3 Q1, Q2). Wide, the side scrolls on its own beside the tree; a button after the tree leads to the
  * panel, and the side leads back to the row and on to the source (UI review M1).
+ *
+ * An account that only reads the document (plan M4v A5) is told once, at the top, where its wording is withheld
+ * (WithheldNote). The source is left out where its blocks are not told - not asked for with the wording withheld, taken
+ * away where they are refused -, and with it every way to it; nothing is asked for that is the editors'. Withdrawn while
+ * it is read, a row or a page of the source finds it gone: the tree is read again, which says so and leads on
+ * (treeLost.ts).
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
-import EmptyState from "@/components/EmptyState.vue";
-import ErrorState from "@/components/ErrorState.vue";
-import LoadingState from "@/components/LoadingState.vue";
+import DocumentAbsent from "@/components/DocumentAbsent.vue";
 import PartialState from "@/components/PartialState.vue";
 import RowPanel from "@/components/RowPanel.vue";
 import SourcePane from "@/components/SourcePane.vue";
 import TreeSideWays from "@/components/TreeSideWays.vue";
 import TreeTools from "@/components/TreeTools.vue";
 import TreeView from "@/components/TreeView.vue";
+import WithheldNote from "@/components/WithheldNote.vue";
+import { curriculaBack } from "@/curriculaPlace";
 import { ROW_PARAM, useDocumentTree } from "@/documentTree";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
-import { pageTitle } from "@/pageTitle";
 import { useTreeAdding } from "@/treeAdding";
 import { useTreeAddress } from "@/treeAddress";
 import { useTreeJumps } from "@/treeJumps";
+import { useTreeLost } from "@/treeLost";
 
 const props = defineProps<{ id: string }>();
-const route = useRoute();
+const curricula = curriculaBack(useRouter());
 const { document: document_, tree, form, rows, loading, missing, hidden, failure, load } = useDocumentTree(
   toRef(props, "id"),
 );
@@ -57,8 +63,8 @@ const { leaving, answer } = useLeaveGuard(draftOpen, {
 
 const heading = computed(() =>
   document_.value
-    ? t("documents.tree.heading", { title: document_.value.title || t("documents.untitled") })
-    : t("app.titles.documentTree"),
+    ? t(document_.value.may_edit ? "documents.tree.heading" : "documents.tree.headingRead", { title: document_.value.title || t("documents.untitled") })
+    : t(missing.value || hidden.value ? "documents.tree.headingGone" : "app.titles.documentTree"),
 );
 
 const source = ref<InstanceType<typeof SourcePane> | null>(null);
@@ -67,6 +73,15 @@ const treeView = ref<InstanceType<typeof TreeView> | null>(null);
 const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
   selected, treeView, panel, source, reading: { addressed, loading, failure, load, sayNotHeld },
 });
+
+const reader = computed(() => document_.value !== null && !document_.value.may_edit);
+const rowsHeading = computed(() => t(reader.value ? "documents.tree.treeHeadingRead" : "documents.tree.treeHeading"));
+const gone = ref<InstanceType<typeof DocumentAbsent> | null>(null);
+const shownName = computed(() => (document_.value ? heading.value : null));
+const { sourceRefused, sourceRefusedHere, sourceClosed } = useTreeLost({
+  documentId: toRef(props, "id"), name: shownName, atOwnRoute, tree, missing, hidden, load, said, gone, panel,
+});
+const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && sourceRefusedHere.value));
 
 const { creating, pending, picking, discardWords: discard, createAtTop, create, answer: answerPending, created, cancel } =
   useTreeAdding({
@@ -131,50 +146,27 @@ watch(
     void load();
   },
 );
-// The tab names the document once it is known; until then the router's name for the page stands. The
-// router names the page alone on each move, the query's too (router.afterEach): named again after it.
-watch([heading, () => route.fullPath], ([name]) => {
-  if (atOwnRoute() && document_.value) document.title = pageTitle(name);
-});
 </script>
 
 <template>
   <div class="page document-tree">
     <p class="document-tree__back">
-      <RouterLink class="back-link" :to="{ name: 'document', params: { id } }">{{ t("documents.tree.back") }}</RouterLink>
+      <RouterLink v-if="missing" class="back-link" :to="curricula">{{ t("documents.page.backToCurricula") }}</RouterLink>
+      <RouterLink v-else class="back-link" :to="{ name: 'document', params: { id } }">{{ t("documents.tree.back") }}</RouterLink>
     </p>
     <h1>
-      <bdi>{{ heading }}</bdi>
+      <bdi class="document-tree__title">{{ heading }}</bdi>
     </h1>
 
-    <LoadingState v-if="loading && !tree" />
-    <EmptyState
-      v-else-if="missing"
-      :level="2"
-      :title="t('documents.page.notFoundTitle')"
-      :body="t('documents.page.notFoundBody')"
-    />
-    <!-- no retry: none changes whose content it is -->
-    <EmptyState
-      v-else-if="hidden"
-      :level="2"
-      :title="t('conversionPage.hiddenTitle')"
-      :body="t('refusals.file_hidden')"
-    />
-    <ErrorState
-      v-else-if="failure && !tree"
-      :message="failure.text"
-      :reason="failure.reason"
-      :explanation="failure.explanation"
-      @retry="load()"
-    />
-    <template v-else-if="tree && form">
+    <DocumentAbsent v-if="!tree || !form" ref="gone" :loading="loading" :missing="missing" :closed="hidden" :failure="failure" @retry="load()" />
+    <template v-else>
       <PartialState class="document-tree__partial" :notice="failure" retry @retry="readAgain" />
       <p v-if="notHeld" class="document-tree__not-held">{{ t("documents.tree.notHeld") }}</p>
+      <WithheldNote v-if="document_" :document="document_" />
       <div class="document-tree__panes">
         <section class="document-tree__tree" aria-labelledby="document-tree-rows">
           <!-- tabindex -1: where the keyboard goes after a reading again -->
-          <h2 id="document-tree-rows" ref="treeHeading" tabindex="-1">{{ t("documents.tree.treeHeading") }}</h2>
+          <h2 id="document-tree-rows" ref="treeHeading" tabindex="-1">{{ rowsHeading }}</h2>
           <!-- keyed by the document: a check of the one before is not followed here -->
           <TreeTools :key="id" :tree="tree" :document-id="id" @create-top="createAtTop" @changed="load()" />
           <TreeView ref="treeView" v-model:selected="selected" :rows="rows" :form="form" :counts="tree.counts" />
@@ -184,7 +176,7 @@ watch([heading, () => route.fullPath], ([name]) => {
           </p>
         </section>
         <div ref="side" class="document-tree__side">
-          <TreeSideWays class="document-tree__ways" :chosen="selectedRow !== null" :note="jumpNote" @row="toRow" @source="toSource" />
+          <TreeSideWays class="document-tree__ways" :chosen="selectedRow !== null" :source="hasSource" :note="jumpNote" @row="toRow" @source="toSource" />
           <RowPanel
             ref="panel"
             :row="selectedRow"
@@ -192,15 +184,20 @@ watch([heading, () => route.fullPath], ([name]) => {
             :form="form"
             :document-id="id"
             :creating="creating"
+            :reader="reader"
+            :source="hasSource"
             @show="showAnchor"
             @changed="load()"
             @gone="rowGone"
+            @lost="load()"
             @dirty="(open) => (draftOpen = open)"
             @create="create"
             @created="created"
             @cancel="cancel"
           />
+          <p v-if="sourceClosed" data-test="source-closed">{{ t("documents.tree.source.closed") }}</p>
           <SourcePane
+            v-if="hasSource"
             ref="source"
             :document-id="id"
             :page="page"
@@ -208,6 +205,8 @@ watch([heading, () => route.fullPath], ([name]) => {
             :picking="picking"
             :take-anchor="(code) => panel?.addAnchor(code) ?? 'refused'"
             @go="showPage"
+            @hidden="(shown) => reader && sourceRefused(shown)"
+            @lost="load()"
           />
         </div>
       </div>
@@ -227,6 +226,11 @@ watch([heading, () => route.fullPath], ([name]) => {
 </template>
 
 <style scoped>
+/* A long word breaks rather than pushing the page sideways at 320px. */
+.document-tree__title {
+  overflow-wrap: anywhere;
+}
+
 .document-tree__back,
 .document-tree__not-held {
   margin: 0;

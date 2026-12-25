@@ -14,6 +14,7 @@ from app.db.concept_links import Holder, NewLink, add_links
 from app.db.concepts import lock_concepts
 from app.db.interpretations import interpretation_of
 from app.db.nodes import lock_tree
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from tests.db.concept_rows import add_competency, add_concept
@@ -41,7 +42,7 @@ async def test_links_are_written_where_their_text_reads_as_it_did(
 ) -> None:
     top = await ready(connection, document)
     target = await decomposed(connection, document, WORDING, MEASURE)
-    (first,) = (await interpretation_of(connection, document.id)).decompositions
+    (first,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     checking = await statement_id(connection, document.id, "Sie prüfen.")
     concept = add_concept(sync, document.id)
     links = [
@@ -61,17 +62,17 @@ async def test_links_are_written_where_their_text_reads_as_it_did(
     assert await add_links(connection, document.id, links) == 0  # there already
     assert await add_links(connection, document.id, []) == 0
 
-    read = await interpretation_of(connection, document.id)
+    read = await interpretation_of(connection, document.id, SERVICE)
     assert {link.holder for link in read.links} == {links[0].holder, links[1].holder}
     assert not any(link.stale for link in read.links)
-    of_one = await interpretation_of(connection, document.id, statement_ids=[checking])
+    of_one = await interpretation_of(connection, document.id, SERVICE, statement_ids=[checking])
     assert (of_one.decompositions, [link.holder for link in of_one.links]) == ((), [links[1].holder])
 
     # texts changed: every link still there says so, and a decomposition of the old wording takes none
     await reworded(connection, document, target, "Sie messen genau.")
     await reworded(connection, document, checking, "Sie prüfen genau.")
     await connection.execute("UPDATE node SET original_title = 'Mechanik' WHERE id = %s", (top,))
-    read = await interpretation_of(connection, document.id)
+    read = await interpretation_of(connection, document.id, SERVICE)
     assert [link.stale for link in (*read.links, *read.decompositions[0].links)] == [True] * 3
     other = add_concept(sync, document.id, "Strom")
     late = mentions(Holder("decomposition", first.id), other, WORDING)
@@ -83,7 +84,7 @@ async def test_a_competency_is_expressed_for_learners_alone(
 ) -> None:
     await ready(connection, document)
     target = await decomposed(connection, document, WORDING, MEASURE)
-    (first,) = (await interpretation_of(connection, document.id)).decompositions
+    (first,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     competency = add_competency(sync, document.id, add_concept(sync, document.id))
     link = NewLink(
         Holder("decomposition", first.id), "expresses", competency, text_hash(WORDING),
@@ -96,7 +97,7 @@ async def test_a_competency_is_expressed_for_learners_alone(
     revision = await edit_statement(
         connection, owner(document), target, revision, {"addressees": [CV + "addr_educator"]}
     )
-    (now,) = (await interpretation_of(connection, document.id)).decompositions
+    (now,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     assert (now.applies, now.stale, [each.applies for each in now.links]) == (True, False, [False])
 
     # and none is written, nor does the batch it is in fail
@@ -106,7 +107,7 @@ async def test_a_competency_is_expressed_for_learners_alone(
     await edit_statement(
         connection, owner(document), target, revision, {"statement_kind": CV + "kind_content"}
     )
-    (now,) = (await interpretation_of(connection, document.id)).decompositions
+    (now,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     assert (now.applies, now.stale) == (False, False)
 
 

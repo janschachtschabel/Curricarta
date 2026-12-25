@@ -14,7 +14,7 @@ import NoticeText from "@/components/NoticeText.vue";
 import { useFieldRefusal } from "@/fieldRefusal";
 import { requiredLabel } from "@/formWords";
 import { t } from "@/i18n/de";
-import { failureNotice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 // `address` names the entry until its file arrives: an import's title is the file's name, unless one was given
 const emit = defineEmits<{ imported: [started: ImportStarted, address: string] }>();
@@ -82,7 +82,7 @@ async function onSubmit(): Promise<void> {
     title.value = "";
     emit("imported", started, address);
   } catch (error) {
-    await refuse(failureNotice(error, t("sources.import.failed")), fieldOf(error));
+    await refuse(startNotice(error, t("sources.import.failed"), t("sources.import.startUnknown")), fieldOf(error));
   } finally {
     busy.value = false;
   }

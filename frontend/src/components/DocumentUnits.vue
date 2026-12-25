@@ -16,7 +16,7 @@ import PartialState from "@/components/PartialState.vue";
 import { t } from "@/i18n/de";
 import { useSectionReading } from "@/sectionReading";
 
-const props = defineProps<{ documentId: string; refresh: number }>();
+const props = defineProps<{ documentId: string; refresh: number; /** Nothing is extracted any more. */ frozen?: boolean }>();
 
 const heading = ref<HTMLElement | null>(null);
 const {
@@ -75,8 +75,8 @@ watch(() => props.refresh, load);
     <EmptyState
       v-else-if="!units.length"
       :level="3"
-      :title="t('documents.units.noneTitle')"
-      :body="t('documents.units.noneBody')"
+      :title="frozen ? t('documents.units.frozenNoneTitle') : t('documents.units.noneTitle')"
+      :body="frozen ? t('documents.units.frozenNoneBody') : t('documents.units.noneBody')"
     />
     <template v-else>
       <p v-if="read.length" class="units__note" data-test="units-summary">

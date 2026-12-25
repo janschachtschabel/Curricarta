@@ -6,6 +6,7 @@ import { ApiError, type Form, type NodeRow, type Placement, type Tree, type Tree
 import NodePlacements from "@/components/NodePlacements.vue";
 import { rowsOf, type Row } from "@/documentTree";
 import { t } from "@/i18n/de";
+import { clearSession, setSession } from "@/session";
 
 import { violations } from "./axe";
 import { CV, field, form_, node_, noValues, tree_, value_ } from "./treeFixtures";
@@ -85,12 +86,14 @@ async function weighAndSave(wrapper: VueWrapper): Promise<void> {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
 });
 
 afterEach(() => {
   shown?.unmount();
   shown = null;
   document.body.innerHTML = "";
+  clearSession();
 });
 
 describe("a placement's review in the node's panel", () => {

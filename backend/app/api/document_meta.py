@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import require_account
-from app.api.document_access import reader, visible_document
+from app.api.document_access import EDITED, NOT_YOURS_TO_EDIT, editable_document, reader, visible_document
 from app.api.documents import DocumentOut, document_out
 from app.api.edit_answers import REFUSED, Responses, answers, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
@@ -63,19 +63,25 @@ class MetadataIn(BaseModel):
     "/documents/{document_id}/work",
     summary="Set the document's work: one there is, or one made - the editors alone",
     responses=answers(NO_DOCUMENT + "; no_work: no such work", META_RESPONSES)
-    | {403: {"model": ErrorBody, "description": "not_editor: the editors alone set a work"}},
+    | {
+        403: {
+            "model": ErrorBody,
+            "description": f"not_editor: the editors alone set a work; {NOT_YOURS_TO_EDIT}",
+        }
+    },
 )
 async def set_a_work(
     document_id: UUID, body: ExistingWorkIn | NewWorkIn, request: Request, who: Account
 ) -> DocumentOut:
+    settings = request.app.state.settings
     work = ExistingWork(body.work_id) if isinstance(body, ExistingWorkIn) else NewWork(**body.model_dump())
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await visible_document(connection, who, document_id)
+                await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors set a document's work.")
-                work_id = await set_work(connection, reader(who), document_id, work)
+                work_id = await set_work(connection, reader(who, settings), document_id, work)
                 if work_id is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 details = {"work": str(work_id), "made": isinstance(work, NewWork)}
@@ -86,27 +92,33 @@ async def set_a_work(
             raise Refusal(404, "no_work", "No such work.") from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await document_out(connection, await visible_document(connection, who, document_id), who)
+        return await document_out(
+            connection, await visible_document(connection, who, settings, document_id), who
+        )
 
 
 @router.patch(
     "/documents/{document_id}",
     summary="Set the document's issuer, edition or title, or the edition it supersedes",
-    responses=answers(NO_DOCUMENT, META_RESPONSES),
+    responses=answers(NO_DOCUMENT, META_RESPONSES) | EDITED,
 )
 async def set_the_metadata(
     document_id: UUID, body: MetadataIn, request: Request, who: Account
 ) -> DocumentOut:
+    settings = request.app.state.settings
     given: dict[str, Any] = body.model_dump(include=body.model_fields_set)
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                changed = await set_metadata(connection, reader(who), document_id, given)
-                if changed is None:
+                await editable_document(connection, who, settings, document_id)
+                changed = await set_metadata(connection, reader(who, settings), document_id, given)
+                if changed is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 if changed:
                     details = {"fields": sorted(given)}
                     await audit(connection, who, "document.edit", f"document:{document_id}", details)
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await document_out(connection, await visible_document(connection, who, document_id), who)
+        return await document_out(
+            connection, await visible_document(connection, who, settings, document_id), who
+        )

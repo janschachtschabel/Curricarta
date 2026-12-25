@@ -1,5 +1,5 @@
 # Every check of the repository on each push to main and each pull request, or by hand for any
-# branch: the ontology, the backend (lint, types; tests against PostgreSQL and MinIO in two parts,
+# branch: the ontology, the backend (lint, types; tests against PostgreSQL and MinIO in three parts,
 # their coverage combined), the frontend (tests, lint, types, build) and both images, with a smoke
 # test of the whole service in Compose. Actions are pinned by commit (a tag can be moved); the
 # comment names the version.
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # lint, format, types and the ontology, once; the tests run beside it in two parts
+  # lint, format, types and the ontology, once; the tests run beside it in three parts
   backend:
     runs-on: ubuntu-24.04
     # 3 minutes on a hosted runner (pull request 5, 2026-11-14); the limit allows more than twice that
@@ -48,32 +48,34 @@ jobs:
       # the files are pyproject.toml's, the one list a local run shares
       - run: .venv/bin/python -m mypy
 
-  # The tests in two parts at once, each with a database and an object store of its own, split by the
-  # time their folders take: locally tests/pipeline and tests/db took 10 minutes, the rest 12; in CI the
-  # rest runs faster, its Docling tests skipped. tests/deploy/test_ci.py holds that every folder and
+  # The tests in three parts at once, each with a database and an object store of its own, split by the
+  # time their folders take. tests/deploy/test_ci.py holds that every folder and
   # top-level test file runs in exactly one part.
   backend-tests:
     name: backend-tests (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    # the parts took 10 and 9 minutes, their tests with coverage 9.6 and 8.3 (pull request 5,
-    # 2026-11-14; the single job before them 21-24); the limit allows more than twice the longer, for
-    # a slower runner, without hiding a hang
+    # two parts took 18 and 27 minutes (pull request 73, 2026-12-25), too near to the limit: hence a third.
+    # The limit is for a slower runner, without hiding a hang
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - part: 1
-            paths: tests/pipeline tests/db
+            paths: tests/pipeline
           - part: 2
             paths: >-
-              tests/api tests/jobs tests/core tests/vocab tests/conversion tests/embedding tests/exports
-              tests/authority tests/deploy tests/sources tests/lexicon tests/domain tests/usage tests/llm tests/test_bootstrap.py
+              tests/api tests/core tests/vocab tests/conversion tests/embedding tests/deploy tests/sources
+              tests/lexicon tests/domain tests/usage tests/llm tests/test_bootstrap.py
               tests/test_version.py tests/test_support.py tests/test_serve.py
-              tests/test_preloaded_vocabulary_guard.py tests/quality tests/test_retention.py
+              tests/test_preloaded_vocabulary_guard.py
+          - part: 3
+            paths: >-
+              tests/db tests/jobs tests/exports tests/authority tests/quality tests/test_retention.py
               tests/test_retention_store.py tests/test_retention_command.py tests/test_chain.py
               tests/test_chain_concepts.py tests/test_chain_alignments.py tests/test_chain_introductions.py
-              tests/test_reading_path.py
+              tests/test_reading_path.py tests/test_third_party_reading.py tests/test_third_party_import.py
+              tests/test_page_and_export.py tests/test_filled_document.py
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
@@ -128,7 +130,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # both parts' coverage together, against fail_under in pyproject.toml
+  # all parts' coverage together, against fail_under in pyproject.toml
   backend-coverage:
     needs: backend-tests
     runs-on: ubuntu-24.04

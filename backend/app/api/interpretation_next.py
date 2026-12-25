@@ -1,5 +1,5 @@
 """The way through a document's interpretation (plan M3b H3; app/db/interpretation_next.py): the next
-statement or title to review, outdated or held back. Read by who reads the interpretation."""
+statement or title to review, outdated or held back. Read by who edits the document, as they review it."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.core.auth import Principal
 from app.db.interpretation_next import NextKind, RowKind, next_row
@@ -28,10 +28,7 @@ class NextRowOut(BaseModel):
     "/documents/{document_id}/interpretation/next",
     summary="The next statement or title to review, outdated or held back, in the tree's order",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {
             "model": ErrorBody,
             "description": "no_document: none the caller may read; no_statement: `after` is no statement or "
@@ -49,7 +46,7 @@ async def read_next(
 ) -> NextRowOut:
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
-        await readable_document(connection, who, request.app.state.settings, document_id)
+        await editable_content(connection, who, request.app.state.settings, document_id)
         found = await next_row(connection, document_id, kind, after=after, back=direction == "back")
     if found is None:
         raise Refusal(404, "no_statement", "The document has no such statement or node.")

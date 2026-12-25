@@ -141,7 +141,8 @@ describe("an entry's conversion", () => {
     vi.mocked(api.getConversion).mockRejectedValue(new ApiError("forbidden", 403, "file_hidden"));
     const wrapper = await open();
 
-    expect(wrapper.text()).toContain(t("refusals.file_hidden"));
+    // no word that only the editors see what is published below (browser trial, the words)
+    expect(wrapper.text()).toContain("Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen unter „Dokumente“.");
     expect(wrapper.find("button").exists()).toBe(false);
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
   });
@@ -348,7 +349,8 @@ describe("an entry's conversion", () => {
 
     expect(asked).toBe(3); // the state, one question after it, the state again to say why
     expect(api.getConversion).toHaveBeenCalledTimes(asked);
-    expect(wrapper.text()).toContain(t("refusals.file_hidden"));
+    // no word that only the editors see what is published below (browser trial, the words)
+    expect(wrapper.text()).toContain("Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen unter „Dokumente“.");
   });
 
   it.each([
@@ -394,6 +396,51 @@ describe("an entry's conversion", () => {
     const refusal = wrapper.get("[role=alert]");
     expect(refusal.text()).toContain(t("conversions.startFailed"));
     expect(refusal.text()).toContain(t("refusals.not_pdf"));
+    expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
+  });
+
+  it("does not say the conversion failed to start where no answer came", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+  });
+
+  it("shows the conversion that runs where the answer to its start was lost, and says no more of that once it ended", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+    vi.mocked(api.getConversion).mockResolvedValue({ ...pending, job_id: "j9" });
+
+    (startButton(wrapper).element as HTMLElement).focus();
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    const progress = wrapper.findComponent({ name: "JobProgress" });
+    expect(progress.props("jobId")).toBe("j9");
+    expect(status(wrapper).text()).toBe(t("conversions.started"));
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+
+    vi.mocked(api.getConversion).mockResolvedValue(conversion({ status: "failed", error_code: "needs_ocr", pages: null }));
+    progress.vm.$emit("ended", job("failed"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("keeps what it said of a lost start where the state cannot be read again either", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+    const again = vi.mocked(api.getConversion).mockClear().mockRejectedValue(new ApiError("network", 0));
+
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
     expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
   });
 

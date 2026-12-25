@@ -21,6 +21,7 @@ from app.db.concept_standing import CONFIRMED, MANUAL
 from app.db.concepts import canonical
 from app.db.decompositions import REJECTED
 from app.db.interpretations import LinkRow, interpretation_of
+from app.db.source_queries import SERVICE
 from app.domain.concepts import label_key
 from app.domain.wording import folded
 
@@ -73,7 +74,7 @@ class Judgements:
 
 
 async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> Judgements:
-    read = await interpretation_of(connection, document_id)
+    read = await interpretation_of(connection, document_id, SERVICE)
     said: list[tuple[LinkRow, str | None]] = []
     for each in read.decompositions:
         stands = each.applies and not each.stale and each.review_status != REJECTED
@@ -121,8 +122,13 @@ async def verbs_without_lemma(
     more than a verb: their words stay untold."""
     verbs: Counter[str] = Counter()
     others = 0
-    for each in (await interpretation_of(connection, document_id)).decompositions:
-        if each.operator_iri is None and each.applies and each.review_status != REJECTED:
+    for each in (await interpretation_of(connection, document_id, SERVICE)).decompositions:
+        if (
+            each.operator_iri is None
+            and each.action_text is not None
+            and each.applies
+            and each.review_status != REJECTED
+        ):
             action = folded(each.action_text)
             if _VERB.fullmatch(action):
                 verbs[action] += 1

@@ -258,8 +258,8 @@ ungültig.
     Version, Rechtestatus, Lizenz oder die Shapes ändern.
   - **Weigerungen:** 409 `export_not_frozen`, `not_mem_import` und `export_invalid` (Verletzungen je Zeile in
     `details.violations`); 503 `export_unavailable` mit `Retry-After`; 429 `too_many_exports`
-    (`EXPORTS_PER_MINUTE`, Standard 10). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags
-    lesen darf.
+    (`EXPORTS_PER_MINUTE`, Standard 10). Zugriff hat, wer das Dokument bearbeiten und den Inhalt seines
+    Eintrags lesen darf.
   - **Oberfläche:** Den Import bietet die Seite des Eintrags Redaktion und Admin unter „Import aus
     MEM-Schule“ an, sobald die Umwandlung fertig ist: Suche nach Land (Bund für die KMK) und Titel, der
     Stand des Katalogs (Admins lesen ihn dort ein), Namensnennung und Lizenz des gewählten Plans. Die
@@ -280,12 +280,12 @@ ungültig.
   keine Lizenz eigener Angaben. Ein Import nennt dazu wie sein MEM-Export den MEM-Plan als Quelle und Herkunft
   (`prov:wasDerivedFrom`), die Namensnennung und, wo eingetragen, die Lizenz der MEM-Daten am Plan. Die Zahl der
   beim Festschreiben angenommenen Verstöße steht im Kopf `Curricarta-Accepted-Violations` und als
-  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 11) steigt mit jeder Änderung
+  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 12) steigt mit jeder Änderung
   dessen, was der Graph aus denselben Zeilen macht, oder wie X5 ihn prüft (Formen, Modell, pyshacl); jeder
   Lauf von X5 merkt sich die, unter der er prüfte.
   Hat X5 das Dokument unter einer anderen Version des Kern-Graphen geprüft, als die API jetzt baut – oder
   vor Migration 0036, dann `unknown` –, nennt der Kopf
-  `Curricarta-Graph-Version` beide (`checked=unknown; built=11`), ebenso eine Kommentarzeile; festgeschrieben
+  `Curricarta-Graph-Version` beide (`checked=unknown; built=12`), ebenso eine Kommentarzeile; festgeschrieben
   wird es nicht neu geprüft, die Zahl der angenommenen Verstöße bleibt die beim Festschreiben.
   - **Bau:** ein Kindprozess je Export, höchstens zwei je Prozess, innerhalb von `KERN_EXPORT_TIMEOUT_S`
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis
@@ -300,7 +300,18 @@ ungültig.
     eines, dessen Prüfungen oder Verwendungen eine Replica des vorigen Images ohne IRI festschrieb (Migration
     0039, 0040): Exportiert wird dann seine Entwurfskopie, sobald sie festgeschrieben ist; 503
     `export_unavailable` mit `Retry-After`; 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt beide Exporte
-    zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
+    zusammen, auch eine Anfrage, die danach mit `export_unnamed` endet).
+  - **Wer was bekommt:** alles, wer das Dokument bearbeitet und den Inhalt seines Eintrags lesen darf. Jedes
+    andere Konto bekommt ein freigegebenes Dokument, solange der Rechtestatus der Quelle und
+    `THIRD_PARTY_VERBATIM` den Wortlaut ganz freigeben (sonst 403 `wording_hidden`; ein nicht freigegebenes ist
+    ihm 404 `no_document`), und zwar das, was ihm auch die Seiten zeigen: keine verworfene Zeile und nichts
+    unter einem verworfenen Knoten, an jeder Zeile und jedem Wert den Prüfstatus. Es fehlen die Adresse eines
+    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Fassung und was die Seiten anderen nicht
+    nennen (etwa Rechtsform und Geltungsdauer, Layout, Zeichenstellen). Die Kommentarzeilen sagen, dass die
+    Datei nicht das ganze Dokument ist und nach welchem Rechtestatus sie den Wortlaut enthält; von der Prüfung
+    durch X5 sagt sie nichts, und beide Köpfe fehlen. Auch diese Datei wird aufgehoben, unter
+    eigenem Schlüssel; ausgegeben wird sie nur über diese Route, die die Rechte jedes Mal neu prüft, zuletzt vor
+    dem ersten Byte.
   - **Oberfläche:** Die Dokumentseite bietet ihn nach dem Festschreiben unter „Export als Curriculum-Kern“
     an; ein Import hat beide Knöpfe.
 - Export der Konzepte: `GET /api/v1/documents/{id}/concepts.ttl` gibt neben dem Kern-Export, was in ein
@@ -334,17 +345,22 @@ ungültig.
     unreviewed-alignments=1; exact-as-close=0; occupations=1; unreviewed-occupations=0`). Ein nie gedeutetes
     Dokument gibt einen leeren Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
-    Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
-    anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
+    Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer für alle, die
+    bearbeiten, und einer für alle anderen, beim Kern-Export mitgezählt. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
     Modell.
   - **Weigerungen:** wie beim Kern-Export, ohne `export_unnamed`: 409 `export_not_frozen`, 503
     `export_unavailable` mit `Retry-After`, 429 `too_many_exports` (`EXPORTS_PER_MINUTE` zählt alle drei
-    Exporte zusammen). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags lesen darf.
+    Exporte zusammen).
+  - **Wer was bekommt:** wie beim Kern-Export. Andere Konten bekommen nur, was bestätigt ist, auch von den
+    Zerlegungen, ohne deren Konfidenz und ohne die Rolle, die eine Verknüpfung bestätigte; wie viel ungeprüft
+    ist, nennen ihnen weder der Kopf `Curricarta-Generated` noch die Kommentarzeilen.
   - **Oberfläche:** Sie hat dafür noch keinen Knopf; die Datei gibt nur die Route.
 - Register: `GET /api/v1/sources` nennt die Einträge, die das Konto sieht, die neuesten zuerst;
   `POST /api/v1/sources` lädt eine Datei hoch (`multipart/form-data`, bis `MAX_UPLOAD_MB`),
   `POST /api/v1/sources/import` holt sie von ihrer Adresse; `PATCH /api/v1/sources/{id}` ändert einen
-  Eintrag (sein Eigentümer die Beschreibung, Redaktion und Admin auch die Nutzungsbedingungen);
+  Eintrag (sein Eigentümer die Beschreibung, Redaktion und Admin auch die Nutzungsbedingungen); nennt die
+  Anfrage in `rights_status_seen` den Rechtestatus, der vor Augen stand, und hat der Eintrag inzwischen einen
+  anderen, antwortet 409 `rights_changed`, und nichts ist geändert;
   `GET /api/v1/sources/{id}/file` gibt die Datei eines Eintrags als Download aus (wer sie bekommt:
   `docs/uebergabe/anforderungen.md`, „Datei-Download?“).
   `GET /api/v1/info` nennt ohne Token Name und Version des Dienstes, was Besucher dürfen, und die
@@ -367,7 +383,8 @@ ungültig.
   Seiten, gedruckte Seiten und Befunde, `GET /api/v1/sources/{id}/conversion/blocks?page=N` die Blöcke
   einer Seite (`p<Seite>-b<Block>`,
   Tabellenzellen `T<n>:r<i>c<j>`). Wer die Datei eines Eintrags lesen darf (Eigentümer,
-  Redaktion, Admin; Einträge ohne Konto nach `THIRD_PARTY_MARKDOWN`), darf sie umwandeln lassen
+  Redaktion, Admin; Einträge ohne Konto nach `THIRD_PARTY_MARKDOWN` und nur mit dem Rechtestatus
+  `amtlich` oder `offen_lizenziert` und unter `THIRD_PARTY_VERBATIM=full`, sonst 403 `file_hidden`), darf sie umwandeln lassen
   und die Blöcke lesen. Die Konvertierung gehört zur Datei (gleiche SHA-256), nicht zum Eintrag:
   Ein Konto, das dieselbe Datei hochlädt, findet die vorhandene und erfährt so, dass die Datei
   schon hier war – der Preis dafür, jede Datei nur einmal umzuwandeln. Die Job-ID nennt die
@@ -416,11 +433,13 @@ ungültig.
   /api/v1/documents/{id}/extraction` startet sie neu, nur durch den Eigentümer (403 `not_owner`) und solange
   er den Inhalt des Eintrags lesen darf (403 `file_hidden`), nicht für ein festgeschriebenes Dokument (409
   `frozen`), keine Entwurfskopie und kein Import aus MEM-Schule (409 `not_extractable`; wie die Reparatur); `GET
-  /api/v1/documents?source_id=…` (die neuesten 100; mit `work_id=…` alle des Werks, die der Aufrufer
-  lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste), `GET /documents/{id}`,
+  /api/v1/documents?source_id=…` (alle des Eintrags, mit `work_id=…` alle des Werks, die der Aufrufer
+  lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste; ohne beides die neuesten 100,
+  veraltet, dafür gibt es `GET /documents/page`), `GET /documents/{id}`,
   `GET /documents/{id}/runs`, `GET /documents/{id}/units`,
   `GET /documents/{id}/findings` lesen sie (`units` und `findings` nur, wer auch den Inhalt des Eintrags lesen
-  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut; jedes Dokument mit `issuer`, `edition`, `work` – Id, Titel, Land,
+  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut)
+  (jedes Dokument mit `issuer`, `edition`, `work` – Id, Titel, Land,
   Kurztitel, IRI –, `iri`, `revision`, `frozen_at` und `copy_of`, der Revision, die eine Entwurfskopie
   kopiert, und `mem` (Plan-IRI, Namensnennung und Lizenz eines Imports aus MEM-Schule, sonst leer); die Job-ID nur für Eigentümer und Admins, den Fehlercode des letzten Jobs,
   `extraction.error_code`, alle Leser; `units`: die Arbeitspakete mit Stand `done` samt Zahl der Aussagen,
@@ -429,7 +448,16 @@ ungültig.
   Umfang) die seines Trägers, den `focus.holder_kind` und `focus.holder_id` nennen (ein Zeitraum eines
   Umfangs den des Umfangs; keinen, wo der Wert nicht mehr besteht) –, dem Arbeitspaket, das sie nennen, und
   der Sprache der Meldung, wo die Stufe sie kennt (`message_lang`: „de“ für die deutschen Meldungen der
-  SHACL-Formen, sonst Englisch) – höchstens 500, die Zahlen je Schwere über alle). Je Dokument wartet oder
+  SHACL-Formen, sonst Englisch) – höchstens 500, die Zahlen je Schwere über alle). Ein Dokument lesen und
+  bearbeiten sein Eigentümer und die Redaktion, ein freigegebenes lesen auch andere Konten; ändern und seinen
+  Arbeitsstand (Läufe, Einheiten, Befunde, Stand der Deutung) lesen dürfen diese nicht: 403
+  `not_yours_to_edit`. Was andere Konten lesen, entscheidet die Abfrage Feld für Feld: Gliederung, Nummern und
+  Listenwerte immer, den Wortlaut nur, wo der Rechtestatus der Quelle und `THIRD_PARTY_VERBATIM` ihn ganz
+  erlauben. Jede Antwort zu einem Dokument sagt es in `wording` (`full`, `quote`, `hidden`; ein verborgenes
+  Feld ist `null`, eine Liste leer) und das Dokument in `may_edit`, ob der Aufrufer es bearbeiten darf.
+  Verworfenes, vorgeschlagene Deutungen, die Zahlen des Prüfstands und die Adresse einer privaten Quelle
+  (`origin_url`) erfahren andere nicht. Wessen Eintrag geschlossen wurde, der liest das eigene freigegebene
+  Dokument wie jedes andere Konto. Je Dokument wartet oder
   läuft höchstens ein Extraktionsjob (`job.unique_key`, Migration 0018): ein Start dabei gibt den laufenden
   zurück (200); ebenso ein neues Dokument desselben Eintrags und derselben Konvertierung, solange eines des
   Kontos daraus extrahiert wird – dann 200 mit diesem (`made: false`).
@@ -496,7 +524,7 @@ ungültig.
   „© Statistik der Bundesagentur für Arbeit“.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
-  seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
+  seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt bearbeiten darf (sonst 404 `no_concept`).
   Frühere Namen und die Namen zusammengeführter Vorschläge zeigt und findet nur die Redaktion, sonst nur, wer mit
   dem Dokument sucht, aus dem sie stammen.
   Beides fragt weder ein Modell noch das Netz. Nur Redaktion/Admin (sonst 403 `not_editor`):
@@ -564,8 +592,9 @@ ungültig.
   beides nicht, solange ein Job des Dokuments wartet oder läuft, nicht, bevor X4 jedes Arbeitspaket gelesen
   hat (eine Entwurfskopie gilt als gelesen, ein Import nach seinem Lauf `IM`), und nicht, sobald es festgeschrieben ist; `closed` nennt dann den
   Grund für alle Leser (`frozen` vor `job_open` vor `not_extracted`, sonst `null`). Lesen darf den Baum, wer
-  das Dokument lesen darf (sonst 404 `no_document`) und den Inhalt des Eintrags (sonst 403 `file_hidden`):
-  die Aussagen sind dieser Inhalt in den Worten des Dokuments. In der Oberfläche
+  das Dokument lesen darf (sonst 404 `no_document`): ein freigegebenes jedes Konto, mit den Aussagen im
+  Wortlaut nur bei `wording: full`; ein anderes nur, wer auch den Inhalt des Eintrags lesen darf (sonst 403
+  `file_hidden`), denn die Aussagen sind dieser Inhalt in den Worten des Dokuments. In der Oberfläche
   zeigt die Seite „Baum“ des Dokuments (`/dokumente/{id}/baum`, verlinkt von der Dokumentseite) den Baum mit
   Filter nach Prüfstand, daneben die gewählte Zeile mit Feldern und Fundstellen und unter ihr die Seite der
   Quelle mit den genannten Blöcken als „Beleg“; Zeile und Seite stehen in der Adresse (`?zeile=…&seite=…`),
@@ -595,7 +624,9 @@ ungültig.
   der das Dokument gelesen wurde (Blöcke, fortlaufende Tabellen, gedruckte Seite, `pages`) – die Blöcke, die
   seine Fundstellen nennen, auch wenn die Datei des Eintrags seither neu geholt oder anders umgewandelt
   wurde. Lesen darf sie, wer das Dokument lesen darf (sonst 404 `no_document`) und den Inhalt des Eintrags
-  (sonst 403 `file_hidden`); hinter der letzten Seite 404 `no_such_page`.
+  (sonst 403 `file_hidden`); die eines freigegebenen Dokuments andere Konten nur bei `wording: full` (sonst
+  403 `wording_hidden`) und nur, wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist (sonst 403 `file_hidden`);
+  hinter der letzten Seite 404 `no_such_page`.
 - Bearbeiten: `PATCH /api/v1/nodes/{id}` und `/statements/{id}` (`expected_revision`, `fields` unter
   den Schlüsseln des Formulars, ausgelassene bleiben; eine Aussage auch `anchors`, alle auf einmal:
   Blöcke der Konvertierung, die Seiten folgen aus ihnen, oder nur `page`, eine Seite der
@@ -821,6 +852,27 @@ ungültig.
   dort nicht mehr an. Unter „Herkunft“ nennt die Seite Herkunft, Rechte, Lizenz und Quelltyp des Eintrags und wie
   seine Datei geholt wurde; unter „Werk und Fassung“ die übrigen Revisionen derselben IRI. Ein Befund an einem
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
+- Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
+  403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
+  /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion
+  und, auch ohne diese Rolle, das Konto, dem der Eintrag gehört, wer immer das Dokument angelegt hat. Beide
+  lassen sich wiederholen und ändern dann nichts. Abgewiesen mit 409: ein Entwurf (`not_frozen`), ein Import aus
+  MEM-Schule (`mem_not_published`) und ein Dokument aus dem Eintrag eines anderen Kontos (`private_entry`) – das
+  gibt nur frei, wem der Eintrag gehört, mit Redaktionsrolle. Nennt die Anfrage in `rights_status` den
+  Rechtestatus, den die Redaktion vor sich hatte, und hat die Quelle inzwischen einen anderen, antwortet 409
+  `rights_changed`. Eine spätere Revision ist nicht von selbst freigegeben, die frühere bleibt es, bis jemand
+  sie zurücknimmt. In jeder Antwort zum Dokument nennt `published_at`, seit wann es freigegeben ist, und
+  `may_withdraw`, ob der Aufrufer das zurücknehmen darf. Was andere vom Wortlaut lesen, folgt dem Rechtestatus
+  der Quelle, auch wenn er sich danach ändert; wer was liest, steht als Tabelle in
+  `docs/uebergabe/konfiguration.md`, „Wer was liest“, dazu die Reihenfolge beim Update (erst die API, dann das
+  Web-Image). Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in dem Augenblick.
+- Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
+  freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
+  Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
+  stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
+  `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
+  Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes
@@ -1011,8 +1063,16 @@ ungültig.
   Host, über alle Worker.
 - `THIRD_PARTY_MARKDOWN` (`hidden` | `accounts` | `public`, Standard `hidden`): wer außer
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
-  bekommt, später auch seine Blöcke und sein Markdown: niemand, jedes Konto oder auch Besucher,
-  diese nur bei `PUBLIC_ACCESS` ≠ `off`. Ein Upload bleibt bei seinem Konto.
+  bekommt, dazu seine Blöcke: niemand, jedes Konto oder auch Besucher, diese nur bei
+  `PUBLIC_ACCESS` ≠ `off`; immer nur bei Einträgen mit dem Rechtestatus `amtlich` oder
+  `offen_lizenziert` und unter `THIRD_PARTY_VERBATIM=full`. Ein Upload bleibt bei seinem Konto. `hidden` hält auch die Blöcke
+  freigegebener Dokumente zurück.
+- `THIRD_PARTY_VERBATIM` (`full` | `quote` | `hidden`, Standard `full`): was andere Konten vom
+  Wortlaut eines freigegebenen Dokuments höchstens lesen. Es gilt immer das Strengere aus dieser
+  Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt. Kern- und
+  Konzept-Export bekommen sie nur, wo der Wortlaut danach ganz frei ist. `quote` und `hidden` schließen auch
+  Datei, Umwandlung und Blöcke jedes Eintrags ohne Eigentümer für alle außer Redaktion und Admin, was immer
+  `THIRD_PARTY_MARKDOWN` sagt.
 - `FORWARDED_ALLOW_IPS` (Standard `127.0.0.1,::1`): Adressen oder Netze der Proxys, deren
   `X-Forwarded-For` die Client-Adresse nennt; nie `*`, sonst wählt jeder Client seine Adresse
   selbst und umgeht das Limit. Aus demselben Grund wird ein Netz `/0` abgewiesen, und ein Netz
@@ -1227,7 +1287,7 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Job eine einzige Aussage oder einen einzigen Text, dessen Antwort immer abgeschnitten wird. Reicht auch
     das nicht, hält die Grenze den Job an, und ein neuer Start macht weiter. Beide Jobs enden vor ihrer ersten Anfrage mit `run_over_budget`, wo der Rest
     voraussichtlich nicht reicht (`EXTRACT_BUDGET_WATCH`); volle Listen rechnet diese Wacht nicht ein.
-  - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
+  - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt bearbeiten darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
     nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.
 - Offene Fälle der Normdaten: `align.choose` lässt das Sprachmodell dort wählen, wo die Regeln von `align.run`

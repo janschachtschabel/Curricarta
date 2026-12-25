@@ -122,6 +122,12 @@ async function onStarted(job: Job): Promise<void> {
   await loadAnew();
 }
 
+/** No answer came to a start: a step that runs is shown and said, else what the start says of it stays. */
+async function onLost(): Promise<void> {
+  await loadAnew();
+  if (open.value && stepLine.value) say(stepLine.value);
+}
+
 /** Asks how the interpretation stands until no step is open. */
 function follow(): JobWatch {
   return askWithBackoff(async (wanted) => {
@@ -204,6 +210,7 @@ onUnmounted(() => asking?.stop());
         :begun="begun"
         @started="onStarted"
         @refused="loadAnew"
+        @lost="onLost"
       />
     </template>
     <!-- both in the page from the start, so a screen reader hears each change of their text -->

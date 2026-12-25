@@ -3,6 +3,7 @@ who reads the document and its entry's content downloads it, counted in a header
 switched off too, and made anew after each review; a draft, a build that did not end and too many exports a
 minute, of any kind, are refused as the Kern export refuses them."""
 
+import time
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,7 @@ from rdflib import RDF, Graph, URIRef
 from app.api import concepts_export
 from app.api.app import create_app
 from app.core.settings import Settings
+from app.exports import kern_export
 from app.exports.kern_rdf import CUR
 from tests.api.test_documents import PUBLIC, an_account, client, hidden_from_its_owner, url
 from tests.api.test_exports import DOC, an_import
@@ -23,7 +25,7 @@ from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.concept_rows import add_concept
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.exports import kern_children
-from tests.support import make_settings, selector_client
+from tests.support import lock_held, make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 CV = "https://w3id.org/wlo/curriculum/vocab#"
@@ -160,6 +162,26 @@ def test_a_build_that_did_not_end_answers_503_with_when_to_try_again(
 
     assert (answer.status_code, answer.json()["code"]) == (503, "export_unavailable")
     assert answer.headers["retry-after"]
+
+
+def test_rows_that_do_not_come_keep_the_place_no_longer_than_a_wait(
+    client: TestClient, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, header = an_account(url)
+    document, _ = interpreted(url, owner)
+    monkeypatch.setattr(kern_export, "MIN_WAIT_S", 1.0)
+    monkeypatch.setattr(kern_export, "REQUEST_S", 0.0)
+
+    with lock_held(url, "LOCK concept_link IN ACCESS EXCLUSIVE MODE", at_most_s=15):
+        started = time.monotonic()
+        answer = concepts(client, document, header)
+        took = time.monotonic() - started
+
+    assert (answer.status_code, answer.json()["code"]) == (503, "export_unavailable"), took
+    assert answer.headers["retry-after"]
+    assert took < 10
+    monkeypatch.undo()
+    assert concepts(client, document, header).status_code == 200  # the place is free again
 
 
 def test_it_counts_with_the_other_exports_against_one_limit(one_a_minute: TestClient, url: str) -> None:

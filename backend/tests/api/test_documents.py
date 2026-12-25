@@ -484,7 +484,7 @@ def test_a_restart_needs_the_entry_s_content_still_readable_by_its_owner(
     owner, header = an_account(url)
     made = a_conversion(url, owner)
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("UPDATE source SET owner_id = NULL WHERE id = %s", (made["source"],))
+        opened_to_all(connection, made["source"])
     opened = make_settings(database_url=url, storage_dir=tmp_path, third_party_markdown="accounts")
     with selector_client(create_app(opened), base_url=PUBLIC) as while_open:
         started = make(while_open, url, header, made)
@@ -522,7 +522,7 @@ def test_the_extraction_waiting_or_running_is_followed_though_the_entry_is_no_lo
     owner, header = an_account(url)
     made = a_conversion(url, owner)
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("UPDATE source SET owner_id = NULL WHERE id = %s", (made["source"],))
+        opened_to_all(connection, made["source"])
     opened = make_settings(database_url=url, storage_dir=tmp_path, third_party_markdown="accounts")
     with selector_client(create_app(opened), base_url=PUBLIC) as while_open:
         started = make(while_open, url, header, made)
@@ -675,6 +675,15 @@ def test_a_document_s_runs_are_read_with_how_each_stands(client: TestClient, url
     ]
     _, stranger = an_account(url, "Fremde")
     assert client.get(f"/api/v1/documents/{document}/runs", headers=stranger).status_code == 404
+
+
+def opened_to_all(connection: psycopg.Connection, source: UUID) -> None:
+    """The entry of no account and of open rights: open to whom THIRD_PARTY_MARKDOWN names."""
+    connection.execute(
+        "UPDATE source SET owner_id = NULL, rights_status = 'amtlich', rights_evidence = 'Impressum'"
+        " WHERE id = %s",
+        (source,),
+    )
 
 
 def hidden_from_its_owner(url: str, document: str) -> None:

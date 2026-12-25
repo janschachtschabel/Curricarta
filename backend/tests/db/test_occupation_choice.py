@@ -17,7 +17,7 @@ from app.db.nodes import lock_tree
 from app.db.occupation_choice import NoSpecification, choose_occupation
 from app.db.occupation_search import names_like
 from app.db.occupations import OccupationLink, occupations_of, review_occupation
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.domain.occupation import OccupationName
 from tests.db.l1 import add_conversion
 from tests.db.occupation_rows import BASE, FALTER, KNICKER, a_link, directory, specification
@@ -41,7 +41,8 @@ async def choose(
 
 
 async def standing(connection: psycopg.AsyncConnection, document: Any) -> dict[str, OccupationLink]:
-    return {each.name: each for each in await occupations_of(connection, document.id)}
+    links = await occupations_of(connection, document.id, SERVICE)
+    return {str(each.name): each for each in links}
 
 
 async def test_a_choice_is_set_and_confirmed_at_once(
@@ -73,7 +74,7 @@ async def test_the_document_s_words_are_kept_though_it_names_more_than_the_chose
         of = await specification(connection, document.id, text, "Lampenbau/Glimmerfalter", key=key)
         await choose(connection, document, of, FALTER)
 
-    said = [each.mention_text for each in await occupations_of(connection, document.id)]
+    said = [each.mention_text for each in await occupations_of(connection, document.id, SERVICE)]
     assert said == ["Glimmerfalter", "Glimmerfalterin", "Glimmerfalter"]
 
 
@@ -99,12 +100,12 @@ async def test_a_choice_in_place_of_another_rejects_that_alone(
 
     await choose(connection, document, of, KNICKER, {proposed: 1}, replaces=proposed)
 
-    links = {each.id: each for each in await occupations_of(connection, document.id)}
+    links = {each.id: each for each in await occupations_of(connection, document.id, SERVICE)}
     assert (links[proposed].review_status, links[beside].review_status) == (REJECTED, PROPOSED)
     # chosen again, the rejected one is confirmed, whose proposal it was
     chosen = next(each for each in links.values() if each.kldb_code == KNICKER.code)
     again = await choose(connection, document, of, FALTER, {proposed: 2, chosen.id: 2}, replaces=chosen.id)
-    links = {each.id: each for each in await occupations_of(connection, document.id)}
+    links = {each.id: each for each in await occupations_of(connection, document.id, SERVICE)}
     assert (again.id, links[proposed].review_status, links[proposed].origin) == (proposed, CONFIRMED, RULE)
     assert links[chosen.id].review_status == REJECTED
 
@@ -141,7 +142,7 @@ async def test_what_was_not_seen_is_not_written_over(
     with pytest.raises(StaleInterpretation) as refused:
         await choose(connection, document, of, KNICKER, {link: 2}, replaces=gone)
     assert refused.value.current == {gone: None}
-    [stands] = await occupations_of(connection, document.id)
+    [stands] = await occupations_of(connection, document.id, SERVICE)
     assert (stands.revision, stands.review_status) == (2, REJECTED)
 
 
@@ -161,7 +162,7 @@ async def test_a_choice_that_cannot_be_leaves_nothing(
     with pytest.raises(NoIriBase):
         await choose(connection, document, of, FALTER, base=None)
 
-    assert await occupations_of(connection, document.id) == []
+    assert await occupations_of(connection, document.id, SERVICE) == []
     cursor = await connection.execute("SELECT count(*) FROM occupation")
     assert await cursor.fetchone() == (0,)
 
@@ -194,7 +195,7 @@ async def test_two_documents_choosing_a_new_occupation_at_once_share_it(
     with psycopg.connect(url, autocommit=True) as sync:
         made = add_conversion(sync, b"\x02" * 32)
     other = await create_document(
-        connection, Reader(made["owner"], sees_all=False), third_party_content=False,
+        connection, Reader(made["owner"], sees_all=False),
         source_id=made["source"], conversion_id=made["conversion"], sector="school",
     )  # fmt: skip
     ofs = [await specification(connection, each.id, "Glimmerfalter/in") for each in (document, other)]
@@ -208,7 +209,9 @@ async def test_two_documents_choosing_a_new_occupation_at_once_share_it(
             await waiting_for_a_lock(connection, second.info.backend_pid)
         await late
 
-    links = [link for each in (document, other) for link in await occupations_of(connection, each.id)]
+    links = [
+        link for each in (document, other) for link in await occupations_of(connection, each.id, SERVICE)
+    ]
     assert len(links) == 2
     assert len({link.occupation_id for link in links}) == 1
 

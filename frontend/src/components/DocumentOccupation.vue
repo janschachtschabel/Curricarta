@@ -22,7 +22,7 @@ import { statusOf } from "@/reviewStatus";
 import { useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
 
-const props = defineProps<{ documentId: string; refresh: number }>();
+const props = defineProps<{ documentId: string; refresh: number; frozen?: boolean }>();
 
 const heading = ref<HTMLElement | null>(null);
 const { shown, failure, hidden, pending, load, retry } = useSectionReading<DocumentOccupations>(
@@ -104,6 +104,7 @@ onMounted(load);
       <ErrorState v-else-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="retry()" />
       <LoadingState v-else :label="t('occupations.loading')" />
     </template>
+    <EmptyState v-else-if="!specifications.length && frozen" :level="3" :title="t('occupations.frozenNoneTitle')" :body="t('occupations.frozenNoneBody')" />
     <EmptyState v-else-if="!specifications.length" :level="3" :title="t('occupations.noneTitle')" :body="t('occupations.noneBody')" />
     <template v-else>
       <p v-if="editable && !choosable" class="occupation__note">{{ t("occupations.notLoaded") }}</p>
@@ -114,6 +115,7 @@ onMounted(load);
         :named="specifications.length > 1"
         :open="inQuestion(one)"
         :editable="editable"
+        :withheld="shown.wording !== 'full'"
         :choosable="choosable"
         :busy="busy"
         :problem="problem"

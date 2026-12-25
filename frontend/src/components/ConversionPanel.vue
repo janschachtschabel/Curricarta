@@ -26,12 +26,14 @@ import ExtractionStart from "@/components/ExtractionStart.vue";
 import JobProgress from "@/components/JobProgress.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { isLost } from "@/conceptRefusals";
 import { conversionFailureText } from "@/conversionWords";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { askWithBackoff, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
+import { startNotice } from "@/startNotice";
 
 /**
  * `readable`: an engine reads the file, offered or not (the entry's conversion_readable); `convertible`: one the
@@ -140,10 +142,25 @@ async function start(): Promise<void> {
     await nextTick();
     if (document.activeElement === from || focusIsFree()) heading.value?.focus();
   } catch (error) {
-    refusal.value = failureNotice(error, t("conversions.startFailed"));
+    refusal.value = startNotice(error, t("conversions.startFailed"), t("states.startUnknown"));
+    if (isLost(error)) void lookAgain();
   } finally {
     busy.value = false;
   }
+}
+
+/** No answer came to a start: one that took effect is shown; else, or where this fails too, what was said stays. */
+async function lookAgain(): Promise<void> {
+  const mine = ++generation;
+  const found = await getConversion(props.sourceId).catch(() => null);
+  if (mine !== generation || !found) return;
+  conversion.value = found;
+  none.value = false;
+  if (found.status === "failed") return;
+  refusal.value = null; // else said again should it fail
+  say(found.status === "pending" ? t("conversions.started") : outcome(found));
+  await nextTick();
+  if (focusIsFree()) heading.value?.focus();
 }
 
 /** Asks after the conversion until it no longer waits, or a job this reader can follow takes it on. */
@@ -193,7 +210,7 @@ onUnmounted(() => following?.stop());
     <h2 id="source-conversion" ref="heading" tabindex="-1">{{ t("conversions.heading") }}</h2>
     <p v-if="!readable" class="conversion__note">{{ t("refusals.not_pdf") }}</p>
     <LoadingState v-else-if="loading && !conversion" />
-    <p v-else-if="hidden" class="conversion__note">{{ t("refusals.file_hidden") }}</p>
+    <p v-else-if="hidden" class="conversion__note">{{ t("conversions.hidden") }}</p>
     <ErrorState
       v-else-if="failure"
       :message="failure.text"

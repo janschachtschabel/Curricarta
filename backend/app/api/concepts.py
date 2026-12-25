@@ -1,12 +1,12 @@
 """The concepts documents speak of, as any account looks them up (plan M3b F2; migration concept): searched by
 their names - by the beginning of a word too, as somebody types it - and read one by one.
 
-A confirmed concept is everybody's. A proposal tells the words of its document, so it is found and read only
-by who reads that document and its entry's content; to anyone else it is none, as one that is not there (404
-``no_concept``). A name a concept had before may be a proposal's, and so may that of one merged into it: to
-anyone but the editors these are neither told nor found, but by the document they are of. The words asked are
-searched in the database alone: no model is asked, and no net. What the editors decide on concepts is in
-app/api/concept_decisions.py.
+A confirmed concept is everybody's. A proposal tells the words of its document and is its working state, so
+it is found and read only by who edits that document and reads its entry's content; to anyone else it is
+none, as one that is not there (404 ``no_concept``). A name a concept had before may be a proposal's, and so
+may that of one merged into it: to anyone but the editors these are neither told nor found, but by the
+document they are of. The words asked are searched in the database alone: no model is asked, and no net.
+What the editors decide on concepts is in app/api/concept_decisions.py.
 """
 
 from typing import Annotated
@@ -19,7 +19,7 @@ from pydantic import AfterValidator, BaseModel
 from app.api.alignment_answers import AlignmentOut, IntroductionOut, alignment_out, introductions_to
 from app.api.concept_answers import NO_CONCEPT, ConceptBrief, brief, no_concept
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
@@ -88,10 +88,7 @@ class ConceptOut(ConceptBrief):
     "/concepts",
     summary="The concepts whose names begin with or share the words asked, the best fitting first",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     },
 )
@@ -105,7 +102,7 @@ async def find_concepts(
 ) -> list[ConceptHitOut]:
     async with request.app.state.pool.connection() as connection:
         if document_id is not None:
-            await readable_document(connection, who, request.app.state.settings, document_id)
+            await editable_content(connection, who, request.app.state.settings, document_id)
         found = await search_concepts(
             connection,
             q,
@@ -146,7 +143,7 @@ async def _readable(
     if home is None:
         return
     try:
-        await readable_document(connection, who, settings, home)
+        await editable_content(connection, who, settings, home)
     except Refusal:  # which would tell that there is such a proposal
         raise no_concept() from None
 

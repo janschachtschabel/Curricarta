@@ -537,6 +537,47 @@ describe("accessibility of the pages", () => {
     expect(found, describeViolations(found)).toEqual([]);
   });
 
+  it.each([
+    ["full", () => Promise.resolve({ entries: [documentOf({ published_at: "2026-11-04T10:00:00Z" })], total: 3, limit: 50, offset: 0 })],
+    ["empty", () => Promise.resolve({ entries: [], total: 0, limit: 50, offset: 0 })],
+    ["failed", () => Promise.reject(new api.ApiError("network", 0))],
+    ["loading", () => new Promise<api.DocumentList>(() => undefined)],
+  ])("the page of curricula, for an account, has none: %s", async (_state, answer) => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+    vi.spyOn(api, "pageDocuments").mockImplementation(answer);
+    const wrapper = await show("/dokumente");
+    expect(wrapper.get("[aria-current=page]").text()).toBe(t("app.nav.documents"));
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("a published curriculum's page and its tree, for who only reads them without the wording, have none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+    const told = { editable: false, closed: "frozen", wording: "hidden" } as const;
+    vi.spyOn(api, "getDocument").mockResolvedValue(
+      documentOf({ own: false, may_edit: false, wording: "hidden", frozen_at: "2026-11-03T10:00:00Z", published_at: "2026-11-04T10:00:00Z", origin_url: "https://example.org/lehrplan.pdf" }),
+    );
+    vi.spyOn(api, "getSource").mockRejectedValue(new api.ApiError("server", 404, "no_source"));
+    vi.spyOn(api, "getSpecifications").mockResolvedValue(specificationsOf(told));
+    vi.spyOn(api, "getAssessments").mockResolvedValue(assessmentsOf(told));
+    vi.spyOn(api, "getForm").mockResolvedValue(SCOPE_FORM);
+    vi.spyOn(api, "getRules").mockResolvedValue(rulesOf({ ...told, rules: [ruleOf({ verbatim: null })] }));
+    await show("/dokumente/d1");
+    const page = await pageViolations();
+    expect(page, describeViolations(page)).toEqual([]);
+    shown?.unmount();
+
+    vi.spyOn(api, "getForm").mockResolvedValue(form_());
+    vi.spyOn(api, "getTree").mockResolvedValue(tree_([node_("a", { findings: null })], { ...told, reviewable: false, counts: null }));
+    await show("/dokumente/d1/baum?zeile=node:a");
+    const tree = await pageViolations();
+    expect(tree, describeViolations(tree)).toEqual([]);
+  });
+
   it("the document's page with a specification's values and contexts in their form and a problem at a context's field, has none", async () => {
     api.setToken("curricarta_token");
     setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });

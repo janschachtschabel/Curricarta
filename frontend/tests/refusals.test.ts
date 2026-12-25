@@ -63,6 +63,18 @@ describe("the refusals the page says in its own words", () => {
     expect(refusalText("not_extractable")).toMatch(/Starte den Import erneut/);
   });
 
+  // a missing text shows nowhere else: the page would say the server's English
+  it.each([
+    ["not_yours_to_edit", /nur lesen/],
+    ["private_entry", /gehört einem anderen Konto/],
+    ["rights_changed", /Rechtestatus der Quelle hat sich geändert/],
+    ["mem_not_published", /MEM-Schule/],
+    ["wording_hidden", /Wortlaut.*zeigen wir hier nicht/],
+  ])("%s, of a published document or one to publish, is worded", (code, words) => {
+    expect(backendCodes()).toContain(code);
+    expect(refusalText(code)).toMatch(words);
+  });
+
   it("tell an upload the replica has no room for to come back in a few seconds", () => {
     expect(backendCodes()).toContain("uploads_busy");
     expect(refusalText("uploads_busy")).toMatch(/in ein paar Sekunden/);

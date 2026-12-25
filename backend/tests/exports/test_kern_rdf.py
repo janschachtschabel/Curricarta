@@ -17,6 +17,7 @@ from app.db.migrate import migrate
 from app.db.nodes import write_subtree
 from app.db.profile import write_profile
 from app.db.runs import RunStart, start_run
+from app.db.source_queries import SERVICE
 from app.db.units import mark_unit
 from app.domain.l1 import (
     AnchorDraft,
@@ -195,7 +196,7 @@ async def test_a_document_is_exactly_the_kern_graph_of_its_rows(connection: psyc
     ids = await a_document(connection)
     expected = Graph().parse(data=EXPECTED.format(**ids), format="turtle")
 
-    made = kern_graph(await read_document(connection, ids["doc"]))
+    made = kern_graph(await read_document(connection, ids["doc"], SERVICE))
 
     if not isomorphic(made, expected):
         _, only_made, only_expected = graph_diff(to_isomorphic(made), to_isomorphic(expected))
@@ -220,7 +221,7 @@ async def test_a_root_node_hangs_at_the_one_specification_it_applies_to(
     root = NodeDraft(function=CV + "fn_area", origin=MODEL, review_status=PROPOSED, applies_to=(keys["S2"],))
     root_id = await write_subtree(connection, document.id, root)
 
-    made = kern_graph(await read_document(connection, document.id))
+    made = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert (
         f"<urn:uuid:{root_id}> <https://w3id.org/wlo/curriculum/core#partOf> <urn:uuid:{keys['S2']}> ."
@@ -236,7 +237,7 @@ async def test_a_root_node_hangs_at_the_document_where_it_names_no_one_specifica
         connection, document.id, NodeDraft(function=CV + "fn_area", origin=MODEL, review_status=PROPOSED)
     )
 
-    made = kern_graph(await read_document(connection, document.id))
+    made = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert (
         f"<urn:uuid:{root_id}> <https://w3id.org/wlo/curriculum/core#partOf> <urn:uuid:{document.id}> ."

@@ -15,8 +15,9 @@ import JobProgress from "@/components/JobProgress.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { momentFormat, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
 import { hasRole } from "@/session";
+import { startNotice } from "@/startNotice";
 
 const props = defineProps<{
   /** When the catalogue last read a plan; null: never. */
@@ -53,7 +54,7 @@ async function start(): Promise<void> {
       jobId.value = running;
     } else {
       status.value = "";
-      failure.value = failureNotice(error, t("mem.catalog.startFailed"));
+      failure.value = startNotice(error, t("mem.catalog.startFailed"), t("states.startUnknown"));
     }
   } finally {
     busy.value = false;

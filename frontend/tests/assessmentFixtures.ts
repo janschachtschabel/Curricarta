@@ -68,6 +68,7 @@ export function assessmentsOf(more: Partial<Assessments> = {}): Assessments {
   return {
     editable: true,
     closed: null,
+    wording: "full",
     assessments: [],
     choices: [
       { kind: "specification", id: "s1", label: "Physik" },

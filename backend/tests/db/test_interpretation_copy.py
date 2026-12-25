@@ -19,6 +19,7 @@ from app.db.interpretation_copy import adopt_interpretation
 from app.db.interpretations import Interpretation, interpretation_of
 from app.db.nodes import write_subtree
 from app.db.runs import finish_run
+from app.db.source_queries import SERVICE
 from app.domain.wording import text_hash
 from tests.db.concept_rows import add_competency, add_concept, confirm, merge
 from tests.db.test_decompositions import (
@@ -83,7 +84,7 @@ async def test_a_draft_copy_takes_over_what_still_reads_the_same(
 
     assert await adopt_interpretation(connection, copy.id) == 1
 
-    (taken,) = (await interpretation_of(connection, copy.id)).decompositions
+    (taken,) = (await interpretation_of(connection, copy.id, SERVICE)).decompositions
     assert taken.statement_id == await statement_id(connection, copy.id, WORDING)
     assert (taken.action_text, taken.object_text, taken.operator_iri, taken.confidence) == (
         MEASURE.action_text, MEASURE.object_text, MEASURE.operator_iri, MEASURE.confidence,
@@ -95,7 +96,7 @@ async def test_a_draft_copy_takes_over_what_still_reads_the_same(
     ) == (1,)
     assert [each.verbatim for each in await due_statements(connection, copy.id)] == ["Sie testen."]
     # the frozen revision keeps its own, and a second time there is nothing to take
-    assert len((await interpretation_of(connection, document.id)).decompositions) == 2
+    assert len((await interpretation_of(connection, document.id, SERVICE)).decompositions) == 2
     assert await adopt_interpretation(connection, copy.id) == 0
 
 
@@ -163,7 +164,7 @@ async def test_links_come_along_at_what_holds_them(
 ) -> None:
     top = await frozen(connection, document)
     general = add_concept(sync, None, "Licht")
-    before = (await interpretation_of(connection, document.id)).decompositions[0]
+    before = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     target = await statement_id(connection, document.id, "Sie prüfen.")
     await linked(connection, document, Holder("node", top), general, "Optik")
     await linked(connection, document, Holder("statement", target), general, "Sie prüfen.")
@@ -177,7 +178,7 @@ async def test_links_come_along_at_what_holds_them(
 
     assert await adopt_interpretation(connection, copy.id) == 5  # two decompositions, three links
 
-    read = await interpretation_of(connection, copy.id)
+    read = await interpretation_of(connection, copy.id, SERVICE)
     links = [*read.links, *(link for each in read.decompositions for link in each.links)]
     assert {link.holder.kind for link in links} == {"node", "statement", "decomposition"}
     for link in links:
@@ -192,7 +193,7 @@ async def test_a_link_of_a_changed_title_or_addressee_stays_behind(
     top = await frozen(connection, document)
     content = add_concept(sync, None, "Licht")
     competency = add_competency(sync, None, content)
-    before = (await interpretation_of(connection, document.id)).decompositions[0]
+    before = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     await linked(connection, document, Holder("node", top), content, "Optik")
     expresses = NewLink(
         Holder("decomposition", before.id), "expresses", competency, text_hash(WORDING),
@@ -210,7 +211,7 @@ async def test_a_link_of_a_changed_title_or_addressee_stays_behind(
 
     assert await adopt_interpretation(connection, copy.id) == 2  # the decompositions alone
 
-    read = await interpretation_of(connection, copy.id)
+    read = await interpretation_of(connection, copy.id, SERVICE)
     assert (read.links, [each.links for each in read.decompositions]) == ((), [(), ()])
 
 
@@ -218,7 +219,7 @@ async def test_a_proposal_linked_is_proposed_in_the_copy(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await frozen(connection, document)
-    before = (await interpretation_of(connection, document.id)).decompositions[0]
+    before = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     holder = Holder("decomposition", before.id)
     content = add_concept(sync, document.id, "Strom", confidence=Decimal("0.5"))
     competency = add_competency(sync, document.id, content)
@@ -234,7 +235,7 @@ async def test_a_proposal_linked_is_proposed_in_the_copy(
 
     assert await adopt_interpretation(connection, copy.id) == 4
 
-    links = _links(await interpretation_of(connection, copy.id))
+    links = _links(await interpretation_of(connection, copy.id, SERVICE))
     own = links["mentions"]
     assert own not in (content, unlinked)
     assert await concept(connection, own) == (copy.id, "content", "Strom", CV + "rev_proposed", None)
@@ -293,7 +294,7 @@ async def test_a_draft_copy_keeps_its_areas(
 
     assert await adopt_interpretation(connection, copy.id) == 2
 
-    taken = (await interpretation_of(connection, copy.id)).links
+    taken = (await interpretation_of(connection, copy.id, SERVICE)).links
     assert sorted(link.review_status for link in taken) == [CONFIRMED, REJECTED]
     assert {(link.relation, link.rule_id, link.stale) for link in taken} == {("inArea", "n1.area", False)}
     [own] = {link.concept_id for link in taken}
@@ -320,7 +321,7 @@ async def test_a_proposal_merged_is_named_by_what_it_was_merged_into(
     assert await adopt_interpretation(connection, copy.id) == 3
 
     # two links to what is one concept now are one, the one a person decided on
-    (link,) = (await interpretation_of(connection, copy.id)).links
+    (link,) = (await interpretation_of(connection, copy.id, SERVICE)).links
     assert (link.concept_id, link.review_status) == (general, CONFIRMED)
 
 
@@ -336,7 +337,7 @@ async def test_a_concept_confirmed_since_is_named_as_it_is(
 
     await adopt_interpretation(connection, copy.id)
 
-    (link,) = (await interpretation_of(connection, copy.id)).links
+    (link,) = (await interpretation_of(connection, copy.id, SERVICE)).links
     assert link.concept_id == own  # a merge taken back gives the link back as it was
 
 
@@ -366,7 +367,7 @@ async def test_a_copy_linked_before_there_were_areas_takes_what_was_decided_on_t
 
     assert await adopt_interpretation(connection, copy.id) == 2
 
-    taken = (await interpretation_of(connection, copy.id)).links
+    taken = (await interpretation_of(connection, copy.id, SERVICE)).links
     # its own reading of the titles stays alone, beside the word on the areas
     assert {link.concept_id for link in taken if link.relation == "mentions"} == {read_there}
     assert [link.review_status for link in taken if link.relation == "inArea"] == [REJECTED, REJECTED]
@@ -389,7 +390,7 @@ async def test_what_the_copy_read_itself_is_not_added_to(
 
     assert await adopt_interpretation(connection, copy.id) == 1  # the other statement's
 
-    read = await interpretation_of(connection, copy.id)
+    read = await interpretation_of(connection, copy.id, SERVICE)
     assert (len(read.decompositions), [link.concept_id for link in read.links]) == (2, [other])
 
 

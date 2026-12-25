@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * A document's work and edition, on its page (plan M1 9.10, Paket 9d1 N5; plan M3a B2): its issuer, edition, work,
- * IRI, revision and the edition it supersedes as they stand - what is not there said as such -, with the other
+ * A document's work and edition, on its page (plan M1 9.10, Paket 9d1 N5; plan M3a B2): its work, IRI, revision,
+ * when it was frozen and the edition it supersedes as they stand - what is not there said as such; its issuer and
+ * edition stand among its facts (DocumentFacts) -, with the other
  * revisions of its IRI (RevisionList). Until it is frozen its owner and the editors change its title, issuer and
  * edition (DocumentMetaForm) and the edition it supersedes (SupersedesForm); an editor sets its work while it has
  * none and no IRI (WorkForm). A change saved below has the page read the document again
@@ -17,7 +18,7 @@ import SupersedesForm from "@/components/SupersedesForm.vue";
 import WorkForm from "@/components/WorkForm.vue";
 import { workWords } from "@/documentMeta";
 import { focusIsFree } from "@/focusRescue";
-import { t } from "@/i18n/de";
+import { momentFormat, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { isEditor } from "@/session";
 
@@ -61,16 +62,16 @@ watch(maySetWork, async (now, was) => {
     <!-- tabindex -1: where the keyboard goes once the work form went with the work set -->
     <h2 id="document-edition" ref="heading" tabindex="-1">{{ t("documents.page.edition.heading") }}</h2>
     <dl class="facts">
-      <dt>{{ t("documents.page.edition.issuer") }}</dt>
-      <dd>{{ document.issuer || t("documents.page.edition.none") }}</dd>
-      <dt>{{ t("documents.page.edition.edition") }}</dt>
-      <dd>{{ document.edition || t("documents.page.edition.none") }}</dd>
       <dt>{{ t("documents.page.edition.workHeading") }}</dt>
       <dd>{{ document.work ? workWords(document.work) : t("documents.page.edition.none") }}</dd>
       <dt>{{ t("documents.page.edition.iri") }}</dt>
       <dd>{{ document.iri || t("documents.page.edition.noIri") }}</dd>
       <dt>{{ t("documents.page.edition.revision") }}</dt>
       <dd>{{ document.revision }}</dd>
+      <template v-if="document.frozen_at">
+        <dt>{{ t("documents.page.edition.frozen") }}</dt>
+        <dd><time :datetime="document.frozen_at">{{ momentFormat.format(new Date(document.frozen_at)) }}</time></dd>
+      </template>
       <dt>{{ t("documents.page.edition.supersedes") }}</dt>
       <dd>{{ supersedes }}</dd>
     </dl>

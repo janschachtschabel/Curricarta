@@ -14,6 +14,7 @@ from psycopg import sql
 from app.db import value_rows
 from app.db.placement_rows import placements_of
 from app.db.placements import replace_placements
+from app.db.source_queries import SERVICE
 from app.db.value_rows import held_values_of
 from app.db.values import replace_values, values_of
 from app.domain.l2 import HeldValues, Holder, HolderKind, LevelDraft, ValueDrafts, WorkloadDraft
@@ -32,13 +33,13 @@ async def test_a_document_s_values_are_read_in_one_snapshot(
     url: str, connection: psycopg.AsyncConnection, document: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     holder = (await holders(connection, document))["node"]
-    read = value_rows.read_rows
+    read = value_rows._told_rows
     tables: list[str] = []
 
     async def read_and_meanwhile_set(
-        reading: psycopg.AsyncConnection, table: str, *args: Any, **kwargs: Any
+        reading: psycopg.AsyncConnection, table: str, params: dict[str, Any]
     ) -> Any:
-        found = await read(reading, table, *args, **kwargs)
+        found = await read(reading, table, params)
         tables.append(table)
         if table == "time_span":  # read; the workloads not yet: another sets one with its period
             async with await psycopg.AsyncConnection.connect(url, autocommit=True) as other:
@@ -48,14 +49,14 @@ async def test_a_document_s_values_are_read_in_one_snapshot(
                 await replace_values(other, owner(document), holder, 1, drafts)
         return found
 
-    monkeypatch.setattr(value_rows, "read_rows", read_and_meanwhile_set)
-    seen = await values_of(connection, document.id)
+    monkeypatch.setattr(value_rows, "_told_rows", read_and_meanwhile_set)
+    seen = await values_of(connection, document.id, SERVICE)
 
     # the set came between two reads
     assert tables == ["level_assignment", "time_span", "workload", "applicability_context"]
     assert seen == {}  # read before the set, all of it
     monkeypatch.undo()
-    [workload] = (await values_of(connection, document.id))[holder].workloads
+    [workload] = (await values_of(connection, document.id, SERVICE))[holder].workloads
     assert len(workload.periods) == 1
 
 
@@ -75,7 +76,7 @@ async def test_one_holder_s_values_are_read_as_the_document_s_read_gives_them_an
     exam = await an_exam(connection, document, held["specification"].id)
     drafts = [PlacementDraft(obligation=CV + "obl_binding", specification_id=held["specification"].id)]
     await replace_placements(connection, owner(document), held["node"].id, 1, drafts)
-    [placement] = await placements_of(connection, document.id)
+    [placement] = await placements_of(connection, document.id, SERVICE)
     held |= {"assessment": Holder("assessment", exam), "placement": Holder("placement", placement.id)}
     sets: dict[HolderKind, ValueDrafts] = {
         "node": ValueDrafts(
@@ -90,7 +91,7 @@ async def test_one_holder_s_values_are_read_as_the_document_s_read_gives_them_an
         current = sql.SQL("SELECT revision FROM {} WHERE id = %s").format(sql.Identifier(kind))
         [revision] = await (await connection.execute(current, (held[kind].id,))).fetchone() or ()
         await replace_values(connection, owner(document), held[kind], revision, values)
-    whole = await values_of(connection, document.id)
+    whole = await values_of(connection, document.id, SERVICE)
     read = value_rows.read_rows
     rows: list[dict[str, Any]] = []
 

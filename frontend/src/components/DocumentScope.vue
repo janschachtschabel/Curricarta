@@ -36,7 +36,7 @@ import { specificationRow, type Holder } from "@/valueHolder";
 
 // `refresh`: bumped by the page as the extraction moves on, which may write the specifications (X1); `frozen`: the
 // page knows the document frozen
-const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean }>();
+const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean; reader?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -66,9 +66,12 @@ const formMissing = computed(() => {
   const editable = !!scope.value?.editable && specifications.value.length > 0;
   return editable && form.value === null ? { text: t("documents.page.scope.formFailed") } : null;
 });
+/** Words that are not there may be withheld: which, is not told. */
+const withheld = computed(() => scope.value !== null && scope.value.wording !== "full");
 const readOnly = computed(() => {
   const found = scope.value;
-  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
+  // hidden: the failed reading says it; who only reads is told nothing of editing
+  if (!found || found.editable || hidden.value || props.reader) return null;
   return found.closed ? t(`documents.page.scope.closed.${found.closed}`) : t("documents.page.scope.readOnly");
 });
 
@@ -149,7 +152,7 @@ watch(() => props.refresh, reload);
   <section class="scope" aria-labelledby="document-scope">
     <!-- tabindex -1: where the keyboard goes once a retry's button went with its notice -->
     <h2 id="document-scope" ref="heading" tabindex="-1">{{ t("documents.page.scope.heading") }}</h2>
-    <p class="scope__note">{{ t("documents.page.scope.intro") }}</p>
+    <p v-if="!(reader && scope && !specifications.length)" class="scope__note">{{ t("documents.page.scope.intro") }}</p>
     <template v-if="scope === null">
       <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <ErrorState
@@ -161,6 +164,12 @@ watch(() => props.refresh, reload);
       />
       <LoadingState v-else :label="t('documents.page.scope.loading')" />
     </template>
+    <EmptyState
+      v-else-if="!specifications.length && scope.closed === 'frozen'"
+      :level="3"
+      :title="t('documents.page.scope.frozenNoneTitle')"
+      :body="t('documents.page.scope.frozenNoneBody')"
+    />
     <EmptyState
       v-else-if="!specifications.length"
       :level="3"
@@ -177,7 +186,7 @@ watch(() => props.refresh, reload);
           <dd>{{ t(`documents.page.scope.kinds.${specification.spec_kind}`) }}</dd>
           <dt>{{ t("documents.page.scope.field") }}</dt>
           <dd>
-            <bdi>{{ specification.field_text || t("documents.page.scope.none") }}</bdi>
+            <bdi>{{ specification.field_text || (withheld ? t("documents.withheld.short") : t("documents.page.scope.none")) }}</bdi>
           </dd>
           <dt>{{ t("documents.page.scope.variants") }}</dt>
           <dd>
@@ -195,7 +204,7 @@ watch(() => props.refresh, reload);
             <ul v-if="specification.contexts.length" class="scope__contexts">
               <li v-for="context in specification.contexts" :key="context.id" data-test="scope-context">
                 <!-- the badge's word, then what the context states: one space between, on one line -->
-                <span class="status-badge" :class="tone(context.review_status)">{{ statusWord(context.review_status) }}</span> <bdi>{{ joined(contextWords(context, labels)) }}</bdi>
+                <span class="status-badge" :class="tone(context.review_status)">{{ statusWord(context.review_status) }}</span> <bdi>{{ joined(contextWords(context, labels, withheld)) }}</bdi>
               </li>
             </ul>
             <template v-else>{{ t("documents.page.scope.noContexts") }}</template>

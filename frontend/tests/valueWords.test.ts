@@ -156,7 +156,7 @@ describe("an applicability context in words", () => {
       ["c1", "Schulbildung · Einrichtung: Gymnasium · Zielgruppe: Lernende mit Förderbedarf · GER B1", "applicability_context"],
       ["cl1", "GER B1", "level_assignment"],
     ]);
-    expect(shown[0]?.stated).toBe("redaktionell · Vorgeschlagen");
+    expect(shown[0]?.stated).toBe("redaktionell · Noch nicht geprüft");
   });
 });
 

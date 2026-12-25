@@ -16,6 +16,7 @@ from rdflib import RDF, BNode, Literal, URIRef
 from rdflib.namespace import PROV
 
 from app.db.freezing import freeze
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values
 from app.domain.l2 import (
     Context,
@@ -153,7 +154,7 @@ async def test_the_frozen_graph_with_contexts_is_the_draft_graph_under_other_nam
     await replace_values(connection, owner(document), holder, 1, ValueDrafts(contexts=(context,)))
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
 
@@ -172,7 +173,7 @@ async def test_a_rejected_context_leaves_the_graph_with_its_values_and_a_rejecte
     specification = Holder("specification", await specified(connection, document.id, "lp"))
     two = ContextDraft(sector=str(SCHOOL), levels=(LevelDraft(level=LVL + "EQF-4"),) * 2)
     await replace_values(connection, owner(document), specification, 1, ValueDrafts(contexts=(two, two)))
-    rejected, kept = (await read_document(connection, document.id)).values[specification].contexts
+    rejected, kept = (await read_document(connection, document.id, SERVICE)).values[specification].contexts
     await connection.execute(
         "UPDATE applicability_context SET review_status_iri = %s WHERE id = %s",
         (CV + "rev_rejected", rejected.value.id),
@@ -182,7 +183,7 @@ async def test_a_rejected_context_leaves_the_graph_with_its_values_and_a_rejecte
         (CV + "rev_rejected", kept.levels[0].value.id),
     )
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert list(graph.subjects(RDF.type, CUR.ApplicabilityContext)) == [uri(kept.value.id)]
     assert list(graph.objects(uri(kept.value.id), CUR.levelAssignment)) == [uri(kept.levels[1].value.id)]
@@ -209,7 +210,7 @@ async def test_all_contexts_rejected_state_no_applicability_not_what_x1_read(
         (CV + "rev_rejected", made),
     )
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert list(graph.objects(uri(made), CUR.applicability)) == []
     assert list(graph.subjects(RDF.type, CUR.ApplicabilityContext)) == []

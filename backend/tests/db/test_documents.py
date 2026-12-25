@@ -61,7 +61,6 @@ async def make(
     **changes: Any,
 ) -> Any:
     values: dict[str, Any] = {
-        "third_party_content": False,
         "source_id": made["source"],
         "conversion_id": made["conversion"],
         "sector": "school",
@@ -78,7 +77,9 @@ async def test_a_document_is_made_of_an_entry_whose_content_its_maker_may_read(
         sync.execute("INSERT INTO account (id, name) VALUES (%s, 'redaktion-1')", (editor.account_id,))
         seed = add_conversion(sync, b"\x02" * 32)
         sync.execute(
-            "UPDATE source SET owner_id = NULL, provenance = 'recherche' WHERE id = %s", (seed["source"],)
+            "UPDATE source SET owner_id = NULL, provenance = 'recherche', rights_status = 'amtlich',"
+            " rights_evidence = 'Impressum' WHERE id = %s",
+            (seed["source"],),
         )
 
     with pytest.raises(DocumentError, match="conversion"):
@@ -86,7 +87,8 @@ async def test_a_document_is_made_of_an_entry_whose_content_its_maker_may_read(
     with pytest.raises(DocumentError, match="conversion"):
         await make(connection, seed)  # a seed's content, while it is hidden from accounts
     by_editor = await make(connection, made, editor)
-    of_seed = await make(connection, seed, third_party_content=True)
+    let_in = Reader(seed["owner"], sees_all=False, verbatim="full", opened=True)
+    of_seed = await make(connection, seed, let_in)
 
     assert (by_editor.owner_id, of_seed.owner_id) == (editor.account_id, seed["owner"])
 
@@ -165,13 +167,11 @@ async def test_a_document_is_made_from_its_entry_s_finished_conversion_with_the_
 ) -> None:
     document = await make(connection, made)
 
-    assert (document.draft_iri, document.revision, document.rights_status, document.regions) == (
-        document.id.urn,
-        1,
-        "amtlich",
-        ("DE-NW",),
-    )
+    assert (document.draft_iri, document.revision, document.regions) == (document.id.urn, 1, ("DE-NW",))
     assert document.sector_iri.endswith("#sec_school")
+    # written for an older image, read by nothing (tests/api/test_wording_guards.py)
+    copied = await connection.execute("SELECT rights_status FROM document WHERE id = %s", (document.id,))
+    assert await copied.fetchone() == ("amtlich",)
     cursor = await connection.execute(
         "SELECT term_mappings FROM document_profile WHERE document_id = %s", (document.id,)
     )

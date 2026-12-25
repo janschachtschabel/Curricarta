@@ -2,7 +2,7 @@
 // none; what it states - its kind by the label of its list, the parent it is a part of by that one's name, its
 // duration, weight and grading as the page writes numbers, what it assesses, the levels at it by the values' form
 // (scopeWords.ts) - each fact with the word for it; and the parts of each assessment, in their order.
-import type { Assessment, Assessments } from "@/api";
+import type { Assessment, Assessments, Wording } from "@/api";
 import { t } from "@/i18n/de";
 import type { ReviewOutcome } from "@/rowReview";
 import { conceptLabel, joined, levelWords, stated, type Labels } from "@/scopeWords";
@@ -35,16 +35,16 @@ export interface Fact {
   words: string;
 }
 
-/** The assessment's name; one without said to have none. */
-export function assessmentTitle(assessment: Assessment): string {
-  return assessment.label ?? t("documents.page.assessments.unnamed");
+/** The assessment's name; one without said to have none, or that its name is withheld where `wording` is. */
+export function assessmentTitle(assessment: Assessment, wording: Wording = "full"): string {
+  return assessment.label ?? t(wording === "full" ? "documents.page.assessments.unnamed" : "documents.withheld.short");
 }
 
 /** The name of each row an assessment may be a part of or assess - its specifications, nodes, assessments - by id. */
 export function namesOf(read: Assessments): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   for (const choice of read.choices) names.set(choice.id, choice.label ?? t("documents.page.assessments.none"));
-  for (const assessment of read.assessments) names.set(assessment.id, assessmentTitle(assessment));
+  for (const assessment of read.assessments) names.set(assessment.id, assessmentTitle(assessment, read.wording));
   return names;
 }
 
@@ -89,11 +89,12 @@ export function factsOf(
   names: ReadonlyMap<string, string>,
   kinds: Labels,
   levels: Labels,
+  wording: Wording = "full",
 ): Fact[] {
   const none = t("documents.page.assessments.none");
   const separator = t("documents.page.assessments.separator");
   const { duration_minutes: minutes, weight_percent: weight, graded } = assessment;
-  const targets = assessment.targets.map((target) => target.label ?? none);
+  const targets = assessment.targets.map((target) => target.label ?? (wording === "full" ? none : t("documents.withheld.short")));
   const held = assessment.values.level_assignments.map((level) => stated(levelWords(level, levels), level.review_status));
   return [
     { key: "kind", term: t("documents.page.assessments.kind"), words: conceptLabel(assessment.assessment_kind, kinds) },

@@ -45,10 +45,11 @@ def connection(database_url: str) -> Iterator[psycopg.Connection]:
         yield opened
 
 
-def filled(connection: psycopg.Connection) -> dict[str, Any]:
+def filled(connection: psycopg.Connection, of: dict[str, uuid.UUID] | None = None) -> dict[str, Any]:
     """A document with one row of every kind it holds: a node with a statement, anchors with a block, a
-    frame part, a specification with a variant, its profile, a workload with its period and a level."""
-    made: dict[str, Any] = add_conversion(connection)
+    frame part, a specification with a variant, its profile, a workload with its period and a level - of the
+    conversion ``of``, else of one of its own."""
+    made: dict[str, Any] = dict(of or add_conversion(connection))
     document = made["document"] = add_document(connection, made)
     made["node"] = add_node(connection, document)
     made["statement"] = add_statement(connection, document, made["node"])
@@ -252,6 +253,8 @@ CHANGING = {
     "decomposition": "N1's reading beside the document, run again and reviewed at any time (plan M3b V1)",
     "concept_link": "as a decomposition: what it, a title or a content statement names (plan M3b V1)",
     "occupation_link": "as a link to a concept: which occupation a specification names (plan M3c F1)",
+    "publication": "who reads it beside its owner and the editors: given and taken back once it is frozen"
+    " (plan M4v A1)",
     "embedding": "the vectors of its texts: made anew with each model's version (plan M3b B3)",
 }
 

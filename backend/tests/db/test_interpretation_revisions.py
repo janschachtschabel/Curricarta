@@ -15,6 +15,7 @@ from app.db.freezing import freeze
 from app.db.interpretation_copy import adopt_interpretation
 from app.db.interpretations import interpretation_of
 from app.db.nodes import lock_tree
+from app.db.source_queries import SERVICE
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.l1 import add_conversion
 from tests.db.test_decompositions import (
@@ -60,7 +61,7 @@ async def test_decisions_outlive_a_revision_nobody_interpreted(
     top = await frozen(connection, document)
     concept = add_concept(sync, document.id, "Licht")
     dropped = add_concept(sync, document.id, "Volt", review_status_iri=REJECTED)
-    first = (await interpretation_of(connection, document.id)).decompositions[0]
+    first = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     links = [mentions(Holder("node", top), concept, "Optik"),
              mentions(Holder("decomposition", first.id), concept, WORDING)]  # fmt: skip
     assert await add_links(connection, document.id, links) == 2
@@ -70,7 +71,7 @@ async def test_decisions_outlive_a_revision_nobody_interpreted(
 
     assert await adopt_interpretation(connection, third.id) == 4
 
-    read = await interpretation_of(connection, third.id)
+    read = await interpretation_of(connection, third.id, SERVICE)
     assert {each.review_status for each in read.decompositions} == {CONFIRMED}
     assert [link.review_status for link in read.links] == [CONFIRMED]
     assert await due_statements(connection, third.id) == []
@@ -104,8 +105,8 @@ async def test_the_nearest_revision_that_reads_the_same_tells(
 
     assert await adopt_interpretation(connection, third.id) == 3
 
-    read = await interpretation_of(connection, third.id)
-    assert sorted(each.action_text for each in read.decompositions) == ["messen", "wiegen"]
+    read = await interpretation_of(connection, third.id, SERVICE)
+    assert sorted(str(each.action_text) for each in read.decompositions) == ["messen", "wiegen"]
     assert [link.concept_id for link in read.links] == [new]
 
 
@@ -124,7 +125,7 @@ async def test_a_review_of_an_older_revision_is_waited_for(
             waiting = asyncio.create_task(adopt_interpretation(connection, third.id))
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
         assert await waiting == 2
-    read = await interpretation_of(connection, third.id)
+    read = await interpretation_of(connection, third.id, SERVICE)
     assert {each.review_status for each in read.decompositions} == {CONFIRMED}
 
 
@@ -158,19 +159,20 @@ async def test_a_node_rejected_in_the_copy_takes_no_link(
     )
 
     assert await adopt_interpretation(connection, copy.id) == 2  # the statements' decompositions
-    assert (await interpretation_of(connection, copy.id)).links == ()
+    assert (await interpretation_of(connection, copy.id, SERVICE)).links == ()
 
 
 async def test_of_competencies_that_became_one_the_rejected_one_tells(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await frozen(connection, document)
-    (first, _) = (await interpretation_of(connection, document.id)).decompositions
+    (first, _) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     kept, merged = add_concept(sync, document.id, "Licht"), add_concept(sync, document.id, "Strahlen")
     linked = add_competency(sync, document.id, kept)
     add_competency(sync, document.id, merged, review_status_iri=REJECTED)
     merge(sync, merged, kept, uuid.uuid4())
     holder = Holder("decomposition", first.id)
+    assert first.text_hash is not None
     link = NewLink(holder, "expresses", linked, first.text_hash, MODEL, CV + "meth_llmChoice")
     assert await add_links(connection, document.id, [link]) == 1
     copy = await copied(connection, document)

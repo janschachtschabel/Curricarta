@@ -17,7 +17,7 @@ from app.db.anchors import new_entity
 from app.db.editing import DocumentFrozen, JobOpen, StaleRevision
 from app.db.nodes import write_subtree
 from app.db.runs import x5_owed
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.values import UnknownValue, ValueRefused, replace_values, values_of
 from app.domain.l2 import Holder, HolderKind, LevelDraft, TimeSpanDraft, ValueDrafts, WorkloadDraft
 from tests.db.test_editing import a_rule_s_node, an_open_job, document, edited_at, one
@@ -78,7 +78,7 @@ async def test_a_set_is_written_at_each_kind_of_holder_on_its_revision(
     revision = await replace_values(connection, owner(document), holder, 1, drafts)
 
     assert revision == 2 == await revision_of(connection, holder)
-    held = (await values_of(connection, document.id))[holder]
+    held = (await values_of(connection, document.id, SERVICE))[holder]
     assert [level.value.level for level in held.levels] == [LVL + "EQF-4"]
     stated = [each.stated for each in held.levels] + [each.stated for each in held.time_spans]
     stated += [each.stated for each in held.workloads]
@@ -99,7 +99,7 @@ async def test_a_set_replaces_the_holder_s_values_and_keeps_those_it_names(
     )
     await replace_values(connection, owner(document), holder, 1, first)
     await replace_values(connection, owner(document), beside, 1, ValueDrafts(levels=(EQF4,)))
-    before = await values_of(connection, document.id)
+    before = await values_of(connection, document.id, SERVICE)
     kept, dropped = before[holder].levels
     workload = before[holder].workloads[0]
     period = workload.periods[0]
@@ -115,7 +115,7 @@ async def test_a_set_replaces_the_holder_s_values_and_keeps_those_it_names(
     )  # fmt: skip
     revision = await replace_values(connection, owner(document), holder, 2, second)
 
-    after = await values_of(connection, document.id)
+    after = await values_of(connection, document.id, SERVICE)
     levels = after[holder].levels
     assert revision == 3
     assert [
@@ -141,7 +141,7 @@ async def test_a_set_that_changes_nothing_leaves_all_as_it_was(
 ) -> None:
     holder = (await holders(connection, document))["node"]
     await replace_values(connection, owner(document), holder, 1, ValueDrafts(levels=(EQF4,)))
-    before = await values_of(connection, document.id)
+    before = await values_of(connection, document.id, SERVICE)
     [level] = before[holder].levels
 
     revision = await replace_values(
@@ -153,7 +153,7 @@ async def test_a_set_that_changes_nothing_leaves_all_as_it_was(
     )
 
     assert revision == 2 == await revision_of(connection, holder)
-    assert await values_of(connection, document.id) == before
+    assert await values_of(connection, document.id, SERVICE) == before
 
 
 async def test_a_stale_revision_changes_nothing(connection: psycopg.AsyncConnection, document: Any) -> None:
@@ -224,11 +224,11 @@ async def test_a_value_of_another_holder_named_by_id_is_refused(
     await replace_values(
         connection, owner(document), made["specification"], 1, ValueDrafts(workloads=(LESSONS,))
     )
-    held = (await values_of(connection, document.id))[made["node"]]
+    held = (await values_of(connection, document.id, SERVICE))[made["node"]]
     level, workload = held.levels[0], held.workloads[0]
     period = workload.periods[0]
-    other_workload = (await values_of(connection, document.id))[made["specification"]].workloads[0]
-    before = await values_of(connection, document.id)
+    other_workload = (await values_of(connection, document.id, SERVICE))[made["specification"]].workloads[0]
+    before = await values_of(connection, document.id, SERVICE)
 
     foreign = [
         (made["statement"], ValueDrafts(levels=(LevelDraft(level=LVL + "EQF-5", id=level.value.id),))),
@@ -246,7 +246,7 @@ async def test_a_value_of_another_holder_named_by_id_is_refused(
         with pytest.raises(UnknownValue):
             await replace_values(connection, owner(document), holder, revision, drafts)
 
-    assert await values_of(connection, document.id) == before
+    assert await values_of(connection, document.id, SERVICE) == before
 
 
 async def test_a_value_the_store_refuses_names_its_check_and_changes_nothing(

@@ -1,6 +1,6 @@
 // A document's title, issuer and edition and its work (plan M1 9.10, Paket 9d1 N5; backend app/api/document_meta.py):
-// only the fields changed are sent, an emptied one as none; a work is one there is - the works of the documents the
-// caller sees, there being no list of works - or a new one, its short title checked before it is sent. A field's
+// only the fields changed are sent, an emptied one as none; a work is one there is, looked up by its title
+// (WorkForm.vue), or a new one, its short title checked before it is sent. A field's
 // problem goes to its field; a document closed to the change (frozen, or its IRI holding the issuer and the edition)
 // is to be read again; another refusal is said by its code.
 import {
@@ -60,13 +60,6 @@ export function workWords(work: DocumentWork): string {
   const land = work.region ? word(messages.sources.countries, work.region) : "";
   const facts = [land, work.short_title].filter(Boolean).join(", ");
   return facts ? `${work.title} (${facts})` : work.title;
-}
-
-/** The works of `documents`, each once, by title. */
-export function knownWorks(documents: readonly CurriculumDocument[]): DocumentWork[] {
-  const byId = new Map<string, DocumentWork>();
-  for (const document of documents) if (document.work) byId.set(document.work.id, document.work);
-  return [...byId.values()].sort((one, other) => one.title.localeCompare(other.title, "de"));
 }
 
 function refused(error: unknown, failed: string): MetaOutcome {

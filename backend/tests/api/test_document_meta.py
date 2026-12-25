@@ -171,7 +171,8 @@ def test_an_edition_is_set_to_supersede_a_frozen_one_of_its_work_and_said(
         )  # fmt: skip
     assert set_now.status_code == 200, set_now.text
     said = {"id": older, "iri": IRI, "edition": "2019"}
-    assert (set_now.json()["supersedes"], read.json()["supersedes"]) == (said, said)
+    # nor is it named to them now: only to who reads it
+    assert (set_now.json()["supersedes"], read.json()["supersedes"]) == (said, None)
     assert rows(
         url, "SELECT details->'fields' FROM audit_log WHERE action = 'document.edit' AND subject = %s",
         f"document:{newer}",

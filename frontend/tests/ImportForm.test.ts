@@ -153,6 +153,17 @@ describe("the import form", () => {
     expect(wrapper.get("#import-error").text()).toContain(t(key));
   });
 
+  it("has the reader look for the entry first where no answer came: a second start makes another", async () => {
+    vi.spyOn(api, "importSource").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = mount(ImportForm);
+    await wrapper.get("#import-url").setValue("https://example.org/a.pdf");
+
+    await submit(wrapper);
+
+    expect(wrapper.get("#import-error").text()).toBe(t("sources.import.startUnknown"));
+    expect((wrapper.get("#import-url").element as HTMLInputElement).value).toBe("https://example.org/a.pdf");
+  });
+
   it("says an address is too long rather than cutting it to another one", async () => {
     // a field limit would cut a pasted address short, silently: the server fetched another
     const start = vi.spyOn(api, "importSource");

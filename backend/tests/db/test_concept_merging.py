@@ -21,6 +21,7 @@ from app.db.concept_review import reject
 from app.db.concept_standing import ConceptDecided, ConceptExists, NoConcept, StaleConcept
 from app.db.concepts import canonical
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from tests.db.concept_rows import OP, add_competency, add_concept
 from tests.db.interpretation_rows import add_link
 from tests.db.test_concept_review import confirmed, homes, row
@@ -55,7 +56,7 @@ async def test_a_merge_undone_gives_back_the_links_as_they_were(
 ) -> None:
     await ready(connection, document)
     await decomposed(connection, document, WORDING, MEASURE)
-    (measure,) = (await interpretation_of(connection, document.id)).decompositions
+    (measure,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     source, target = add_concept(sync, None, "Strom"), add_concept(sync, None)
     ours, theirs = add_competency(sync, None, source), add_competency(sync, None, target)
     proposed = add_competency(sync, document.id, source)  # its document's: into the confirmed one

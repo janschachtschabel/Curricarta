@@ -80,5 +80,5 @@ export function valuedSpecification(): Specification {
 }
 
 export function specificationsOf(more: Partial<Specifications> = {}): Specifications {
-  return { editable: true, closed: null, specifications: [specificationOf()], ...more };
+  return { editable: true, closed: null, wording: "full", specifications: [specificationOf()], ...more };
 }
