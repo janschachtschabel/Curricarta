@@ -87,7 +87,8 @@ async def test_a_document_is_made_of_an_entry_whose_content_its_maker_may_read(
     with pytest.raises(DocumentError, match="conversion"):
         await make(connection, seed)  # a seed's content, while it is hidden from accounts
     by_editor = await make(connection, made, editor)
-    of_seed = await make(connection, seed, Reader(seed["owner"], sees_all=False, opened=True))
+    let_in = Reader(seed["owner"], sees_all=False, verbatim="full", opened=True)
+    of_seed = await make(connection, seed, let_in)
 
     assert (by_editor.owner_id, of_seed.owner_id) == (editor.account_id, seed["owner"])
 
