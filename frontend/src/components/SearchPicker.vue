@@ -30,6 +30,8 @@ const props = defineProps<{
   problem?: Notice | null;
   /** The id of what else describes the field. */
   note?: string;
+  /** What is said of a hit at more length, below what names it: read out after its name, as its description. */
+  about?: (hit: Hit) => string | null;
 }>();
 const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
 defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
@@ -44,6 +46,7 @@ const closed = ref(false);
 const marked = ref(-1);
 
 const found = computed(() => props.hits ?? []);
+const aboutOf = (hit: Hit) => props.about?.(hit) ?? null;
 const open = computed(() => !closed.value && found.value.length > 0);
 const described = computed(() => [`${id}-hint`, ...(props.note ? [props.note] : []), ...(props.problem ? [`${id}-problem`] : [])].join(" "));
 
@@ -124,9 +127,12 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
         :key="hit.id"
         role="option"
         :aria-selected="at === marked ? 'true' : 'false'"
+        :aria-labelledby="aboutOf(hit) ? `${id}-${at}-name` : undefined"
+        :aria-describedby="aboutOf(hit) ? `${id}-${at}-about` : undefined"
         @click="take(hit)"
       >
-        <slot :hit="hit" />
+        <div :id="`${id}-${at}-name`" class="search-picker__name"><slot :hit="hit" /></div>
+        <span v-if="aboutOf(hit)" :id="`${id}-${at}-about`" class="search-picker__fact">{{ aboutOf(hit) }}</span>
       </li>
     </ul>
     <!-- in the page from the start, so each count is read out -->
@@ -163,6 +169,10 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
   border-radius: var(--radius-sm);
   background: var(--surface);
   list-style: none;
+}
+
+.search-picker__name {
+  display: grid;
 }
 
 .search-picker__list li {

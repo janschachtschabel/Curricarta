@@ -25,9 +25,11 @@ from app.api.alignment_answers import (
     NOT_CONFIRMED,
     REFUSED,
     AlignmentOut,
+    IntroductionOut,
     alignment_of,
     alignment_out,
     alignment_refusal,
+    introductions_to,
 )
 from app.api.concept_answers import (
     NO_CONCEPT,
@@ -72,6 +74,7 @@ class AlignedConceptOut(BaseModel):
 class ConceptAlignmentsOut(AlignedConceptOut):
     # with those of all that was merged into it; no rejected one
     alignments: list[AlignmentOut]
+    introductions: dict[UUID, IntroductionOut]  # Wikipedia's of the items they lead to, by the alignment's id
 
 
 class ReviewItemOut(BaseModel):
@@ -82,6 +85,7 @@ class ReviewItemOut(BaseModel):
     alignment: AlignmentOut | None
     description: str | None  # the entry's, in the system's present release
     target_gone: bool  # that release does not know the entry (any more)
+    introduction: IntroductionOut | None  # of an item of Wikidata, where its article is loaded
 
 
 class ReviewPageOut(BaseModel):
@@ -143,8 +147,10 @@ async def list_alignments(
         found = await alignments_to_review(connection, system=system, after=after, limit=limit + 1)
         relations = await offered_relations(connection)
         items = found[:limit]
+        told = [(item, alignment_of(item)) for item in items]
+        introductions = await introductions_to(connection, [each for _, each in told if each is not None])
         return ReviewPageOut(
-            items=[_item(item) for item in items],
+            items=[_item(item, alignment, introductions) for item, alignment in told],
             next=items[-1].key if len(found) > limit else None,
             relations=relations,
             labels=await labels(connection, relations),
@@ -191,10 +197,12 @@ async def read_aligned(concept_id: UUID, request: Request, who: Account) -> Conc
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")  # one moment
         if (concept := await concept_to_review(connection, concept_id)) is None:
             raise no_concept()
-        aligned = (await alignments_of(connection, [concept_id]))[concept_id]
+        found = (await alignments_of(connection, [concept_id]))[concept_id]
+        aligned = [alignment_out(each) for each in found if each.review_status != REJECTED]
         return ConceptAlignmentsOut(
             **vars(concept),
-            alignments=[alignment_out(each) for each in aligned if each.review_status != REJECTED],
+            alignments=aligned,
+            introductions=await introductions_to(connection, aligned),
         )
 
 
@@ -266,11 +274,14 @@ def _role(who: Principal) -> str:
     return "redaktion" if "redaktion" in who.roles else "admin"
 
 
-def _item(item: ReviewItem) -> ReviewItemOut:
+def _item(
+    item: ReviewItem, alignment: AlignmentOut | None, introductions: dict[UUID, IntroductionOut]
+) -> ReviewItemOut:
     return ReviewItemOut(
         system=item.system,
         concept=AlignedConceptOut.model_validate(vars(item.concept)),
-        alignment=alignment_of(item),
+        alignment=alignment,
         description=None if item.target is None else item.target.description,
         target_gone=item.target_gone,
+        introduction=None if alignment is None else introductions.get(alignment.id),
     )

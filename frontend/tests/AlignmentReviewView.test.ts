@@ -7,7 +7,7 @@ import { ApiError } from "@/api";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
-import { BROAD, CLOSE, EXACT, alignmentOf, caseOf, conceptWith, entryOf, jobOf, leavePage, page, placeKey, proposalOf, runOf, serve } from "./alignmentFixtures";
+import { BROAD, CLOSE, EXACT, alignmentOf, caseOf, conceptWith, entryOf, introductionOf, jobOf, leavePage, page, placeKey, proposalOf, runOf, serve } from "./alignmentFixtures";
 import { button, buttonNames, field, focused, items, names, press, said, words } from "./conceptReviewPage";
 import { deferred } from "./registerEntries";
 import { CV } from "./treeFixtures";
@@ -43,6 +43,77 @@ beforeEach(() => vi.restoreAllMocks());
 afterEach(() => {
   vi.useRealTimers();
   leavePage();
+});
+
+describe("what Wikipedia says of an entry", () => {
+  const NOT_CONCEPT = "Dieser Text erklärt den Eintrag, nicht das Konzept.";
+  const cited = (part: Pick<VueWrapper, "findAll">) => part.findAll("blockquote").map((quote) => quote.text());
+
+  it("stands open at the entry proposed, and says whose words they are as the relation chosen asks", async () => {
+    serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom (Erfindung)") }), proposalOf("2", "Kraft")]);
+    const wrapper = await page();
+    const [first, second] = items(wrapper);
+    expect(cited(first)).toEqual(["Strom (Erfindung) ist ein erfundenes Wort."]);
+    expect(first.text()).not.toContain(NOT_CONCEPT);
+    expect(cited(second)).toEqual([]);
+
+    await relation(first).setValue(BROAD);
+
+    expect(first.text()).toContain(NOT_CONCEPT);
+  });
+
+  it("costs no key on the way from a row's heading to its decision", async () => {
+    serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom") }), proposalOf("2", "Kraft")]);
+    const wrapper = await page();
+
+    for (const row of items(wrapper)) {
+      const stops = row.findAll("a, button, select, input");
+      expect(stops.findIndex((stop) => stop.text() === CONFIRM)).toBe(3); // after the concept, the entry and the relation
+    }
+    // the last button of the row, and then the article, its authors and the licence
+    const [first] = items(wrapper);
+    expect(first.findAll("a, button").slice(-4).map((stop) => stop.element.tagName)).toEqual(["BUTTON", "A", "A", "A"]);
+  });
+
+  it("stands before the other entry in the way, whose own heading does not cover it", async () => {
+    serve([proposalOf("1", "Strom", { introduction: introductionOf("Strom") })]);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(
+      new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
+    );
+    const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED });
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [other], { "9": introductionOf("Alter Strom") })));
+    const wrapper = await page();
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(items(wrapper)[0].findAll("[role=alert], blockquote, h4").map((part) => part.element.tagName).slice(1)).toEqual(["P", "BLOCKQUOTE", "H4", "BLOCKQUOTE"]);
+  });
+
+  it("stands whole under an entry chosen by hand, and goes by the relation chosen there", async () => {
+    serve([caseOf("1", "Strom")]);
+    vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([entryOf("Q900000009", "Strom", { introduction: introductionOf("Strom") })]));
+    const wrapper = await page();
+    await press(items(wrapper)[0], CHOOSE);
+    await pick(wrapper, "Strom");
+
+    expect(cited(wrapper)).toEqual(["Strom ist ein erfundenes Wort."]);
+    expect(wrapper.text()).not.toContain(NOT_CONCEPT);
+    await relation(items(wrapper)[0]).setValue(BROAD);
+    expect(wrapper.text()).toContain(NOT_CONCEPT);
+  });
+
+  it("stands at the other entry that is in the way of a decision", async () => {
+    serve([proposalOf("1", "Strom")]);
+    const other = alignmentOf("9", "Strom (alt)", { relation: EXACT, review_status: CONFIRMED });
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(
+      new ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k7" }),
+    );
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) => Promise.resolve(conceptWith(id, "Strom", [other], { "9": introductionOf("Alter Strom") })));
+    const wrapper = await page();
+
+    await press(items(wrapper)[0], CONFIRM);
+
+    expect(cited(wrapper.get("[data-test=alignment-rival]"))).toEqual(["Alter Strom ist ein erfundenes Wort."]);
+  });
 });
 
 describe("the page left", () => {
@@ -1128,7 +1199,7 @@ describe("a refusal", () => {
     const server = serve([proposalOf("1", "Elektroniker/in", { system: "esco", concept: occupation, alignment: alignmentOf("1", "Elektroniker", { system: "esco" }) })]);
     const found = vi.spyOn(api, "findEntries").mockImplementation(() => Promise.resolve([]));
     const looked = vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
-      Promise.resolve({ ...occupation, id, alignments: [alignmentOf("1", "Elektroniker", { system: "esco", review_status: CONFIRMED, revision: 2 })] }),
+      Promise.resolve({ ...occupation, id, alignments: [alignmentOf("1", "Elektroniker", { system: "esco", review_status: CONFIRMED, revision: 2 })], introductions: {} }),
     );
     const wrapper = await page();
     expect(items(wrapper)[0].get("h3").text()).toMatch(/Beruf · ESCO$/);

@@ -3,14 +3,16 @@ its relations must have, and which labels are looked up by their words."""
 
 import uuid
 from collections.abc import Iterator
+from itertools import chain
 from typing import Any, get_args
 
 import psycopg
 import pytest
 from psycopg import errors, sql
 
-from app.db.authority import Source
+from app.db.authority import KINDS, Kind, Source
 from app.db.migrate import migrate
+from app.domain.alignment import System
 from tests.db.l1 import listed_values
 
 pytestmark = pytest.mark.pg
@@ -55,8 +57,9 @@ def test_the_lists_are_those_of_the_code(connection: psycopg.Connection) -> None
     for table in ("authority_release", "authority_source"):
         assert listed_values(connection, table, "source") == set(get_args(Source))
     assert listed_values(connection, "authority_source", "last_outcome") == {"loaded", "unchanged", "failed"}
-    kinds = {"item", "subject", "place", "skill", "occupation", "isco", "kldb"}
-    assert listed_values(connection, "authority_entry", "kind") == kinds
+    assert listed_values(connection, "authority_entry", "kind") == set(get_args(Kind))
+    assert {source for source, kinds in KINDS.items() if "article" in kinds} == {"wikipedia"}
+    assert set(chain(*KINDS.values())) == set(get_args(Kind))
     assert listed_values(connection, "authority_label", "role") == {"pref", "alt"}
 
 
@@ -91,6 +94,13 @@ def test_the_limits_themselves_are_kept(connection: psycopg.Connection) -> None:
 
     add(connection, "authority_entry", release_id=release, **(ENTRY | {"label": "a" * 500}))
     add(connection, "authority_label", release_id=release, **(LABEL | longest))
+
+
+def test_nothing_is_aligned_to_wikipedia(connection: psycopg.Connection) -> None:
+    # its entries are introductions, shown beside a link to the item they are of
+    for table in ("alignment", "alignment_lookup"):
+        assert listed_values(connection, table, "system") == set(get_args(System))
+    assert set(get_args(Source)) - set(get_args(System)) == {"kldb", "wikipedia"}
 
 
 def test_a_source_points_at_a_release_of_its_own(connection: psycopg.Connection) -> None:

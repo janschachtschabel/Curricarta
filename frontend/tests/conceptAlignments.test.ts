@@ -17,7 +17,7 @@ import { refusalText } from "@/refusals";
 import { clearSession, setSession } from "@/session";
 import ConceptView from "@/views/ConceptView.vue";
 
-import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf, runOf } from "./alignmentFixtures";
+import { BROAD, CLOSE, EXACT, LABELS, alignmentOf, conceptWith, entryOf, introductionOf, runOf } from "./alignmentFixtures";
 import { button, buttonNames, field, items, press, said, words } from "./conceptReviewPage";
 import { conceptRead } from "./conceptReviewFixtures";
 import { conceptOf } from "./interpretationFixtures";
@@ -202,6 +202,23 @@ describe("the rows of a concept", () => {
     expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.gone"));
     expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.goneHint"));
     expect(rowOf(wrapper, "GND").text()).not.toContain(t("alignments.item.gone"));
+  });
+
+  it("shows what Wikipedia says of an entry, also of one rejected meanwhile while another is chosen", async () => {
+    concepts.k1.alignments = [linked("1", "Spannung (Eintrag)"), linked("5", "Spannung (GND)", { system: "gnd" })];
+    concepts.k1.introductions = { "1": introductionOf("Spannung") };
+    const wrapper = await open();
+    expect(rowOf(wrapper, "Wikidata").findAll(".alignment-entry figure")).toHaveLength(1); // under its entry, not below the buttons
+    expect(rowOf(wrapper, "Wikidata").findAll("figure")).toHaveLength(1);
+    expect(rowOf(wrapper, "GND").find("figure").exists()).toBe(false);
+
+    await press(rowOf(wrapper, "Wikidata"), OTHER);
+    concepts.k1.alignments = concepts.k1.alignments.slice(1);
+    concepts.k1.introductions = {};
+    await readAgain(wrapper);
+
+    expect(rowOf(wrapper, "Wikidata").text()).toContain(t("alignments.item.withdrawn"));
+    expect(rowOf(wrapper, "Wikidata").findAll("figure")).toHaveLength(1);
   });
 
   it("names each row by its system, not by the concept the page is of", async () => {
@@ -879,6 +896,20 @@ describe("a decision on a concept's page", () => {
 
     expect(systems(wrapper)).toHaveLength(2);
     expect(rowOf(wrapper, "Wikidata").text()).toContain("Eintrag Q900000009");
+  });
+
+  it("goes on, the other entry shown too, where the server is older than the page and tells of no introductions", async () => {
+    vi.mocked(api.getConcept).mockImplementation((id) => Promise.resolve({ ...structuredClone(concepts[id]), introductions: undefined }));
+    vi.mocked(api.getConceptAlignments).mockImplementation((id) =>
+      Promise.resolve({ ...conceptWith(id, concepts[id].label, concepts[id].alignments), introductions: undefined }),
+    );
+    concepts.k1.alignments = [alignmentOf("1", "Spannung (Eintrag)"), linked("7", "Spannung (fremd)", { system: "gnd", relation: EXACT })];
+    const wrapper = await open();
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(refusal("exact_match_exists", { alignment_id: "7", concept_id: "k1" }));
+    await press(rowOf(wrapper, "Wikidata"), CONFIRM);
+
+    expect(wrapper.get("[data-test=alignment-rival]").text()).toContain("Spannung (fremd)");
+    expect(wrapper.find("figure").exists()).toBe(false);
   });
 
   it("refused for the role ends the editing, and says why", async () => {

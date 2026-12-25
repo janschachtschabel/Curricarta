@@ -1,14 +1,19 @@
 <script setup lang="ts">
 /**
  * An entry of the authority data to choose by its name (plan M3c D4; SearchPicker), in the system a concept is to be
- * aligned in. Wikidata and the GND are searched by the beginning of a name, which is said below the field. Entries of one name are told apart by their description and id; what it is linked with is the caller's,
- * and so are the words where it keeps them (`v-model`): found again as the search opens.
+ * aligned in. Wikidata and the GND are searched by the beginning of a name, which is said below the field. Entries of
+ * one name are told apart by their description, their id and a few words of Wikipedia's (PickerIntroductions); what it
+ * is linked with is the caller's, and so are the words where it keeps them (`v-model`): found again as the search opens.
  */
 import { computed, onMounted, useId } from "vue";
 
-import { MOST_ENTRIES, findEntries, type AlignedClass, type AlignmentSystem, type AuthorityEntry } from "@/api";
+import { MOST_ENTRIES, findEntries, type AlignedClass, type AlignmentSystem, type AuthorityEntry, type Introduction } from "@/api";
+import { isolate } from "@/bidi";
+import PickerIntroductions from "@/components/PickerIntroductions.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
 import { t } from "@/i18n/de";
+import { quoted } from "@/interpretationWords";
+import { shortIntroduction } from "@/introductionWords";
 import { useWordSearch } from "@/wordSearch";
 
 const props = defineProps<{ system: AlignmentSystem; /** Of what is to be aligned. */ conceptClass: AlignedClass }>();
@@ -27,6 +32,9 @@ const status = computed(() => {
 onMounted(() => void (words.value && ask()));
 /** An id a person can read; that of ESCO is an address. */
 const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco" ? null : entry.id);
+/** A few words of it, their article and licence with them. */
+const wordsOf = ({ title, text, license }: Introduction) =>
+  t("alignments.introduction.short", { text: isolate(shortIntroduction(text)), title: quoted(title), license });
 </script>
 
 <template>
@@ -39,6 +47,7 @@ const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco
     :searching="searching"
     :failure="failure"
     :note="byBeginning ? noteId : undefined"
+    :about="({ introduction }) => introduction && wordsOf(introduction)"
     @choose="emit('choose', $event)"
     @cancel="emit('cancel')"
     @again="ask()"
@@ -51,6 +60,7 @@ const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco
     </template>
     <template v-if="byBeginning" #beside>
       <p :id="noteId" class="field__hint authority-picker__note">{{ t("alignments.picker.byBeginning") }}</p>
+      <PickerIntroductions :entries="hits ?? []" />
     </template>
   </SearchPicker>
 </template>

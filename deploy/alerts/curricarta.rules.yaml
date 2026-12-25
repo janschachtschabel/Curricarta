@@ -152,7 +152,7 @@ groups:
 
       - alert: CurricartaAuthorityStale
         expr: >-
-          time() - max by (source) (curricarta_authority_released_timestamp_seconds{source=~"wikidata|gnd"}
+          time() - max by (source) (curricarta_authority_released_timestamp_seconds{source=~"wikidata|gnd|wikipedia"}
             and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
           ) > 400 * 86400
           or time() - max by (source) (curricarta_authority_released_timestamp_seconds{source="esco"}
@@ -167,7 +167,8 @@ groups:
             Counted from the day the source made its files, not from the load; the KldB has no such
             bound, its editions are many years apart. Look whether the source has a newer version: a
             release of Curricarta brings it (backend/app/authority/files.py), then app.authority.fetch and
-            app.authority.load are run. What is loaded stays in use.
+            app.authority.load are run. Wikipedia's introductions no release brings: app.authority.intros takes
+            them out of a newer dump (README, "Einleitungen der Wikipedia"). What is loaded stays in use.
 
       - alert: CurricartaAuthorityLoadFailed
         expr: >-

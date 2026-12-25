@@ -16,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo
 from app.db.alignment_lookup import due_sources
 from app.db.alignments import AlignmentRow, alignments_of
 from app.db.authority import Relation, active_release
+from app.db.introductions import introductions_of
 from app.domain.alignment import source_hash, target_iri
 from app.jobs.context import JobContext
 from app.jobs.handlers import make_handlers
@@ -114,7 +115,7 @@ async def test_the_model_chooses_among_the_candidates_of_an_open_case(
         CV + "rev_proposed", 0.7, 2, source_hash("Folge", ""),
     )  # fmt: skip
     assert await rows(db, "SELECT DISTINCT run_id FROM alignment") == [(run,)]
-    assert (llm, prompt, raw) == ("gpt-6-luna", "n2/1", f"runs/{run}/n2")
+    assert (llm, prompt, raw) == ("gpt-6-luna", "n2/2", f"runs/{run}/n2")
     assert await context.storage.exists(f"runs/{run}/n2/1.json")
     [(progress,)] = await rows(db, "SELECT progress FROM job WHERE kind = %s", CHOOSE_KIND)
     assert progress == {"code": "align_choose", "params": {"done": 1, "total": 1}}
@@ -207,7 +208,7 @@ async def test_none_fits_is_not_asked_again(
 
     assert (ended, result["cases"], counted(result)) == ("done", 0, {})
     assert (model.labels, await of(db, concept)) == ([["Folge"]], [])
-    assert await noted(db, concept) == ("open", "gpt-6-luna", "n2/1")
+    assert await noted(db, concept) == ("open", "gpt-6-luna", "n2/2")
 
 
 async def test_another_prompt_asks_again(
@@ -221,13 +222,67 @@ async def test_another_prompt_asks_again(
     chosen_anew, given_up = await homonyms(db, sync, context, "Folge", "Reihe")
     await chosen(db, context)
     assert await targets(db, chosen_anew) == [FILM]
-    monkeypatch.setattr(n2, "PROMPT_VERSION", "n2/2")
+    monkeypatch.setattr(n2, "PROMPT_VERSION", "n2/another")
     again = Chooser(lambda asked: choice(asked, 2) if asked.label == "Folge" else choice(asked))
 
     assert counted((await chosen(db, context_of(again)))[1]) == {"chosen": 1, "none": 1}
 
     assert sorted(again.labels[0]) == ["Folge", "Reihe"]
     assert (await targets(db, chosen_anew), await targets(db, given_up)) == ([KUNST], [])
+
+
+async def test_the_candidates_are_told_with_their_introductions(
+    db: psycopg.AsyncConnection,
+    sync: psycopg.Connection,
+    context_of: ContextOf,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = Chooser(lambda asked: choice(asked, 2))
+    context = context_of(model)
+    concept, _ = await homonyms(db, sync, context, "Folge", "Reihe")
+    said = {"Q900000002": "Eine Folge ist erfundene Kunst.", "Q900000099": "Niemand fragte danach."}
+    await load(
+        db, "wikipedia",
+        *(entry(item, "Ein Artikel", kind="article", description=text) for item, text in said.items()),
+    )  # fmt: skip
+    asked: list[list[str]] = []
+
+    async def looked_up(connection: psycopg.AsyncConnection, items: Any) -> Any:
+        asked.append(sorted(items))
+        return await introductions_of(connection, items)
+
+    monkeypatch.setattr(n2_batches, "introductions_of", looked_up)
+
+    with caplog.at_level("DEBUG"):
+        await chosen(db, context)
+
+    # by the item and not by the article's title, which may be another by now
+    [request] = model.asked
+    assert {each.label: each.candidates for each in request} == {
+        "Folge": ("Folge (Film)", "Folge (Kunst) — Eine Folge ist erfundene Kunst."),
+        "Reihe": ("Reihe (Film)", "Reihe (Kunst)"),
+    }
+    # one look for the request, whatever its cases
+    assert asked == [[f"Q90000000{number}" for number in range(1, 5)]]
+    [row] = await of(db, concept)
+    assert row.target_label == "Folge (Kunst)"
+    assert "erfundene Kunst" not in caplog.text
+    assert "erfundene Kunst" not in str(await rows(db, "SELECT to_jsonb(a) FROM alignment a"))
+
+
+async def test_new_introductions_alone_ask_nothing_again(
+    db: psycopg.AsyncConnection, sync: psycopg.Connection, context_of: ContextOf
+) -> None:
+    model = Chooser(none_fits)
+    context = context_of(model)
+    await homonyms(db, sync, context, "Folge")
+    await chosen(db, context)
+    await load(db, "wikipedia", entry("Q900000001", "Folge", kind="article", description="Erfunden."))
+    await ruled(db, context)
+
+    assert (await chosen(db, context))[1]["cases"] == 0
+    assert len(model.asked) == 1
 
 
 async def test_a_new_release_alone_does_not(

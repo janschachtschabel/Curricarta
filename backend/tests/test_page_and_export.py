@@ -71,6 +71,7 @@ EMPTY_FIELDS = {
     "Occupation.name": "the editors': others have the document's own words",
     "Concept.document_id": "a proposal's, which no other account is told",
     "Concept.merged_into": "the pages of the document name what stands for it now",
+    "Concept.introductions": "of an article, and in no file: test_no_export_holds_an_introduction",
 }
 # what the pages say and no file, by the answer's row and field
 ON_THE_PAGE_ALONE = {

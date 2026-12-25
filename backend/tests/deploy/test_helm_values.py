@@ -385,6 +385,24 @@ def test_the_authority_data_is_fetched_without_a_secret_before_it_is_loaded() ->
     }
 
 
+def test_the_introductions_are_taken_by_a_job_that_waits_for_its_day_and_holds_no_secret() -> None:
+    job, claim = VALUES["authorityIntros"], VALUES["authorityLoad"]["volumes"]["authority"]
+    fetch = VALUES["authorityLoad"]["initContainer"]
+
+    # by hand and never by a timer: the day is to be named, and without one the command ends with 2
+    assert job["suspend"] is True and "schedule" not in job
+    assert job["command"][:4] == ["python", "-m", "app.authority.intros", claim["mountPath"]]
+    assert "secrets" not in job
+    assert job["volumes"] == fetch["volumes"]
+    assert job["resources"]["limits"]["memory"] == "512Mi"  # Compose's (test_compose_limits.py)
+    # of its exit codes 1 alone says that the same call may help
+    assert job["backoffLimit"] > 0 and job["activeDeadlineSeconds"] > 0
+    [rule] = job["podFailurePolicy"]["rules"]
+    assert rule == {"action": "FailJob", "onExitCodes": {"operator": "In", "values": [2, 3]}}
+    # room for two editions of the files and of the extract
+    assert claim["size"] == "4Gi"
+
+
 def test_the_authority_data_s_containers_have_the_limits_compose_gives_them() -> None:
     job = VALUES["authorityLoad"]
 

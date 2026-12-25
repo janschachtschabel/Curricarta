@@ -714,7 +714,7 @@ describe("a concept proposed by its label", () => {
   const conceptRead = (id: string, label: string, changes: Partial<api.Concept> = {}): api.Concept => ({
     ...conceptOf(id, label, { state: "confirmed" }),
     revision: 1, definition: null, granularity: null, origin: CV + "orig_human", iri: null, document_id: null, operator_iri: null,
-    content: null, names: [], broader: [], merged_into: null, alignments: [], labels: {}, ...changes,
+    content: null, names: [], broader: [], merged_into: null, alignments: [], introductions: {}, labels: {}, ...changes,
   });
   const refused = (code: string, details = {}) => new ApiError("server", 409, code, undefined, details);
 

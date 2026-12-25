@@ -76,6 +76,7 @@ STRUCTURE: Final = _of({
     "FormOut": "groups profile sector",
     "FoundNameOut": "code name version",
     "Info": "name version",
+    "IntroductionOut": "license license_url text title url",  # of an article, never of a document
     "KindOut": "iri label",
     "LevelOut": "competence_dimension dimension level level_to origin relation review_status",
     "LevelRuleOut": "dimensions unless",

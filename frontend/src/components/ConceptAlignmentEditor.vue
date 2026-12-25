@@ -50,7 +50,12 @@ onMounted(() => list.begin(props.concept));
 
 <template>
   <div class="concept-alignment-editor" :style="{ '--said-height': `${saidHeight}px` }">
-    <ConceptAlignments :alignments="concept.alignments" :labels="concept.labels" :esco="items?.some(({ system }) => system === 'esco')">
+    <ConceptAlignments
+      :alignments="concept.alignments"
+      :introductions="concept.introductions"
+      :labels="concept.labels"
+      :esco="items?.some(({ system }) => system === 'esco')"
+    >
       <template v-if="items?.length" #default>
         <AlignmentItem
           v-for="item in items"

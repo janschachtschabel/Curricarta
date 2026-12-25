@@ -1,7 +1,8 @@
 """The only way authority data is read (plan M3c C2; migration authority): by the key of a title (``titled``),
 by the item a GND record names (``of_items``), by words (``skills_like``; whether
 any fits, ``any_skill_like``), as the editors ask (``entries_like``), and by id (``of_ids``). Occupations are
-searched in app/db/occupation_search.py, the same way.
+searched in app/db/occupation_search.py, the same way. Wikipedia's introductions are not found here: no search
+offers them (``Searched``).
 
 Each search is one statement and finds the active release by its pointer there (``authority_source``): a swap
 between two leaves each whole, and every entry says of which ``version`` it is. The pointer is joined, not
@@ -18,7 +19,7 @@ from typing import Any, Final
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.authority import KINDS, Kind, Source
+from app.db.authority import KINDS, Searched, SearchedKind
 from app.db.candidate_words import SAID, words_of
 from app.domain.alignment import base_key
 from app.domain.concepts import label_key
@@ -76,12 +77,17 @@ FROM (
 ) AS f {_ENTRY}
 ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
+# Each id by itself (LATERAL, OFFSET 0), as each key above: joined freely, the whole release was read for
+# twenty of them until the server had counted its rows
 _BY_ID = f"""
-SELECT f.entry_id AS asked, {SHOWN}, 1 AS rank
-FROM (
-    SELECT s.active_release_id AS release_id, i.id AS entry_id
-    FROM authority_source s CROSS JOIN unnest(%(ids)s::text[]) AS i (id) WHERE s.source = %(source)s
-) AS f {_ENTRY}
+SELECT e.id AS asked, {SHOWN}, 1 AS rank
+FROM authority_source s
+    JOIN authority_release r ON r.id = s.active_release_id
+    CROSS JOIN unnest(%(ids)s::text[]) AS i (id)
+    CROSS JOIN LATERAL (
+        SELECT * FROM authority_entry g WHERE g.release_id = r.id AND g.id = i.id OFFSET 0
+    ) AS e
+WHERE s.source = %(source)s
 """  # noqa: S608 - fixed parts
 # The names that begin with %(whole)s, the shortest first: read from the index alone, as there may be a
 # hundred thousand. That has them in the order of the server's locale, which no LIKE is led by: hence a range,
@@ -202,10 +208,11 @@ class Found:
     ambiguous: bool
     version: str
     rank: int
+    introduction: str | None = None  # of an item's article, where who shows it adds it; no search has it
 
 
 async def titled(
-    connection: psycopg.AsyncConnection, source: Source, keys: Collection[str]
+    connection: psycopg.AsyncConnection, source: Searched, keys: Collection[str]
 ) -> dict[str, list[Found]]:
     """The entries with a name of each key, whatever qualifier that has: ``keys`` as ``base_key``
     (app/domain/alignment.py) makes them, each of them in the answer."""
@@ -220,7 +227,7 @@ async def of_items(connection: psycopg.AsyncConnection, items: Collection[str]) 
 
 
 async def of_ids(
-    connection: psycopg.AsyncConnection, source: Source, ids: Collection[str]
+    connection: psycopg.AsyncConnection, source: Searched, ids: Collection[str]
 ) -> dict[str, Found]:
     """The entries with these ids; one the active release does not know is left out."""
     values = {"source": source, "ids": list(dict.fromkeys(ids))}
@@ -229,10 +236,10 @@ async def of_ids(
 
 async def entries_like(
     connection: psycopg.AsyncConnection,
-    source: Source,
+    source: Searched,
     words: str,
     *,
-    kind: Kind | None = None,
+    kind: SearchedKind | None = None,
     limit: int = 20,
 ) -> list[Found]:
     """The entries an editor may mean, of ``kind`` or any: of ESCO and the KldB by ``words``, as
@@ -282,7 +289,7 @@ def shared(texts: Sequence[str]) -> Query:
     return _SHARED, words_of(texts) | {"source": "esco", "kinds": ["skill"]}
 
 
-def keyed(source: Source, keys: Collection[str]) -> Query:
+def keyed(source: Searched, keys: Collection[str]) -> Query:
     """The query of ``titled``."""
     return _BY_KEY, {"source": source, "keys": list(dict.fromkeys(keys))}
 
@@ -292,7 +299,7 @@ def recorded(items: Collection[str]) -> Query:
     return _BY_ITEM, {"items": list(dict.fromkeys(items))}
 
 
-def phrased(source: Source, words: str, kinds: Sequence[str] | None, limit: int) -> Query:
+def phrased(source: Searched, words: str, kinds: Sequence[str] | None, limit: int) -> Query:
     """The query of ``entries_like`` by wording. The ids of both sources are written with capitals."""
     values: dict[str, Any] = {
         "source": source, "id": words.strip().upper(), "whole": None, "key": None,
@@ -306,7 +313,7 @@ def phrased(source: Source, words: str, kinds: Sequence[str] | None, limit: int)
 
 
 def worded(
-    source: Source, texts: Sequence[str], kinds: Sequence[str] | None, limit: int, *,
+    source: Searched, texts: Sequence[str], kinds: Sequence[str] | None, limit: int, *,
     longest: int | None = None,
 ) -> Query:  # fmt: skip
     """The query of ``skills_like``, for entries of ``kinds``, or of all, by the ``longest`` words

@@ -38,7 +38,9 @@ describe("the start of a run", () => {
     const sources = run(wrapper).findAll("[data-test=releases] > li").map((one) => one.text());
     expect(sources[0]).toMatch(/^Wikidata.*Fassung 2026-12-01.*01\.12\.2026.*geladen am 03\.12\.2026/);
     expect(sources[2]).toMatch(/^ESCO.*nicht geladen/);
-    expect(sources).toHaveLength(4);
+    // nothing to link to, and named as what it is
+    expect(sources[4]).toMatch(/^Wikipedia \(Einleitungen\).*nicht geladen/);
+    expect(sources).toHaveLength(5);
   });
 
   it("keeps the model's start apart from the rule's and says it costs", async () => {

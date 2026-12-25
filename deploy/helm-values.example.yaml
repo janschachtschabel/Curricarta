@@ -312,7 +312,7 @@ authorityLoad:
   backoffLimit: 0
   activeDeadlineSeconds: 14400   # some 500 MB fetched, then loaded: 10 minutes with a whole CPU
   volumes:                    # kept after a load: the next one compares the files, and fails without them
-    authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 2Gi }
+    authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 4Gi }
   initContainer:
     name: fetch
     command: [python, -m, app.authority.fetch, /authority, wikidata, gnd, kldb]
@@ -322,12 +322,32 @@ authorityLoad:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: 500m, memory: 512Mi }
   command: [python, -m, app.authority.load, /authority, wikidata, gnd, kldb]
-  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026
+  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026; Wikipedia's 347
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: 500m, memory: 1Gi }
   secrets:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL]
+
+# The introductions of Wikipedia's articles (README, "Einleitungen der Wikipedia"), where they are wanted: a Job
+# to be started by hand, no timer, for the day of the dump is to be named. It needs restartPolicy: Never, as the
+# podFailurePolicy does. Exit code 1 says that the same call may help and goes on behind the parts finished; 2 and
+# 3 say that it does not. Never two at a time. Its log has the list for --pins, which goes into the ConfigMap
+# above; then authorityLoad gets "wikipedia" and --pins in BOTH commands: the fetch asks nothing for it and
+# only compares the files.
+authorityIntros:
+  suspend: true
+  backoffLimit: 5
+  podFailurePolicy:
+    rules:
+      - { action: FailJob, onExitCodes: { operator: In, values: [2, 3] } }
+  activeDeadlineSeconds: 21600   # 12 GB: 1 h 25 min on 2026-12-25 (dump of 2026-12-20)
+  command: [python, -m, app.authority.intros, /authority, "<YYYYMMDD>"]
+  volumes:
+    authority: { mountPath: /authority, readOnly: false, existingClaim: curricarta-authority }
+  resources:                  # 82 MB at the peak (as measured then); one line may have 32 MiB
+    requests: { cpu: 500m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
 
 web:
   replicas: 2
@@ -386,6 +406,7 @@ networkPolicy:
       - dns
       - postgresql
       - "443 to Wikimedia, DNB and BA (dumps.wikimedia.org, data.dnb.de, statistik.arbeitsagentur.de)"
+    authorityIntros: [dns, "443 to Wikimedia (dumps.wikimedia.org)"]
     worker:
       - dns
       - postgresql

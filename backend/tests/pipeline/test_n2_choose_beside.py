@@ -168,7 +168,7 @@ async def test_the_same_entry_in_another_relation_takes_the_place_of_the_model_s
         sync.execute("UPDATE alignment SET revision = 3")
     elif judged == "rule":
         sync.execute("UPDATE alignment SET origin_iri = %s, rule_id = 'n2.skill'", (CV + "orig_rule",))
-    monkeypatch.setattr(n2, "PROMPT_VERSION", "n2/2")
+    monkeypatch.setattr(n2, "PROMPT_VERSION", "n2/another")
     model = Chooser(lambda asked: choice(asked, 1, "broadMatch"))
 
     async def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -229,6 +229,37 @@ async def test_a_question_too_long_has_fewer_candidates(
     assert asked.candidates == tuple(f"Folge (Titel {n:02})" for n in range(20))
     assert small.llm is not None
     assert count_tokens(model.prompts[0]) <= room_beside("", small.llm)
+
+
+async def test_a_question_too_long_offers_fewer_candidates(
+    db: psycopg.AsyncConnection, sync: psycopg.Connection, context_of: ContextOf
+) -> None:
+    # forty introductions a case are what makes it long: without them the window held them all
+    model = Chooser()
+    context = context_of(model)
+    labels = ("Folge", "Reihe")
+    items = {f"Q9{n:08}": f"{labels[n // 40]} (Titel {n % 40:02})" for n in range(80)}
+    for label in labels:
+        add_concept(sync, None, label)
+    await load(db, "wikidata", *(entry(item, title) for item, title in items.items()))
+    await ruled(db, context)
+    small = narrow(context, 4000)
+    assert counted((await chosen(db, small))[1]) == {"chosen": 2}
+    assert [len(each.candidates) for [each, _] in model.asked] == [40]
+    sync.execute("DELETE FROM alignment")
+    sync.execute("UPDATE alignment_lookup SET asked_model = NULL, asked_prompt = NULL")
+    said = "Eine erfundene Reihung, die nacheinander glimmt. " * 9
+    await load(
+        db, "wikipedia",
+        *(entry(item, title, kind="article", description=said) for item, title in items.items()),
+    )  # fmt: skip
+
+    assert counted((await chosen(db, small))[1]) == {"chosen": 2}
+
+    assert [len(each.candidates) for each in model.asked[-1]] == [20, 20]
+    assert all(" — Eine erfundene" in shown for each in model.asked[-1] for shown in each.candidates)
+    assert small.llm is not None
+    assert count_tokens(model.prompts[-1]) <= room_beside("", small.llm)
 
 
 async def test_a_half_is_not_asked_about_a_case_settled_meanwhile(

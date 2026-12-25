@@ -145,7 +145,7 @@ watch(concept, (found) => {
       </dl>
       <ConceptAlignmentEditor v-if="linkable && isEditor()" :concept="concept" @read="concept = $event" />
       <template v-else>
-        <ConceptAlignments :alignments="concept.alignments" :labels="concept.labels" />
+        <ConceptAlignments :alignments="concept.alignments" :introductions="concept.introductions" :labels="concept.labels" />
         <p v-if="unconfirmed" data-test="concept-unconfirmed">
           {{ t("conceptPage.confirmFirst") }}
           <RouterLink class="section-link" :to="{ name: 'concepts' }">{{ t("conceptPage.toReview") }}</RouterLink>

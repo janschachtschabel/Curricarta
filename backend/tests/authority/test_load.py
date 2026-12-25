@@ -28,7 +28,18 @@ from app.conversion.models import differing
 from app.db import authority
 from app.db.authority import Entry, Relation, Release, Source, active_release
 from app.db.pool import SERVER_KEEPALIVES
-from tests.authority.dumps import SUBJECTS, dump, gnd, item, page, preferred, record, wikidata
+from tests.authority.dumps import (
+    SUBJECTS,
+    dump,
+    extract,
+    gnd,
+    item,
+    page,
+    preferred,
+    record,
+    wikidata,
+    wikipedia,
+)  # fmt: skip
 from tests.authority.workbooks import workbook
 from tests.support import kept_logging, without_settings_variables
 
@@ -57,6 +68,11 @@ def items(folder: Path, *titles: str) -> Dumps:
     props = [item(number, 900000000 + number) for number in range(1, len(titles) + 1)]
     pages = [page(number, title) for number, title in enumerate(titles, 1)]
     return {"wikidata": pinned(folder, wikidata(folder, props, pages))}
+
+
+def articles(folder: Path, *titles: str) -> Dumps:
+    lines = [extract(f"Q90000000{number}", title, f"{title}.") for number, title in enumerate(titles, 1)]
+    return {"wikipedia": pinned(folder, wikipedia(folder, lines))}
 
 
 @dataclass(frozen=True)
@@ -151,6 +167,7 @@ def test_each_source_is_loaded_from_its_files(
     dumps = subjects(tmp_path, "Glimmer") | items(tmp_path, "Glimmerstein") | {
         "esco": pinned(tmp_path, dump("esco", "skills_de.csv", "occupations_de.csv", "ISCOGroups_de.csv")),
         "kldb": pinned(tmp_path, dump("kldb", "systematic.xlsx", "names.xlsx", "key-isco08.xlsx")),
+        "wikipedia": articles(tmp_path, "Glimmern")["wikipedia"],
     }  # fmt: skip
 
     ended = command(dumps)
@@ -161,11 +178,34 @@ def test_each_source_is_loaded_from_its_files(
         "gnd": {"outcome": "loaded", "entries": 2, "dropped": 0},
         "esco": {"outcome": "loaded", "entries": 3, "dropped": 0},
         "kldb": {"outcome": "loaded", "entries": 1, "dropped": 0},
+        "wikipedia": {"outcome": "loaded", "entries": 1, "dropped": 0},
     }
-    assert outcomes(db) == dict.fromkeys(("wikidata", "gnd", "esco", "kldb"), "loaded")
+    assert outcomes(db) == dict.fromkeys(("wikidata", "gnd", "esco", "kldb", "wikipedia"), "loaded")
     assert db.execute("SELECT from_id, to_id, rank FROM authority_relation").fetchall() == [
         ("99998", "9998", 1)
     ]
+
+
+def test_a_release_of_introductions_leaves_the_others_alone(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    items_before = items(tmp_path, "Glimmern", "Schimmern")
+    assert command(items_before).code == 0
+    held = "SELECT release_id, id, label FROM authority_entry WHERE kind = 'item' ORDER BY id"
+    labels = "SELECT source, label FROM authority_label ORDER BY label"
+    before = db.execute(held).fetchall(), db.execute(labels).fetchall()
+
+    # of the same items: a release's ids are its own
+    assert command(articles(tmp_path, "Glimmern"), "wikipedia").counts["wikipedia"]["outcome"] == "loaded"
+    ended = command(articles(tmp_path, "Glimmern (Licht)"), "wikipedia")
+
+    assert ended.counts == {"wikipedia": {"outcome": "loaded", "entries": 1, "dropped": 1}}
+    assert (db.execute(held).fetchall(), db.execute(labels).fetchall()) == before
+    assert outcomes(db) == {"wikidata": "loaded", "wikipedia": "loaded"}
+    assert releases(db) == 2
+    # nor do the others touch it, whose loads name no list of it
+    assert command(items_before).counts["wikidata"]["outcome"] == "unchanged"
+    assert names(db) == ["Glimmern", "Glimmern (Licht)", "Schimmern"]
 
 
 def test_a_new_release_takes_the_place_of_the_one_before(
@@ -621,7 +661,7 @@ def test_a_call_amiss_ends_with_2(arguments: list[str], capsys: pytest.CaptureFi
 
     assert ended.value.code == 2
     assert (
-        "usage: python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb]"
+        "usage: python -m app.authority.load <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia]"
         " [--accept-fewer] [--again] [--pins <file.json>]\n" in capsys.readouterr().err
     )
 

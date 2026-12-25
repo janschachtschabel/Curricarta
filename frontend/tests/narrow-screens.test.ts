@@ -180,6 +180,8 @@ describe("an entry of a row's values on a narrow screen", () => {
       ["components/AlignmentItem.vue", ".alignment-item", ".alignment-item"],
       ["components/AlignmentEntry.vue", ".alignment-entry", ".alignment-entry p"],
       ["components/AlignmentDecisions.vue", ".alignment-decisions", ".alignment-decisions ol"],
+      ["components/ArticleIntroduction.vue", ".article-introduction", ".article-introduction"],
+      ["components/PickerIntroductions.vue", ".picker-introductions", ".picker-introductions"],
     ]) {
       expect(of(file, block), file).toMatch(/min-inline-size:\s*0/);
       expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);

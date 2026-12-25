@@ -288,7 +288,7 @@ ein Test schlägt an, wenn sie veraltet.
   aller Container oder unter `retention`, in Compose am Dienst `retention`, nie an API oder Worker allein
   (`docs/uebergabe/sicherung.md`, „Aufbewahrung und Löschen“).
 - Normdaten: `python -m app.authority.load` braucht von allen Einstellungen nur `DATABASE_URL` (und nimmt
-  `LOG_LEVEL` und `LOG_FORMAT`), `python -m app.authority.fetch` keine und kein Geheimnis. Das Laden hält eine
+  `LOG_LEVEL` und `LOG_FORMAT`), `python -m app.authority.fetch` und `python -m app.authority.intros` keine und kein Geheimnis. Das Laden hält eine
   Sitzungssperre (Exit-Code 3, wenn schon eines läuft); sie wirkt nur auf einer direkten Verbindung, nicht
   hinter einem Pooler im Transaktionsmodus. Je Quelle ist es eine lange Transaktion, und es hebt
   dafür die Fristen seiner Rolle für die eigene Sitzung auf: Bis sie endet, gibt VACUUM

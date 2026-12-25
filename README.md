@@ -38,7 +38,7 @@ Good to know:
   others (the Lehrplan ontology of FWU under CC BY-SA 4.0, the seed, the tokenizer encoding) carry their
   own licences; NOTICE lists them by path. The repository holds **no curriculum texts of third parties
   and no data of MEM-Schule** - the application fetches them at run time, the tests use synthetic plans.
-  Nor does it, or an image, hold authority data (Wikidata, GND, ESCO, KldB): operators load it
+  Nor does it, or an image, hold authority data (Wikidata, GND, ESCO, KldB, introductions of Wikipedia's articles): operators load it
   ("Normdaten" below, sources and terms in NOTICE).
 - The ontology lives in [`ontology/`](ontology/) (core, vocabularies, profiles, shapes); its IRIs are
   provisional until the namespace is registered.
@@ -538,7 +538,9 @@ ungültig.
   lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
 - Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
   eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge und je
-  Verknüpfung, ob der geladene Abzug den Eintrag nicht mehr kennt (`target_gone`, für andere `null`). Alles Weitere dürfen
+  Verknüpfung, ob der geladene Abzug den Eintrag nicht mehr kennt (`target_gone`, für andere `null`). Hat der Betrieb die Einleitungen der Wikipedia geladen, steht
+  bei Wikidata-Einträgen der Anfang des Artikels dabei, immer mit Titel, Adresse, Stand und Lizenz und immer gekürzt, auch wo nichts im Text es zeigt: hier und bei
+  `GET /api/v1/concepts/{id}/alignments` unter `introductions` je Verknüpfung, in der Prüfliste und der Suche als `introduction`, sonst `null`. Kein Export enthält ihn. Alles Weitere dürfen
   nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
   Konzepte (202), ohne Budget oder Zulassung eines Modells; mit `{"model": true}` wählt das Sprachmodell in den
@@ -1269,6 +1271,11 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   worker python -m app.pipeline.n2_reckoned <Konto-ID>`, was er fragen wird: Das Konto braucht `left_needed`
   übrig, sonst endet der Job vor der ersten Anfrage mit `run_over_budget`. Nennt `OPENAI_MODEL` des Workers ein
   anderes Modell als das der API, endet er ungefragt mit `other_model`.
+  **Einleitungen der Wikipedia zuerst laden, dann `align.choose` starten** („Einleitungen der Wikipedia“ unten): Das Modell
+  sieht von jedem Wikidata-Kandidaten den Anfang, und ein schon gefragter Fall wird nicht noch einmal gefragt, wenn
+  sie später kommen.
+  **Nach dem Update auf die Frage `n2/2`** gilt jeder offene Fall als ungefragt, auch einer aus ESCO: Der nächste Start fragt
+  alle noch einmal und kostet entsprechend Token. Von selbst startet nichts; `n2_reckoned` rechnet es vorher aus.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher
@@ -1663,7 +1670,7 @@ keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestart
   `backend/app/authority/files.py` festlegt, und prüft Größe und SHA-256; mit Netz, ohne Datenbank und ohne
   Geheimnis. Was schon stimmt, holt er nicht noch einmal. Exit-Code 0, 1 bei einer Datei, die fehlt oder
   abweicht, 2 bei falschem Aufruf.
-- `python -m app.authority.load <Ordner> [wikidata] [gnd] [esco] [kldb]` liest sie in die Datenbank und tauscht den
+- `python -m app.authority.load <Ordner> [wikidata] [gnd] [esco] [kldb] [wikipedia]` liest sie in die Datenbank und tauscht den
   Stand je Quelle in einer Transaktion; ohne Netz. Scheitert eine Quelle, bleibt ihr alter Stand, und die übrigen
   laden. Ausgabe: eine JSON-Zeile mit Zählwerten; Exit-Code 0, 1 bei einem Fehler, 2 bei falschem Aufruf, 3, wenn
   schon ein Laden läuft.
@@ -1769,3 +1776,108 @@ Alarme, Volumes und der CronJob für den Cluster: `docs/uebergabe/anforderungen.
 Quellen: „This service uses the ESCO classification of the European Commission.“ KldB: © Statistik der Bundesagentur
 für Arbeit, <https://statistik.arbeitsagentur.de/>. GND (Deutsche Nationalbibliothek) und Wikidata: CC0 1.0. Keine
 dieser Daten liegt im Repository oder in einem Image; Bedingungen und Adressen nennt [NOTICE](NOTICE).
+
+#### Einleitungen der Wikipedia
+
+Freiwillig: Neben einem Wikidata-Eintrag steht dann, wovon sein Artikel in der deutschsprachigen Wikipedia handelt, für die
+Redaktion beim Entscheiden und für alle auf der Seite des Konzepts. Auch das Sprachmodell sieht bei `align.choose` den Anfang.
+**Wer sie nicht will, lässt diesen Abschnitt aus.** `wikipedia` ist in `files.py` nicht festgelegt; die Befehle
+oben berühren die Quelle nicht, und kein Alarm meldet, dass sie fehlt.
+
+**1. Tag wählen.** Unter <https://dumps.wikimedia.org/other/cirrus_search_index/> liegt je Tag ein Ordner, rund vier Wochen
+lang. Einen nehmen, dessen Ordner `index_name=dewiki_content` die Datei `_SUCCESS` enthält, und dort die Teile
+`…-00000.json.bz2` bis zum letzten zählen (am 20.12.2026 waren es 20).
+
+**2. Auszug holen.** Vorher das API-Image bauen (`docker compose -f deploy/docker-compose.yml build api`) und die Migration laufen
+lassen (`run --rm migrate`): Ein älteres Image kennt den Befehl nicht und endet mit 1, was die Schleife fünfmal wiederholt.
+
+12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 505 MB. Gemessen am
+25.12.2026 mit dem Abzug vom 20.12.2026: 1 h 25 min an einem Hausanschluss, rund eine Stunde Rechenzeit eines Kerns, 82 MB
+Spitze, 2,78 von 3,17 Mio. Artikeln mit Einleitung. Der Befehl braucht keinen Zugang zur Datenbank. Unter Git Bash vorher
+`export MSYS_NO_PATHCONV=1`:
+
+```bash
+day=20261220   # der gewählte Tag, JJJJMMTT
+for try in 1 2 3 4 5; do
+  docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros python -m app.authority.intros /authority "$day" > "wikipedia-$day.new"
+  code=$?
+  [ "$code" -eq 1 ] || break
+  sleep 300
+done
+if [ "$code" -eq 0 ]; then mv "wikipedia-$day.new" "wikipedia-$day.json"; else echo "Exit-Code $code: keine Liste"; fi
+```
+
+- Exit-Code 0: Alle Teile sind da, und `wikipedia-<Tag>.json` ist die Liste für `--pins`. 1: Netz, Server oder ein beschädigter
+  Teil; derselbe Aufruf macht hinter den fertigen Teilen weiter, darum die Schleife. 2: falscher Aufruf. 3: Noch
+  ein Versuch hilft nicht (Abzug unfertig oder verschwunden, anderer Aufbau, Platte voll); das Log sagt, was es war. 137: Die Speichergrenze (512 MB) hat den Befehl beendet;
+  Grenze in der Compose-Datei anheben, derselbe Aufruf macht weiter.
+- Das Log nennt am Ende die Zahl der Teile: Sie muss die aus Schritt 1 sein.
+- Die Liste gehört nie in das Volume, denn sie bestimmt, was das Laden für echt hält. Windows PowerShell 5.1 schreibt mit `>`
+  UTF-16, das `--pins` ablehnt: dort Git Bash nehmen.
+- Nicht zwei Aufrufe zugleich für denselben Ordner.
+- Im Cluster ist es der Job `authorityIntros` (`deploy/helm-values.example.yaml`). Sein Log enthält auch die Liste:
+  `kubectl logs -l job-name=<Job> --tail=-1 | sed -n '/^{$/,/^}$/p' > wikipedia-<Tag>.json`
+
+**3. Laden**, zu ruhiger Zeit wie die anderen Quellen, und bevor `align.choose` läuft:
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Liste, absolut>:/pins.json:ro" authority-load python -m app.authority.load /authority wikipedia --pins /pins.json
+```
+
+Dieselbe Liste gehört zu jedem späteren Laden, das `wikipedia` nennt. Wer die Quelle dort weglässt, berührt sie nicht.
+Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: 6 bis 8 Minuten (unter fremder Last bis 22), 347 MB Spitze, 2,75 Mio. Einträge; PostgreSQL wuchs um
+1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
+
+**4. Auszug und Liste aufheben**, zusammen und außerhalb des Rechners: Nach vier Wochen kann niemand sie noch einmal herstellen,
+und ein Laden auf einem neuen Rechner braucht beide.
+
+```bash
+day=20261220   # der geholte Tag
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros tar -c -C /authority "wikipedia/$day" > "wikipedia-$day.tar"
+tar -tf "wikipedia-$day.tar"
+```
+
+Die letzte Zeile muss jeden Teil zweimal nennen (`.json` und `.jsonl.gz`) und ohne Fehler enden, sonst ist das Archiv
+abgebrochen. Unter Git Bash gilt auch hier und unten `export MSYS_NO_PATHCONV=1`.
+
+Zurück in ein leeres Volume:
+
+```bash
+day=20261220
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros tar -x -C /authority < "wikipedia-$day.tar"
+```
+
+**Neuer Stand:** dasselbe mit einem neueren Tag; `CurricartaAuthorityStale` erinnert nach 400 Tagen. Er ändert, was
+angezeigt wird, und lässt keinen Fall noch einmal fragen. Der alte Auszug bleibt im Volume, je Tag rund 505 MB. Dieser Befehl
+zeigt, welche älter sind als der geladene Tag, den er aus der Datenbank liest: Ein geholter, noch nicht geladener zählt nicht,
+und ohne geladenen zeigt und löscht er nichts. Stimmt die Liste, denselben Befehl noch einmal mit `rm` dahinter, dann
+löscht er sie. Vorher aufheben, was noch gebraucht wird (Schritt 4):
+
+```bash
+# der geladene Tag: Er und neuere bleiben
+day=$(docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -At -c "SELECT to_char(r.released_on, 'YYYYMMDD') FROM authority_source s JOIN authority_release r ON r.id = s.active_release_id WHERE s.source = 'wikipedia'")
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros sh -c 'cd /authority/wikipedia && for one in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do if [ "$one" -lt "$0" ]; then du -sh "$one"; if [ "$1" = rm ]; then rm -r "$one"; fi; fi; done' "$day"
+```
+
+Im Cluster dieselbe Zeile ab `sh -c` hinter `kubectl exec <Pod> --`, in einem Hilfs-Pod, der den Claim beschreibbar einhängt
+(`deploy/helm-values.example.yaml`, „helper pod“); die Abfrage läuft dort mit `psql` gegen die eigene Datenbank.
+
+**Wieder entfernen**, während kein Laden läuft. Die Verknüpfungen bleiben, nur die Texte verschwinden, ohne Neustart. Es ist
+eine Transaktion über 2,8 Mio. Zeilen: Sie dauert, und bis zu ihrem Ende bleiben die Texte zu sehen.
+
+```bash
+docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -c "DELETE FROM authority_source WHERE source = 'wikipedia'; DELETE FROM authority_entry WHERE release_id IN (SELECT id FROM authority_release WHERE source = 'wikipedia'); DELETE FROM authority_release WHERE source = 'wikipedia'"
+```
+
+Im Cluster dieselbe Zeile ab `psql` hinter `kubectl exec <PostgreSQL-Pod> --`; bei einer Datenbank außerhalb die Anweisungen
+hinter `-c` mit deren eigenem `psql`, in einem Aufruf. `wikipedia` dann aus beiden
+Befehlen von `authorityLoad` nehmen.
+
+Den Platz verwendet PostgreSQL danach selbst wieder; die Auszüge im Volume löscht der Befehl unter „Neuer Stand“ mit
+`day=99999999` statt der Abfrage.
+
+**Lizenz.** Die Texte stehen unter CC BY-SA 4.0. Oberfläche und API nennen zu jedem den Artikel mit Adresse, den Stand und die
+Lizenz und zeigen höchstens die ersten 600 Zeichen; kein Export enthält sie. Wer sie über eine öffentliche Instanz zeigt oder
+aus der API weitergibt, gibt fremde Texte weiter: Diese Angaben bleiben dabei stehen, und eine
+Bearbeitung steht unter derselben Lizenz. Dazu gehört der Hinweis auf die Änderungen, denn dem Text selbst sieht man sie meist nicht
+an: Er ist gekürzt; Reste von Vorlagen und leere Klammern sind entfernt. Ein „ …“ steht nur, wo die Kürzung mitten im Satz endet. Ob das für die eigene Instanz genügt, klärt der Betreiber.

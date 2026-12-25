@@ -38,6 +38,13 @@ __all__ = ["admin", "client", "editor", "interpreting", "made", "stranger", "url
 RUN = "/api/v1/alignments/run"
 COUNTS = "/api/v1/alignments/counts"
 FIRST, SECOND = "Q900000001", "Q900000002"
+# What an article says of an item, and how every answer tells it: with its source and licence, as it is cited
+SAID = "Eine Folge ist erfunden."
+CITED = {
+    "title": "Folge (Glimmer)", "text": SAID,
+    "url": "https://de.wikipedia.org/wiki/Folge_%28Glimmer%29", "released_on": "2026-12-01",
+    "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+}  # fmt: skip
 MAX_IN_FLIGHT = make_settings().max_jobs_in_flight
 
 
@@ -447,7 +454,7 @@ def test_the_releases_and_what_there_is_to_do_are_told(
     assert (told["enabled"], told["closed"]) == (True, None)
     assert [(each["source"], each["version"], each["released_on"]) for each in told["sources"]] == [
         ("wikidata", "2026-12-01", "2026-12-01"), ("gnd", None, None), ("esco", "9", "2026-12-01"),
-        ("kldb", None, None),
+        ("kldb", None, None), ("wikipedia", None, None),
     ]  # fmt: skip
     assert told["sources"][0]["loaded_at"] and told["sources"][1]["loaded_at"] is None
     # nothing is due in a system that is not loaded; the job passes it by. The model is asked beside a
@@ -476,6 +483,24 @@ def test_a_run_is_followed_without_counting(
     assert [answer.json()["job"]["status"] for answer in told] == ["queued"]
 
 
+def test_the_editors_search_does_not_take_wikipedia(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    # loaded, and still nothing to look up or to link to
+    load(url, "wikipedia", entry(FIRST, "Folge", kind="article", description="Erfunden."))
+
+    refused = interpreting.get("/api/v1/authority/wikipedia", headers=editor, params={"q": "Folge"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    params = {"q": "Folge", "kind": "article"}
+    refused = interpreting.get("/api/v1/authority/wikidata", headers=editor, params=params)
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    # nor does it let a run start
+    told = interpreting.get(RUN, headers=editor).json()
+    assert (told["closed"], told["sources"][-1]["version"]) == ("authority_not_loaded", "2026-12-01")
+    refused = interpreting.post(RUN, headers=editor, json={"model": False})
+    assert (refused.status_code, refused.json()["code"]) == (409, "authority_not_loaded")
+
+
 def test_the_entries_of_every_source_are_looked_up(
     interpreting: TestClient, url: str, editor: dict[str, str]
 ) -> None:
@@ -492,7 +517,7 @@ def test_the_entries_of_every_source_are_looked_up(
 
     assert found("wikidata", "folge")[0] == {
         "id": FIRST, "kind": "item", "label": "Folge", "description": "Erfunden.", "code": None,
-        "ambiguous": False, "version": "2026-12-01",
+        "ambiguous": False, "version": "2026-12-01", "introduction": None,
     }  # fmt: skip
     assert [each["id"] for each in found("wikidata", "folge")] == [FIRST, SECOND]
     assert [each["id"] for each in found("wikidata", SECOND)] == [SECOND]
@@ -507,6 +532,24 @@ def test_the_entries_of_every_source_are_looked_up(
     assert refusal(refused) == (422, "invalid_field", {"field": "kind", "problem": "not_offered"})
     refused = interpreting.get("/api/v1/authority/gnd", headers=editor, params={"q": "Folge", "kind": "x"})
     assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+
+
+def test_an_entry_is_chosen_by_what_wikipedia_says_of_it(
+    interpreting: TestClient, url: str, editor: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    load(url, "wikidata", entry(FIRST, "Folge", description="Erfunden."), entry(SECOND, "Folge (Kunst)"))
+    load(url, "gnd", entry(FIRST, "Folge", kind="subject"))  # a record of the same id is another thing
+    load(url, "wikipedia", entry(FIRST, "Folge (Glimmer)", kind="article", description=SAID))
+
+    def found(source: str) -> list[Any]:
+        answer = interpreting.get(f"/api/v1/authority/{source}", headers=editor, params={"q": "Folge"})
+        return [(each["id"], each["description"], each["introduction"]) for each in answer.json()]
+
+    with caplog.at_level("DEBUG"):
+        # beside what Wikidata says itself, never in its place
+        assert found("wikidata") == [(FIRST, "Erfunden.", CITED), (SECOND, None, None)]
+        assert found("gnd") == [(FIRST, None, None)]
+    assert SAID not in caplog.text and "Glimmer" not in caplog.text
 
 
 def test_a_search_is_bounded_and_not_logged(

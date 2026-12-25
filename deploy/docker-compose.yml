@@ -189,12 +189,26 @@ services:
   # names all are asked for, and one whose files are missing makes them fail
   # A list of the operator's own (--pins, README) is mounted read-only beside the volume, never in it: the fetch
   # must not write what the load trusts
-  # Never `up` with this profile: it would start both at once. The fetch asks the net and holds no secret:
+  # Never `up` with this profile: it would start them all at once. The fetch asks the net and holds no secret:
   # the database's port is in its reach here, its password is not
   authority-fetch:
     <<: *app
     profiles: [authority]
     command: [python, -m, app.authority.fetch, /authority]
+    secrets: []
+    environment: {}
+    volumes: ["authority:/authority"]
+    healthcheck: {disable: true}
+
+  # The introductions of Wikipedia's articles, where they are wanted: taken out of the search dump of one day,
+  # which the operator names behind this command (README, "Einleitungen der Wikipedia"); without it the command
+  # ends with 2. Some 12 GB pass through, 505 MB stay. As the fetch it asks the net and holds no secret
+  authority-intros:
+    <<: *app
+    profiles: [authority]
+    command: [python, -m, app.authority.intros, /authority]
+    # measured on 2026-12-25, the dump of 2026-12-20: 82 MB at the peak; one line of it may have 32 MiB, and more once it is read
+    mem_limit: 512m
     secrets: []
     environment: {}
     volumes: ["authority:/authority"]
@@ -206,7 +220,8 @@ services:
     <<: *app
     profiles: [authority]
     command: [python, -m, app.authority.load, /authority]
-    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries)
+    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries); Wikipedia's
+    # introductions took 347 MB (measured on 2026-12-25, the dump of 2026-12-20)
     mem_limit: 1g
     secrets: [database_url]
     environment:
