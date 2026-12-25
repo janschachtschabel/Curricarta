@@ -62,7 +62,7 @@ jobs:
       matrix:
         include:
           - part: 1
-            paths: tests/pipeline
+            paths: tests/pipeline tests/test_chain_batch.py
           - part: 2
             paths: >-
               tests/api tests/batches tests/core tests/vocab tests/conversion tests/embedding tests/deploy tests/sources
@@ -75,7 +75,7 @@ jobs:
               tests/test_retention_store.py tests/test_retention_command.py tests/test_chain.py
               tests/test_chain_concepts.py tests/test_chain_alignments.py tests/test_chain_introductions.py
               tests/test_reading_path.py tests/test_third_party_reading.py tests/test_third_party_import.py
-              tests/test_page_and_export.py tests/test_filled_document.py tests/test_chain_batch.py
+              tests/test_page_and_export.py tests/test_filled_document.py
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f

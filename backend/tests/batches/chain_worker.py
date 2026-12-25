@@ -1,5 +1,6 @@
 """A worker of the acceptance (tests/test_chain_batch.py), a process of its own so that it can be killed
-(``started``); the database's address goes to it in its environment, where no failure prints it.
+(``started``); the database's address goes to it through its stdin, so that no failure prints it. The pipe
+stays open as long as the test lives: with it the worker ends, also where nobody was left to kill it.
 
 The worker, its beat and its handlers are the service's; four things stand in: the network is the test's
 server (chain_sources.reaching), nobody waits for a host's turn, Docling is a reader of the test's pages,
@@ -12,12 +13,16 @@ questions of different documents share. With HANG the worker's HANG-th unit is n
 
 import asyncio
 import hashlib
+import logging
 import os
+import re
 import subprocess
 import sys
+import threading
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from typing import BinaryIO
 
 import psycopg
 import pytest
@@ -27,6 +32,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from app.conversion.job import DOCLING_KIND, convert_source
+from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.core.storage import FileSystemStorage
 from app.core.storage_async import AsyncStorage
@@ -36,6 +42,7 @@ from app.jobs.worker import Worker
 from app.sources import url_fetch
 from app.sources.fetch_job import LISTED_KIND, fetch_listed
 from tests.batches.chain_sources import MAX_MB, page_read, reaching
+from tests.batches.made import World
 from tests.llm.test_client import llm_settings
 from tests.support import environment_without_settings, make_settings
 from tests.test_chain import Quoting
@@ -44,20 +51,51 @@ JOBS_AT_ONCE = 2  # both workers work for the batches: more than one leaves to o
 BACKEND = Path(__file__).resolve().parents[2]
 # Not ``-m``: a conversion's child imports its parent's main module anew, and this one takes seconds
 _MAIN = "from tests.batches.chain_worker import main; main()"
+# What a failure shows of a worker's log: the service's own lines, which name no wording, and of a traceback
+# the places and the error's name. Its words may quote a row, a source or the connection
+_LINE = re.compile(r"\d{4}-\d\d-\d\d [\d:,]+ \| \w+ *\| .*")
+_PLACE = re.compile(r' *File "[^"]*", line \d+, in \S+')
+_ERROR = re.compile(r"(?:[a-z_]\w*\.)+[A-Z]\w*(?=:|$)|[A-Z]\w*(?:Error|Exception|Exit|Interrupt)(?=:|$)")
+log = logging.getLogger("chain")
+
+
+def told(said: str, secrets: list[str], *, lines: int = 40) -> str:
+    """The last ``lines`` of a worker's log a failure may show, without the ``secrets``."""
+    kept = [found.group() for line in said.splitlines() for found in [_shown(line)] if found]
+    text = "\n".join(kept[-lines:])
+    for secret in filter(None, secrets):
+        text = text.replace(secret, "<secret>")
+    return text
+
+
+def _shown(line: str) -> re.Match[str] | None:
+    return _LINE.match(line) or _PLACE.match(line) or _ERROR.match(line)
 
 
 def started(
-    owner: str, url: str, port: int, store: Path, log: Path, *, hang: int = 0
+    owner: str, world: World, port: int, store: Path, log_file: Path, *, hang: int = 0
 ) -> subprocess.Popen[bytes]:
-    """The worker ``owner`` in a process of its own, what it says written to ``log``."""
-    with log.open("wb") as said:
-        return subprocess.Popen(  # noqa: S603 - this interpreter and a fixed module
+    """The worker ``owner`` in a process of its own, its log in ``log_file``. ``ended`` ends it."""
+    with log_file.open("wb") as said:
+        process = subprocess.Popen(  # noqa: S603 - this interpreter and a fixed module
             [sys.executable, "-c", _MAIN, owner, str(port), str(store), str(hang)],
             cwd=BACKEND,
-            env=environment_without_settings() | {"CHAIN_DATABASE_URL": url},
+            env=environment_without_settings(),
+            stdin=subprocess.PIPE,
             stdout=said,
             stderr=subprocess.STDOUT,
         )
+    assert process.stdin is not None
+    process.stdin.write(world.url.encode() + b"\n")
+    process.stdin.flush()
+    return process
+
+
+def ended(process: subprocess.Popen[bytes]) -> None:
+    process.kill()
+    process.wait(30)
+    if process.stdin is not None:
+        process.stdin.close()
 
 
 def chain_settings(url: str, store: Path) -> Settings:
@@ -105,8 +143,7 @@ async def nobody_waits(_seconds: float) -> None:
     pass
 
 
-async def work(owner: str, port: int, store: Path, hang: int) -> None:
-    url = os.environ["CHAIN_DATABASE_URL"]
+async def work(url: str, owner: str, port: int, store: Path, hang: int) -> None:
     async with AsyncConnectionPool(url, min_size=1, max_size=8, open=False) as pool:
         model = FunctionModel(Billing(url, owner, hang), settings={"max_tokens": 4_000})
         context = JobContext(
@@ -139,4 +176,19 @@ def _shacl_here(patched: pytest.MonkeyPatch) -> None:
 
 def main() -> None:
     owner, port, store, hang = sys.argv[1:]
-    asyncio.run(work(owner, int(port), Path(store), int(hang)), loop_factory=asyncio.SelectorEventLoop)
+    configure_logging("INFO", "text", stream=sys.stderr)
+    # the pipe under another number, nothing in its place: a conversion's child would inherit it, and on
+    # Windows wait at its start for the read below
+    leash = os.fdopen(os.dup(0), "rb")
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    url = leash.readline().decode().strip()
+    threading.Thread(target=_end_with, args=(leash,), daemon=True).start()
+    asyncio.run(work(url, owner, int(port), Path(store), int(hang)), loop_factory=asyncio.SelectorEventLoop)
+
+
+def _end_with(leash: BinaryIO) -> None:
+    leash.read()
+    log.info("the test is gone: this worker ends")
+    os._exit(1)

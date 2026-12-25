@@ -5,7 +5,8 @@ the fetch with its robots.txt, pdfplumber in its child process, the reckoning, e
 the service's.
 
 The chain shows that no model is asked before the release, that what a batch spent stays within its cap - at
-its cancel, held at its cap, and at its end -, and that a worker killed in the midst of a document costs the
+its cancel, held at its cap, and at its end -, that a cancel stops the document being read, that a second
+batch of the same sources reads none twice, and that a worker killed in the midst of a document costs the
 answer it was waiting for and nothing else. It is slow (each file is converted in a process of its own):
 what a single rule does is tested in tests/batches and tests/api, not here."""
 
@@ -19,21 +20,31 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict
 
 from app.api.app import create_app
 from app.db.migrate import migrate
 from app.domain.batches import ENDED
 from app.vocab.store import load_vocabulary
-from tests.api.batch_client import PUBLIC, Headers, act, detail, make, release
+from tests.api.batch_client import PUBLIC, Headers, act, detail, make, release, run_beat
 from tests.batches.chain_sources import ILL, serving, the_sources
-from tests.batches.chain_worker import JOBS_AT_ONCE, chain_settings, started
+from tests.batches.chain_worker import JOBS_AT_ONCE, chain_settings, ended, started, told
 from tests.batches.made import World
 from tests.support import ontology_vocabulary, seed_account, selector_client
 
 pytestmark = pytest.mark.pg
 
-AT_MOST_S = 600.0  # for each wait: only a chain that stands meets it, however loaded the machine
+AT_MOST_S = 240.0  # for each wait: only a chain that stands meets it; a whole test took 209 s at the most
 UNITS = 3  # sections of a source the model is asked about, one statement each (chain_sources.lines_of)
+
+
+STANDS = {
+    "batches": "SELECT state, held_code, count(*) FROM batch GROUP BY 1, 2 ORDER BY 1, 2",
+    "sources": "SELECT state, code, count(*) FROM batch_item GROUP BY 1, 2 ORDER BY 1, 2",
+    "jobs": "SELECT kind, status, error->>'code' AS code, cancel_requested, lease_owner, count(*) FROM job"
+    " GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5",
+    "asked": "SELECT owner, hangs, count(*) FROM asked GROUP BY 1, 2 ORDER BY 1, 2",
+}
 
 
 @dataclass
@@ -42,33 +53,38 @@ class Chain:
 
     world: World
     client: TestClient
-    who: Headers
+    who: Headers = field(repr=False)  # holds a token
     port: int
     folder: Path
     workers: dict[str, subprocess.Popen[bytes]] = field(default_factory=dict)
 
     def start(self, owner: str, *, hang: int = 0) -> None:
         log = self.folder / f"{owner}.log"
-        self.workers[owner] = started(owner, self.world.url, self.port, self.folder / "store", log, hang=hang)
+        self.workers[owner] = started(owner, self.world, self.port, self.folder / "store", log, hang=hang)
 
     def kill(self, *owners: str) -> None:
         for owner in owners:
-            process = self.workers.pop(owner)
-            process.kill()
-            process.wait(30)
+            ended(self.workers.pop(owner))
 
-    def said(self) -> str:
-        logs = [
-            log.read_text(encoding="utf-8", errors="replace")[-3000:] for log in self.folder.glob("*.log")
+    def stands(self) -> str:
+        """Where it stands, for a failure: states and codes, no title, no address, no wording."""
+        lines = [
+            f"{name}: " + "; ".join(" ".join(map(str, row.values())) for row in self.world.rows(query))
+            for name, query in STANDS.items()
         ]
-        return "\n".join(logs).replace(self.world.url, "<database>")
+        secrets = [self.world.url, str(conninfo_to_dict(self.world.url).get("password") or "")]
+        for log in sorted(self.folder.glob("*.log")):
+            said = log.read_text(encoding="utf-8", errors="replace")
+            lines += [f"--- {log.stem}", told(said, secrets)]
+        return "\n".join(lines)
 
     def until(self, there: Callable[[], bool], what: str) -> None:
         deadline = time.monotonic() + AT_MOST_S
         while not there():
             gone = [owner for owner, process in self.workers.items() if process.poll() is not None]
-            assert not gone, f"the workers {gone} ended, waiting for {what}:\n{self.said()}"
-            assert time.monotonic() < deadline, f"timed out waiting for {what}:\n{self.said()}"
+            if gone or time.monotonic() > deadline:
+                why = f"the workers {gone} ended" if gone else "timed out"
+                pytest.fail(f"{why}, waiting for {what}\n{self.stands()}", pytrace=False)
             time.sleep(0.05)
 
     def one(self, query: str, *values: Any) -> Any:
@@ -103,7 +119,7 @@ class Chain:
     def dies_reading(self, owner: str) -> str:
         """``owner`` is killed where its model does not answer it, its document's other units read; the
         question it waited for. Its lease then runs out at once, and another worker starts in its place."""
-        self.until(lambda: self.one("SELECT count(*) = 1 FROM asked WHERE hangs"), f"{owner} to hang")
+        self.until(lambda: self.hangs(owner), f"{owner} to hang")
         reading = "SELECT payload ->> 'document_id' FROM job WHERE lease_owner = %s AND status = 'running'"
         document = self.one(reading, owner)
         units = "SELECT count(*) = %s FROM extraction_unit WHERE document_id = %s"
@@ -111,7 +127,10 @@ class Chain:
         self.kill(owner)
         self.world.rows("UPDATE job SET lease_expires_at = now() WHERE lease_owner = %s", owner)
         self.start(f"{owner}-again")
-        return str(self.one("SELECT question FROM asked WHERE hangs"))
+        return str(self.one("SELECT question FROM asked WHERE hangs AND owner = %s", owner))
+
+    def hangs(self, owner: str) -> bool:
+        return bool(self.one("SELECT count(*) > 0 FROM asked WHERE hangs AND owner = %s", owner))
 
     def documents(self) -> int:
         return int(self.one("SELECT count(*) FROM document"))
@@ -161,7 +180,7 @@ def test_fifty_sources_are_reckoned_released_and_cancelled(chain: Callable[..., 
         sources = [world.entry(url=f"http://{address}") for address in files]
         batch = running.made(sources)
         running.start("w1", hang=2)
-        running.start("w2")
+        running.start("w2", hang=4 * UNITS + 2)  # in its fifth document
 
         # prepared: 46 reckoned, four failed, each with its reason, and no model asked
         shown = running.comes_to(batch, "ready")
@@ -174,49 +193,69 @@ def test_fifty_sources_are_reckoned_released_and_cancelled(chain: Callable[..., 
         assert running.one("SELECT count(*) FROM asked") == 0
         assert running.one("SELECT count(*) FROM llm_usage") == 0
 
-        # released; a worker dies in the midst of a document, and after the tenth the batch is cancelled
+        # released; a worker dies in the midst of a document, and after the tenth the batch is cancelled,
+        # while the other worker reads one its model never answers for
         cap = running.released(batch)
         hung = running.dies_reading("w1")
         done = "SELECT count(*) FROM batch_item WHERE state = 'done'"
-        running.until(lambda: running.one(done) >= 10, "the tenth document")
+        running.until(
+            lambda: running.one(done) >= 10 and running.hangs("w2"), "the tenth document, and w2 to hang"
+        )
+        under_way = running.one("SELECT id FROM job WHERE lease_owner = 'w2' AND status = 'running'")
         assert act(running.client, batch, "cancel", running.who).status_code == 200
         cancelled_at = running.one("SELECT clock_timestamp()")
         by_then = running.one(done)
 
-        # what was under way ends, the others are left
-        ended = "SELECT bool_and(state = ANY(%s)) FROM batch_item"
-        running.until(lambda: running.one(ended, list(ENDED)), "each source at its end")
+        # what was under way is stopped - w2's would never end by itself -, the others are left
+        ended_all = "SELECT bool_and(state = ANY(%s)) FROM batch_item"
+        running.until(lambda: running.one(ended_all, list(ENDED)), "each source at its end")
         shown = running.comes_to(batch, "cancelled")
+        assert running.one("SELECT status FROM job WHERE id = %s", under_way) == "cancelled"
         read = shown["counts"]["done"]
         assert 10 <= by_then <= read <= by_then + JOBS_AT_ONCE < 46
         assert (shown["counts"]["failed"], shown["counts"]["skipped"]) == (4, 46 - read)
         spent = running.within(batch, cap)
         assert running.one("SELECT sum(charged_tokens) FROM llm_usage") == spent
         assert set(running.asked_twice()) <= {hung}  # not even that where the cancel came before its turn
-        half_read = running.documents() - read
-        assert 0 <= half_read <= JOBS_AT_ONCE
+        assert 1 <= running.documents() - read <= JOBS_AT_ONCE
 
-        # the same fifty once more: what is read is left as it is, and nothing of the cancelled one started
-        again = running.made(sources)
-        shown = running.comes_to(again, "ready")
-        started = "SELECT count(*) FROM job WHERE kind = 'batch.extract' AND created_at > %s"
-        assert running.one(started, cancelled_at) == 0
-        assert (shown["counts"]["skipped"], shown["counts"]["failed"]) == (read, 4)
+        # nothing starts any more, not by one more beat either
+        running.kill(*list(running.workers))
+        run_beat(world)
+        assert running.one("SELECT count(*) FROM job WHERE created_at > %s", cancelled_at) == 0
 
-        # its cap reached half way it is held, and goes on to its end under a higher one
-        cap = running.released(again, shown["proposal"]["tokens"] // 3)
-        shown = running.comes_to(again, "held")
+
+def test_the_same_sources_once_more_are_read_to_the_end_and_none_twice(chain: Callable[..., Any]) -> None:
+    files = the_sources(10, 1)
+    with chain(files) as running:
+        sources = [running.world.entry(url=f"http://{address}") for address in files]
+        running.start("w1")
+        running.start("w2")
+
+        # its cap reached half way a batch is held; it is given up there
+        first = running.made(sources)
+        shown = running.comes_to(first, "ready")
+        cap = running.released(first, shown["proposal"]["tokens"] // 2)
+        shown = running.comes_to(first, "held")
+        read = shown["counts"]["done"]
         assert shown["held_code"] == "cap_reached"
-        assert 0 < shown["counts"]["done"] < 46 - read
-        running.within(again, cap)
-        cap = running.released(again)
-        shown = running.comes_to(again, "done")
-        expected = {"done": 46 - read, "skipped": read, "failed": 4}
+        assert 0 < read < 11
+        running.within(first, cap)
+        assert act(running.client, first, "cancel", running.who).status_code == 200
+        half_read = running.documents() - read
+
+        # the next one leaves what is read as it is, fails at the same four, and reads the others to its end
+        second = running.made(sources)
+        shown = running.comes_to(second, "ready")
+        assert (shown["counts"]["skipped"], shown["counts"]["failed"]) == (read, 4)
+        cap = running.released(second)
+        shown = running.comes_to(second, "done")
+        expected = {"done": 11 - read, "skipped": read, "failed": 4}
         assert shown["counts"] == dict.fromkeys(shown["counts"], 0) | expected
-        running.within(again, cap)
-        # one document for each source; beside them only those the cancel left half read, begun anew
-        assert running.one("SELECT count(DISTINCT conversion_id) FROM document") == 46
-        assert running.documents() == 46 + half_read
+        running.within(second, cap)
+        # one document for each source; beside them only those the first left half read, begun anew
+        assert running.one("SELECT count(DISTINCT conversion_id) FROM document") == 11
+        assert running.documents() == 11 + half_read
 
 
 def test_a_worker_gone_changes_nothing_in_the_end(chain: Callable[..., Any]) -> None:
@@ -242,3 +281,33 @@ def test_a_worker_gone_changes_nothing_in_the_end(chain: Callable[..., Any]) -> 
         assert running.one("SELECT count(*) FROM llm_usage") == running.one("SELECT count(*) FROM asked")
         assert running.one("SELECT count(*) FROM llm_usage WHERE estimated") == 1
         running.within(batch, cap)
+
+
+def test_a_worker_ends_with_the_test_that_started_it(chain: Callable[..., Any]) -> None:
+    with chain({}) as running:
+        running.start("w1")
+        process = running.workers["w1"]
+        log_file = running.folder / "w1.log"
+        process.stdin.close()
+
+        assert process.wait(AT_MOST_S) == 1
+        assert "the test is gone" in log_file.read_text("utf-8")
+
+
+def test_a_failure_shows_where_it_broke_and_neither_a_secret_nor_a_wording() -> None:
+    said = """2026-01-01 10:00:00,123 | WARNING  | app.jobs.worker | - | job 1 failed at postgresql://a:geheim@h/x
+Traceback (most recent call last):
+  File "C:/x/units.py", line 7, in mark_unit
+    text = "Die Lernenden messen den Schall."
+psycopg.errors.CheckViolation: DETAIL: Die Lernenden messen den Schall.
+app.db.units.UnitError: Die Lernenden messen den Schall.
+Die Lernenden messen den Schall."""
+
+    shown = told(said, ["postgresql://a:geheim@h/x", "geheim"])
+
+    assert shown.splitlines() == [
+        "2026-01-01 10:00:00,123 | WARNING  | app.jobs.worker | - | job 1 failed at <secret>",
+        '  File "C:/x/units.py", line 7, in mark_unit',
+        "psycopg.errors.CheckViolation",
+        "app.db.units.UnitError",
+    ]
