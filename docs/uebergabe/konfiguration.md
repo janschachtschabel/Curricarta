@@ -1,6 +1,6 @@
 # Konfiguration
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 24.12.2026 (Deutung)
+[Antworten für das IT-Team](anforderungen.md) · Stand 25.12.2026 (Deutung, Verknüpfung mit Normdaten)
 
 Der Dienst liest seine Einstellungen beim Start aus Umgebungsvariablen; API und Worker lesen
 dieselben. Ein Geheimnis kann stattdessen aus der Datei kommen, die `<NAME>_FILE` nennt
