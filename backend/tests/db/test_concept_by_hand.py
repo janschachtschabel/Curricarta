@@ -1,0 +1,296 @@
+"""A concept a person names for a passage (app/db/concept_by_hand.py; plan M3d A4): proposed where the label
+names none and linked at once, once however often it is sent, and nothing told of other documents' texts."""
+
+import asyncio
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+
+from app.db.concept_by_hand import LabelTaken, link_by_label
+from app.db.concept_links import Holder
+from app.db.concept_standing import ConceptDecided
+from app.db.interpretation_review import HolderUnfit, LinkSet, NoLink, StaleInterpretation, set_link
+from app.db.interpretations import LinkRow, interpretation_of
+from app.db.nodes import lock_tree
+from app.vocab.form_values import FieldError
+from tests.db.concept_rows import add_concept, confirm, merge
+from tests.db.test_concept_review import homes
+from tests.db.test_concepts import label
+from tests.db.test_decompositions import CONFIRMED, PROPOSED, REJECTED, statement_id, sync
+from tests.db.test_editing import document, one
+from tests.db.test_freeze import ready
+from tests.db.test_nodes import CV, connection, url, waiting_for_a_lock
+
+pytestmark = [pytest.mark.pg, pytest.mark.anyio]
+__all__ = ["connection", "document", "homes", "sync", "url"]  # the fixtures, shared with test_decompositions
+
+
+@pytest.fixture
+async def title(connection: psycopg.AsyncConnection, document: Any) -> Holder:
+    """The title of a node of the document."""
+    return Holder("node", await ready(connection, document))
+
+
+async def the_link(connection: psycopg.AsyncConnection, document: Any) -> LinkRow:
+    (found,) = (await interpretation_of(connection, document.id)).links
+    return found
+
+
+async def stock(connection: psycopg.AsyncConnection) -> tuple[Any, ...]:
+    """How many concepts and links there are, with their entities."""
+    return await one(
+        connection,
+        "SELECT (SELECT count(*) FROM concept), (SELECT count(*) FROM concept_link),"
+        " (SELECT count(*) FROM entity WHERE kind IN ('concept', 'concept_link'))",
+    )
+
+
+async def test_a_concept_proposed_by_hand_is_linked_and_a_person_s(
+    connection: psycopg.AsyncConnection, document: Any, title: Holder
+) -> None:
+    made = await link_by_label(connection, document.id, title, " Die Stromstärke ", replaces=None)
+
+    link = await the_link(connection, document)
+    assert made == LinkSet(link.id, True)
+    assert (link.holder, link.relation, link.origin, link.method, link.review_status) == (
+        title, "mentions", CV + "orig_human", CV + "meth_manual", CONFIRMED,
+    )  # fmt: skip
+    assert await one(
+        connection,
+        "SELECT id, concept_class, pref_label, label_key, home_document_id, origin_iri, method_iri,"
+        " review_status_iri, iri, run_id, rule_id, confidence FROM concept",
+    ) == (
+        link.concept_id, "content", "Die Stromstärke", "stromstärke", document.id, CV + "orig_human",
+        CV + "meth_manual", PROPOSED, None, None, None, None,
+    )  # fmt: skip
+
+
+async def test_a_label_of_a_confirmed_concept_links_that_one(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder
+) -> None:
+    concept = add_concept(sync, None)
+    label(sync, concept, "Amperezahl", "alt")
+
+    await link_by_label(connection, document.id, title, "die STROMSTÄRKE", replaces=None)
+
+    assert (await the_link(connection, document)).concept_id == concept
+    assert (await link_by_label(connection, document.id, title, "Amperezahl", replaces=None)).changed is False
+    assert await stock(connection) == (1, 1, 2)
+
+
+@pytest.mark.parametrize("beside", ["qualified", "another name", "the document's own", "ambiguous there"])
+async def test_a_label_of_two_concepts_is_told_with_both(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder, beside: str
+) -> None:
+    concept = add_concept(sync, None, "Strom")
+    if beside == "qualified":
+        other = add_concept(sync, None, "Strom", qualifier="Gewässer")
+    elif beside == "another name":
+        other = add_concept(sync, None, "Fluss")
+        label(sync, other, "Strom", "alt")
+    elif beside == "the document's own":
+        other = add_concept(sync, document.id, "Strom")
+    else:
+        other = add_concept(sync, document.id, "Fluss")
+        label(sync, other, "Strom", "ambiguous")
+
+    with pytest.raises(LabelTaken) as taken:
+        await link_by_label(connection, document.id, title, "Strom", replaces=None)
+
+    assert (len(taken.value.concepts), set(taken.value.concepts)) == (2, {concept, other})
+    assert await stock(connection) == (2, 0, 2)
+    # each is one to choose instead
+    for each in taken.value.concepts:
+        assert (await set_link(connection, document.id, title, each, replaces=None)).changed
+
+
+async def test_a_concept_that_needs_a_qualifier_is_told_alone(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder
+) -> None:
+    river = add_concept(sync, None, "Strom", qualifier="Gewässer")
+
+    with pytest.raises(LabelTaken) as taken:
+        await link_by_label(connection, document.id, title, "Strom", replaces=None)
+
+    assert taken.value.concepts == (river,)
+
+
+async def test_a_rejected_concept_is_not_proposed_again(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder
+) -> None:
+    refused = add_concept(sync, document.id, review_status_iri=REJECTED)
+    label(sync, refused, "Amperezahl", "alt")
+
+    for text in ("Stromstärke", "Amperezahl"):  # nor by another name of it
+        with pytest.raises(ConceptDecided) as decided:
+            await link_by_label(connection, document.id, title, text, replaces=None)
+        assert (decided.value.concept_id, decided.value.state) == (refused, "rejected")
+
+    assert await stock(connection) == (1, 0, 1)
+    # beside a confirmed one of the name, that one is told: the rejected is none to choose
+    concept = add_concept(sync, None)
+    with pytest.raises(LabelTaken) as taken:
+        await link_by_label(connection, document.id, title, "Stromstärke", replaces=None)
+    assert taken.value.concepts == (concept,)
+
+
+async def test_two_proposals_at_once_are_one_concept(
+    url: str, connection: psycopg.AsyncConnection, document: Any, title: Holder
+) -> None:
+    beside = Holder("statement", await statement_id(connection, document.id, "Sie prüfen."))
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            await link_by_label(other, document.id, title, "Stromstärke", replaces=None)
+            waiting = asyncio.create_task(
+                link_by_label(connection, document.id, beside, "stromstärke", replaces=None)
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+        assert (await waiting).changed
+
+    links = (await interpretation_of(connection, document.id)).links
+    assert {link.holder for link in links} == {title, beside}
+    assert len({link.concept_id for link in links}) == 1
+    assert await stock(connection) == (1, 2, 3)
+
+
+async def test_the_tree_is_locked_before_the_concepts(
+    url: str, connection: psycopg.AsyncConnection, document: Any, title: Holder
+) -> None:
+    # the other way round it and a run would wait for each other
+    async with (
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
+        await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
+    ):
+        async with other.transaction():
+            await lock_tree(other, document.id)
+            waiting = asyncio.create_task(
+                link_by_label(connection, document.id, title, "Strom", replaces=None)
+            )
+            await waiting_for_a_lock(watcher, connection.info.backend_pid)
+            free = await one(watcher, "SELECT pg_try_advisory_xact_lock(hashtextextended('concepts', 0))")
+        assert (await waiting).changed
+    assert free == (True,)
+
+
+@pytest.mark.parametrize("why", ["rejected", "of no document", "another's link", "seen otherwise"])
+async def test_a_link_refused_leaves_no_concept(
+    connection: psycopg.AsyncConnection, document: Any, title: Holder, why: str
+) -> None:
+    replaces: tuple[uuid.UUID, int] | None = None
+    home, there = document.id, 0
+    error: type[Exception] = HolderUnfit
+    if why == "rejected":
+        await connection.execute("UPDATE node SET review_status_iri = %s WHERE id = %s", (REJECTED, title.id))
+    elif why == "of no document":  # taken away since the caller asked for it
+        home = uuid.uuid4()
+    elif why == "another's link":
+        replaces, error = (uuid.uuid4(), 1), NoLink
+    else:
+        there = 1
+        wrong, _ = await link_by_label(connection, document.id, title, "Licht", replaces=None)
+        replaces, error = (wrong, 2), StaleInterpretation
+
+    with pytest.raises(error):
+        await link_by_label(connection, home, title, "Stromstärke", replaces=replaces)
+
+    assert await stock(connection) == (there, there, 2 * there)
+
+
+async def test_an_answer_lost_and_asked_for_again_makes_nothing_twice(
+    connection: psycopg.AsyncConnection, document: Any, title: Holder
+) -> None:
+    first = await link_by_label(connection, document.id, title, "Licht", replaces=None)
+    assert await link_by_label(connection, document.id, title, "Licht", replaces=None) == (first.id, False)
+    assert await stock(connection) == (1, 1, 2)
+
+    second = await link_by_label(connection, document.id, title, "Optik", replaces=(first.id, 1))
+    # sent again it is told that the link to replace is replaced
+    with pytest.raises(StaleInterpretation) as stale:
+        await link_by_label(connection, document.id, title, "Optik", replaces=(first.id, 1))
+    assert stale.value.current == {first.id: 2}
+    assert await stock(connection) == (2, 2, 4)
+    states = {
+        link.id: link.review_status for link in (await interpretation_of(connection, document.id)).links
+    }
+    assert states == {first.id: REJECTED, second.id: CONFIRMED}
+
+
+@pytest.mark.parametrize(
+    "elsewhere", ["proposed", "rejected", "merged into two", "formerly of two", "ambiguous", "renamed there"]
+)
+@pytest.mark.parametrize("known", [False, True], ids=["none of the name", "a confirmed one"])
+async def test_what_other_documents_say_is_not_told(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder,
+    homes: list[uuid.UUID], elsewhere: str, known: bool,
+) -> None:  # fmt: skip
+    # nor by a former name of a confirmed concept: it may be of a private text, and the search does not find
+    # by it either (app/db/candidates.py)
+    concept = add_concept(sync, None, "Strom") if known else None
+    if elsewhere in ("proposed", "rejected"):
+        status = PROPOSED if elsewhere == "proposed" else REJECTED
+        add_concept(sync, homes[0], "Strom", review_status_iri=status)
+    elif elsewhere == "renamed there":
+        label(sync, add_concept(sync, homes[0], "Fluss"), "Strom", "hidden")
+    else:
+        for home, name in zip(homes, ("Fluss", "Stromstärke"), strict=False):
+            into = add_concept(sync, None, name)
+            if elsewhere == "merged into two":
+                merge(sync, add_concept(sync, home, "Strom"), into, uuid.uuid4())
+            else:
+                label(sync, into, "Strom", "hidden" if elsewhere == "formerly of two" else "ambiguous")
+
+    made = await link_by_label(connection, document.id, title, "Strom", replaces=None)
+
+    link = await the_link(connection, document)
+    if known:
+        assert link.concept_id == concept
+    else:
+        told = "SELECT pref_label, home_document_id FROM concept WHERE id = %s"
+        assert await one(connection, told, link.concept_id) == ("Strom", document.id)
+    assert await link_by_label(connection, document.id, title, "Strom", replaces=None) == (made.id, False)
+
+
+async def test_a_rejected_proposal_stays_so_whatever_was_merged_elsewhere(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder,
+    homes: list[uuid.UUID],
+) -> None:  # fmt: skip
+    refused = add_concept(sync, document.id, "Strom", review_status_iri=REJECTED)
+    merge(sync, add_concept(sync, homes[0], "Strom"), add_concept(sync, None), uuid.uuid4())
+
+    with pytest.raises(ConceptDecided) as decided:
+        await link_by_label(connection, document.id, title, "Strom", replaces=None)
+
+    assert decided.value.concept_id == refused
+
+
+async def test_a_label_the_editors_merged_into_one_concept_leads_there(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, title: Holder,
+    homes: list[uuid.UUID],
+) -> None:  # fmt: skip
+    # as a run links it (app/db/concepts.py): the editors said what the label is
+    concept = add_concept(sync, homes[0])
+    confirm(sync, concept)
+    merge(sync, add_concept(sync, homes[1], "Strom"), concept, uuid.uuid4())
+
+    await link_by_label(connection, document.id, title, "Strom", replaces=None)
+
+    assert (await the_link(connection, document)).concept_id == concept
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [(" … ", "required"), ("", "required"), ("x" * 501, "too_long"), ("Strom\0", "not_storable")],
+    ids=["signs", "blank", "long", "nul"],
+)
+async def test_a_label_the_table_does_not_keep_is_refused_by_its_field(
+    connection: psycopg.AsyncConnection, document: Any, title: Holder, text: str, problem: str
+) -> None:
+    with pytest.raises(FieldError) as refused:
+        await link_by_label(connection, document.id, title, text, replaces=None)
+
+    assert (refused.value.key, refused.value.problem) == ("label", problem)

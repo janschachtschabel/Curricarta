@@ -1308,6 +1308,9 @@ export const messages = {
     link_unfit:
       "Dieses Konzept passt nicht an diese Stelle. Wähle eines der passenden Art; Kompetenzen gehören nur an " +
       "Aussagen, die sich an Lernende richten.",
+    label_taken:
+      "Diese Bezeichnung benennt nicht eindeutig ein Konzept. Wähle eines der vorhandenen, oder gib eine " +
+      "genauere Bezeichnung ein.",
     no_link: "Diese Verknüpfung gibt es nicht mehr. Lade die Seite neu.",
     no_concept: "Dieses Konzept gibt es nicht, oder dein Konto sieht es nicht.",
     concept_exists:

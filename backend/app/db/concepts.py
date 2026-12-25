@@ -96,11 +96,13 @@ WITH RECURSIVE named (key, id, bare) AS (
     SELECT label_key, id, qualifier = '' FROM concept
     WHERE label_key = ANY(%(keys)s) AND language = %(language)s
     UNION
-    SELECT label_key, concept_id, true FROM concept_label
-    WHERE label_key = ANY(%(keys)s) AND language = %(language)s AND role IN ('alt', 'hidden')
+    SELECT l.label_key, l.concept_id, true FROM concept_label l JOIN concept c ON c.id = l.concept_id
+    WHERE l.label_key = ANY(%(keys)s) AND l.language = %(language)s AND (
+        l.role = 'alt' OR (l.role = 'hidden' AND (NOT %(told)s OR c.home_document_id = %(document)s))
+    )
 ), led (key, id) AS (  -- from what other documents proposed, never shown itself
     SELECT n.key, c.merged_into_id FROM named n JOIN concept c ON c.id = n.id
-    WHERE n.bare AND c.home_document_id <> %(document)s AND c.merged_into_id IS NOT NULL
+    WHERE n.bare AND NOT %(told)s AND c.home_document_id <> %(document)s AND c.merged_into_id IS NOT NULL
         AND c.review_status_iri <> 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
     UNION
     SELECT l.key, c.merged_into_id FROM led l JOIN concept c ON c.id = l.id
@@ -253,18 +255,22 @@ async def led_to(connection: psycopg.AsyncConnection, ids: Collection[UUID]) -> 
 
 
 async def by_label(
-    connection: psycopg.AsyncConnection, document_id: UUID, keys: Collection[str], language: str = "de"
-) -> dict[str, list[ConceptRow]]:
+    connection: psycopg.AsyncConnection, document_id: UUID, keys: Collection[str], language: str = "de",
+    *, told: bool = False,
+) -> dict[str, list[ConceptRow]]:  # fmt: skip
     """The concepts each key of ``keys`` (app/domain/concepts.py, ``label_key``) names in ``language``, none
     where it names none: the confirmed ones and the document's own proposals, by their label or another that
     names them alone - never by an ambiguous one, a context's or a counter term. As they stand, the rejected
     and the merged ones among them: a proposal merged into the confirmed concept of its label is found beside
     it, and ``canonical`` tells the two are one. For another document's merged proposal stands the confirmed
-    concept it leads to, if it leads to one and needed no qualifier. A competency's content is what that was
-    merged into at last."""
+    concept it leads to, if it leads to one and needed no qualifier. With ``told`` neither that is
+    found nor a confirmed concept by its former name: either may be a private document's word, which its
+    readers alone are told (app/api/concepts.py). A competency's content is what that was merged into at
+    last."""
     named: dict[str, list[ConceptRow]] = {key: [] for key in keys}
     async with connection.cursor(row_factory=class_row(ConceptRow)) as rows:
-        await rows.execute(_BY_LABEL, {"keys": list(named), "language": language, "document": document_id})
+        asked = {"keys": list(named), "language": language, "document": document_id, "told": told}
+        await rows.execute(_BY_LABEL, asked)
         for row in await rows.fetchall():
             named[row.found_by].append(row)
     contents = {row.content_concept_id for rows in named.values() for row in rows if row.content_concept_id}

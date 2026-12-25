@@ -17,6 +17,7 @@ from app.api.edit_answers import refusal_of
 from app.api.errors import ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
+from app.db.concept_by_hand import LabelTaken
 from app.db.concept_editing import BroaderRing, BroaderUnfit
 from app.db.concept_merging import MergeBuiltUpon, MergeRing, MergeUnfit, NotMerged
 from app.db.concept_review import ContentNotConfirmed, NoIriBase, NotOneGroup
@@ -36,8 +37,8 @@ from app.vocab.form_values import FieldError
 # What a change of a concept, of a link or of a review may meet
 REFUSED = (
     BroaderRing, BroaderUnfit, ConceptDecided, ConceptExists, ContentNotConfirmed, FieldError, HolderUnfit,
-    LinkUnfit, MergeBuiltUpon, MergeRing, MergeUnfit, NoConcept, NoIriBase, NoLink, NotMerged, NotOneGroup,
-    StaleConcept, StaleInterpretation,
+    LabelTaken, LinkUnfit, MergeBuiltUpon, MergeRing, MergeUnfit, NoConcept, NoIriBase, NoLink, NotMerged,
+    NotOneGroup, StaleConcept, StaleInterpretation,
 )  # fmt: skip
 Responses = dict[int | str, dict[str, Any]]
 STALE = "stale_revision (details.stale: each row that stands otherwise, its revision now, null once gone)"
@@ -141,6 +142,9 @@ async def refusal(
             return Refusal(409, "broader_unfit", "A proposal lies under no other document's.")
         case HolderUnfit():
             return Refusal(409, "holder_unfit", "What the link is to be of is gone, rejected or outdated.")
+        case LabelTaken():
+            details = {"concepts": [str(each) for each in error.concepts]}
+            return Refusal(409, "label_taken", "The label does not name one concept alone.", details=details)
         case LinkUnfit():
             details = {"reason": error.reason}
             return Refusal(409, "link_unfit", "The concept is not linked there.", details=details)

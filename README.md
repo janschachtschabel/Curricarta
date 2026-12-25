@@ -463,8 +463,13 @@ ungültig.
   `middle`, `low`); `GET /api/v1/documents/{id}/interpretation/nodes/{node_id}` liest die Verknüpfungen eines
   Knotentitels. `POST /api/v1/documents/{id}/interpretation/review` setzt den Prüfstand von bis zu 2.000
   Zerlegungen und Verknüpfungen, `PUT /api/v1/documents/{id}/interpretation/links` verknüpft eine Stelle mit
-  einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`). Beides darf, wer das Dokument
-  bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen anders, 409 `stale_revision`.
+  einem Konzept, auch anstelle einer anderen Verknüpfung (`replaces`).
+  `POST /api/v1/documents/{id}/interpretation/concepts` verknüpft eine Stelle mit dem Inhalt, den eine Bezeichnung
+  (`label`) nennt, und schlägt ihn im Dokument vor, wo es ihn noch nicht gibt; ein Vorschlag bleibt er, bis die
+  Redaktion ihn bestätigt. Benennt die Bezeichnung nicht eindeutig ein Konzept, 409 `label_taken` mit denen, die
+  gemeint sein können (`details.concepts`); hat die Redaktion es verworfen, 409 `concept_decided`.
+  All das darf, wer das Dokument bearbeiten darf, auch bei ausgeschalteter Deutung; ist eine Zeile inzwischen
+  anders, 409 `stale_revision`.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
   wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
   Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.

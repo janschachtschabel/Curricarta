@@ -9,6 +9,7 @@ import psycopg
 import pytest
 
 from app.db import concept_review
+from app.db.concept_by_hand import link_by_label
 from app.db.concept_links import Holder, NewLink, add_links
 from app.db.interpretation_review import set_link
 from app.db.nodes import write_subtree
@@ -90,6 +91,26 @@ async def test_what_a_person_decided_on_is_left_alone(
     assert await rows(connection, "SELECT pref_label FROM concept WHERE id = %s", expressed.concept_id) == [
         ("Kraft messen",)
     ]
+
+
+async def test_a_run_leaves_the_concept_proposed_by_hand(
+    setup: Any, sync: psycopg.Connection, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    document = await a_plan_of(connection, "Spannung", "Potenzial")
+    holder = await holder_of(connection, document, "Spannung")
+    by_hand, _ = await link_by_label(connection, document.id, holder, "Potenzial", replaces=None)
+    concepts = "SELECT * FROM concept"
+    before = await rows(connection, concepts)
+    model = Chooser()
+
+    assert await linked(connection, document, n1_context(pool, tmp_path, model, database_url)) == "done"
+
+    # neither the text it was set for nor the other, which its label names, is asked about
+    assert (model.asked, await rows(connection, concepts)) == ([], before)
+    links = {link.holder: link for link in await links_of(connection, document)}
+    assert len(links) == 2 and {link.concept_id for link in links.values()} == {before[0][0]}
+    assert (links[holder].id, links[holder].origin, links[holder].revision) == (by_hand, CV + "orig_human", 1)
 
 
 async def test_a_title_changed_since_is_linked_anew_in_place_of_what_it_said(

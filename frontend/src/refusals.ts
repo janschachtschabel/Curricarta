@@ -100,6 +100,7 @@ export const REFUSAL_CODES = [
   "not_interpretable",
   "holder_unfit",
   "link_unfit",
+  "label_taken",
   "no_link",
   "no_concept",
   "concept_exists",
