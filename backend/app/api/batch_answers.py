@@ -13,7 +13,7 @@ from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.batch_budget import Proposed
-from app.db.batch_reading import items_shown
+from app.db.batch_reading import begun_before, items_shown
 from app.db.batch_release import RELEASABLE, Figures, WaitsFor, figures_of
 from app.domain.batches import BatchState, HeldCode, ItemState
 from app.usage.ledger import usage_of
@@ -37,6 +37,7 @@ class EstimateOut(BaseModel):
     expected_tokens: int
     unfavourable_tokens: int
     sources_without: int = Field(description="Open sources not reckoned yet: neither sum holds them")
+    sources_begun_before: int = Field(description="Those noted as begun_before, on whatever page")
 
 
 class ProposalOut(BaseModel):
@@ -88,9 +89,10 @@ class BatchItemOut(BaseModel):
     expected_tokens: int | None
     unfavourable_tokens: int | None
     changed_at: datetime
-    note: Literal["begun_before"] | None = Field(
+    note: Literal["begun_before", "being_read"] | None = Field(
         description="begun_before: another document of the same conversion is read in part; this source gets"
-        " one of its own, and what was read is paid for again"
+        " one of its own, and what was read is paid for again. being_read: another is being read just now;"
+        " this source waits for it, and is skipped once it is read to its end"
     )
     begun_document_id: UUID | None = Field(description="That document, where the caller may read it")
 
@@ -123,9 +125,8 @@ async def batch_detail(
     """The batch ``row`` (app/db/batch_reading.py) with its figures and a page of its sources."""
     batch_id, payer = UUID(str(row["id"])), UUID(str(row["account_id"]))
     figures = await figures_of(connection, batch_id, editors=EDITORS)
-    items, total = await items_shown(
-        connection, reader(who, settings), batch_id, state=state, limit=limit, offset=offset
-    )
+    asking = reader(who, settings)
+    items, total = await items_shown(connection, asking, batch_id, state=state, limit=limit, offset=offset)
     offered = figures.state in RELEASABLE
     waiting = figures.waits_for if offered or figures.state == "preparing" else None
     proposed = figures.proposed if offered else None
@@ -136,6 +137,7 @@ async def batch_detail(
                 "expected_tokens": figures.expected,
                 "unfavourable_tokens": figures.unfavourable,
                 "sources_without": figures.without,
+                "sources_begun_before": await begun_before(connection, asking, batch_id),
             },
             "proposal": proposed and proposal_of(proposed),
             "waits_for": waiting and {"code": waiting, "rests_until": rests_until(figures)},

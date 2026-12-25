@@ -250,6 +250,8 @@ ungültig.
     Kontingents und die Quellen seitenweise (`state`, `limit`, `offset`). Ein fremder Stapel ist 404 `no_batch`.
     `note` `begun_before` an einer Quelle heißt: Ein anderes Dokument derselben Umwandlung ist schon zum Teil
     ausgelesen (`begun_document_id`); hier entsteht ein neues, und das Gelesene wird noch einmal bezahlt.
+    Wie viele das im ganzen Stapel sind, steht in `estimate.sources_begun_before`. `being_read` heißt: Ein solches
+    Dokument wird gerade ausgelesen; die Quelle wartet und wird übersprungen, sobald es zu Ende gelesen ist.
   - **Freigabe:** `POST /api/v1/batches/{id}/release` ist die Zustimmung zu den Kosten: `cap_tokens`, dazu der gezeigte
     Vorschlag (`rest_tokens` aus `proposal` als `shown_rest_tokens`, und `price`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
     kein Admin (403 `not_payer`). Der Deckel gilt über das ganze Leben des Stapels: Was schon ausgegeben ist, zählt mit.

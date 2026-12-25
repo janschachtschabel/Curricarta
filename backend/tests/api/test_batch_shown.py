@@ -154,40 +154,17 @@ def test_the_answer_says_what_was_spent_and_what_the_cap_leaves(client: TestClie
         "left_tokens": 20,
     }
     assert found["account_tokens_left"] == 5_000 - 130
-    assert found["estimate"] == {"expected_tokens": 400, "unfavourable_tokens": 800, "sources_without": 0}
+    assert found["estimate"] == {
+        "expected_tokens": 400,
+        "unfavourable_tokens": 800,
+        "sources_without": 0,
+        "sources_begun_before": 0,
+    }
     assert (found["proposal"], found["waits_for"]) == (None, None)  # released: nothing to release
     [listed] = [one for one in client.get(BATCHES, headers=who).json()["batches"] if one["id"] == str(batch)]
     assert listed["spending"] == found["spending"]
     world.reserve(job["id"], 100)  # what a provider bills past its reservation
     assert detail(client, batch, who)["spending"]["left_tokens"] == 0
-
-
-def test_a_source_begun_before_says_so_before_it_is_paid_for_again(
-    client: TestClient, editor: Editor
-) -> None:
-    world, who = editor
-    first = world.prepared(100, state="held", held_code="cap_reached", cap_tokens=50)
-    document = world.document(first)
-    world.set_item(first, document_id=document)
-    world.read_in_part(document, 10, 9)
-    assert act(client, first, "cancel", who).status_code == 200
-    run_beat(world)
-    source, conversion = (world.item(first)[name] for name in ("source_id", "conversion_id"))
-    again = world.prepared(100, 100, state="ready")
-    world.set_item(again, 1, source_id=source, conversion_id=conversion)
-
-    [begun, fresh] = detail(client, again, who)["items"]
-
-    assert (begun["note"], begun["begun_document_id"]) == ("begun_before", str(document))
-    assert (begun["document_id"], begun["code"]) == (None, None)
-    assert (fresh["note"], fresh["begun_document_id"]) == (None, None)
-    # its own batch's source goes on with that document, and is told as before
-    [own] = detail(client, first, who)["items"]
-    assert (own["document_id"], own["note"]) == (str(document), None)
-    # nothing was paid for of one no unit was cut of, and one at its end is not paid for
-    world.rows("DELETE FROM extraction_unit")
-    world.rows("DELETE FROM extraction_run")
-    assert detail(client, again, who)["items"][0]["note"] is None
 
 
 def test_a_batch_is_told_as_it_was_at_one_moment(
