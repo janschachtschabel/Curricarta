@@ -1772,7 +1772,8 @@ docker compose -f deploy/docker-compose.yml --profile authority run --rm -T auth
 - Das Laden, gemessen am 25.12.2026: 6 bis 8 Minuten (unter fremder Last bis 22), 347 MB Spitze, 2,75 Mio. Einträge;
   PostgreSQL wuchs um 1,06 GB. Beim zweiten Laden liegen beide Stände nebeneinander, also noch einmal so viel.
 - Liegt der Auszug schon im Volume, selbst hergestellt oder von Hand kopiert (Ordner `wikipedia/20261220`), prüft der erste
-  Befehl ihn nur, ohne Netz.
+  Befehl ihn nur, ohne Netz. Weicht er ab, etwa weil eine andere Fassung der App ihn hergestellt hat, holt er die Dateien neu
+  und überschreibt sie: Wer seinen eigenen behalten will, nennt `--pins` mit der eigenen Liste.
 - Im Cluster kommt `wikipedia` in beide Befehle von `authorityLoad` (`deploy/helm-values.example.yaml`).
 
 **Der andere Weg: selbst aus dem Abzug**, für einen neueren Tag oder ohne Hugging Face. Er liest 12 GB und braucht eine eigene
