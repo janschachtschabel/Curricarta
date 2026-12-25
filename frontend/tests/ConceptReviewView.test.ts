@@ -125,7 +125,7 @@ describe("the list's states", () => {
     await flushPromises();
 
     expect(wrapper.get("h3").text()).toBe("Nichts zu prüfen");
-    expect(wrapper.text()).toContain("sobald ein Dokument gedeutet wird");
+    expect(wrapper.text()).toContain("wenn jemand in einem Dokument ein Konzept vorschlägt, und, sofern die Deutung eingeschaltet ist");
     expect(buttonNames(wrapper)).toEqual([]);
   });
 

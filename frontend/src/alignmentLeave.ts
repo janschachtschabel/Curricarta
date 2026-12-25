@@ -1,6 +1,6 @@
 // What a page with decisions on alignments asks before it is left (plan M3c D4, M3d A2; leaveGuard.ts): an entry or a
-// relation chosen and not saved, a decision being sent, one not known to be saved, and one that can be taken back
-// nowhere else. The rows tell of the first three (AlignmentItem.vue), each by its key; of a decision being taken back,
+// relation chosen and not saved, a decision being sent, one not known to be saved, and one whose way back goes with the
+// page: later a concept's link is set anew on its own page, an occupation's, which has none, nowhere. The rows tell of the first three (AlignmentItem.vue), each by its key; of a decision being taken back,
 // or not known to be, only the decision itself.
 import { computed, ref, watch } from "vue";
 

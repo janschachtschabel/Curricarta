@@ -768,7 +768,7 @@ export const messages = {
     heading: "Konzepte prüfen",
     intro:
       "Ein Konzept steht für einen Inhalt, eine Kompetenz oder einen Bereich in Lehrplänen. Die Deutung der Dokumente " +
-      "schlägt Konzepte vor; hier entscheidest du darüber.",
+      "schlägt Konzepte vor, und wer ein Dokument bearbeitet, kann das auch; hier entscheidest du darüber.",
     means:
       "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
       "Das bleibt. Ein bestätigtes Konzept umbenennen, ein verworfenes wieder öffnen oder zusammengeführte trennen kannst " +
@@ -803,8 +803,8 @@ export const messages = {
       moreFailed: "Weitere Vorschläge wurden nicht geladen.",
       noneTitle: "Nichts zu prüfen",
       noneBody:
-        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, sofern die Deutung eingeschaltet ist: sobald ein Dokument " +
-        "gedeutet wird und seine Texte ein Konzept nennen, das es noch nicht gibt.",
+        "Zurzeit ist kein Vorschlag offen. Neue kommen dazu, wenn jemand in einem Dokument ein Konzept vorschlägt, und, " +
+        "sofern die Deutung eingeschaltet ist, sobald sie in einem Dokument eines findet, das es noch nicht gibt.",
       // read from where the reader was, not from the start
       fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor können noch offene Vorschläge stehen.",
       noneFromPlace: "Ab hier ist kein Vorschlag mehr offen.",
@@ -1077,7 +1077,9 @@ export const messages = {
       chosen: "Deine Auswahl ist noch nicht gespeichert. Gehst du weiter, geht sie verloren.",
       sending: "Eine Entscheidung wird gerade gespeichert. Gehst du jetzt, siehst du nicht mehr, ob das geklappt hat.",
       unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Gehst du jetzt, kannst du hier nicht mehr nachsehen.",
-      decided: "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
+      decided:
+        "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist. Danach " +
+        "kannst du die Verknüpfung eines Konzepts noch auf seiner eigenen Seite verwerfen oder neu setzen, die eines Berufs nicht.",
     },
     // one proposal or open case (AlignmentItem.vue)
     item: {
@@ -1321,7 +1323,7 @@ export const messages = {
     interpretation_locked: "Die Deutung ist auf diesem Server ausgeschaltet. Vorhandenes kannst du lesen und prüfen.",
     not_interpretable: "Ein Import aus MEM-Schule wird nicht gedeutet.",
     holder_unfit:
-      "Hier lässt sich nichts mehr verknüpfen: Die Stelle ist gelöscht, verworfen oder ihr Wortlaut hat sich " +
+      "Hier lässt sich nichts mehr zuordnen: Die Stelle ist gelöscht, verworfen oder ihr Wortlaut hat sich " +
       "geändert. Lade die Seite neu.",
     link_unfit:
       "Dieses Konzept passt nicht an diese Stelle. Wähle eines der passenden Art; Kompetenzen gehören nur an " +
@@ -1329,7 +1331,7 @@ export const messages = {
     label_taken:
       "Diese Bezeichnung benennt nicht eindeutig ein Konzept. Wähle eines der vorhandenen. Meinst du etwas " +
       "anderes, setze einen Zusatz in Klammern dahinter, etwa „Folge (Mathematik)“.",
-    no_link: "Diese Verknüpfung gibt es nicht mehr. Lade die Seite neu.",
+    no_link: "Diese Zuordnung gibt es nicht mehr. Lade die Seite neu.",
     no_concept: "Dieses Konzept gibt es nicht, oder dein Konto sieht es nicht.",
     concept_exists:
       "Ein bestätigtes Konzept heißt schon so. Führe beide zusammen, oder wähle einen anderen Namen oder Zusatz.",
@@ -1607,8 +1609,8 @@ export const messages = {
         merged: "mit einem anderen zusammengeführt",
       },
       // at a link to one of these
-      rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Verknüpfung.",
-      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Verknüpfung.",
+      rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Zuordnung.",
+      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Zuordnung.",
       facts: "{kind}, {state}",
       named: "{label} ({qualifier})",
       mention: "Im Text: „{words}“",

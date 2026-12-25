@@ -5,8 +5,8 @@
  * with the way back, and where the data come from. One region says what happened (AlignmentSaid), with the last
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
  * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
- * saved, a decision being sent, one not known to be saved and one that can still be taken back: a confirmed alignment is
- * shown nowhere else. The address holds where the list begins and the system it is of (alignmentPlace.ts), so a reload
+ * saved, a decision being sent, one not known to be saved and one that can still be taken back: the way back goes with
+ * the page. Later a concept's link can be changed on its own page alone, an occupation's nowhere. The address holds where the list begins and the system it is of (alignmentPlace.ts), so a reload
  * finds both; it is replaced, not left, and asks nothing.
  * For the editors alone: the router keeps others off, and the server refuses them.
  */
