@@ -33,7 +33,7 @@ def test_the_vectors_of_m2v_go_those_of_moz_stay_and_the_older_image_writes_on(
             for model in ("m2v", "moz"):
                 embed(connection, concept, home, label, (0.6, 0.8), model=model)
 
-        assert migrate(empty_database_url) == [47]
+        assert migrate(empty_database_url)[0] == 47  # those after it come along
 
         assert kept(connection) == {(general, "moz"), (proposed, "moz")}
         # an embedder of the image before still runs: its vectors are taken, of any length
