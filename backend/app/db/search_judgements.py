@@ -1,10 +1,10 @@
 """What people decided on a document's links to content concepts, as judgements of the search for candidates
 (plan M3b I1, V13): of each text the concepts somebody chose by a search of their own (method manual) and
 those somebody confirmed as they were proposed - from the search's own list, so these favour it. A concept a
-person proposed for a text (app/db/concept_by_hand.py) is linked with the same method, though no search found
-it: it was not there, and its name is from the text. Such a link is no judgement, unless a search had offered
-the concept. And what the statements ask for that no lemma was found for. Reads alone; held against the search
-in app/quality/retrieval_report.py.
+person proposed for a text (app/db/concept_by_hand.py) is linked with the same method, though no search
+found it: it was not there, and its name is from the text. That link is no judgement; a later one to the
+same concept is. And what the statements ask for that no lemma was found for. Reads alone; held against the
+search in app/quality/retrieval_report.py.
 """
 
 import re
@@ -38,9 +38,15 @@ SELECT c.id, array_agg(l.label_key) FROM concept c CROSS JOIN LATERAL (
 ) AS l
 WHERE c.id = ANY(%s) AND c.review_status_iri <> %s GROUP BY c.id
 """
-# Those a person proposed. One a run did reads the same once the editors changed it, but names its run - until
-# that goes with its document, or in a draft copy: then links to it are left out, too, not counted wrongly
-_BY_HAND: Final = "SELECT id FROM concept WHERE id = ANY(%s) AND method_iri = %s AND run_id IS NULL"
+# The links by hand made together with their concept: both have the time of the one transaction. A later one
+# was searched for. A draft copy makes its proposals anew, and their links, taken over, are older: made
+# together or not, they are left out, also those to what a run proposed and the editors changed, as the copy
+# names no run
+_WITH_ITS_CONCEPT: Final = """
+SELECT l.id FROM concept_link l JOIN concept c ON c.id = l.concept_id
+WHERE l.id = ANY(%(links)s) AND l.method_iri = %(manual)s AND l.candidate_rank IS NULL
+    AND c.method_iri = %(manual)s AND c.run_id IS NULL AND l.created_at <= c.created_at
+"""
 
 
 @dataclass
@@ -55,7 +61,7 @@ class Judged:
     offered: set[UUID] = field(default_factory=set)  # of the free ones, those with a rank: proposed before
     confirmed: set[UUID] = field(default_factory=set)  # the others
     same_label: set[UUID] = field(default_factory=set)  # of either, those the text reads as
-    by_hand: set[UUID] = field(default_factory=set)  # right as well, but proposed by a person, not found
+    by_hand: set[UUID] = field(default_factory=set)  # right as well, but proposed for it, not found
 
 
 @dataclass(frozen=True)
@@ -63,7 +69,7 @@ class Judgements:
     texts: tuple[Judged, ...]
     # links confirmed that say nothing of the search now: the text was edited or rejected, or the concept
     left_out: int
-    by_hand: int  # links to a concept a person proposed, which no search had offered
+    by_hand: int  # links a person proposed the concept for, which no search had found
 
 
 async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> Judgements:
@@ -79,8 +85,10 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
     ends = await canonical(connection, {link.concept_id for link, _ in said})
     cursor = await connection.execute(_KEYS, (list(set(ends.values())), REJECTED))
     keys: dict[UUID, list[str]] = dict(await cursor.fetchall())
-    cursor = await connection.execute(_BY_HAND, ([link.concept_id for link, _ in said], MANUAL))
-    proposed_by_hand = {concept for (concept,) in await cursor.fetchall()}
+    cursor = await connection.execute(
+        _WITH_ITS_CONCEPT, {"links": [link.id for link, _ in said], "manual": MANUAL}
+    )
+    with_its_concept = {link for (link,) in await cursor.fetchall()}
     judged: dict[str, Judged] = {}
     left_out = by_hand = 0
     for link, text in said:
@@ -90,7 +98,7 @@ async def judgements(connection: psycopg.AsyncConnection, document_id: UUID) -> 
             continue
         key = _key(text)
         of_text = judged.setdefault(key, Judged(Sought(link.holder.id, text)))
-        if link.concept_id in proposed_by_hand and link.method == MANUAL and link.candidate_rank is None:
+        if link.id in with_its_concept:
             of_text.by_hand.add(concept)
             by_hand += 1
             continue

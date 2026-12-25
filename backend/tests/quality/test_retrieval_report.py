@@ -5,12 +5,16 @@ for."""
 import math
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any, get_args
 
 import psycopg
 import pytest
 
 from app.db.candidates import Variant
+from app.db.concept_by_hand import link_by_label
+from app.db.concept_links import Holder
+from app.db.interpretation_review import set_link
 from app.db.nodes import write_subtree
 from app.domain.concepts import label_key
 from app.domain.wording import text_hash
@@ -29,6 +33,7 @@ __all__ = ["connection", "document", "url"]  # the fixtures, shared with test_ed
 CONFIRMED, REJECTED = CV + "rev_confirmed", CV + "rev_rejected"
 BY_HAND = {"review_status_iri": CONFIRMED, "origin_iri": CV + "orig_human", "method_iri": CV + "meth_manual"}
 MADE_BY_HAND = {"origin_iri": CV + "orig_human", "method_iri": CV + "meth_manual"}  # the concept itself
+AT_ONCE = {"created_at": datetime(2026, 12, 1, tzinfo=UTC)}  # a concept and the link it was proposed for
 WORDING = "Sie messen."
 FREE, PROPOSAL = "free search", "proposal confirmed"
 SAME = ", same label"
@@ -119,12 +124,12 @@ class TestJudgements:
     async def test_a_concept_a_person_proposed_for_the_text_was_not_found_by_a_search(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
     ) -> None:
-        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND)
-        general = add_concept(sync, None, "Wippe", **MADE_BY_HAND)
+        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND, **AT_ONCE)
+        general = add_concept(sync, None, "Wippe", **MADE_BY_HAND, **AT_ONCE)
         sought = add_concept(sync, None, "Schaukel")
-        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND)
+        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND, **AT_ONCE)
         both = says(sync, document, holder, "Wippe und Schaukel am Platz")
-        linked(sync, document, both, general, **BY_HAND)
+        linked(sync, document, both, general, **BY_HAND, **AT_ONCE)
         linked(sync, document, both, sought, **BY_HAND)
 
         made = await retrieval_report(connection, [document.id])
@@ -137,16 +142,25 @@ class TestJudgements:
     async def test_a_person_s_word_on_what_a_run_proposed_is_a_judgement(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
     ) -> None:
-        # renamed by the editors, a run's concept reads as a person's but for its run
-        renamed = add_concept(sync, None, "Hebel", run_id=add_run(sync, document.id), **MADE_BY_HAND)
-        by_hand = add_concept(sync, None, "Wippe", **MADE_BY_HAND)
-        linked(sync, document, says(sync, document, holder, "am Hebel"), renamed, **BY_HAND)
+        run = add_run(sync, document.id)
+        # renamed by the editors, a run's concept reads as a person's but for its run; a link may be older
+        # than what it names now, as where that was merged
+        renamed = add_concept(sync, None, "Hebel", run_id=run, **MADE_BY_HAND, **AT_ONCE)
+        by_hand = add_concept(sync, None, "Wippe", **MADE_BY_HAND, **AT_ONCE)
+        linked(sync, document, says(sync, document, holder, "am Hebel"), renamed, **BY_HAND, **AT_ONCE)
         # the search had offered these two, whoever made the concept
-        linked(sync, document, says(sync, document, holder, "auf der Wippe"), by_hand, candidate_rank=1)
+        linked(
+            sync,
+            document,
+            says(sync, document, holder, "auf der Wippe"),
+            by_hand,
+            candidate_rank=1,
+            **AT_ONCE,
+        )
         again = says(sync, document, holder, "eine Wippe")
-        linked(sync, document, again, by_hand, **BY_HAND, candidate_rank=2)
+        linked(sync, document, again, by_hand, **BY_HAND, **AT_ONCE, candidate_rank=2)
         # and this one a rule, by its label
-        linked(sync, document, says(sync, document, holder, "Wippe"), by_hand)
+        linked(sync, document, says(sync, document, holder, "Wippe"), by_hand, **AT_ONCE)
 
         made = await retrieval_report(connection, [document.id])
 
@@ -157,12 +171,42 @@ class TestJudgements:
             PROPOSAL + SAME: (1, 1.0, 1, 1.0),
         }
 
+    async def test_who_finds_later_what_a_person_proposed_has_searched(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        first = Holder("decomposition", says(sync, document, holder, "ein Hebel"))
+        await link_by_label(connection, document.id, first, "Hebel", replaces=None)
+        (concept,) = await one(connection, "SELECT id FROM concept WHERE pref_label = 'Hebel'")
+        later = Holder("decomposition", says(sync, document, holder, "am Hebel ziehen"))
+        await set_link(connection, document.id, later, concept, replaces=None)
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.by_hand, made.texts) == (1, 1)
+        assert await rates(connection, document) == {FREE: (1, 1.0, 1, 1.0)}
+
+    async def test_in_a_draft_copy_the_links_taken_over_to_a_proposal_are_all_left_out(
+        self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
+    ) -> None:
+        # the copy's proposals are made anew, the links keep their time: which was made with which is not told
+        concept = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND)
+        linked(sync, document, says(sync, document, holder, "ein Hebel"), concept, **BY_HAND, **AT_ONCE)
+        # what no person proposed or changed is told by that
+        untouched = add_concept(sync, document.id, "Magnetfeld")
+        linked(
+            sync, document, says(sync, document, holder, "das Magnetfeld"), untouched, **BY_HAND, **AT_ONCE
+        )
+
+        made = await retrieval_report(connection, [document.id])
+
+        assert (made.by_hand, made.texts) == (1, 1)
+
     async def test_a_concept_made_by_hand_stays_so_once_merged(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
     ) -> None:
-        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND)
+        own = add_concept(sync, document.id, "Hebel", **MADE_BY_HAND, **AT_ONCE)
         target = add_concept(sync, None, "Hebelarm")
-        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND)
+        linked(sync, document, says(sync, document, holder, "ein Hebel"), own, **BY_HAND, **AT_ONCE)
         merge(sync, own, target)
 
         made = await retrieval_report(connection, [document.id])

@@ -14,9 +14,11 @@ of it; the link stage knows these without a search, so they are left out of the 
 merged concept counts as the one it was merged into; of a text's concepts those of its other groups count
 neither for nor against. A rate of no case is a dash.
 
-A concept a person proposed is in no group where they linked it themselves: no search had found it, and named
-after the text it would be found now, which favours the search. How many such links there are is told. Where a
-search had offered the concept, the link counts as any other.
+A concept a person proposed for a text is in no group there: no search had found it, and named after the
+text it would be found now, which favours the search. How many such links there are is told. Who finds the
+concept later, for another text, has searched, and that link counts. In a draft copy the two are not told
+apart: the links by hand it took over to concepts still proposed in the document, by a person or changed by
+one, are all left out.
 
 What reads alike in a document is one text, as the link stage asks for it once; ``holders`` says of how many
 places it was judged. A document and its draft copy hold the same judgements, so they are refused together.
@@ -101,7 +103,7 @@ class Report:
     holders: int  # of the texts
     concepts: int  # judged right, each once
     left_out: int
-    by_hand: int  # links to a concept a person proposed, in no group
+    by_hand: int  # links a person proposed the concept for, in no group
     with_vector: int  # of the texts
     concepts_with_vector: int
     offered_before: int  # of the cases of a free search, those that had a rank

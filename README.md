@@ -1356,10 +1356,12 @@ Suche nennt er Recall@40 und nDCG@10 mit Fallzahl; ohne Fall steht ein Strich. A
 gemacht, er schönt den Wert. Bezüge, deren Text wie das Konzept heißt (`same label`), stehen gesondert, denn
 für sie braucht es keine Suche. Ein Konzept, das jemand selbst vorgeschlagen und zugeordnet hat, zählt in keiner
 Gruppe: Keine Suche hatte es gefunden, und weil es nach dem Text benannt ist, schönte es den Wert. Der Bericht nennt
-nur die Zahl solcher Bezüge (`to concepts proposed by hand`). Die frei gewählten Konzepte hat jemand über die
-Wortsuche gefunden, sie
-begünstigen also die Variante `text`: Die Zahlen taugen nicht dazu, Wörter gegen Vektoren zu gewichten. Gleich
-lautende Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner Entwurfskopie weist der Bericht
+nur die Zahl solcher Bezüge (`to concepts proposed by hand`). Wer das Konzept später für einen anderen Text findet, hat
+gesucht: Dieser Bezug zählt. In einer Entwurfskopie lässt sich das nicht trennen: Dort bleiben alle übernommenen, von
+Hand gesetzten Bezüge zu Konzepten außen vor, die im Dokument erst vorgeschlagen sind und von einer Person stammen
+oder geändert wurden. Die frei gewählten Konzepte hat jemand über die Wortsuche gefunden, sie begünstigen also die
+Variante `text`: Die Zahlen taugen nicht dazu, Wörter gegen Vektoren zu gewichten. Gleich lautende
+Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner Entwurfskopie weist der Bericht
 ab. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
 Häufigkeit; anderen Wortlaut gibt er nicht aus.
 
