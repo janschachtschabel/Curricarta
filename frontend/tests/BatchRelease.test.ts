@@ -20,7 +20,7 @@ describe("the costs of a batch", () => {
     const release = vi.spyOn(api, "releaseBatch");
     const wrapper = await openBatch(batchOf());
 
-    expect(wrapper.text()).toContain("Voraussichtlich 9 bis 20 Mio. gewichtete Token für 48 Quellen; dein Kontingent hat noch 60 Mio. übrig.");
+    expect(wrapper.text()).toContain("Voraussichtlich 9 bis 20\u00a0Mio. gewichtete Token für 48 Quellen; dein Kontingent hat noch 60\u00a0Mio. übrig.");
     expect(cap(wrapper).element.value).toBe("21.000.000");
     await wait(60_000);
     // Enter in the field is no consent
@@ -139,7 +139,7 @@ describe("who releases", () => {
     beginBatchPage(["admin"]);
     const wrapper = await openBatch(batchOf({ mine: false, counts: countsOf({ prepared: 4, failed: 2 }) }));
 
-    expect(wrapper.text()).toContain("9 bis 20 Mio.");
+    expect(wrapper.text()).toContain("9 bis 20\u00a0Mio.");
     expect(wrapper.text()).toContain(t("batches.release.anothers"));
     expect(wrapper.text()).not.toContain("dein Kontingent");
     expect(wrapper.find("#batch-cap").exists()).toBe(false);

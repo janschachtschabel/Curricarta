@@ -83,6 +83,35 @@ describe("the polling", () => {
     expect(asked()).toBe(2);
   });
 
+  it.each(["answered", "lost"])("brings the page of the list turned to while an action is on its way: %s", async (how) => {
+    const action = deferred<api.BatchDetail>();
+    vi.spyOn(api, "retryBatch").mockReturnValue(action.promise);
+    const failed = batchOf({ state: "done", counts: countsOf({ done: 46, failed: 2 }), proposal: null, total: 120 });
+    const wrapper = await openBatch(failed);
+    const read = vi.mocked(api.getBatch);
+    const page = deferred<api.BatchDetail>();
+    const look = deferred<api.BatchDetail>();
+    const last = { ...failed, state: "cancelled" as const, counts: countsOf({ done: 46, failed: 2 }), total: 2 };
+    read.mockReset().mockResolvedValue({ ...last, items: [{ ...last.items[0], source_title: "Aus dem Filter" }] });
+    await press(wrapper, "retry");
+    if (how === "lost") {
+      read.mockReturnValueOnce(look.promise);
+      action.reject(new ApiError("network", 0));
+      await flushPromises();
+    }
+    read.mockReturnValueOnce(page.promise);
+    await wrapper.get("#batch-item-state").setValue("failed");
+    if (how === "lost") look.resolve(structuredClone(failed));
+    else action.resolve(last);
+    await flushPromises();
+    page.resolve(structuredClone(failed)); // overtaken
+    await flushPromises();
+
+    expect(read).toHaveBeenLastCalledWith("b1", { state: "failed", offset: 0 });
+    expect(wrapper.get("tbody").text()).toContain("Aus dem Filter");
+    expect(wrapper.get<HTMLSelectElement>("#batch-item-state").element.value).toBe("failed");
+  });
+
   it("lets no older answer overtake what an action brought", async () => {
     const late = deferred<api.BatchDetail>();
     const cancelled = runningOf({ state: "cancelled", counts: countsOf({ skipped: 48 }) });

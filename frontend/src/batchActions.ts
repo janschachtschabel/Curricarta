@@ -18,6 +18,8 @@ interface Action {
   isDone: (now: BatchDetail, before: BatchDetail) => boolean;
   done: string;
   failed: string;
+  /** No answer, and it is not done as yet: it may be under way. */
+  notYet: string;
   unknown: string;
 }
 
@@ -45,10 +47,10 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
   });
 
   async function failedOf(error: unknown, before: BatchDetail, action: Action): Promise<void> {
-    const now = await page.ask().catch(() => null);
-    if (now && action.isDone(now, before)) return page.take(now, action.done);
+    const read = await page.look();
+    if (read && action.isDone(read.now, before)) return page.takeRead(read.now, read.of, action.done);
     const moved = movedTo(error);
-    if (now) page.take(now);
+    if (read) page.takeRead(read.now, read.of);
     else if (moved && batch.value) page.take({ ...batch.value, proposal: moved });
     const least = error instanceof ApiError && error.code === "cap_too_low" ? error.details.least_tokens : null;
     if (typeof least === "number") {
@@ -56,8 +58,9 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       return;
     }
     const lost = answerLost(error);
-    unknown.value = lost && now === null;
-    problem.value = unknown.value ? startNotice(error, action.failed, action.unknown) : startNotice(error, action.failed, action.failed);
+    unknown.value = lost && read === null;
+    const stands = !read || read.now.state === before.state ? action.notYet : t("refusals.not_ready");
+    problem.value = startNotice(error, action.failed, unknown.value ? action.unknown : stands);
     // on its way for longer than the reading: looked for once more
     if (lost) page.schedule();
   }
@@ -89,6 +92,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
         (now.state === "running" || now.state === "done" || (now.state === "held" && before.spending.cap_tokens !== consent.cap_tokens)),
       done: t("batches.release.released"),
       failed: t("batches.release.failed"),
+      notYet: t("batches.release.notYet"),
       unknown: t("batches.release.unknown"),
     });
 
@@ -98,6 +102,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       isDone: (now, before) => now.state === "preparing" || now.counts.failed < before.counts.failed,
       done: t("batches.page.retried"),
       failed: t("batches.page.retryFailed"),
+      notYet: t("batches.page.retryNotYet"),
       unknown: t("batches.page.retryUnknown"),
     });
 
@@ -107,6 +112,7 @@ export function useBatchActions(page: BatchPageState, heading: () => HTMLElement
       isDone: (now) => now.state === "cancelled",
       done: "",
       failed: t("batches.page.cancelFailed"),
+      notYet: t("batches.page.cancelNotYet"),
       unknown: t("batches.page.cancelUnknown"),
     });
 

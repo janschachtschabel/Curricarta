@@ -35,8 +35,19 @@ function moves(batch: BatchDetail): boolean {
   }
 }
 
-const sameFigures = (one: BatchDetail["proposal"], other: BatchDetail["proposal"]): boolean =>
-  one?.tokens === other?.tokens && one?.rest_tokens === other?.rest_tokens && one?.price === other?.price;
+/** What is consented to: the proposal, and how many sources are paid for once more or in no figure. */
+const consentedTo = ({ proposal, estimate }: BatchDetail): string =>
+  [proposal?.tokens, proposal?.rest_tokens, proposal?.price, estimate.sources_begun_before, estimate.sources_without].join("|");
+
+/** What changed of it, in words; nothing where there is nothing to consent to. */
+function movedText(before: BatchDetail, now: BatchDetail): string[] {
+  if (!before.proposal || !now.proposal || consentedTo(before) === consentedTo(now)) return [];
+  const twice = now.estimate.sources_begun_before;
+  const more = twice > before.estimate.sources_begun_before;
+  return [t("batches.release.figuresMoved"), more ? t("batches.release.begunBefore", { count: twice }) : ""];
+}
+
+const ALL_SOURCES: SeenSources = { offset: 0 };
 
 export function useBatchPage(id: string) {
   const batch = shallowRef<BatchDetail | null>(null);
@@ -46,9 +57,9 @@ export function useBatchPage(id: string) {
   /** It did not load at all; or its newest state did not come, and what is shown is older. */
   const failure = ref<Notice | null>(null);
   const status = ref("");
-  /** What is asked for, and what is shown. */
-  const asked = ref<SeenSources>({ offset: 0 });
-  let shown: SeenSources = { offset: 0 };
+  /** What is asked for, and what is shown: the same one, but while another page is on its way. */
+  const asked = shallowRef(ALL_SOURCES);
+  let shown = ALL_SOURCES;
 
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,7 +74,10 @@ export function useBatchPage(id: string) {
     status.value = sayAnew(status.value, sentences.filter(Boolean).join(" "));
   }
 
-  /** The batch as it stands now; `done`: what the reader's action did, said with it. */
+  /**
+   * The batch as it stands now; `done`: what the reader's action did, said with it. A page of its sources asked for
+   * meanwhile, whose answer this one overtakes, is asked for anew.
+   */
   function take(now: BatchDetail, done = ""): void {
     generation += 1;
     clearTimeout(timer);
@@ -73,19 +87,37 @@ export function useBatchPage(id: string) {
     const stands = before !== null && (before.state !== now.state || before.held_code !== now.held_code);
     if (done || stands) say(done, stands ? stateText(now) : "");
     // consented to by who heard the old ones: said, though the state is the same
-    else if (before?.proposal && now.proposal && !sameFigures(before.proposal, now.proposal)) say(t("batches.release.figuresMoved"));
+    else if (before) {
+      const moved = movedText(before, now);
+      if (moved.length) say(...moved);
+    }
+    if (asked.value !== shown) return void read();
+    turning.value = false;
     if (moves(now)) schedule();
+  }
+
+  /** The batch read beside the polling, with the page `of` its sources. */
+  function takeRead(now: BatchDetail, of: SeenSources, done = ""): void {
+    shown = of;
+    take(now, done);
   }
 
   /** An action's answer brings the first page of all sources: where another is shown, that one is read anew. */
   function takeAnswer(now: BatchDetail, done: string): void {
     const before = batch.value;
     const other = shown.state !== undefined || shown.offset > 0;
+    const turned = asked.value !== shown;
     take(other && before ? { ...now, items: before.items, total: before.total, offset: before.offset } : now, done);
-    if (other) void read();
+    if (other && !turned) void read();
   }
 
-  const ask = (): Promise<BatchDetail> => getBatch(id, { state: asked.value.state, offset: asked.value.offset });
+  const ask = ({ state, offset }: SeenSources): Promise<BatchDetail> => getBatch(id, { state, offset });
+
+  /** For an action that failed: how the batch stands, and which of its sources that shows; null: not to be read. */
+  async function look(): Promise<{ now: BatchDetail; of: SeenSources } | null> {
+    const of = asked.value;
+    return ask(of).then((now) => ({ now, of }), () => null);
+  }
 
   async function read(): Promise<void> {
     const mine = ++generation;
@@ -93,19 +125,19 @@ export function useBatchPage(id: string) {
     const wanted = asked.value;
     loading.value = batch.value === null;
     try {
-      const now = await ask();
+      const now = await ask(wanted);
       if (left || mine !== generation) return;
       if (!now.items.length && now.total > 0 && wanted.offset > 0) {
         // the sources of the page shown went on to another state: the last there is
         asked.value = { ...wanted, offset: Math.floor((now.total - 1) / now.limit) * now.limit };
         return void (await read());
       }
-      shown = wanted;
-      take(now);
+      takeRead(now, wanted);
     } catch (error) {
       if (left || mine !== generation) return;
       failure.value = failureNotice(error, t(batch.value ? "batches.page.reloadFailed" : "batches.page.loadFailed"));
       asked.value = shown;
+      turning.value = false;
       if (batch.value && mayAskAgain(error)) schedule();
     } finally {
       if (mine === generation || batch.value) loading.value = false;
@@ -116,8 +148,6 @@ export function useBatchPage(id: string) {
     asked.value = wanted;
     turning.value = true;
     await read();
-    // another was asked for meanwhile: that one's to end it
-    if (asked.value === wanted || asked.value === shown) turning.value = false;
   }
 
   onMounted(read);
@@ -126,7 +156,7 @@ export function useBatchPage(id: string) {
     clearTimeout(timer);
   });
 
-  return { batch, loading, turning, failure, status, asked: computed(() => asked.value), read, see, ask, take, takeAnswer, schedule };
+  return { batch, loading, turning, failure, status, asked: computed(() => asked.value), read, see, look, say, take, takeRead, takeAnswer, schedule };
 }
 
 export type BatchPageState = ReturnType<typeof useBatchPage>;

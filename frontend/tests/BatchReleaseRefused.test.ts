@@ -33,7 +33,7 @@ describe("a release refused", () => {
 
     expect(problem(wrapper)).toContain(t("batches.release.failed"));
     expect(problem(wrapper)).toContain(t("refusals.figures_changed"));
-    expect(wrapper.text()).toContain("9 bis 29 Mio.");
+    expect(wrapper.text()).toContain("9 bis 29\u00a0Mio.");
     expect(cap(wrapper).element.value).toBe("30.000.000");
     // the press after it was meant for the old figures
     await press(wrapper, "release");
@@ -98,7 +98,14 @@ describe("a release whose answer was lost", () => {
     await press(wrapper, "release");
 
     expect(said(wrapper)).not.toContain(t("batches.release.released"));
-    expect(problem(wrapper)).toContain(t("batches.release.failed"));
+    expect(problem(wrapper)).toContain(t("batches.release.notYet"));
+  });
+
+  it("says that the batch stands otherwise where another cap was released meanwhile", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
+    const wrapper = await openBatch(batchOf(), runningOf({ spending: { ...runningOf().spending, cap_tokens: 5 * MIO } }));
+    await press(wrapper, "release");
+    expect(problem(wrapper)).toBe(t("refusals.not_ready"));
   });
 
   it("asks nothing more once the page is left", async () => {
@@ -140,7 +147,8 @@ describe("a release whose answer was lost", () => {
     const wrapper = await openBatch(batchOf(), batchOf(), runningOf());
 
     await press(wrapper, "release");
-    expect(problem(wrapper)).toContain(t("batches.release.failed"));
+    // it may be under way still
+    expect(problem(wrapper)).toBe("Es kam keine Antwort. Bisher sind die Kosten nicht freigegeben.");
     expect(wrapper.find("[data-test=release]").exists()).toBe(true);
 
     await wait(10_000);

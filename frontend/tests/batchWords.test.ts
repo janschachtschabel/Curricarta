@@ -14,7 +14,7 @@ import { sourceFiles } from "./sources";
 
 const APP = join(process.cwd(), "..", "backend", "app");
 const read = (...path: string[]) => readFileSync(join(APP, ...path), "utf8");
-const NBSP = " ";
+const NBSP = "\u00a0";
 
 function literal(source: string, name: string): string[] {
   const values = new RegExp(`^${name} = Literal\\[([^\\]]*)\\]`, "m").exec(source)?.[1] ?? "";
@@ -117,6 +117,7 @@ describe("weighted tokens", () => {
 
   it("say what a token weighs, from the price the figures were reckoned for", () => {
     const words = priceText(PRICE);
+    expect(words).toMatch(/^Token sind Wortteile/);
     expect(words).toContain("modell-x");
     expect(words).toContain("wie 6");
     expect(words).toContain("wie 0,1");

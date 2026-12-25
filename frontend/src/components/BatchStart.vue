@@ -5,12 +5,12 @@
  * prepares, and its page says what reading would cost. Sources the server refuses are named, with the way to take
  * them out of the choice. An answer that did not come is looked for in the list of batches first (batchMaking.ts).
  */
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 
-import { ApiError, MAX_BATCH_TITLE_SIGNS, MOST_BATCH_SOURCES, type Sector } from "@/api";
+import { ApiError, MAX_BATCH_TITLE_SIGNS, MOST_BATCH_SOURCES, type Batch, type Sector } from "@/api";
 import { useBatchChoice } from "@/batchChoice";
-import { MakingUnknown, useBatchMaking } from "@/batchMaking";
+import { MadeLate, MakingUnknown, useBatchMaking } from "@/batchMaking";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import RegionBoxes from "@/components/RegionBoxes.vue";
@@ -34,6 +34,8 @@ const busy = ref(false);
 const failure = ref<Notice | null>(null);
 /** Whether it was made is not known: the list of batches says it. */
 const unknown = ref(false);
+/** One made after all, of another title or other sources than the form now has. */
+const late = shallowRef<Batch | null>(null);
 /** The sources a refusal named. */
 const refused = shallowRef<string[]>([]);
 /** The sources without a sector by the server's word, though they had one as they were picked. */
@@ -58,6 +60,10 @@ const withoutLand = computed(() => picked.value.filter((entry) => !entry.country
 const refusedNames = computed(() => refused.value.flatMap((id) => chosen.value.get(id) ?? []));
 
 const { replaced, stray } = useStrayPress();
+let left = false;
+onBeforeUnmount(() => {
+  left = true;
+});
 
 watch(picked, (now) => {
   if (!now.length) open.value = false;
@@ -108,6 +114,12 @@ async function failed(error: unknown): Promise<void> {
     return faultsAt([["sector", t("documents.start.sectorMissing")]]);
   }
   refused.value = ids;
+  if (error instanceof MadeLate) {
+    late.value = error.batch;
+    replaced(); // a second press was meant for the first try
+    failure.value = { text: t("batches.start.late"), failed: true };
+    return;
+  }
   unknown.value = error instanceof MakingUnknown;
   failure.value = unknown.value ? { text: t("batches.start.unknown"), failed: true } : failureNotice(error, t("batches.start.failed"));
 }
@@ -116,20 +128,24 @@ async function submit(): Promise<void> {
   if (busy.value || stray()) return; // the button stays focusable while busy, so it can be pressed again
   failure.value = null;
   refused.value = [];
+  late.value = null;
+  unknown.value = false;
   said.value = "";
   clear();
   const found = faultsIn();
   if (found.length || tooMany.value) return faultsAt(found);
   busy.value = true;
+  const ids = picked.value.map((entry) => entry.id);
   try {
     const id = await make({
       title: title.value.trim(),
-      source_ids: picked.value.map((entry) => entry.id),
+      source_ids: ids,
       sector: withoutSector.value ? sector.value || undefined : undefined,
       regions: withoutLand.value ? regions.value : [],
     });
-    giveUp();
-    await router.push({ name: "batch", params: { id } });
+    drop(ids);
+    // who left meanwhile is not pulled back
+    if (!left) await router.push({ name: "batch", params: { id } });
   } catch (error) {
     await failed(error);
   } finally {
@@ -198,6 +214,7 @@ async function submit(): Promise<void> {
       <div v-if="failure" class="batch-start__failure">
         <p class="field__error" role="alert" data-test="batch-failure"><AppIcon name="warning" /> <NoticeText :notice="failure" /></p>
         <RouterLink v-if="unknown" :to="{ name: 'batches' }" data-test="batch-failure-list">{{ t("batches.page.back") }}</RouterLink>
+        <RouterLink v-if="late" :to="{ name: 'batch', params: { id: late.id } }" data-test="batch-late"><bdi>{{ late.title }}</bdi></RouterLink>
         <template v-if="refusedNames.length">
           <ul data-test="batch-refused">
             <li v-for="entry in refusedNames" :key="entry.id"><bdi>{{ entryName(entry) }}</bdi></li>
@@ -251,6 +268,10 @@ async function submit(): Promise<void> {
   display: grid;
   gap: var(--space-1);
   justify-items: start;
+}
+
+.batch-start__failure a {
+  overflow-wrap: anywhere;
 }
 
 .batch-start__failure ul {

@@ -30,7 +30,7 @@ describe("the page of a batch", () => {
     expect(wrapper.get(`label[for=${bar.attributes("id")}]`).text()).toBe("7 von 48 Quellen abgeschlossen");
     expect(wrapper.get("[data-test=counts]").text()).toMatch(/vorbereitet\s*40/);
     expect(wrapper.get("[data-test=counts]").text()).not.toContain(messages.batches.itemStates.failed);
-    expect(wrapper.text()).toContain("Ausgegeben sind 3 Mio. von höchstens 21 Mio. gewichteten Token");
+    expect(wrapper.text()).toContain("Ausgegeben sind 3\u00a0Mio. gewichtete Token bei einer Obergrenze von 21\u00a0Mio. insgesamt.");
     expect(wrapper.text()).toContain(t("batches.page.largeLater"));
   });
 
@@ -189,6 +189,15 @@ describe("the end of a batch before its time", () => {
     await press(wrapper, "confirm");
     expect(said(wrapper)).toContain(t("batches.sentences.cancelled"));
     expect(wrapper.find(problem).exists()).toBe(false);
+  });
+
+  it("whose answer was lost while the batch still runs is not said to be refused", async () => {
+    vi.spyOn(api, "cancelBatch").mockRejectedValue(network());
+    const wrapper = await openBatch(runningOf());
+    await press(wrapper, "cancel-batch");
+    settle();
+    await press(wrapper, "confirm");
+    expect(wrapper.get(problem).text()).toBe("Es kam keine Antwort. Bisher ist der Stapel nicht abgebrochen.");
   });
 
   it("that came too late says so", async () => {

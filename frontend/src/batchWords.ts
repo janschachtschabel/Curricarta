@@ -7,7 +7,7 @@ import { LOCALE, messages, momentFormat, t } from "@/i18n/de";
 import { isJobFailureCode } from "@/jobMessages";
 import { refusalText } from "@/refusals";
 
-const NBSP = " ";
+const NBSP = "\u00a0";
 const wholeFormat = new Intl.NumberFormat(LOCALE);
 const shortFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 /** The largest cap the backend takes (app/api/usage.py, MAX_LIMIT). */

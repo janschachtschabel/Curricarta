@@ -25,11 +25,16 @@ const props = defineProps<{
   /** The least cap the server takes, where the one sent was less. */
   leastCap: number | null;
 }>();
-const emit = defineEmits<{ release: [consent: BatchRelease] }>();
+const emit = defineEmits<{ release: [consent: BatchRelease]; reload: [] }>();
 
 const spent = computed(() => props.batch.spending.spent_tokens);
 const proposal = computed(() => props.batch.proposal);
-const offered = computed(() => props.batch.mine && proposal.value !== null && !props.unknown);
+const mayRelease = computed(() => props.batch.mine && proposal.value !== null && !props.unknown);
+/** Nothing is left to pay with: no cap could be typed that is taken. */
+const budgetSpent = computed(() => mayRelease.value && props.batch.account_tokens_left === 0 && (proposal.value?.rest_tokens ?? 0) > 0);
+const offered = computed(() => mayRelease.value && !budgetSpent.value);
+/** A budget granted meanwhile is not asked for by itself. */
+const mayReload = computed(() => budgetSpent.value || (props.batch.held_code === "no_budget" && !props.unknown));
 /** The most the account can pay for the batch; null: no limit. */
 const most = computed(() => (props.batch.account_tokens_left === null ? null : spent.value + props.batch.account_tokens_left));
 const notEnough = computed(() => offered.value && most.value !== null && (proposal.value?.tokens ?? 0) > most.value);
@@ -54,6 +59,12 @@ const cap = computed({
   },
 });
 
+// a release went through, or the batch goes another way: what was typed was for the one before
+watch([() => props.batch.state, () => props.batch.spending.cap_tokens], () => {
+  typed.value = null;
+  clear();
+});
+
 const button = ref<HTMLElement | null>(null);
 const said = ref("");
 const { faults, faultsAt, clear } = useFieldFaults<"cap">({
@@ -73,7 +84,10 @@ watch(
 const { replaced, stray } = useStrayPress();
 replaced();
 watch(
-  () => [offered.value, figures.value, suggested.value, proposal.value?.rest_tokens, proposal.value?.price].join("|"),
+  () => {
+    const { sources_begun_before: twice, sources_without: without } = props.batch.estimate;
+    return [offered.value, figures.value, suggested.value, proposal.value?.rest_tokens, proposal.value?.price, twice, without].join("|");
+  },
   () => replaced(),
 );
 
@@ -145,6 +159,10 @@ function press(event: MouseEvent): void {
         {{ t("batches.release.submit") }}
       </button>
     </template>
+    <p v-if="budgetSpent">{{ t("batches.release.budgetSpent") }}</p>
+    <button v-if="mayReload" type="button" class="btn secondary" data-test="reload" @click="emit('reload')">
+      {{ t("batches.page.readAgain") }}
+    </button>
     <p class="visually-hidden" role="status">{{ said }}</p>
   </section>
 </template>

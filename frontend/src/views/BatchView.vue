@@ -61,9 +61,11 @@ function answer(yes: boolean): void {
   if (yes) void cancel();
 }
 
-/** Asked for by a button that goes with what it stood beside. */
+/** Asked for by a button that may go with what it stood beside; heard to have worked, though nothing changed. */
 async function readAgain(): Promise<void> {
+  const heard = status.value;
   await read();
+  if (batch.value && !failure.value && status.value === heard) page.say(t("batches.page.readAnew"));
   await nextTick();
   if (focusIsFree()) standing.value?.heading?.focus();
 }
@@ -92,7 +94,7 @@ async function readAgain(): Promise<void> {
           {{ t("batches.page.readAgain") }}
         </button>
       </div>
-      <BatchRelease :batch="batch" :busy="busy" :unknown="unknown" :least-cap="leastCap" @release="release" />
+      <BatchRelease :batch="batch" :busy="busy" :unknown="unknown" :least-cap="leastCap" @release="release" @reload="readAgain" />
       <div v-if="mayRetry || mayCancel" class="batch__ways">
         <div v-if="mayRetry" class="batch__way">
           <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->

@@ -1665,8 +1665,8 @@ export const messages = {
         "Der Stapel hält an: Die Obergrenze reicht für keine weitere Quelle. Mit einer höheren Obergrenze geht es " +
         "weiter; was fertig ist, wird nicht noch einmal bezahlt.",
       no_budget:
-        "Der Stapel hält an: Das Token-Budget des Kontos, das ihn bezahlt, ist aufgebraucht. Mehr Budget vergibt die " +
-        "Administration.",
+        "Der Stapel hält an: Das Token-Budget des Kontos, das ihn bezahlt, reicht für die nächste Quelle nicht. Mehr " +
+        "Budget vergibt die Administration. Lade danach den Stand neu.",
       price_changed:
         "Der Stapel hält an: Das Sprachmodell oder sein Preis hat sich geändert. Die Quellen werden neu geschätzt; " +
         "danach geht es weiter, sobald die Kosten neu freigegeben sind.",
@@ -1717,8 +1717,9 @@ export const messages = {
         "er fertig ist.",
     },
     price:
-      "Gezählt wird für das Sprachmodell {model} nach Preis: Ein Token der Antwort zählt wie {answer} der Anfrage, ein " +
-      "wiederverwendeter wie {cached}.",
+      "Token sind Wortteile; das Sprachmodell rechnet nach ihnen ab. Gewichtet heißt: gezählt nach ihrem Preis. Bei " +
+      "{model} zählt ein Token der Antwort wie {answer} der Anfrage, und einer, den es aus einer früheren Anfrage noch " +
+      "kennt, wie {cached}.",
     // from the register's choice to a batch (BatchStart.vue, SourceTable.vue)
     start: {
       none: "Wähle in der Tabelle Quellen aus, um sie zusammen auszulesen.",
@@ -1741,6 +1742,9 @@ export const messages = {
       close: "Schließen",
       drop: "Diese {count|Quelle|Quellen} aus der Auswahl nehmen",
       failed: "Der Stapel wurde nicht angelegt.",
+      late:
+        "Der Stapel, für den vorhin keine Antwort kam, ist doch angelegt. Deine Angaben sind inzwischen andere. Sieh ihn " +
+        "dir an; mit „Stapel anlegen“ kommt ein weiterer dazu.",
       unknown:
         "Es kam keine Antwort. Ob der Stapel angelegt ist, ist nicht bekannt. Sieh in der Liste der Stapel nach, " +
         "bevor du es noch einmal versuchst.",
@@ -1758,15 +1762,17 @@ export const messages = {
         "{count} der Quellen {count|ist|sind} schon zum Teil ausgelesen, in einem anderen Lehrplan. Hier {count|wird|werden} " +
         "sie von vorn gelesen und noch einmal bezahlt. Willst du das nicht, brich den Stapel ab und leg " +
         "einen neuen ohne sie an; in der Liste steht es bei {count|ihr|ihnen}.",
-      spent: "Ausgegeben sind {spent} von höchstens {cap} gewichteten Token.",
+      spent: "Ausgegeben sind {spent} gewichtete Token bei einer Obergrenze von {cap} insgesamt.",
       spentWithoutCap: "Ausgegeben sind {spent} gewichtete Token.",
       anothers: "Die Kosten kann nur das Konto freigeben, das den Stapel angelegt hat: Es bezahlt ihn.",
       notEnough:
         "Dein Kontingent reicht nicht für den ungünstigen Fall. Der Stapel hält dann an, bevor alle Quellen ausgelesen sind.",
       cap: "Obergrenze in gewichteten Token",
       capHint:
-        "Mehr gibt der Stapel nicht aus. Vorgeschlagen ist, was auch im ungünstigen Fall reicht, höchstens aber der " +
-        "Rest deines Kontingents.",
+        "Ist sie erreicht, fragt der Stapel nichts mehr. Was dann schon gefragt ist, wird noch bezahlt; das kann ein " +
+        "wenig darüber liegen. Vorgeschlagen ist, was auch im ungünstigen Fall reicht, höchstens aber der Rest deines " +
+        "Kontingents.",
+      budgetSpent: "Dein Kontingent ist aufgebraucht. Mehr vergibt die Administration. Lade danach den Stand neu.",
       spentCounts: "Die schon ausgegebenen {spent} zählen mit.",
       capNoNumber: "Gib eine ganze Zahl ein, zum Beispiel 20.000.000.",
       capOverBudget: "Dein Kontingent lässt höchstens {count} zu.",
@@ -1774,6 +1780,7 @@ export const messages = {
       submit: "Kosten freigeben und auslesen",
       released: "Die Kosten sind freigegeben.",
       failed: "Die Kosten sind nicht freigegeben.",
+      notYet: "Es kam keine Antwort. Bisher sind die Kosten nicht freigegeben.",
       unknown:
         "Es kam keine Antwort. Ob die Kosten freigegeben sind, ist nicht bekannt. Lade erst den Stand neu, bevor du " +
         "etwas anderes tust.",
@@ -1784,6 +1791,7 @@ export const messages = {
       loadFailed: "Der Stapel wurde nicht geladen.",
       reloadFailed: "Der neueste Stand wurde nicht geladen. Hier steht der vorige.",
       readAgain: "Stand neu laden",
+      readAnew: "Der Stand ist neu geladen.",
       standing: "Stand",
       largeLater: "Reicht der Rest der Obergrenze für eine große Quelle nicht, kommen kleinere vor ihr dran.",
       sources: "Quellen",
@@ -1805,6 +1813,7 @@ export const messages = {
       retryHint: "Danach wird neu geschätzt, und du gibst die Kosten neu frei. Was fertig ist, bleibt.",
       retried: "Die gescheiterten Quellen werden noch einmal versucht.",
       retryFailed: "Die gescheiterten Quellen werden nicht noch einmal versucht.",
+      retryNotYet: "Es kam keine Antwort. Bisher werden die gescheiterten Quellen nicht noch einmal versucht.",
       retryUnknown: "Es kam keine Antwort. Ob die gescheiterten Quellen noch einmal versucht werden, ist nicht bekannt.",
       cancel: "Stapel abbrechen",
       cancelNot: "Nicht abbrechen",
@@ -1814,6 +1823,7 @@ export const messages = {
         "Was schon gefragt ist, wird noch bezahlt. Dateien, Umwandlungen und fertige Lehrpläne bleiben erhalten. Ein " +
         "abgebrochener Stapel lässt sich nicht fortsetzen.",
       cancelFailed: "Der Stapel ist nicht abgebrochen.",
+      cancelNotYet: "Es kam keine Antwort. Bisher ist der Stapel nicht abgebrochen.",
       cancelUnknown: "Es kam keine Antwort. Ob der Stapel abgebrochen ist, ist nicht bekannt.",
     },
   },
