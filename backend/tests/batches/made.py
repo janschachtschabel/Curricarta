@@ -78,7 +78,8 @@ class World:
 
     def batch(self, *sources: UUID | None, who: UUID | None = None, **columns: Any) -> UUID:
         batch = new_id()
-        values = {"id": batch, "account_id": who or self.who, "title": "Physik", **columns}
+        values = {"id": batch, "account_id": who or self.who, "title": "Physik"}
+        values |= {"request_key": new_id(), "request_digest": bytes(32), **columns}
         if values.get("state") in ("running", "held"):
             values = {"released_for": price_of(LLM)} | values
         names, marks = ", ".join(values), ", ".join(["%s"] * len(values))

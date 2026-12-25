@@ -241,8 +241,10 @@ ungültig.
     wartet der Job. Am besten bei denen, die `source.fetch` nehmen. Der tägliche Lauf `app.retention` pausiert,
     solange er noch das ältere Image fährt (`docs/uebergabe/sicherung.md`, „Rollback“).
 - Stapel von Quellen, nur für die Redaktion und Admin (sonst 403 `not_editor`): `POST /api/v1/batches`
-  (`title`, 1 bis 200 `source_ids`, dazu `sector` und `regions` für Einträge ohne eigene Angabe) legt ihn an (201),
-  die Worker rufen ab, wandeln um und schätzen, ohne ein Modell zu fragen. Weigerungen: 422 `sector_missing`,
+  (`request_key`, eine UUID je Vorhaben, `title`, 1 bis 200 `source_ids`, dazu `sector` und `regions` für Einträge
+  ohne eigene Angabe) legt ihn an (201). Derselbe Schlüssel mit demselben Inhalt ist eine Wiederholung und antwortet 200
+  mit dem damals angelegten Stapel, in welchem Stand er auch ist; mit anderem Inhalt 409 `key_taken`. Er gilt je Konto.
+  Die Worker rufen ab, wandeln um und schätzen, ohne ein Modell zu fragen. Weigerungen: 422 `sector_missing`,
   `no_way_to_fetch`, `unknown_source` (je mit `details.source_ids`), `unknown_sector`, `unknown_region`, 409
   `too_many_batches` (drei offene je Konto).
   - **Stand:** `GET /api/v1/batches` nennt die eigenen, Admins alle; `GET /api/v1/batches/{id}` die Zählwerte je
@@ -252,12 +254,16 @@ ungültig.
     ausgelesen (`begun_document_id`); hier entsteht ein neues, und das Gelesene wird noch einmal bezahlt.
     Wie viele das im ganzen Stapel sind, steht in `estimate.sources_begun_before`. `being_read` heißt: Ein solches
     Dokument wird gerade ausgelesen; die Quelle wartet und wird übersprungen, sobald es zu Ende gelesen ist.
+    Hat ein anderer Stapel oder jemand von Hand eine Umwandlung inzwischen zu Ende ausgelesen, so zählt die Quelle in
+    `estimate.sources_read_since` und in keiner anderen Zahl der Schätzung und des Vorschlags. Sie wird übersprungen
+    (`has_document`) und nennt dann das vorhandene Dokument als `document_id`.
   - **Freigabe:** `POST /api/v1/batches/{id}/release` ist die Zustimmung zu den Kosten: `cap_tokens`, dazu der gezeigte
     Vorschlag (`rest_tokens` aus `proposal` als `shown_rest_tokens`, und `price`). Nur das Konto, das ihn gestartet hat und zahlt, gibt frei, auch
     kein Admin (403 `not_payer`). Der Deckel gilt über das ganze Leben des Stapels: Was schon ausgegeben ist, zählt mit.
     Weigerungen: 409 `not_ready`, `figures_changed` (es ist mehr auszugeben als gezeigt oder zu einem anderen
     Preis; der neue Vorschlag steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
-    `nothing_to_read`, 422 `cap_too_low` (`details.least_tokens`).
+    `nothing_to_read` (nichts ist mehr zu bezahlen; sind alle offenen Quellen inzwischen ausgelesen, endet der Stapel
+    ohne Freigabe von selbst als `done`), 422 `cap_too_low` (`details.least_tokens`).
   - **Wieder aufnehmen:** `POST /api/v1/batches/{id}/retry` (ebenfalls nur, wer zahlt) nimmt gescheiterte Quellen vom
     letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, `still_reading` (eine Quelle wird
     gerade ausgelesen), `nothing_to_retry` und, wenn der Stapel schon fertig war, `too_many_batches`.

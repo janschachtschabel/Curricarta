@@ -159,6 +159,7 @@ def test_the_answer_says_what_was_spent_and_what_the_cap_leaves(client: TestClie
         "unfavourable_tokens": 800,
         "sources_without": 0,
         "sources_begun_before": 0,
+        "sources_read_since": 0,
     }
     assert (found["proposal"], found["waits_for"]) == (None, None)  # released: nothing to release
     [listed] = [one for one in client.get(BATCHES, headers=who).json()["batches"] if one["id"] == str(batch)]

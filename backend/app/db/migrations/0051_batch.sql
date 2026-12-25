@@ -6,6 +6,8 @@ CREATE TABLE batch (
     id uuid PRIMARY KEY,
     account_id uuid NOT NULL REFERENCES account (id),  -- who started it: its jobs run, and are paid for, as this one's
     title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    request_key uuid NOT NULL,  -- the request's own, chosen by who sends it: repeated, it makes no second batch
+    request_digest bytea NOT NULL CHECK (octet_length(request_digest) = 32),  -- SHA-256 of what it asked for
     state text NOT NULL DEFAULT 'preparing'
         CHECK (state IN ('preparing', 'ready', 'running', 'held', 'done', 'cancelled')),
     held_code text CHECK (held_code IN ('cap_reached', 'no_budget', 'price_changed')),
@@ -15,7 +17,8 @@ CREATE TABLE batch (
     created_at timestamptz NOT NULL DEFAULT now(),
     beat_at timestamptz,  -- when the beat last started a job of it: the batch waiting longest goes first
     CHECK ((state = 'held') = (held_code IS NOT NULL)),
-    CHECK (state NOT IN ('running', 'held') OR cap_tokens IS NOT NULL)
+    CHECK (state NOT IN ('running', 'held') OR cap_tokens IS NOT NULL),
+    UNIQUE (account_id, request_key)
 );
 CREATE INDEX batch_released_by ON batch (released_by) WHERE released_by IS NOT NULL;
 

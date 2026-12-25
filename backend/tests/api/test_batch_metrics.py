@@ -23,7 +23,8 @@ def add_batch(url: str, state: str, items: list[str]) -> None:
             "INSERT INTO account (id, name) VALUES (%s, %s)", (account, f"konto-{account.hex}")
         )
         connection.execute(
-            "INSERT INTO batch (id, account_id, title, state) VALUES (%s, %s, 'Physik', %s)",
+            "INSERT INTO batch (id, account_id, title, request_key, request_digest, state)"
+            " VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''), %s)",
             (batch, account, state),
         )
         for position, item in enumerate(items, start=1):

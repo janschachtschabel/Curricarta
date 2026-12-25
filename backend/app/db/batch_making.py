@@ -2,6 +2,8 @@
 document is to have - its own, or those the editor names for all without -, refused before anything is
 written where one could never be read. Runs in the caller's transaction."""
 
+import hashlib
+import json
 from collections.abc import Sequence
 from typing import Any, Literal
 from uuid import UUID
@@ -27,7 +29,10 @@ SELECT s.id, s.file_id IS NOT NULL OR (s.owner_id IS NULL AND s.url IS NOT NULL)
         WHERE v.scheme_iri = %(regions)s AND v.notation = s.country AND v.retired_in IS NULL) AS region
 FROM source s WHERE s.id = ANY(%(ids)s) ORDER BY s.id FOR KEY SHARE OF s
 """
-_BATCH = "INSERT INTO batch (id, account_id, title) VALUES (%s, %s, %s)"
+_MADE = "SELECT id, request_digest FROM batch WHERE account_id = %s AND request_key = %s"
+_BATCH = """
+INSERT INTO batch (id, account_id, title, request_key, request_digest) VALUES (%s, %s, %s, %s, %s)
+"""
 _ITEM = "INSERT INTO batch_item (batch_id, position, source_id, sector, regions) VALUES (%s, %s, %s, %s, %s)"
 
 
@@ -43,6 +48,7 @@ class BatchRefused(Exception):
             "unknown_sector",
             "unknown_region",
             "too_many_batches",
+            "key_taken",
         ],
         source_ids: Sequence[UUID] = (),
     ) -> None:
@@ -56,10 +62,20 @@ async def make_batch(
     title: str,
     source_ids: Sequence[UUID],
     *,
+    request_key: UUID,
     sector: str | None,
     regions: Sequence[str],
-) -> UUID:
-    """A batch of ``account_id``'s, an editor's, of these entries in their order, each once; its id."""
+) -> tuple[UUID, bool]:
+    """A batch of ``account_id``'s, an editor's, of these entries in their order, each once; its id, and
+    whether it was made now. By a ``request_key`` of the account's that made one before, it is that one,
+    whatever became of it, where the same was asked for; ``key_taken`` otherwise."""
+    digest = _digest(title, source_ids, sector, regions)
+    await _one_after_the_other(connection, account_id)  # a repeat sees what the first made
+    cursor = await connection.execute(_MADE, (account_id, request_key))
+    if (made := await cursor.fetchone()) is not None:
+        if made[1] != digest:
+            raise BatchRefused("key_taken")
+        return made[0], False
     if not await take_place(connection, account_id):
         raise BatchRefused("too_many_batches")
     if sector is not None and await sector_by_notation(connection, sector) is None:
@@ -68,7 +84,7 @@ async def make_batch(
         raise BatchRefused("unknown_region")
     entries = await _entries(connection, list(dict.fromkeys(source_ids)), sector)
     batch_id = new_id()
-    await connection.execute(_BATCH, (batch_id, account_id, title))
+    await connection.execute(_BATCH, (batch_id, account_id, title, request_key, digest))
     everywhere = list(dict.fromkeys(regions))
     async with connection.cursor() as writing:
         await writing.executemany(
@@ -84,17 +100,27 @@ async def make_batch(
                 for position, entry in enumerate(entries, start=1)
             ],
         )
-    return batch_id
+    return batch_id, True
+
+
+def _digest(title: str, source_ids: Sequence[UUID], sector: str | None, regions: Sequence[str]) -> bytes:
+    """What a request asks for, as it was sent."""
+    asked = [title, [str(source_id) for source_id in source_ids], sector, list(regions)]
+    return hashlib.sha256(json.dumps(asked).encode()).digest()
 
 
 async def take_place(connection: psycopg.AsyncConnection, account_id: UUID) -> bool:
     """Whether the account may have one batch more open, made or opened again in the caller's transaction:
     one after the other, so that two at once do not both take the last place. A transaction that holds the
     row of a batch asks for this after it."""
-    await connection.execute(_LOCK, (f"batches:{account_id}",))
+    await _one_after_the_other(connection, account_id)
     cursor = await connection.execute(_OPEN, (account_id, list(BATCH_ENDED)))
     counted = await cursor.fetchone()
     return counted is None or counted[0] < MOST_OPEN
+
+
+async def _one_after_the_other(connection: psycopg.AsyncConnection, account_id: UUID) -> None:
+    await connection.execute(_LOCK, (f"batches:{account_id}",))
 
 
 async def _entries(

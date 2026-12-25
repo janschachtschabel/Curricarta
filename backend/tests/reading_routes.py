@@ -34,7 +34,11 @@ ITEMS = ("Q900000001", "Q900000002")
 def a_batch(connection: psycopg.Connection, owner: object, source: object, document: object) -> str:
     """A batch of ``owner``'s with the document made of the entry in it."""
     batch = str(uuid4())
-    connection.execute("INSERT INTO batch (id, account_id, title) VALUES (%s, %s, 'Physik')", (batch, owner))
+    connection.execute(
+        "INSERT INTO batch (id, account_id, title, request_key, request_digest)"
+        " VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''))",
+        (batch, owner),
+    )
     connection.execute(
         "INSERT INTO batch_item (batch_id, position, source_id, document_id, sector)"
         " VALUES (%s, 1, %s, %s, 'school')",

@@ -27,6 +27,8 @@ def not_made(refused: BatchRefused) -> Refusal:
     match refused.code:
         case "too_many_batches":
             return too_many_batches()
+        case "key_taken":
+            return Refusal(409, "key_taken", "The request's key made another batch before.")
         case "unknown_source":
             return Refusal(422, "unknown_source", "No such register entries.", details=named)
         case "no_way_to_fetch":

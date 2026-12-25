@@ -16,17 +16,28 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.batch_budget import OPEN_SHARE, PROPOSED, RESERVED_OF, ROOM, SPENT_OF, Proposed, rest_of
+from app.db.batch_budget import (
+    OPEN_SHARE,
+    PROPOSED,
+    READ_INTO,
+    RESERVED_OF,
+    ROOM,
+    SPENT_OF,
+    Proposed,
+    rest_of,
+)
 from app.domain.batches import BATCH_NEXT, ENDED, BatchState
 
-# Why no cap is proposed: nothing is open; a host rests, until when is said; a source is fetched, converted
-# or reckoned; one prepared has no figures, or not for the same settings as the others: the beat has them
-# reckoned anew
+# Why no cap is proposed: nothing is left to pay for; a host rests, until when is said; a source is fetched,
+# converted or reckoned; one prepared has no figures, or not for the same settings as the others: the beat
+# has them reckoned anew
 WaitsFor = Literal["nothing_to_read", "host_rests", "figures_pending", "figures_missing"]
 RELEASABLE: Final[tuple[BatchState, ...]] = tuple(
     state for state, following in BATCH_NEXT.items() if "running" in following
 )
 _NOT_ENDED = "i.state <> ALL(%(ended)s)"
+# Neither at its end nor to be skipped: what the consent is asked for
+_OPEN = f"{_NOT_ENDED} AND {READ_INTO} IS NULL"
 _WITHOUT = """num_nulls(i.expected_tokens, i.unfavourable_tokens, i.room_tokens, i.whole_tokens, i.price,
     i.reckoned_for) > 0"""
 # ``least_rest``: of the open source that takes the least, what the beat wants left before it begins it
@@ -34,6 +45,8 @@ _WITHOUT = """num_nulls(i.expected_tokens, i.unfavourable_tokens, i.room_tokens,
 _FACTS = f"""
 SELECT b.state, b.cap_tokens, {SPENT_OF}::bigint AS spent, {RESERVED_OF}::bigint AS reserved,
     p.tokens::bigint AS proposed, p.rest::bigint AS rest, p.price, r.*,
+    (SELECT count(*) FROM batch_item i WHERE i.batch_id = b.id AND {_NOT_ENDED} AND {READ_INTO} IS NOT NULL)
+        AS read_since,
     EXISTS (SELECT FROM account a JOIN role_grant g ON g.account_id = a.id
         WHERE a.id = b.account_id AND a.disabled_at IS NULL AND g.role = ANY(%(roles)s)) AS allowed
 FROM batch b CROSS JOIN LATERAL (
@@ -45,7 +58,7 @@ FROM batch b CROSS JOIN LATERAL (
         max(i.wait_until) FILTER (WHERE i.state = 'waiting' AND s.file_id IS NULL AND i.wait_until > now())
             AS rests_until
     FROM batch_item i LEFT JOIN source s ON s.id = i.source_id CROSS JOIN LATERAL ({OPEN_SHARE}) o
-    WHERE i.batch_id = b.id AND {_NOT_ENDED}
+    WHERE i.batch_id = b.id AND {_OPEN}
 ) r LEFT JOIN LATERAL ({PROPOSED}) p ON true
 WHERE b.id = %(batch)s
 """  # noqa: S608 - fixed parts
@@ -77,6 +90,7 @@ class Figures:
     expected: int  # of what is still to be read; of the sources with figures alone
     unfavourable: int
     without: int  # open sources without figures
+    read_since: int  # sources somebody else read meanwhile: skipped by the beat, and in no other figure
     proposed: Proposed | None
     waits_for: WaitsFor | None  # why nothing is proposed
     rests_until: datetime | None  # when the last host at rest may be asked again
@@ -139,6 +153,7 @@ def _figures(row: dict[str, Any]) -> Figures:
         expected=row["expected"],
         unfavourable=row["unfavourable"],
         without=row["without"],
+        read_since=row["read_since"],
         proposed=proposed,
         waits_for=None if proposed else _waits_for(row),
         rests_until=row["rests_until"],

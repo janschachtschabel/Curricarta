@@ -37,7 +37,9 @@ async def to_reckon(
     job = await claim(connection, "w", [KIND], 60)
     assert job is not None
     await connection.execute(
-        "INSERT INTO batch (id, account_id, title) VALUES (%s, %s, 'Physik')", (batch, document.owner_id)
+        "INSERT INTO batch (id, account_id, title, request_key, request_digest)"
+        " VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''))",
+        (batch, document.owner_id),
     )
     await connection.execute(
         "INSERT INTO batch_item (batch_id, position, source_id, conversion_id, sector, regions, state,"

@@ -40,8 +40,8 @@ async def in_batch(
     """A batch with the document as its one source, released for the model of ``llm``."""
     batch = new_id()
     await connection.execute(
-        "INSERT INTO batch (id, account_id, title, state, cap_tokens, released_for)"
-        " VALUES (%s, %s, 'Physik', 'running', %s, %s)",
+        "INSERT INTO batch (id, account_id, title, request_key, request_digest, state, cap_tokens,"
+        " released_for) VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''), 'running', %s, %s)",
         (batch, document.owner_id, cap, price_of(llm or llm_settings())),
     )
     await connection.execute(
