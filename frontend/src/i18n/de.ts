@@ -762,7 +762,7 @@ export const messages = {
     // A sentence, with its full stop: a failure's reason may follow it.
     errorTitle: "Etwas ist schiefgelaufen.",
     offline: "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuch es noch einmal.",
-    // startNotice.ts: only where a second start gives back or names the job there is
+    // only where a second start gives back or names the open job, and none pays again for what is done (startNotice.ts)
     startUnknown:
       "Auf den Start kam keine brauchbare Antwort. Wird hier kein laufender Auftrag gezeigt, starte ihn einfach noch " +
       "einmal: Doppelt läuft er nicht.",
@@ -1036,8 +1036,9 @@ export const messages = {
       nothingToAsk: "Zurzeit gibt es keinen Fall, den das Sprachmodell noch entscheiden könnte.",
       countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
       startFailed: "Der Lauf wurde nicht gestartet.",
-      foundRunning: "Auf den Start kam keine Antwort, aber es läuft ein Lauf ({kind}).",
-      startUnknown: "Auf den Start kam keine Antwort. Wird hier kein laufender Lauf gezeigt, starte ihn einfach noch einmal.",
+      foundRunning: "Auf den Start kam keine brauchbare Antwort, aber es läuft ein Lauf ({kind}).",
+      startUnknown:
+        "Auf den Start kam keine brauchbare Antwort. Wird hier kein laufender Lauf gezeigt, starte ihn einfach noch einmal.",
       started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },
       // a start answered with the run that was open already
       already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",

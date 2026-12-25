@@ -4,13 +4,14 @@
  * going on where the last one stopped. Where none is possible - locked on this server, not checked yet, an import,
  * another's document - one sentence says so, without a button. With no statement due it is offered still: concepts may
  * be missing, which the status does not tell. The step a start gave back is told, and a refusal for how the document
- * stands by now, so that the section reads it again.
+ * stands by now or an answer lost, so that the section reads it again.
  */
 import { ref } from "vue";
 
 import { ApiError, startInterpretation, type Interpretation, type Job } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { isLost } from "@/conceptRefusals";
 import { t } from "@/i18n/de";
 import type { Notice } from "@/notice";
 import { startNotice } from "@/startNotice";
@@ -22,7 +23,7 @@ const props = defineProps<{
   /** It was started before. */
   begun: boolean;
 }>();
-const emit = defineEmits<{ started: [job: Job]; refused: [] }>();
+const emit = defineEmits<{ started: [job: Job]; refused: []; lost: [] }>();
 
 const starting = ref(false);
 const failure = ref<Notice | null>(null);
@@ -36,6 +37,7 @@ async function start(): Promise<void> {
   } catch (error) {
     failure.value = startNotice(error, t("interpretation.startFailed"), t("states.startUnknown"));
     if (error instanceof ApiError && error.status === 409) emit("refused");
+    else if (isLost(error)) emit("lost");
   } finally {
     starting.value = false;
   }

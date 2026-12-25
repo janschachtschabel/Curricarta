@@ -26,6 +26,7 @@ import ExtractionStart from "@/components/ExtractionStart.vue";
 import JobProgress from "@/components/JobProgress.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { isLost } from "@/conceptRefusals";
 import { conversionFailureText } from "@/conversionWords";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -142,9 +143,24 @@ async function start(): Promise<void> {
     if (document.activeElement === from || focusIsFree()) heading.value?.focus();
   } catch (error) {
     refusal.value = startNotice(error, t("conversions.startFailed"), t("states.startUnknown"));
+    if (isLost(error)) void lookAgain();
   } finally {
     busy.value = false;
   }
+}
+
+/** No answer came to a start: one that took effect is shown; else, or where this fails too, what was said stays. */
+async function lookAgain(): Promise<void> {
+  const mine = ++generation;
+  const found = await getConversion(props.sourceId).catch(() => null);
+  if (mine !== generation || !found) return;
+  conversion.value = found;
+  none.value = false;
+  if (found.status === "failed") return;
+  refusal.value = null; // else said again should it fail
+  say(found.status === "pending" ? t("conversions.started") : outcome(found));
+  await nextTick();
+  if (focusIsFree()) heading.value?.focus();
 }
 
 /** Asks after the conversion until it no longer waits, or a job this reader can follow takes it on. */

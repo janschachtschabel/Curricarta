@@ -383,6 +383,45 @@ describe("a document's page", () => {
     expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
   });
 
+  it("shows the extraction that runs where the answer to its start was lost, and says no more of that once it ended", async () => {
+    const ran = (status: "cancelled" | "running" | "failed") => document_({ extraction: { kind: "extract.run", job_id: "j9", status, error_code: null } });
+    vi.spyOn(api, "getDocument")
+      .mockResolvedValueOnce(ran("cancelled"))
+      .mockResolvedValueOnce(ran("running"))
+      .mockResolvedValue(ran("failed"));
+    vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
+    vi.spyOn(api, "startExtraction").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await wrapper.get("[data-test=extraction-resume]").trigger("click");
+    await flushPromises();
+
+    const progress = wrapper.findComponent({ name: "JobProgress" });
+    expect(progress.props("jobId")).toBe("j9");
+    expect(extraction(wrapper).find("[role=alert]").exists()).toBe(false);
+    expect(extractionStatus(wrapper)).toContain(t("jobs.status.running"));
+
+    progress.vm.$emit("ended", job("failed", "j9"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-test=extraction-resume]").exists()).toBe(true);
+    expect(extraction(wrapper).find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("keeps what it said of a lost start where the document cannot be read again either", async () => {
+    const read = vi.spyOn(api, "getDocument").mockResolvedValueOnce(document_()).mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
+    vi.spyOn(api, "startExtraction").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await wrapper.get("[data-test=extraction-resume]").trigger("click");
+    await flushPromises();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(extraction(wrapper).get("[role=alert]").text()).toBe(t("states.startUnknown"));
+    expect(wrapper.find("[data-test=extraction-resume]").exists()).toBe(true);
+  });
+
   it("shows the document's work packages and its findings between its extraction and its runs", async () => {
     vi.spyOn(api, "getDocument").mockResolvedValue(document_());
     vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);

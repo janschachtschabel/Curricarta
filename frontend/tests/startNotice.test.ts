@@ -27,6 +27,12 @@ describe("a start's failure", () => {
     expect(startNotice(error, FAILED, LOST)).toEqual(failureNotice(error, FAILED));
   });
 
+  it("says it in the same words of every start, the alignment run's too: a server that failed did answer", () => {
+    for (const key of ["states.startUnknown", "alignments.run.startUnknown", "alignments.run.foundRunning"]) {
+      expect(t(key)).toMatch(/^Auf den Start kam keine brauchbare Antwort/);
+    }
+  });
+
   it("promises that nothing runs twice only where a second start costs nothing", () => {
     expect(t("states.startUnknown")).toContain("Doppelt läuft er nicht");
     for (const key of ["sources.import.startUnknown", "documents.start.startUnknown", "documents.findings.repair.startUnknown"]) {

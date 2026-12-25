@@ -407,6 +407,41 @@ describe("an entry's conversion", () => {
     expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
   });
 
+  it("shows the conversion that runs where the answer to its start was lost, and says no more of that once it ended", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+    vi.mocked(api.getConversion).mockResolvedValue({ ...pending, job_id: "j9" });
+
+    (startButton(wrapper).element as HTMLElement).focus();
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    const progress = wrapper.findComponent({ name: "JobProgress" });
+    expect(progress.props("jobId")).toBe("j9");
+    expect(status(wrapper).text()).toBe(t("conversions.started"));
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+
+    vi.mocked(api.getConversion).mockResolvedValue(conversion({ status: "failed", error_code: "needs_ocr", pages: null }));
+    progress.vm.$emit("ended", job("failed"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+  });
+
+  it("keeps what it said of a lost start where the state cannot be read again either", async () => {
+    vi.spyOn(api, "askConversion").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+    const again = vi.mocked(api.getConversion).mockClear().mockRejectedValue(new ApiError("network", 0));
+
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(wrapper.get("[role=alert]").text()).toBe(t("states.startUnknown"));
+    expect(wrapper.find("[data-test=conversion-start]").exists()).toBe(true);
+  });
+
   it("starts once however often it is pressed while it starts, and says it is busy", async () => {
     const answer = deferred<api.Conversion>();
     vi.spyOn(api, "askConversion").mockReturnValue(answer.promise);
