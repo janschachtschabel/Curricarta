@@ -9,7 +9,8 @@
  * is said in a region of its own; where the keyboard lost what it rested on, it goes to the section's heading.
  * What stands open of it, more than one, may be confirmed at once. From here it goes on to the next row still to be seen
  * to (InterpretationNext), or hears that this one is gone. Who comes by that way arrives here (treeJumps.ts), the row's
- * form out of sight: the section names the row by its own words, and its place on the way.
+ * form out of sight: the section names the row by its own words, and its place on the way. Who only reads the document
+ * (`reader`) is told what is confirmed of it, and reviews nothing.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from "vue";
 
@@ -40,6 +41,8 @@ const props = defineProps<{
   documentId: string;
   /** Whether the tree itself is open to change. */
   editable: boolean;
+  /** The caller may read the document, not edit it. */
+  reader?: boolean;
   /** Told what did not succeed once another row was chosen, this section gone. */
   onLate?: (words: string) => void;
 }>();
@@ -84,6 +87,7 @@ const holder = computed(() => ({ kind: props.row.kind, id: stored.value.id }));
 const linkable = computed(
   () =>
     !hidden.value &&
+    !props.reader &&
     statusOf(stored.value.review_status) !== "rejected" &&
     (props.row.kind === "statement" || Boolean(props.row.node.fields.original_title)),
 );
@@ -93,7 +97,7 @@ const ownLinks = computed(() => shown.value !== null && (shown.value.links.lengt
 
 const place = computed(() => (hereBy.value?.documentId === props.documentId && hereBy.value.key === props.row.key ? placeWords(hereBy.value) : ""));
 /** What stands open, to be confirmed at once where it is more than one. */
-const open = computed(() => (hidden.value ? [] : openItems(shown.value)));
+const open = computed(() => (hidden.value || props.reader ? [] : openItems(shown.value)));
 const confirming = ref(false);
 const problem = ref<Notice | null>(null);
 
@@ -137,8 +141,8 @@ watch(
       <LoadingState v-else quiet :label="t('interpretation.row.loading')" />
     </template>
     <template v-else>
-      <p v-if="empty">{{ t(`interpretation.row.none.${row.kind}`) }}</p>
-      <p v-if="!editable && (!empty || linkable)" class="row-interpretation__note">{{ t("interpretation.row.beside") }}</p>
+      <p v-if="empty">{{ reader ? t("interpretation.row.noneConfirmed") : t(`interpretation.row.none.${row.kind}`) }}</p>
+      <p v-if="!editable && !reader && (!empty || linkable)" class="row-interpretation__note">{{ t("interpretation.row.beside") }}</p>
       <template v-if="shown.decompositions.length">
         <h4>{{ t("interpretation.decomposition.heading") }}</h4>
         <StatementDecompositions
@@ -146,6 +150,7 @@ watch(
           :labels="shown.labels"
           :document-id="documentId"
           :acts="acts"
+          :reader="reader"
         />
       </template>
       <template v-if="ownLinks">
@@ -160,7 +165,7 @@ watch(
       </template>
     </template>
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
-    <div class="row-interpretation__onward">
+    <div v-if="!reader" class="row-interpretation__onward">
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
       <button v-if="open.length > 1" type="button" class="btn secondary btn-sm" :aria-disabled="confirming || undefined" @click="confirmAll">
         {{ t("interpretation.row.confirmAll") }}

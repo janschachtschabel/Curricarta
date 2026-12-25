@@ -4,6 +4,7 @@
 import type { Row } from "@/documentTree";
 import { t } from "@/i18n/de";
 import type { CreateTarget } from "@/rowCreate";
+import { rowText } from "@/treeRowWords";
 
 function nodeName(row: Row | null): string {
   if (row?.kind !== "node") return t("documents.tree.untitled");
@@ -11,10 +12,9 @@ function nodeName(row: Row | null): string {
   return [code, title].filter((part) => typeof part === "string" && part).join(" ") || t("documents.tree.untitled");
 }
 
-/** The row by its own words: a node's name, a statement's wording. */
+/** The row by its own words: a node's name, a statement's wording or that it is withheld. */
 export function rowName(row: Row): string {
-  const wording = row.kind === "statement" && row.statement.fields.verbatim;
-  return typeof wording === "string" ? wording : nodeName(row);
+  return row.kind === "statement" ? rowText(row) : nodeName(row);
 }
 
 export function panelHeading(row: Row | null, creating: CreateTarget | null): string {

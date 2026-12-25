@@ -29,6 +29,8 @@ const props = defineProps<{
   choosable: boolean;
   busy: boolean;
   problem: OccupationRefused | null;
+  /** The document's words are not told: none for an occupation is no word that it has none. */
+  withheld?: boolean;
   acts: OccupationActs;
 }>();
 
@@ -54,7 +56,7 @@ const namedBy = (...parts: string[]) => [...parts, ...(props.named ? [titleId] :
 const inText = (words: string) => t("interpretation.concepts.mention", { words: isolate(words) });
 /** What it is called: by the directory where that is told, else by the document's words. */
 function nameOf({ occupation, mention_text }: OccupationLink): string {
-  return occupation.name ?? (mention_text ? inText(mention_text) : t("occupations.unnamed"));
+  return occupation.name ?? (mention_text ? inText(mention_text) : t(props.withheld ? "documents.withheld.short" : "occupations.unnamed"));
 }
 
 /** The decisions a link's standing leaves. */

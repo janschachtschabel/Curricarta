@@ -2,13 +2,13 @@
 /**
  * One anchor of a node's title or a statement (plan M1 9.9, Paket 9c J8): its page, how its passage was found
  * - in words, not as a colour - the passage, and the blocks of the document's conversion it names, with a way
- * to show its page in the source (SourcePane).
+ * to show its page in the source (SourcePane) - both left out where the page shows no source (`source` false).
  */
 import type { TreeAnchor } from "@/api";
 import { matchText, pagesText } from "@/anchorWords";
 import { t } from "@/i18n/de";
 
-defineProps<{ anchor: TreeAnchor }>();
+withDefaults(defineProps<{ anchor: TreeAnchor; source?: boolean }>(), { source: true });
 const emit = defineEmits<{ show: [page: number] }>();
 </script>
 
@@ -25,13 +25,13 @@ const emit = defineEmits<{ show: [page: number] }>();
           <bdi>{{ anchor.quote }}</bdi>
         </dd>
       </template>
-      <template v-if="anchor.blocks.length">
+      <template v-if="source && anchor.blocks.length">
         <dt>{{ t("documents.tree.anchors.blocks") }}</dt>
         <dd class="anchor__blocks">{{ anchor.blocks.join(", ") }}</dd>
       </template>
     </dl>
     <button
-      v-if="anchor.page_start !== null"
+      v-if="source && anchor.page_start !== null"
       type="button"
       class="btn btn-sm secondary"
       @click="emit('show', anchor.page_start)"

@@ -149,7 +149,8 @@ defineExpose({ focusRow, showRow });
 
 <template>
   <div class="tree">
-    <TreeStatusFilter v-if="rows.size" v-model="statuses" :counts="counts" />
+    <!-- the counts are who edits the document's -->
+    <TreeStatusFilter v-if="rows.size && counts" v-model="statuses" :counts="counts" />
     <!-- always in the page, so the first count is read out -->
     <p class="tree__status" role="status">{{ matching }}</p>
     <EmptyState

@@ -15,6 +15,7 @@ export interface Destination {
 
 export const DESTINATIONS: readonly Destination[] = [
   { name: "start", label: "app.nav.start", icon: "map" },
+  { name: "documents", label: "app.nav.documents", icon: "curricula" },
   { name: "sources", label: "app.nav.sources", icon: "document" },
   { name: "concepts", label: "app.nav.concepts", icon: "concepts", roles: ["redaktion", "admin"] },
   { name: "alignments", label: "app.nav.alignments", icon: "alignments", roles: ["redaktion", "admin"] },

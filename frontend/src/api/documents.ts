@@ -9,6 +9,12 @@ import type { MemOrigin } from "./mem";
 /** A notation of cv:EducationSectors (backend ontology/ontologie/cur-vokabular.ttl). */
 export type Sector = "elementary" | "school" | "vocational" | "higher" | "adult";
 
+/**
+ * How much of a document's wording the caller is told, by the rights of its entry (backend app/db/access.py): all of
+ * it, or only that there is one - `quote` too: the fields that hold it are null then.
+ */
+export type Wording = "full" | "quote" | "hidden";
+
 /** The work a document is an edition of (backend WorkOut): its IRI once a document of it was frozen. */
 export interface DocumentWork {
   id: string;
@@ -32,6 +38,13 @@ export interface CurriculumDocument {
   conversion_id: string;
   /** The caller's own: who may start its extraction. */
   own: boolean;
+  /**
+   * The caller may change the document and its content, and is told its working state - runs, findings, units; an
+   * owner whose entry was closed to them may not, and still changes its title, issuer and edition.
+   */
+  may_edit: boolean;
+  /** How much of its wording the caller is told, wherever they read of it. */
+  wording: Wording;
   title: string | null;
   document_type_iri: string | null;
   sector: string;
@@ -46,6 +59,10 @@ export interface CurriculumDocument {
   /** 1 for the first, one up for each draft copy. */
   revision: number;
   frozen_at: string | null;
+  /** Since when every account reads it; none: they do not. */
+  published_at: string | null;
+  /** Where the original is to be had; none where no public address is known. */
+  origin_url: string | null;
   /** The frozen document a draft copy was made of. */
   copy_of: string | null;
   /** The edition of its work it supersedes (cur:supersedes), set before it is frozen. */
@@ -233,10 +250,53 @@ export function copyDocument(documentId: string): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/draft-copy`, { method: "POST" });
 }
 
-/** The documents the caller may read, of one entry where `sourceId` names it; the newest first. */
-export function listDocuments(sourceId?: string): Promise<CurriculumDocument[]> {
-  const query = sourceId ? `?${new URLSearchParams({ source_id: sourceId })}` : "";
-  return apiFetch<CurriculumDocument[]>(`/api/v1/documents${query}`);
+/** The documents of an entry the caller may read; the newest first. */
+export function listDocuments(sourceId: string): Promise<CurriculumDocument[]> {
+  return apiFetch<CurriculumDocument[]>(`/api/v1/documents?${new URLSearchParams({ source_id: sourceId })}`);
+}
+
+export interface DocumentFilters {
+  /** In the title, the issuer or the title of the work. */
+  q?: string;
+  /** A code the document names itself: one for all Länder is found by "DE", not by a Land's. */
+  region?: string;
+  sector?: string;
+}
+
+/** A page of the documents the caller may read, newest first. */
+export interface DocumentList {
+  entries: CurriculumDocument[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** A page of the documents the caller may read - published ones, their own, an editor all -; only the filters given are sent. */
+export function pageDocuments(
+  filters: DocumentFilters = {},
+  { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {},
+): Promise<DocumentList> {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) if (value) query.set(name, String(value));
+  query.set("limit", String(limit));
+  query.set("offset", String(offset));
+  return apiFetch<DocumentList>(`/api/v1/documents/page?${query}`);
+}
+
+/**
+ * Publishes a frozen document to every account, by an editor; again, it changes nothing. 409 `not_frozen`,
+ * `mem_not_published`, `private_entry` (another account's upload); 403 `not_editor`, `not_yours_to_edit`.
+ */
+export function publishDocument(documentId: string): Promise<CurriculumDocument> {
+  return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/publication`, {
+    method: "PUT",
+    body: JSON.stringify({ audience: "accounts" }),
+  });
+}
+
+/** Takes the publication back, by an editor or the document's owner; again, it changes nothing. */
+export function withdrawDocument(documentId: string): Promise<void> {
+  return apiFetch<void>(`${documentPath(documentId)}/publication`, { method: "DELETE" });
 }
 
 /** All documents of the work the caller may read, past the cap of the whole list; none for a work unknown or

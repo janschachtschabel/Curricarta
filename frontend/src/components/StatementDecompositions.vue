@@ -3,7 +3,8 @@
  * What a statement was decomposed into (plan M3b H1): each action with its object and what qualifies it, in the
  * statement's own words and by the labels of the lists, what the back check found, said to an editor, its review and
  * its concepts (ConceptLinks). One read from another wording says that it is outdated and what brings a new one, and may be turned down; one
- * that applies no more, or was rejected, takes no concept.
+ * that applies no more, or was rejected, takes no concept. Who only reads the document (`reader`) changes nothing of it,
+ * and is told that its wording is withheld where it is.
  */
 import { computed } from "vue";
 
@@ -23,12 +24,15 @@ const props = defineProps<{
   labels: Record<string, string>;
   documentId: string;
   acts: RowActs;
+  /** The caller may read the document, not edit it. */
+  reader?: boolean;
 }>();
 
 const shown = computed(() => props.decompositions.map((one) => ({ one, notes: checkWords(one.checks), ...standing(one) })));
 
 /** What is said of one that is not simply current, and what may be done with it and with its concepts. */
 function standing(one: Decomposition): { said: string[]; mode: "edit" | "reset" | "read" } {
+  if (props.reader) return { said: one.stale ? [t("interpretation.row.stale")] : [], mode: "read" };
   if (!one.applies) return { said: [t("interpretation.row.notApplies")], mode: "read" };
   if (one.stale) {
     // a concept a person chose keeps it, whatever is taken back
@@ -40,10 +44,12 @@ function standing(one: Decomposition): { said: string[]; mode: "edit" | "reset" 
   return { said: [], mode: statusOf(one.review_status) === "rejected" ? "read" : "edit" };
 }
 
-/** The fields given, in words. */
+/** What it is told by: its action; every one has one, so none told is one withheld. */
+const nameOf = (one: Decomposition) => one.action_text ?? t("documents.withheld.short");
+/** The fields given, in words; the action always. */
 function fieldsOf(one: Decomposition): { field: (typeof FIELDS)[number]; words: string }[] {
   return FIELDS.flatMap((field) => {
-    const value = one[field];
+    const value = field === "action_text" ? nameOf(one) : one[field];
     return value ? [{ field, words: LISTED.has(field) ? labelOf(props.labels, value) : value }] : [];
   });
 }
@@ -67,10 +73,10 @@ function fieldsOf(one: Decomposition): { field: (typeof FIELDS)[number]; words: 
         </ul>
       </div>
       <InterpretationReview
-        v-if="one.applies"
+        v-if="one.applies && !reader"
         kind="decomposition"
         :row="one"
-        :name="one.action_text"
+        :name="nameOf(one)"
         :acts="acts"
         :outdated="one.stale"
       />
@@ -80,7 +86,7 @@ function fieldsOf(one: Decomposition): { field: (typeof FIELDS)[number]; words: 
         <ConceptLinks
           :links="one.links"
           :holder="{ kind: 'decomposition', id: one.id }"
-          :name="one.action_text"
+          :name="nameOf(one)"
           :document-id="documentId"
           :acts="acts"
           :mode="mode"

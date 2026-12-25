@@ -19,6 +19,10 @@
  * is said above the tree and the panel and by a region the page holds from the start, and leaves the address
  * (Paket 9d3 Q1, Q2). Wide, the side scrolls on its own beside the tree; a button after the tree leads to the
  * panel, and the side leads back to the row and on to the source (UI review M1).
+ *
+ * An account that only reads the document (plan M4v A5) is told once, at the top, where its wording is withheld
+ * (WithheldNote). The source is left out where its blocks are not told - not asked for with the wording withheld, taken
+ * away where they are refused -, and with it every way to it; nothing is asked for that is the editors'.
  */
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -33,6 +37,7 @@ import SourcePane from "@/components/SourcePane.vue";
 import TreeSideWays from "@/components/TreeSideWays.vue";
 import TreeTools from "@/components/TreeTools.vue";
 import TreeView from "@/components/TreeView.vue";
+import WithheldNote from "@/components/WithheldNote.vue";
 import { ROW_PARAM, useDocumentTree } from "@/documentTree";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -67,6 +72,11 @@ const treeView = ref<InstanceType<typeof TreeView> | null>(null);
 const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
   selected, treeView, panel, source, reading: { addressed, loading, failure, load, sayNotHeld },
 });
+
+const reader = computed(() => document_.value !== null && !document_.value.may_edit);
+/** The document whose blocks were refused to a reader. */
+const refusedOf = ref<string | null>(null);
+const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && refusedOf.value === props.id));
 
 const { creating, pending, picking, discardWords: discard, createAtTop, create, answer: answerPending, created, cancel } =
   useTreeAdding({
@@ -171,6 +181,7 @@ watch([heading, () => route.fullPath], ([name]) => {
     <template v-else-if="tree && form">
       <PartialState class="document-tree__partial" :notice="failure" retry @retry="readAgain" />
       <p v-if="notHeld" class="document-tree__not-held">{{ t("documents.tree.notHeld") }}</p>
+      <WithheldNote v-if="document_" :document="document_" />
       <div class="document-tree__panes">
         <section class="document-tree__tree" aria-labelledby="document-tree-rows">
           <!-- tabindex -1: where the keyboard goes after a reading again -->
@@ -184,7 +195,7 @@ watch([heading, () => route.fullPath], ([name]) => {
           </p>
         </section>
         <div ref="side" class="document-tree__side">
-          <TreeSideWays class="document-tree__ways" :chosen="selectedRow !== null" :note="jumpNote" @row="toRow" @source="toSource" />
+          <TreeSideWays class="document-tree__ways" :chosen="selectedRow !== null" :source="hasSource" :note="jumpNote" @row="toRow" @source="toSource" />
           <RowPanel
             ref="panel"
             :row="selectedRow"
@@ -192,6 +203,8 @@ watch([heading, () => route.fullPath], ([name]) => {
             :form="form"
             :document-id="id"
             :creating="creating"
+            :reader="reader"
+            :source="hasSource"
             @show="showAnchor"
             @changed="load()"
             @gone="rowGone"
@@ -201,6 +214,7 @@ watch([heading, () => route.fullPath], ([name]) => {
             @cancel="cancel"
           />
           <SourcePane
+            v-if="hasSource"
             ref="source"
             :document-id="id"
             :page="page"
@@ -208,6 +222,7 @@ watch([heading, () => route.fullPath], ([name]) => {
             :picking="picking"
             :take-anchor="(code) => panel?.addAnchor(code) ?? 'refused'"
             @go="showPage"
+            @hidden="refusedOf = id"
           />
         </div>
       </div>

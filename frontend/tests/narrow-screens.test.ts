@@ -21,6 +21,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/CurriculumTable.vue", ".curricula__table"],
   ])("stacks each row as a block: %s", (file, table) => {
     expect(narrowRule(file, `${table} tr`)).toMatch(/display:\s*block/);
     expect(narrowRule(file, `${table} td`)).toMatch(/display:\s*block/);
@@ -33,6 +34,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", ".findings"],
     ["components/SourceTable.vue", ".register__table"],
+    ["components/CurriculumTable.vue", ".curricula__table"],
   ])("keeps its column heads and its table's roles: %s", (file, table) => {
     // its heads clipped below 40rem by the shared rule, not taken out by display: none
     expect(narrowRule(file, `${table} thead`) ?? "").not.toMatch(/display:\s*none/);
@@ -46,6 +48,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", 2],
     ["components/SourceTable.vue", 4],
+    ["components/CurriculumTable.vue", 3],
   ])("names the cells a stacked row labels by their column: %s", (file, count) => {
     expect(source(file).match(/:data-label="t\(/g)).toHaveLength(count);
   });

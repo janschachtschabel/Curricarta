@@ -58,6 +58,7 @@ const rules = computed(() =>
     return kept && kept.revision > rule.revision ? kept : rule;
   }),
 );
+const withheld = computed(() => read.value !== null && read.value.wording !== "full");
 const readOnly = computed(() => {
   const found = read.value;
   if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
@@ -193,7 +194,7 @@ watch(() => props.refresh, reload);
         </h3>
         <dl class="facts">
           <dt>{{ t("documents.page.rules.verbatim") }}</dt>
-          <dd><bdi class="rules__text">{{ rule.verbatim }}</bdi></dd>
+          <dd><bdi class="rules__text">{{ rule.verbatim ?? t("documents.withheld.short") }}</bdi></dd>
           <dt>{{ t("documents.page.rules.values") }}</dt>
           <dd>{{ listed(valueWords(rule, read.units, read.requirement_kinds)) }}</dd>
           <template v-if="rule.option_texts.length">
@@ -201,14 +202,14 @@ watch(() => props.refresh, reload);
             <dd><bdi class="rules__text">{{ listed(rule.option_texts) }}</bdi></dd>
           </template>
           <dt>{{ t("documents.page.rules.appliesTo") }}</dt>
-          <dd><bdi class="rules__text">{{ listed(linkWords(rule.applies_to)) }}</bdi></dd>
+          <dd><bdi class="rules__text">{{ listed(linkWords(rule.applies_to, withheld)) }}</bdi></dd>
           <template v-if="rule.kind === 'selection'">
             <dt>{{ t("documents.page.rules.options") }}</dt>
-            <dd><bdi class="rules__text">{{ listed(linkWords(rule.options)) }}</bdi></dd>
+            <dd><bdi class="rules__text">{{ listed(linkWords(rule.options, withheld)) }}</bdi></dd>
           </template>
           <template v-if="rule.kind === 'prerequisite'">
             <dt>{{ t("documents.page.rules.requires") }}</dt>
-            <dd><bdi class="rules__text">{{ listed(linkWords(rule.requires)) }}</bdi></dd>
+            <dd><bdi class="rules__text">{{ listed(linkWords(rule.requires, withheld)) }}</bdi></dd>
           </template>
           <dt>{{ t("documents.page.rules.anchors") }}</dt>
           <dd>{{ anchorWords(rule) || t("documents.page.rules.none") }}</dd>

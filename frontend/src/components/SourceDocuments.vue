@@ -32,6 +32,12 @@ function moment(value: string): string {
   return momentFormat.format(new Date(value));
 }
 
+/** How its extraction stands; to who only reads it, who is told nothing of that, that it is published. */
+function standing(item: CurriculumDocument): string {
+  if (item.extraction) return lastStatus(item.extraction);
+  return t(item.published_at && !item.may_edit ? "curricula.published" : "documents.page.none");
+}
+
 onMounted(load);
 </script>
 
@@ -60,7 +66,7 @@ onMounted(load);
             ·
           </template>
           <template v-if="item.mem">{{ t("documents.list.imported") }} ·</template>
-          {{ item.extraction ? lastStatus(item.extraction) : t("documents.page.none") }}
+          {{ standing(item) }}
         </span>
       </li>
     </ul>

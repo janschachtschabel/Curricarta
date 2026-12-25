@@ -1,6 +1,7 @@
 // A document's specifications and their applicability (plan M3a H1; backend app/api/specifications.py): read with
 // their variants, own values and applicability contexts - each context with its time spans and levels -; a
 // specification's title and field set on its revision; its values and contexts set as a whole on it.
+import type { Wording } from "./documents";
 import { apiFetch } from "./http";
 import type { LevelIn, TimeSpanIn, ValuesIn } from "./values";
 
@@ -91,6 +92,8 @@ export interface Specifications {
   editable: boolean;
   /** Why nobody may now, whoever reads. */
   closed: SpecificationsClosed | null;
+  /** How much of the wording - a field's, an institution's, a target group's - the caller is told. */
+  wording: Wording;
   /** By key. */
   specifications: Specification[];
 }

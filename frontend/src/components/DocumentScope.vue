@@ -66,6 +66,8 @@ const formMissing = computed(() => {
   const editable = !!scope.value?.editable && specifications.value.length > 0;
   return editable && form.value === null ? { text: t("documents.page.scope.formFailed") } : null;
 });
+/** Words that are not there may be withheld: which, is not told. */
+const withheld = computed(() => scope.value !== null && scope.value.wording !== "full");
 const readOnly = computed(() => {
   const found = scope.value;
   if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
@@ -177,7 +179,7 @@ watch(() => props.refresh, reload);
           <dd>{{ t(`documents.page.scope.kinds.${specification.spec_kind}`) }}</dd>
           <dt>{{ t("documents.page.scope.field") }}</dt>
           <dd>
-            <bdi>{{ specification.field_text || t("documents.page.scope.none") }}</bdi>
+            <bdi>{{ specification.field_text || (withheld ? t("documents.withheld.short") : t("documents.page.scope.none")) }}</bdi>
           </dd>
           <dt>{{ t("documents.page.scope.variants") }}</dt>
           <dd>
@@ -195,7 +197,7 @@ watch(() => props.refresh, reload);
             <ul v-if="specification.contexts.length" class="scope__contexts">
               <li v-for="context in specification.contexts" :key="context.id" data-test="scope-context">
                 <!-- the badge's word, then what the context states: one space between, on one line -->
-                <span class="status-badge" :class="tone(context.review_status)">{{ statusWord(context.review_status) }}</span> <bdi>{{ joined(contextWords(context, labels)) }}</bdi>
+                <span class="status-badge" :class="tone(context.review_status)">{{ statusWord(context.review_status) }}</span> <bdi>{{ joined(contextWords(context, labels, withheld)) }}</bdi>
               </li>
             </ul>
             <template v-else>{{ t("documents.page.scope.noContexts") }}</template>

@@ -8,40 +8,45 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { CurriculumDocument } from "@/api";
+import { toldOf } from "@/documentReading";
 import { focusById } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { isEditor } from "@/session";
 
 const props = defineProps<{ document: CurriculumDocument }>();
 
+/** A section's way, while the page shows it. */
+const when = (shown: boolean, id: string, label: string) => (shown ? [{ id, label }] : []);
 // the sections the page shows, in its order, each by its heading's words: a way to each from the top of a long page
 const sections = computed(() => {
   const shown = props.document;
   const mem = shown.mem !== null;
+  const { working, runs, content, publication, graph, memExport } = toldOf(shown);
   return [
     { id: "document-facts", label: t("documents.page.facts.heading") },
     { id: "document-source", label: t("documents.page.source.heading") },
-    ...(mem ? [{ id: "document-mem", label: t("mem.origin.heading") }] : []),
+    ...when(mem, "document-mem", t("mem.origin.heading")),
     { id: "document-edition", label: t("documents.page.edition.heading") },
-    { id: "document-scope", label: t("documents.page.scope.heading") },
-    { id: "document-assessments", label: t("documents.page.assessments.heading") },
-    { id: "document-extraction", label: mem ? t("mem.job.heading") : t("documents.page.extraction") },
-    ...(mem ? [] : [{ id: "document-units", label: t("documents.units.heading") }]),
-    { id: "document-findings", label: t("documents.findings.heading") },
-    { id: "document-interpretation", label: t("interpretation.heading") },
-    ...(shown.sector === "vocational" ? [{ id: "document-occupation", label: t("occupations.heading") }] : []),
+    ...when(content, "document-scope", t("documents.page.scope.heading")),
+    ...when(content, "document-assessments", t("documents.page.assessments.heading")),
+    ...when(working, "document-extraction", mem ? t("mem.job.heading") : t("documents.page.extraction")),
+    ...when(working && !mem, "document-units", t("documents.units.heading")),
+    ...when(working, "document-findings", t("documents.findings.heading")),
+    ...when(working, "document-interpretation", t("interpretation.heading")),
+    ...when(content && shown.sector === "vocational", "document-occupation", t("occupations.heading")),
     // as DocumentFreeze offers itself
-    ...(isEditor() && shown.frozen_at === null ? [{ id: "document-freeze", label: t("documents.page.freeze.heading") }] : []),
-    ...(shown.frozen_at !== null ? [{ id: "document-kern-export", label: t("documents.page.kernExport.heading") }] : []),
-    ...(mem ? [{ id: "document-export", label: t("mem.export.heading") }] : []),
-    { id: "document-runs", label: t("documents.page.runs") },
+    ...when(isEditor() && shown.frozen_at === null, "document-freeze", t("documents.page.freeze.heading")),
+    ...when(publication, "document-publication", t("documents.page.publication.heading")),
+    ...when(graph, "document-kern-export", t("documents.page.kernExport.heading")),
+    ...when(memExport, "document-export", t("mem.export.heading")),
+    ...when(runs, "document-runs", t("documents.page.runs")),
   ];
 });
 </script>
 
 <template>
   <div class="document-ways">
-    <p>
+    <p v-if="toldOf(document).content">
       <RouterLink class="btn primary" data-test="open-tree" :to="{ name: 'documentTree', params: { id: document.id } }">
         {{ t("documents.page.treeLink") }}
       </RouterLink>

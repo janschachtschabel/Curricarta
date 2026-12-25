@@ -109,7 +109,8 @@ export interface ConceptLink extends InterpretedRow {
 
 /** One action a statement asks for, in its own words; the lists' values by their IRIs. */
 export interface Decomposition extends InterpretedRow {
-  action_text: string;
+  /** None, as the other texts, where the wording is withheld. */
+  action_text: string | null;
   operator_iri: string | null;
   object_text: string | null;
   condition_text: string | null;

@@ -33,6 +33,8 @@ const openDraft = ref<string | null>(null);
 const status = ref("");
 
 const frozenAt = computed(() => props.document.frozen_at);
+// a draft copy is none of who only reads it
+const stays = computed(() => t(props.document.may_edit ? "documents.page.revision.frozenText" : "documents.page.revision.frozenTextRead"));
 // a copy frozen in its turn is said as frozen: the template asks that first
 const original = computed(() => props.document.copy_of);
 
@@ -90,7 +92,7 @@ defineExpose({ focus: () => root.value?.focus() });
           <strong :id="labelId">{{
             t("documents.page.revision.frozen", { date: momentFormat.format(new Date(frozenAt)), revision: document.revision })
           }}</strong>
-          {{ t("documents.page.revision.frozenText") }}
+          {{ stays }}
         </p>
         <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
         <button

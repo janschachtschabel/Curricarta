@@ -1,6 +1,7 @@
 // A document's assessments (plan M3a J; backend app/api/assessments.py): read with what they assess, the levels at
 // them and what an assessment may be a part of or assess; one added under its parent, one's fields set on its
 // revision, one taken away with its parts, the levels at one set as a whole on its revision.
+import type { Wording } from "./documents";
 import { apiFetch } from "./http";
 import type { HeldValues, ValuesIn } from "./values";
 
@@ -54,6 +55,8 @@ export interface Assessments {
   editable: boolean;
   /** Why nobody may now, whoever reads. */
   closed: AssessmentsClosed | null;
+  /** How much of the wording - an assessment's name among it - the caller is told. */
+  wording: Wording;
   /** Each part after the assessment it is a part of. */
   assessments: Assessment[];
   choices: AssessmentChoice[];

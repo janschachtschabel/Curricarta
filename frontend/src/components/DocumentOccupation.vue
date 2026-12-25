@@ -114,6 +114,7 @@ onMounted(load);
         :named="specifications.length > 1"
         :open="inQuestion(one)"
         :editable="editable"
+        :withheld="shown.wording !== 'full'"
         :choosable="choosable"
         :busy="busy"
         :problem="problem"

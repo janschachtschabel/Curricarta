@@ -4,7 +4,8 @@
  * sector's form, by their labels - the required ones always, "nicht angegeben" where empty, the others where
  * they hold a value - a list's values by their labels; where it comes from, its review status, its revision
  * and, once its document is frozen, its IRI; then its anchors, each able to show its page in the source. Beside
- * the row's form (RowEditor) it leaves the fields to the form (`fields` false).
+ * the row's form (RowEditor) it leaves the fields to the form (`fields` false). A statement's wording that is not told
+ * is said to be withheld, not missing.
  */
 import { computed } from "vue";
 
@@ -16,7 +17,10 @@ import { messages, t } from "@/i18n/de";
 import { CV, statusWord } from "@/reviewStatus";
 import { conceptWord, word } from "@/registerWords";
 
-const props = withDefaults(defineProps<{ row: Row; form: Form; fields?: boolean }>(), { fields: true });
+const props = withDefaults(defineProps<{ row: Row; form: Form; fields?: boolean; /** The page shows the source. */ source?: boolean; /** The wording is not told. */ withheld?: boolean }>(), {
+  fields: true,
+  source: true,
+});
 const emit = defineEmits<{ show: [page: number] }>();
 
 const ORIGIN = `${CV}orig_`;
@@ -33,7 +37,9 @@ const shown = computed(() =>
     .filter((field) => props.fields && (field.required || filled(item.value.fields[field.key])))
     .map((field) => {
       const value = item.value.fields[field.key] ?? null;
-      let text = filled(value) ? valueText(formFields.value, field.key, value) : t("documents.tree.notGiven");
+      const withheld = props.withheld && props.row.kind === "statement" && field.key === "verbatim";
+      const none = t(withheld ? "documents.withheld.short" : "documents.tree.notGiven");
+      let text = filled(value) ? valueText(formFields.value, field.key, value) : none;
       if (field.key === "code" && props.row.kind === "node" && props.row.node.code_assigned && filled(value)) {
         text = t("documents.tree.assignedCode", { code: text });
       }
@@ -68,7 +74,7 @@ const origin = computed(() => conceptWord(messages.documents.tree.origins, ORIGI
     <h3>{{ t("documents.tree.anchors.heading") }}</h3>
     <ul v-if="item.anchors.length" class="row-detail__anchors">
       <li v-for="anchor in item.anchors" :key="anchor.id">
-        <AnchorFacts :anchor="anchor" @show="(page) => emit('show', page)" />
+        <AnchorFacts :anchor="anchor" :source="source" @show="(page) => emit('show', page)" />
       </li>
     </ul>
     <p v-else>{{ t("documents.tree.anchors.none") }}</p>

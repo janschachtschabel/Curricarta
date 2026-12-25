@@ -2,6 +2,7 @@
 // app/api/occupations.py). Who reads the document with its content reads them; the editors alone decide on them, find
 // names and are told what a text leaves open (403 `not_editor`).
 import type { Alignment, AtRevision } from "./alignments";
+import type { Wording } from "./documents";
 import { apiFetch } from "./http";
 import type { Confidence } from "./interpretation";
 import type { ReviewStatus } from "./tree";
@@ -41,6 +42,8 @@ export interface TrainedSpecification {
 export interface DocumentOccupations {
   /** The release of the directory that is read; none where none is loaded. */
   directory: string | null;
+  /** How much of the wording - a specification's field, its words for an occupation - the caller is told. */
+  wording: Wording;
   specifications: TrainedSpecification[];
 }
 
