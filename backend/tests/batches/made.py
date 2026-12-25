@@ -77,6 +77,14 @@ class World:
                 )
         return batch
 
+    def quota(self, tokens: int | None, *, who: UUID | None = None) -> None:
+        self.rows(
+            "INSERT INTO quota (account_id, token_limit) VALUES (%s, %s)"
+            " ON CONFLICT (account_id) DO UPDATE SET token_limit = excluded.token_limit",
+            who or self.who,
+            tokens,
+        )
+
     def set_item(self, batch: UUID, position: int = 1, **columns: Any) -> None:
         names = ", ".join(f"{name} = %s" for name in columns)
         self.rows(

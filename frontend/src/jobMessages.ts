@@ -34,6 +34,8 @@ export const JOB_FAILURE_CODES = [
   // extract.run (backend app/pipeline/run.py, asking.py, unit_question.py, side_by_side.py, watch.py)
   "budget_exhausted",
   "run_over_budget",
+  // batch.extract (backend app/pipeline/asking.py, watch.py): the cap of the batch, not the account's budget
+  "batch_cap",
   "model_unanswered",
   "answer_cut",
   "model_not_configured",

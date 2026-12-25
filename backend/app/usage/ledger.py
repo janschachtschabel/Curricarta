@@ -1,14 +1,16 @@
 """The ledger of the model's work (plan M1 5.5, Festlegungen "Kosten"; tables in migration 0016).
 
-Before a request is sent, ``reserve`` holds its tokens - its input as counted, its output up to
-the cap - from its account's budget, in one transaction under the lock of the account's quota
-row: requests side by side wait for each other, and each sums what the others booked and hold
-once they are done. What is left is the limit less both, summed anew each time, so there is no
-counter to drift from the rows. The tokens are charged weighed by their price (``Weights``,
-migration 0029): a reservation holds its input whole and its output weighed, and keeps the
-weights its booking charges by. ``book`` puts what the answer reports in the reservation's place;
-``book_abandoned`` books a job's open reservations as spent, estimated, since the provider may
-have charged for what was sent. Either takes a reservation once, whichever comes first.
+Before a request is sent, ``reserve`` holds its tokens - its input as counted, its output up to the
+cap - from its account's budget, in one transaction under the lock of the account's quota row:
+requests side by side wait for each other, and each sums what the others booked and hold once they
+are done. What is left is the limit less both, summed anew each time, so there is no counter to
+drift from the rows. A job that works for a batch of sources asks the batch's cap too, under the
+same lock and whether or not the account has a limit (app/db/batch_budget.py, plan M4v B3). The
+tokens are charged weighed by their price (``Weights``, migration 0029): a reservation holds its
+input whole and its output weighed, and keeps the weights its booking charges by. ``book`` puts what
+the answer reports in the reservation's place; ``book_abandoned`` books a job's open reservations as
+spent, estimated, since the provider may have charged for what was sent. Either takes a reservation
+once, whichever comes first.
 
 simplify: the sums read all of an account's rows for each request (one row a request, found by
 an index); a running total kept beside them would serve, should accounts come to hold millions.
@@ -21,7 +23,8 @@ import psycopg
 from psycopg.pq import TransactionStatus
 
 from app.core.metrics import observe_reservations
-from app.llm.metering import BudgetExhausted, Spent, Weights
+from app.db.batch_budget import left_of_cap
+from app.llm.metering import BudgetExhausted, CapReached, Spent, Weights
 
 _READ_COMMITTED = "SELECT read_committed_alone('a reservation')"
 # No row is a limit of nothing; a row's NULL, no limit
@@ -152,23 +155,27 @@ async def reserve(
 ) -> Reservation:
     """Hold ``input_tokens`` and ``output_tokens`` for a request of ``charge``, its output weighed
     by the charge's weights; BudgetExhausted where what is left of the account's budget does not
-    hold both. In a transaction of its own, under read committed alone: repeatable read would sum
-    what was there when it began."""
+    hold both, CapReached where what is left of its batch's cap does not. In a transaction of
+    its own, under read committed alone: repeatable read would sum what was there when it began."""
     _alone(connection, "a reservation")
     async with connection.transaction():
         await connection.execute(_READ_COMMITTED)
         cursor = await connection.execute(_LIMIT, (charge.account_id,))
         row = await cursor.fetchone()
         limit = 0 if row is None else row[0]
+        asked = charge.weights.held(input_tokens, output_tokens)
         if limit is not None:
             cursor = await connection.execute(_TAKEN, {"account": charge.account_id})
             taken = await cursor.fetchone()
             assert taken is not None  # noqa: S101 - an aggregate always has its row
             left = limit - int(taken[0])
-            asked = charge.weights.held(input_tokens, output_tokens)
             if asked > left:
                 observe_reservations("refused")
                 raise BudgetExhausted(f"{asked} tokens asked, {max(0, left)} left")
+        capped = await left_of_cap(connection, charge.job_id, charge.account_id)
+        if capped is not None and asked > capped:
+            observe_reservations("refused")
+            raise CapReached(f"{asked} tokens asked, {capped} left of the batch's cap")
         cursor = await connection.execute(
             _HOLD,
             {

@@ -733,6 +733,11 @@ export const messages = {
         "Rest des Auftrags. Er wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
         "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget, oder warte, bis laufende Aufträge fertig sind.",
+      // a batch's cap holds no further request (backend app/db/batch_budget.py); what is done is not paid again
+      batch_cap:
+        "Die Obergrenze an Tokens, die für den Stapel freigegeben ist, reicht nicht für den Rest des Auftrags. " +
+        "Er wurde deshalb beendet. Was schon fertig war, bleibt erhalten: Mit einer höheren Obergrenze geht es " +
+        "dort weiter, wo er endete.",
       model_unanswered:
         "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +
         "Auftrag später noch einmal; scheitert er wieder, melde es der Administration.",

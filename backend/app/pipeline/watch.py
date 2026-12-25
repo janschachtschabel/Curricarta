@@ -20,7 +20,10 @@ account may spend what it saw left, and a run may charge more than expected (an 
 again, a cache dropped is read whole, answers longer than the mean). So a run the watch let pass may
 still end as ``budget_exhausted`` when a reservation finds too little - the quota stays the hard stop
 behind it, and the units done stay. EXTRACT_BUDGET_WATCH turns it off; an account without a limit is not
-watched.
+watched, but for the cap of a batch.
+
+A job that works for a batch of sources is held against the smaller of the two, its account's budget and
+what the batch's cap leaves (app/db/batch_budget.py); it ends as ``batch_cap`` where that is the cap.
 
 To stop a run after X2 on purpose (a pilot): set the account's limit to what it spent so far plus X1's
 ``charged_at_most`` from the estimate, and start. The run ends ``run_over_budget`` after X2 where the rest
@@ -36,6 +39,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from app.conversion.base import Block
+from app.db.batch_budget import left_of_cap
 from app.db.documents import Document
 from app.db.runs import done_stages
 from app.jobs.context import JobContext
@@ -47,7 +51,7 @@ from app.pipeline.ground import ground_of
 from app.pipeline.reckoned import expected_charge, owed_questions, room_for, statement_units
 from app.pipeline.side_by_side import at_once
 from app.pipeline.x4_question import unit_questions
-from app.usage.ledger import Usage, usage_of
+from app.usage.ledger import usage_of
 
 log = logging.getLogger("app.pipeline.watch")
 
@@ -58,23 +62,24 @@ class Watched:
     prefix_tokens: int  # X3's prefix, counted plainly
     expected: int  # what the rest is expected to charge, weighed
     room: int  # what the requests asked at once hold beyond their expected charge
-    ceiling: int  # the account's limit
-    left: int | None  # of it, what is neither spent nor held
+    ceiling: int | None  # the account's limit; None where the batch's cap alone holds the run
+    left: int  # of it, or of the cap where that is less, what is neither spent nor held
 
 
 async def watch_budget(
     context: JobContext, job: Job, document: Document, blocks: Sequence[Block], printed: Sequence[str | None]
 ) -> Watched | None:
-    """What the rest of the run on ``document`` - X2 done on it - needs beside what its account has
-    left, logged; None where the watch is off, the account has no limit, or X3 and X4 are done.
-    PermanentError ``run_over_budget`` where ``expected + room`` is more than is left;
-    ``prefix_too_long`` (and ``model_not_configured``) as the stages would end the job."""
+    """What the rest of the run on ``document`` - X2 done on it - needs beside what its account has left,
+    logged; None where the watch is off, neither the account has a limit nor a batch a cap, or X3 and X4 are
+    done. PermanentError ``run_over_budget`` or ``batch_cap`` where ``expected + room`` is more than is
+    left; ``prefix_too_long`` (and ``model_not_configured``) as the stages would end the job."""
     if not context.settings.extract_budget_watch:
         return None
     async with context.pool.connection() as connection:
         if {"X3", "X4"} <= await done_stages(connection, document.id):
             return None
-        if (await usage_of(connection, document.owner_id)).token_limit is None:
+        limited = (await usage_of(connection, document.owner_id)).token_limit is not None
+        if not limited and await left_of_cap(connection, job.id, document.owner_id) is None:
             return None
         model, _ = model_of(context)
         assert context.llm is not None  # noqa: S101 - the stage has its model (model_of)
@@ -86,36 +91,43 @@ async def watch_budget(
     weights, first, units = cost_weights(context.llm), at_once(context.settings), len(owing.units)
     expected = expected_charge(requests, weights, uncached_first=first)
     room = room_for(requests, weights, at_once=first, units=units)
-    usage = await hold_against(
+    held = await hold_against(
         context, job, document.owner_id, expected, room, reckoned=f"{units} units, prefix {prefix}"
     )
-    if usage.token_limit is None:  # lifted while the rest was reckoned
+    if held is None:  # lifted while the rest was reckoned
         return None
-    return Watched(units, prefix, expected, room, usage.token_limit, usage.tokens_left)
+    return Watched(units, prefix, expected, room, *held)
 
 
 async def hold_against(
     context: JobContext, job: Job, account_id: UUID, expected: int, room: int, *, reckoned: str
-) -> Usage:
-    """What the account has, read under the job's lease; PermanentError ``run_over_budget`` where that leaves
-    less than ``expected + room``. ``reckoned`` says in numbers what these were reckoned of. The watch of the
-    interpretation and of N2's choice end here too (app/pipeline/n1_reckoned.py)."""
+) -> tuple[int | None, int] | None:
+    """The account's limit, and what is left of it or of the cap of the job's batch, whichever is less, read
+    under the job's lease; None where there is neither. PermanentError where that is less than ``expected +
+    room``: ``batch_cap`` where it is the cap's, else ``run_over_budget``. ``reckoned`` says in numbers what
+    these were reckoned of. The watch of the interpretation and of N2's choice end here too
+    (app/pipeline/n1_reckoned.py)."""
     async with context.pool.connection() as connection, connection.transaction():
         await hold_lease(connection, job)
         usage = await usage_of(connection, account_id)
-    if (left := usage.tokens_left) is None:
-        return usage
+        capped = await left_of_cap(connection, job.id, account_id)
+    left = usage.tokens_left
+    of_cap = capped is not None and (left is None or capped < left)
+    if of_cap:
+        left = capped
+    if left is None:
+        return None
     log.info(
-        "budget watch: %s, expected %d, room %d, limit %d, %d left",
+        "budget watch: %s, expected %d, room %d, limit %s, %d left",
         reckoned, expected, room, usage.token_limit, left,
     )  # fmt: skip
     if expected + room > left:
-        raise PermanentError(
-            "run_over_budget",
+        said = (
             f"the rest of the run is expected to charge {expected} tokens and to hold {room} more at once,"
-            f" {left} are left ({reckoned})",
+            f" {left} are left ({reckoned})"
         )
-    return usage
+        raise PermanentError("batch_cap", said) if of_cap else PermanentError("run_over_budget", said)
+    return usage.token_limit, left
 
 
 async def check_windows(

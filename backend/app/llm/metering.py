@@ -30,6 +30,10 @@ class BudgetExhausted(Exception):
     """The account's budget does not hold the request: nothing is sent."""
 
 
+class CapReached(BudgetExhausted):
+    """The cap of the batch the job works for does not hold it, whatever the account has left."""
+
+
 @dataclass(frozen=True)
 class Spent:
     """What requests cost: input (of it read from the cache), output, requests answered and

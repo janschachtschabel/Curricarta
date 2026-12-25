@@ -1,7 +1,8 @@
 """How a stage asks the model (plan M1 6.2, 7): each request charged to an account (``answered``) -
 for a stage of a document its owner's (``Asking``) - under the job - an attempt whose job ended or that
 lost its lease asks no more - and every answer kept as it came under the run; and how a stage's run ends
-by what broke it (``ended``). A budget spent ends the run as ``budget_exhausted`` and the job with it; an
+by what broke it (``ended``). A budget spent ends the run as ``budget_exhausted`` and the job with it
+(as ``batch_cap`` where it was the cap of the batch the job works for); an
 answer cut at the output cap ends the run as failed (``answer_cut``), and one that never took its schema's
 form (``model_unanswered``); a run another run's write came before ends as failed and passes the
 stage over; any other error ends the run as failed and the attempt is asked again.
@@ -23,7 +24,7 @@ from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job
 from app.llm.calls import StageAgent, ask, build_agent
 from app.llm.client import LLMNotConfigured, cost_weights
-from app.llm.metering import BudgetExhausted
+from app.llm.metering import BudgetExhausted, CapReached
 from app.llm.raw import RawResponses
 from app.llm.schema import SCHEMA_DIR, load_schema
 from app.pipeline.prefix import as_written
@@ -127,6 +128,8 @@ async def ended(
         return await work
     except BudgetExhausted as spent:
         await end_run("budget_exhausted", {})
+        if isinstance(spent, CapReached):
+            raise PermanentError("batch_cap", "the cap of the batch is reached") from spent
         raise PermanentError("budget_exhausted", "the account's token budget is spent") from spent
     except Superseded:
         failure = f"{stage} of the document was written by another run meanwhile"
