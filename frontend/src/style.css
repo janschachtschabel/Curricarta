@@ -187,6 +187,9 @@ h1, h2, h3, h4 {
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-tight);
   text-wrap: balance;
+  /* a long word that does not fit is hyphenated, by the page's language, before it is cut anywhere */
+  hyphens: auto;
+  overflow-wrap: break-word;
   margin: 0 0 var(--space-1);
 }
 

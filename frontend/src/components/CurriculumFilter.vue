@@ -2,13 +2,14 @@
 /**
  * What the page of curricula shows (plan M4v A5): those that hold a search, of one Land and one sector. As in the
  * register (RegisterFilter) the search goes when sent, or when the field's own button empties it, and each change hands
- * on a new value. A Land finds what is marked for it alone: where those for all Länder are, its hint says.
+ * on a new value. The editors, who see all, choose among the published and the others. A Land finds what is marked for it alone: where those for all Länder are, its hint says.
  */
 import { ref, watch } from "vue";
 
-import { SECTORS, type CurriculumFilters } from "@/curriculumFilters";
+import { publishedOf, SECTORS, type CurriculumFilters } from "@/curriculumFilters";
 import { messages, t } from "@/i18n/de";
 import { COUNTRIES, MAX_SEARCH_SIGNS } from "@/registerFilters";
+import { isEditor } from "@/session";
 
 const model = defineModel<CurriculumFilters>({ required: true });
 
@@ -68,6 +69,19 @@ const chosen = (event: Event) => (event.target as HTMLSelectElement).value;
         >
           <option value="">{{ t("curricula.filter.anySector") }}</option>
           <option v-for="one in SECTORS" :key="one" :value="one">{{ messages.documents.sectors[one] }}</option>
+        </select>
+      </div>
+      <div v-if="isEditor()" class="field">
+        <label for="curricula-published">{{ t("documents.page.publication.heading") }}</label>
+        <select
+          id="curricula-published"
+          class="form-select"
+          :value="model.published"
+          @change="set({ published: publishedOf(chosen($event)) })"
+        >
+          <option value="">{{ t("curricula.filter.anyPublished") }}</option>
+          <option value="ja">{{ t("curricula.published") }}</option>
+          <option value="nein">{{ t("curricula.unpublished") }}</option>
         </select>
       </div>
     </div>

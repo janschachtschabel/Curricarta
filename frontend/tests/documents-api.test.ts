@@ -72,9 +72,11 @@ describe("the requests of the page of curricula and of a publication", () => {
   it("ask for a page of documents, sending only the filters given", async () => {
     await pageDocuments({ q: "Physik & Chemie", region: "", sector: "school" }, { limit: 100, offset: 50 });
     await pageDocuments();
+    await pageDocuments({ published: false });
 
     expect(call(0)[0]).toBe("/api/v1/documents/page?q=Physik+%26+Chemie&sector=school&limit=100&offset=50");
     expect(call(1)[0]).toBe("/api/v1/documents/page?limit=50&offset=0");
+    expect(call(2)[0]).toBe("/api/v1/documents/page?published=false&limit=50&offset=0"); // no is an answer, too
   });
 
   it("publish a document to every account, and take it back", async () => {

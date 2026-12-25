@@ -155,6 +155,37 @@ describe("the page of curricula", () => {
     expect(list).toHaveBeenLastCalledWith({}, { limit: 50 });
   });
 
+  it("lets the editors, who see all, look for what is published or not", async () => {
+    setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
+    const list = vi.spyOn(api, "pageDocuments").mockResolvedValue(page([published("d1", "Lehrplan Physik")]));
+    const wrapper = await open({ freigabe: "nein" });
+
+    expect(wrapper.get(".curricula-page__lead").text()).toBe("Alle Lehrpläne, auch die noch nicht freigegebenen. Welche freigegeben sind, steht beim Stand.");
+    expect(list).toHaveBeenCalledWith({ published: false }, { limit: 50 });
+    const select = wrapper.get<HTMLSelectElement>("#curricula-published");
+    expect(select.findAll("option").map((one) => one.text())).toEqual(["alle", "freigegeben", "nicht freigegeben"]);
+    expect(select.element.value).toBe("nein");
+
+    await select.setValue("ja");
+    await flushPromises();
+    expect(list).toHaveBeenLastCalledWith({ published: true }, { limit: 50 });
+    expect(router.currentRoute.value.query).toEqual({ freigabe: "ja" });
+
+    await select.setValue("");
+    await flushPromises();
+    expect(list).toHaveBeenLastCalledWith({}, { limit: 50 });
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("offers who is no editor no such choice, nor takes one from the address", async () => {
+    const list = vi.spyOn(api, "pageDocuments").mockResolvedValue(page([published("d1", "Lehrplan Physik")]));
+    const wrapper = await open({ freigabe: "nein" });
+
+    expect(wrapper.find("#curricula-published").exists()).toBe(false);
+    expect(list).toHaveBeenCalledWith({}, { limit: 50 });
+    expect(wrapper.get(".curricula-page__lead").text()).toBe("Alle Lehrpläne, die du lesen kannst: die freigegebenen und deine eigenen.");
+  });
+
   // a filter of one Land does not find what is marked for all of them
   it("says at the Land where the curricula of all Länder are found", async () => {
     vi.spyOn(api, "pageDocuments").mockResolvedValue(page([]));

@@ -120,7 +120,8 @@ const states = computed(() => props.entries.some(isTheirs));
   text-align: start;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+  /* not "anywhere": a column would shrink below its longest word, the box beside scrolls instead */
+  overflow-wrap: break-word;
 }
 
 .curricula__table th {

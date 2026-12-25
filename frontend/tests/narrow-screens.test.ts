@@ -64,6 +64,19 @@ describe("the column heads of a stacked table", () => {
   });
 });
 
+describe("words that do not fit", () => {
+  // seen in a browser: "Niedersachse/n" at 800 px, headings cut without a hyphen at 320 px
+  it("are hyphenated in headings, and widen the table of curricula before they are cut by a letter", () => {
+    const headings = cssRules(source("style.css")).filter(({ selectors }) => selectors.includes("h1")).map((rule) => rule.body).join(" ");
+    expect(headings).toMatch(/hyphens:\s*auto/);
+    expect(headings).toMatch(/overflow-wrap:\s*break-word/);
+    const table = cssRules(stylesOf(source("components/CurriculumTable.vue")));
+    const cell = table.filter(({ selectors }) => selectors.includes(".curricula__table td")).map((rule) => rule.body).join(" ");
+    expect(cell).toMatch(/overflow-wrap:\s*break-word/);
+    expect(cell).not.toMatch(/anywhere/);
+  });
+});
+
 describe("a document's occupation on a narrow screen", () => {
   it("lets names break anywhere, and its buttons wrap one under another", () => {
     const rules = cssRules(stylesOf(source("components/SpecificationOccupations.vue")));

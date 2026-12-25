@@ -264,6 +264,8 @@ export interface DocumentFilters {
   /** A code the document names itself: one for all Länder is found by "DE", not by a Land's. */
   region?: string;
   sector?: string;
+  /** Only published ones, or only those that are not. */
+  published?: boolean;
 }
 
 /** A page of the documents the caller may read, newest first. */
@@ -280,7 +282,7 @@ export function pageDocuments(
   { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {},
 ): Promise<DocumentList> {
   const query = new URLSearchParams();
-  for (const [name, value] of Object.entries(filters)) if (value) query.set(name, String(value));
+  for (const [name, value] of Object.entries(filters)) if (value || value === false) query.set(name, String(value));
   query.set("limit", String(limit));
   query.set("offset", String(offset));
   return apiFetch<DocumentList>(`/api/v1/documents/page?${query}`);

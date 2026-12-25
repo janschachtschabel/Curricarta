@@ -112,6 +112,7 @@ export const messages = {
   curricula: {
     heading: "Lehrpläne",
     intro: "Alle Lehrpläne, die du lesen kannst: die freigegebenen und deine eigenen.",
+    introOfEditors: "Alle Lehrpläne, auch die noch nicht freigegebenen. Welche freigegeben sind, steht beim Stand.",
     listHeading: "Liste",
     // names the box that scrolls the table on a narrow screen, for whoever reaches it by keyboard
     scrollLabel: "Tabelle der Lehrpläne",
@@ -128,12 +129,13 @@ export const messages = {
     emptyTitle: "Noch ist kein Lehrplan freigegeben.",
     emptyBody: "Sobald die Redaktion einen freigibt, steht er hier. Eigene legst du unter „Quellen“ an.",
     noMatchTitle: "Kein Lehrplan passt",
-    noMatchBody: "Ändere die Suche, das Land oder den Bildungsbereich, oder nimm sie zurück.",
+    noMatchBody: "Ändere die Suche oder den Filter, oder nimm sie zurück.",
     filter: {
       search: "Titel, Herausgeber oder Werk durchsuchen",
       // the server finds a Land's own alone; {all}: the choice for those of all Länder
       regionHint: "Lehrpläne, die für alle Länder gelten, findest du unter „{all}“.",
       anySector: "jeder Bildungsbereich",
+      anyPublished: "alle",
       none: "Kein Lehrplan passt zu diesem Filter.",
     },
   },

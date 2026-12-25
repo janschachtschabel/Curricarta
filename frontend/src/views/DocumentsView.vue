@@ -6,7 +6,7 @@
  * one reading goes, the keyboard at the one gone to; the way back of the curricula's own pages keeps the filter
  * (curriculaPlace.ts).
  */
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { pageDocuments } from "@/api";
@@ -20,8 +20,11 @@ import { keepCurricula, leaveBy, takeLeft } from "@/curriculaPlace";
 import { askedOf, filtersFromQuery, queryOf, type CurriculumFilters } from "@/curriculumFilters";
 import { t } from "@/i18n/de";
 import { sameAsked } from "@/registerFilters";
+import { isEditor } from "@/session";
 import { useRegisterPage } from "@/useRegisterPage";
 
+// the editors see every account's
+const intro = computed(() => t(isEditor() ? "curricula.introOfEditors" : "curricula.intro"));
 const table = ref<InstanceType<typeof CurriculumTable> | null>(null);
 const heading = ref<HTMLElement | null>(null);
 const route = useRoute();
@@ -84,7 +87,7 @@ onMounted(() => {
 <template>
   <div class="page curricula-page">
     <h1>{{ t("curricula.heading") }}</h1>
-    <p class="curricula-page__lead">{{ t("curricula.intro") }}</p>
+    <p class="curricula-page__lead">{{ intro }}</p>
     <section aria-labelledby="curricula-list">
       <div class="curricula-page__head">
         <!-- tabindex -1: where the focus goes when a notice's retry button goes with the notice -->
