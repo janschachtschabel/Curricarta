@@ -109,7 +109,7 @@ describe("the rights status of an entry", () => {
 
   it.each([
     ["one that closes it", { rights_status: "amtlich", rights_evidence: "§ 5" }, "unklar", { rights_status: "unklar" }],
-    ["one as open", { rights_status: "offen_lizenziert", rights_evidence: "S. 2", license: "CC0" }, "amtlich", { rights_status: "amtlich", rights_evidence: "neu" }],
+    ["one as open", { rights_status: "offen_lizenziert", rights_evidence: "S. 2", license: "CC0" }, "amtlich", { rights_status: "amtlich", rights_evidence: "neu", license: null }],
     ["one as closed", { rights_status: "unklar" }, "geschuetzt", { rights_status: "geschuetzt", rights_evidence: "neu" }],
   ] as const)("saves without asking %s", async (_what, before, status, sentence) => {
     const sent = vi.spyOn(api, "updateSource").mockResolvedValue(detail({ rights_status: status }));
@@ -161,7 +161,7 @@ describe("the rights status of an entry", () => {
 
     await save(wrapper);
     expect(sent).not.toHaveBeenCalled();
-    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.unchanged"));
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe("Nichts geändert: Es gilt weiter „geschützt“.");
 
     await field(wrapper, "license").setValue("");
     await save(wrapper);
@@ -216,7 +216,7 @@ describe("the rights status of an entry", () => {
 
     vi.spyOn(api, "getSource").mockResolvedValueOnce(held).mockRejectedValue(new ApiError("network", 0));
     await save(wrapper);
-    expect(wrapper.get("[role=alert]").text()).toContain(t("entryPage.rights.saveUnknown"));
+    expect(wrapper.get("[role=alert]").text()).toBe(t("entryPage.rights.saveUnknown")); // and no second piece of advice
   });
 
   // backend app/core/auth.py, shows_whole: nothing that shows nothing, one spelling (review A7, I-1)
@@ -409,7 +409,7 @@ describe("the rights status of an entry", () => {
 
   it("says aloud what others would see as another status is chosen, the field described by that sentence alone", async () => {
     const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
-    const described = document.getElementById(field(wrapper, "status").attributes("aria-describedby") ?? "");
+    const described = document.getElementById(field(wrapper, "status").attributes("aria-describedby")?.split(" ")[0] ?? "");
     expect(described?.textContent).toBe(seenBy(held, "amtlich")[0]);
     expect(wrapper.get("[data-test=rights-effect]").text()).toBe("");
 
@@ -431,6 +431,59 @@ describe("the rights status of an entry", () => {
 
     expect(field(wrapper, "license").element.value).toBe("neu");
     expect(field(wrapper, "evidence").element.value).toBe("x, S. 2");
+  });
+
+  // second look, N1: "saved" stood below another status, chosen and not saved
+  it("says no more that it is saved once something is changed again", async () => {
+    vi.spyOn(api, "updateSource").mockImplementation(() => Promise.resolve((held = detail({ rights_status: "unklar" }))));
+    const wrapper = await form({ rights_status: "amtlich", rights_evidence: "§ 5" });
+    await field(wrapper, "status").setValue("unklar");
+    await save(wrapper);
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe(t("entryPage.rights.saved"));
+
+    await field(wrapper, "status").setValue("geschuetzt");
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe("");
+  });
+
+  // second look, N2: "Nichts geändert." while others read the wording
+  it("says what holds now where nothing was changed here, but elsewhere", async () => {
+    const wrapper = await form({ rights_status: "geschuetzt", rights_evidence: "x" });
+    held = detail({ rights_status: "amtlich", rights_evidence: "§ 5" });
+
+    await save(wrapper);
+
+    expect(wrapper.get("[data-test=rights-said]").text()).toBe("");
+    expect(wrapper.get("[role=alert]").text()).toContain("Der Rechtestatus ist jetzt „amtliches Werk“.");
+    expect(field(wrapper, "status").element.value).toBe("amtlich");
+  });
+
+  // second look, N6; backend app/db/access.py, content_open
+  it("says ahead of saving that an open status opens the register's own file with nothing published, too", async () => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([]);
+    const file = { name: "plan.pdf" } as SourceDetail["file"];
+    const words = "Auch ohne freigegebenen Lehrplan kann dann jedes Konto den vollständigen Text der Quelldatei lesen, falls die Administration ihn nicht sperrt.";
+    const wrapper = await form({ rights_status: "unklar", file });
+    expect(wrapper.text()).not.toContain(words);
+
+    await field(wrapper, "status").setValue("amtlich");
+    expect(wrapper.get("[data-test=file-open]").text()).toBe(words);
+    expect(wrapper.get("[data-test=rights-effect]").text()).toContain(words);
+    expect(await violations(wrapper.html())).toEqual([]);
+    shown?.unmount();
+
+    // an account's own opens by a published curriculum alone
+    const own = await form({ rights_status: "amtlich", rights_evidence: "§ 5", file, provenance: "upload" });
+    expect(own.text()).not.toContain(words);
+  });
+
+  // second look, N7
+  it("takes an open licence out of the field with its status, and gives it back with it", async () => {
+    const wrapper = await form({ rights_status: "offen_lizenziert", rights_evidence: "S. 2", license: "CC0" });
+
+    await field(wrapper, "status").setValue("geschuetzt");
+    expect(field(wrapper, "license").element.value).toBe("");
+    await field(wrapper, "status").setValue("offen_lizenziert");
+    expect(field(wrapper, "license").element.value).toBe("CC0");
   });
 
   it("sends once however often it is pressed", async () => {

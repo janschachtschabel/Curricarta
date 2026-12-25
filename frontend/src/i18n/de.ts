@@ -347,7 +347,7 @@ export const messages = {
         "sobald du ihn speicherst.",
       evidenceHint:
         "Worauf sich der Status stützt, mit Fundstelle. Jeder neue Status außer „ungeklärt“ braucht seinen eigenen Beleg.",
-      tooLong: "Kürze den Text auf höchstens {most} Zeichen.",
+      tooLong: "Kürze den Text auf höchstens {most} {most|Zeichen|Zeichen}.",
       // the server refuses the field's text, whatever was taken out of it before (plainText.ts)
       unfit: "Der Server nimmt diesen Text nicht an. Tippe ihn von Hand, statt ihn einzufügen.",
       evidenceMissing: "Gib an, worauf sich dieser Status stützt.",
@@ -355,7 +355,11 @@ export const messages = {
       licenseMissing: "Nenne die Lizenz: „offen lizenziert“ geht nicht ohne sie.",
       save: "Rechtestatus speichern",
       saved: "Der Rechtestatus ist gespeichert.",
-      unchanged: "Nichts geändert.",
+      unchanged: "Nichts geändert: Es gilt weiter „{rights}“.",
+      // of the register's own file: an open status opens it to every account by itself
+      fileOpen:
+        "Auch ohne freigegebenen Lehrplan kann dann jedes Konto den vollständigen Text der Quelldatei lesen, falls die " +
+        "Administration ihn nicht sperrt.",
       // asked once more before a status that opens the wording is saved; how many are published follows
       opensTitle: "Wortlaut für andere öffnen?",
       opens:

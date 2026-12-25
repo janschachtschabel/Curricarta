@@ -18,7 +18,7 @@ import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
 import { sayAnew } from "@/liveRegion";
-import { seenBy } from "@/publicationWords";
+import { isBrought, opensWording, seenBy } from "@/publicationWords";
 import { word } from "@/registerWords";
 import { changesOf, draftOf, follow, MOST, needsEvidence, needsLicense, type RightsField } from "@/rightsDraft";
 import { useRightsSaving } from "@/rightsSaving";
@@ -33,12 +33,23 @@ const status = ref("");
 const submitButton = ref<HTMLElement | null>(null);
 
 const seen = computed(() => seenBy(props.source, draft.value.rights_status));
+/** An open status opens the register's own file by itself (backend app/db/access.py). */
+const fileOpen = computed(() => opensWording(draft.value.rights_status) && props.source.file !== null && !isBrought(props.source));
 /** Said aloud as another status is chosen. */
 const effect = ref("");
+
+function told(): void {
+  effect.value = [seen.value[0], ...(fileOpen.value ? [t("entryPage.rights.fileOpen")] : [])].join(" ");
+}
+
+/** What was said of the last saving is not said of what is changed since. */
+function touched(): void {
+  status.value = "";
+}
 const evidenceNeeded = computed(() => needsEvidence(draft.value));
 const licenseNeeded = computed(() => needsLicense(draft.value));
 
-// the evidence of the status before is none of the new one's
+// the evidence of the status before is none of the new one's, nor is the name of an open licence that of a closed status
 watch(
   () => draft.value.rights_status,
   (chosen) => {
@@ -46,6 +57,10 @@ watch(
     if (chosen !== props.source.rights_status && evidenceNeeded.value) {
       if (draft.value.rights_evidence === kept) draft.value.rights_evidence = "";
     } else if (!draft.value.rights_evidence) draft.value.rights_evidence = kept;
+    if (props.source.rights_status !== "offen_lizenziert") return;
+    const license = props.source.license ?? "";
+    if (chosen === "offen_lizenziert") draft.value.license ||= license;
+    else if (draft.value.license === license) draft.value.license = "";
   },
 );
 watch(
@@ -84,15 +99,15 @@ function describedBy(field: RightsField): string {
   <section aria-labelledby="source-rights">
     <!-- tabindex -1: where the link of a document's page leads -->
     <h2 id="source-rights" tabindex="-1">{{ t("entryPage.rights.heading") }}</h2>
-    <form class="rights-form" novalidate @submit.prevent="submit">
+    <form class="rights-form" novalidate @submit.prevent="submit" @input="touched" @change="touched">
       <div class="field">
         <label :for="`${id}-status`">{{ t("entryPage.rights.status") }}</label>
         <select
           :id="`${id}-status`"
           v-model="draft.rights_status"
           data-test="rights-status"
-          :aria-describedby="`${id}-seen-0`"
-          @change="effect = seen[0]"
+          :aria-describedby="fileOpen ? `${id}-seen-0 ${id}-file-open` : `${id}-seen-0`"
+          @change="told"
         >
           <option v-for="one in STATUSES" :key="one" :value="one">{{ word(messages.sources.rights, one) }}</option>
         </select>
@@ -104,6 +119,7 @@ function describedBy(field: RightsField): string {
           <li v-for="(words, at) in seen" :id="`${id}-seen-${at}`" :key="at">{{ words }}</li>
         </ul>
         <p v-if="!reading">{{ concerned }}</p>
+        <p v-if="fileOpen" :id="`${id}-file-open`" data-test="file-open">{{ t("entryPage.rights.fileOpen") }}</p>
       </div>
       <div class="field">
         <label :for="`${id}-rights_evidence`">{{

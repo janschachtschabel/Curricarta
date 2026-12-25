@@ -100,7 +100,8 @@ export function useRightsSaving({ source, draft, status, faultsAt, clear, change
       else if (sameTerms(now, before)) failure.value = failureNotice(error, t("entryPage.rights.saveFailed"));
       else stands(now, t("entryPage.rights.lostMeanwhile"));
     } catch {
-      failure.value = failureNotice(error, t("entryPage.rights.saveUnknown"));
+      // no word of trying again beside it: it may be saved
+      failure.value = { text: t("entryPage.rights.saveUnknown"), failed: true };
     }
   }
 
@@ -128,16 +129,16 @@ export function useRightsSaving({ source, draft, status, faultsAt, clear, change
     status.value = "";
     clear();
     const wanted = { ...draft.value };
-    if (!Object.keys(changesOf(wanted, source())).length) {
-      status.value = sayAnew(status.value, t("entryPage.rights.unchanged"));
-      return;
-    }
-    const faulty = faultsOf(wanted);
+    const nothing = !Object.keys(changesOf(wanted, source())).length;
+    const faulty = nothing ? [] : faultsOf(wanted);
     if (faulty.length) return faultsAt(faulty);
     busy.value = true;
     try {
       if (await unchanged()) {
-        if (opensWording(wanted.rights_status) && !opensWording(source().rights_status)) {
+        if (nothing) {
+          const rights = word(messages.sources.rights, source().rights_status);
+          status.value = sayAnew(status.value, t("entryPage.rights.unchanged", { rights }));
+        } else if (opensWording(wanted.rights_status) && !opensWording(source().rights_status)) {
           replaced();
           asked.value = wanted;
         } else await send(wanted);
