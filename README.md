@@ -1356,7 +1356,8 @@ und Raten aus.
 
 Ob die Suche in ESCO Vektoren braucht, sagt erst eine Stichprobe, die jemand von Hand verknüpft; wann sie zu ziehen
 ist, steht unter dem Bericht. `python -m app.quality.alignment_report --sample 80` zieht sie: 80 Kompetenzen, zufällig aus
-denen, die in ESCO offen sind (`open`) oder keinen Kandidaten haben (`without`), Berufe nicht. Ausgegeben werden
+denen, die in ESCO offen sind (`open`, auch mit wartendem Vorschlag; den zu bestätigen zählt nicht als von Hand
+gesetzt) oder keinen Kandidaten haben (`without`), Berufe nicht. Ausgegeben werden
 als JSON nur ihre Nummern (`concepts`), die Größe beider Gruppen (`frame`) und der Startwert (`seed`), kein
 Wortlaut. Mit `--seed <Startwert>` kommt dieselbe Stichprobe wieder, solange die Gruppen dieselben sind, und eine
 größere beginnt mit der kleineren.

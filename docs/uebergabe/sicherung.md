@@ -212,8 +212,9 @@ Im Cluster sichert der Betrieb mit seinen eigenen Mitteln, in derselben Reihenfo
 
 - PostgreSQL mit Point-in-Time-Recovery (Basissicherung und WAL-Archiv) oder dem Verfahren des
   Datenbankdienstes; `pg_restore` mit Erweiterungen braucht dort die Rechte des DBA, und pgvector muss
-  mindestens so neu sein wie in der gesicherten Datenbank. Nach `pg_restore` einmal `ANALYZE` ausführen (oben); eine
-  Basissicherung bringt die Statistiken mit.
+  mindestens so neu sein wie in der gesicherten Datenbank. Nach `pg_restore` einmal `ANALYZE` ausführen (oben),
+  als Eigentümer der Tabellen oder als Superuser: Jede andere Rolle bekommt nur Warnungen, und der Befehl endet
+  trotzdem mit 0. Eine Basissicherung bringt die Statistiken mit.
 - Den Bucket mit Versionierung (und einer Lebenszeit für alte Versionen), sodass ein Stand zu einem
   Zeitpunkt zurückgeholt werden kann, der zu dem der Datenbank passt: Objekte zum selben oder einem
   späteren Zeitpunkt als die Datenbank, nie zu einem früheren.
