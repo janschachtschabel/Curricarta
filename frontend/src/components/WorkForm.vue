@@ -8,9 +8,9 @@
  * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that
  * field; a document named or frozen meanwhile is said and read again (`changed`), another refusal said.
  */
-import { computed, nextTick, ref, useId, watch } from "vue";
+import { ref, useId } from "vue";
 
-import { findWorks, type CurriculumDocument, type DocumentWork } from "@/api";
+import type { CurriculumDocument } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
@@ -23,7 +23,7 @@ import type { Notice } from "@/notice";
 import { refusalText } from "@/refusals";
 import { MAX_SEARCH_SIGNS } from "@/registerFilters";
 import { word } from "@/registerWords";
-import { MOST_FOUND, useWordSearch } from "@/wordSearch";
+import { useWorkSearch } from "@/workSearch";
 
 const props = defineProps<{ document: CurriculumDocument }>();
 const emit = defineEmits<{ saved: []; changed: [] }>();
@@ -33,37 +33,7 @@ type Field = "work_id" | "title" | "region" | "short_title";
 const REGIONS = Object.keys(messages.sources.countries);
 const id = useId();
 const mode = ref<"existing" | "new">("existing");
-const words = ref("");
-const chosen = ref<DocumentWork | null>(null);
-// other words, another choice: what is sent is what the field stands for
-watch(words, () => (chosen.value = null));
-// the answers that did not hold every work of the title
-const cut = new WeakSet<DocumentWork[]>();
-const { hits, searching, failure: searchFailure, ask, rest } = useWordSearch(
-  words,
-  async (asked) => {
-    const { works, truncated } = await findWorks(asked, MOST_FOUND);
-    if (truncated) cut.add(works);
-    return works;
-  },
-  t("interpretation.picker.failed"),
-  MAX_SEARCH_SIGNS,
-);
-const found = computed(() => {
-  if (chosen.value) return t("documents.page.edition.workPicked", { work: workWords(chosen.value) });
-  if (!hits.value) return "";
-  const count = hits.value.length;
-  if (!count) return t("documents.page.edition.workFoundNone");
-  return t(cut.has(hits.value) ? "documents.page.edition.workFoundMost" : "documents.page.edition.workFound", { count });
-});
-/** The work chosen, the field holding its name: set there after what the words' change let go. */
-async function choose(work: DocumentWork): Promise<void> {
-  words.value = work.title;
-  await nextTick();
-  if (words.value !== work.title) return; // typed on meanwhile
-  rest();
-  chosen.value = work;
-}
+const { words, chosen, hits, searching, failure: searchFailure, found, choose, ask } = useWorkSearch();
 const fresh = ref({ title: "", region: "", short_title: "" });
 const busy = ref(false);
 const status = ref("");

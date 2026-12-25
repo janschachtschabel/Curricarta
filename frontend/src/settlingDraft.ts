@@ -1,0 +1,67 @@
+// What the editors send for a row of their list, "Freigabe in Reihe" (plan M4 A2; SettlingForm.vue): the work, the
+// issuer and the edition it lacks, begun from what is proposed. It stands in the row before anything is sent. A row that
+// carries its IRI lacks none of them; what a row has is changed on its document's page.
+import type { NewWork, SettlingMissing, SettlingRow, SettlingWork } from "@/api";
+import { shortTitleOk } from "@/documentMeta";
+import { slugs } from "@/documentRevision";
+
+export type WorkChoice =
+  | { kind: "none" }
+  | { kind: "known"; work: SettlingWork }
+  | ({ kind: "new" } & NewWork);
+
+export interface SettlingDraft {
+  work: WorkChoice;
+  issuer: string;
+  edition: string;
+}
+
+const OF_THE_WORK: ReadonlySet<SettlingMissing> = new Set(["work", "region", "short_title"]);
+
+export function lacksWork({ named, missing }: SettlingRow): boolean {
+  return !named && missing.some((part) => OF_THE_WORK.has(part));
+}
+
+export function lacks({ named, missing }: SettlingRow, part: "issuer" | "edition"): boolean {
+  return !named && missing.includes(part);
+}
+
+export function newWorkOf(work: SettlingWork): WorkChoice {
+  return { kind: "new", title: work.title, region: work.region ?? "", short_title: work.short_title ?? "" };
+}
+
+/** What is proposed; an issuer or an edition the server takes for none stands as the document has it. */
+export function draftOf(row: SettlingRow): SettlingDraft {
+  const work = row.proposal?.work ?? null;
+  return {
+    work: work === null ? { kind: "none" } : work.id === null ? newWorkOf(work) : { kind: "known", work },
+    issuer: row.proposal?.issuer ?? row.issuer ?? "",
+    edition: row.proposal?.edition ?? row.edition ?? "",
+  };
+}
+
+function workIsOpen(work: WorkChoice): boolean {
+  if (work.kind === "known") return work.work.id === null;
+  return work.kind === "none" || !work.title.trim() || !work.region || !shortTitleOk(work.short_title);
+}
+
+export type OpenPart = "work" | "issuer" | "edition";
+
+/** What of the row's gaps the draft leaves open. */
+export function openParts(row: SettlingRow, draft: SettlingDraft): OpenPart[] {
+  const open: OpenPart[] = lacksWork(row) && workIsOpen(draft.work) ? ["work"] : [];
+  return [...open, ...(["issuer", "edition"] as const).filter((part) => lacks(row, part) && !slugs(draft[part]))];
+}
+
+/** The work to send; null where the row has one that names it. */
+export function workToSend(row: SettlingRow, { work }: SettlingDraft): NewWork | { work_id: string } | null {
+  if (!lacksWork(row) || work.kind === "none") return null;
+  if (work.kind === "known") return work.work.id === null ? null : { work_id: work.work.id };
+  return { title: work.title.trim(), region: work.region, short_title: work.short_title };
+}
+
+/** The new work the row gets, as two rows of one are told: by its country and short title, what its IRI is made of. */
+export function newWorkKey(row: SettlingRow, draft: SettlingDraft): string | null {
+  const work = workToSend(row, draft);
+  return work && "short_title" in work ? `${work.region}/${work.short_title}` : null;
+}

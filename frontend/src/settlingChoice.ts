@@ -1,0 +1,39 @@
+// Which rows of the editors' list may be chosen, and which are to be looked at first (plan M4 A2). Nothing is chosen
+// beforehand; "choose all" leaves out every row with a doubt, which is chosen by itself. A row with violations goes on
+// its document's page, a frozen one is published by itself.
+import type { SettlingRow, SettlingState } from "@/api";
+import { openParts, type SettlingDraft } from "@/settlingDraft";
+
+/** The two passes: gaps filled and checked; frozen and published. */
+export type Pass = "check" | "freeze";
+
+const PASS: Partial<Record<SettlingState, Pass>> = { gaps: "check", check_owed: "check", ready: "freeze" };
+
+export function passOf({ state }: SettlingRow): Pass | null {
+  return PASS[state] ?? null;
+}
+
+export function choosable(row: SettlingRow, draft: SettlingDraft, iriBase: boolean): boolean {
+  switch (passOf(row)) {
+    case "check":
+      return row.state === "check_owed" || (!row.named && openParts(row, draft).length === 0);
+    case "freeze":
+      return iriBase;
+    default:
+      return false;
+  }
+}
+
+export type Doubt = "disagrees" | "unsure" | "same_work" | "check_failed" | "withdrawn" | "later";
+
+export function doubtsOf(row: SettlingRow): Doubt[] {
+  const found: Record<Doubt, boolean> = {
+    disagrees: row.disagrees.length > 0,
+    unsure: Boolean(row.proposal?.unsure.length),
+    same_work: Boolean(row.proposal?.same_work.length),
+    check_failed: row.check_failed !== null,
+    withdrawn: row.withdrawn_at !== null,
+    later: row.later_revision !== null,
+  };
+  return (Object.keys(found) as Doubt[]).filter((doubt) => found[doubt]);
+}
