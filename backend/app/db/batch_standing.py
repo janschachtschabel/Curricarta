@@ -6,13 +6,15 @@ import psycopg
 # A job runs while its worker renews the lease: that of a dead one says "running" until a living worker hands
 # it back, and there may be none
 _RUNS = "({0}.status = 'running' AND {0}.lease_expires_at > now())"
+_OPEN = "i.state NOT IN ('done', 'failed', 'skipped')"
 # A batch that may go on by itself and has a source that waits for nothing but its next step: not one whose
 # host rests while its file is not there (as batch_state.py settles it), nor, before the release, one
 # prepared. It moved when a source of it did, when the beat started a job for it, or when the last host's rest
 # was over. One whose job runs does not stand, however long the job takes; ``j`` is the source's own or the
-# conversion's it follows, ``h`` reads its document, whoever started them. Nor does one without a job while
-# another batch's runs or waits: the places are taken (BATCH_JOBS_AT_ONCE), and its turn comes. A job nobody
-# takes is no movement of the batch it is of: that is what the alarm is for
+# conversion's it follows, ``h`` reads its document, whoever started them - of an open source alone:
+# at the document of one that is over, others repair and check. Nor does one without a job while another
+# batch's runs or waits: the places are taken (BATCH_JOBS_AT_ONCE), and its turn comes. A job nobody takes is
+# no movement of the batch it is of: that is what the alarm is for
 _STANDING = f"""
 SELECT coalesce(max(extract(epoch FROM now() - s.moved)), 0)::float8 FROM (
     SELECT greatest(b.beat_at, max(i.changed_at),
@@ -22,10 +24,10 @@ SELECT coalesce(max(extract(epoch FROM now() - s.moved)), 0)::float8 FROM (
         LEFT JOIN conversion c ON c.id = i.conversion_id AND i.state = 'converting'
         LEFT JOIN job j ON j.id = coalesce(i.job_id, c.job_id) AND j.status IN ('queued', 'running')
         LEFT JOIN job h ON h.unique_key = 'extract.run:' || i.document_id
-            AND h.status IN ('queued', 'running')
+            AND h.status IN ('queued', 'running') AND {_OPEN}
     WHERE b.state IN ('preparing', 'running')
     GROUP BY b.id
-    HAVING bool_or(i.state NOT IN ('done', 'failed', 'skipped')
+    HAVING bool_or({_OPEN}
             AND NOT (b.state = 'preparing' AND i.state = 'prepared')
             AND NOT (i.state = 'waiting' AND f.file_id IS NULL AND coalesce(i.wait_until > now(), false)))
         AND NOT bool_or(coalesce({_RUNS.format("j")}, false) OR coalesce({_RUNS.format("h")}, false))

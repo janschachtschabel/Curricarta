@@ -51,8 +51,9 @@ JOBS_AT_ONCE = 2  # both workers work for the batches: more than one leaves to o
 BACKEND = Path(__file__).resolve().parents[2]
 # Not ``-m``: a conversion's child imports its parent's main module anew, and this one takes seconds
 _MAIN = "from tests.batches.chain_worker import main; main()"
-# What a failure shows of a worker's log: the service's own lines, which name no wording, and of a traceback
-# the places and the error's name. Its words may quote a row, a source or the connection
+# What a failure shows of a worker's log: whole, each line written in the service's form, a library's or one
+# with an error's first line too, and of a traceback the places and the error's name, not its words. The
+# sources are invented, so nobody's wording is among them
 _LINE = re.compile(r"\d{4}-\d\d-\d\d [\d:,]+ \| \w+ *\| .*")
 _PLACE = re.compile(r' *File "[^"]*", line \d+, in \S+')
 _ERROR = re.compile(r"(?:[a-z_]\w*\.)+[A-Z]\w*(?=:|$)|[A-Z]\w*(?:Error|Exception|Exit|Interrupt)(?=:|$)")
@@ -60,7 +61,8 @@ log = logging.getLogger("chain")
 
 
 def told(said: str, secrets: list[str], *, lines: int = 40) -> str:
-    """The last ``lines`` of a worker's log a failure may show, without the ``secrets``."""
+    """The last ``lines`` of a worker's log a failure may show, without the ``secrets``; a line
+    in the service's form is kept whole, whoever wrote it."""
     kept = [found.group() for line in said.splitlines() for found in [_shown(line)] if found]
     text = "\n".join(kept[-lines:])
     for secret in filter(None, secrets):
