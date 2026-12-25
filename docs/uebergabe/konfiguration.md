@@ -299,12 +299,14 @@ ein Test schlägt an, wenn sie veraltet.
   Worker mit diesen Werten fragen würden. Nennen beide verschiedene Modelle, endet die Auswahl mit `other_model`,
   bevor etwas gefragt wird. Wurde das Modell nur am Worker gewechselt, bleibt ihr Start bei 409 `nothing_to_ask`,
   solange die API noch das alte nennt und zu diesem alle Fälle gefragt sind.
-- `IRI_BASE`: die Basis der IRIs, die ein Dokument beim Festschreiben bekommt (Werk, Dokument,
-  Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen, Verwendungen; http(s), mit Schrägstrich
+- `IRI_BASE`: die Basis der IRIs, die Konzepte und Berufe beim ersten Bestätigen bekommen und ein Dokument
+  beim Festschreiben (Werk, Dokument, Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen,
+  Verwendungen; http(s), mit Schrägstrich
   am Ende; Werte, Geltungskontexte und Fundstellen bleiben leere Knoten). Ohne sie schreibt der
-  Dienst nichts fest (409 `no_iri_base`). Der Namensraum `w3id.org/wlo/` ist noch nicht registriert
+  Dienst nichts fest und bestätigt kein Konzept und keinen Beruf, auch nicht durch die Wahl eines Berufs
+  (409 `no_iri_base`). Der Namensraum `w3id.org/wlo/` ist noch nicht registriert
   (`ontology/konzept.md`); eine einmal vergebene IRI bleibt, also die Basis vor dem ersten
-  Festschreiben festlegen. Dokumente, die vor Migration 0034 festgeschrieben wurden, haben noch keine
+  Festschreiben oder Bestätigen festlegen. Dokumente, die vor Migration 0034 festgeschrieben wurden, haben noch keine
   IRIs für Spezifikationen und Varianten, vor Migration 0038 keine für Regeln: einmal nach der Migration
   `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.name_frozen` (im Cluster als
   einmaliger Job mit dem Image der API) vergibt sie unter dem Dokument-IRI, ohne `IRI_BASE` zu lesen –

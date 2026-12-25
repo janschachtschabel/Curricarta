@@ -23,7 +23,7 @@ env:                          # for every container of the service
   LOG_FORMAT: json
   LOG_LEVEL: INFO
   PUBLIC_ACCESS: "off"
-  IRI_BASE: <https base of the IRIs a frozen document gets, ending in />   # fixed before the first freeze
+  IRI_BASE: <https base of the IRIs of frozen documents, confirmed concepts and occupations, ending in />   # fixed before the first
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
   # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
   # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL

@@ -48,6 +48,9 @@ x-app: &app
     # (docker-compose.converter.yml, profile interpretation), which has the same two values:
     # INTERPRETATION_ENABLED: "true"
     # EMBEDDING_MODELS: moz
+    # The base of every IRI given, kept for good (docs/uebergabe/konfiguration.md): without it nothing is frozen,
+    # and no concept or occupation confirmed
+    # IRI_BASE: <https base, ending in />
 
 services:
   postgres:

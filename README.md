@@ -323,9 +323,9 @@ ungültig.
     aus ESCO, steht deren Pflichtsatz in den Kommentarzeilen und als `dcterms:source` am Schema der Konzepte
     (führt ein Beruf dorthin, an diesem).
   - **Berufe:** die bestätigten Berufe der Spezifikationen (`cur:occupation`, `cur:Occupation`) mit dem Code der
-    KldB (`beruf:kldbCode`) und den Worten des Dokuments als `rdfs:label`; nennt das Dokument den Beruf nicht
-    wörtlich, fehlt das Label. Die Benennung der Bundesagentur steht nie darin, ihre Quelle in den
-    Kommentarzeilen und als `dcterms:source` am Beruf. Bestätigte Verknüpfungen eines Berufs mit ESCO stehen
+    KldB (`beruf:kldbCode`) und den Worten des Dokuments als `rdfs:label`, je Beruf eines: Nennen ihn mehrere
+    Spezifikationen verschieden, gilt die erste nach ihrem Schlüssel; nennt ihn das Dokument nicht wörtlich,
+    fehlt es. Die Benennung der Bundesagentur steht nie darin, ihre Quelle in den Kommentarzeilen und als `dcterms:source` am Beruf. Bestätigte Verknüpfungen eines Berufs mit ESCO stehen
     darin wie die der Konzepte.
   - **Zählung:** Der Kopf `Curricarta-Generated` und die Kommentarzeilen der Datei nennen die erzeugten
     Zerlegungen, die ungeprüften davon, die Bezüge, die als ungeprüft ausgelassenen, ebenso die Verknüpfungen
@@ -469,8 +469,9 @@ ungültig.
   wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
   Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.
 - Berufe: `GET /api/v1/documents/{id}/occupations` nennt zu jeder Spezifikation eines Dokuments die Berufe, für die
-  sie ausbildet, mit Code und Benennung der KldB, den Worten des Dokuments, Prüfstand und den bestätigten
-  Verknüpfungen mit ESCO, auch Vorschläge und verworfene; lesen darf das, wer das Dokument mit Inhalt lesen darf.
+  sie ausbildet, mit dem Code der KldB, den Worten des Dokuments, Prüfstand und den bestätigten Verknüpfungen mit
+  ESCO, auch Vorschläge und verworfene; lesen darf das, wer das Dokument mit Inhalt lesen darf. Die Benennung der
+  KldB (`occupation.name`) bekommen nur Redaktion/Admin, alle anderen `null`.
   Alles Weitere dürfen nur Redaktion/Admin (sonst 403 `not_editor`), auch am festgeschriebenen Dokument.
   `POST /api/v1/documents/{id}/occupations/{link_id}/review` bestätigt, verwirft oder nimmt zurück.
   `PUT /api/v1/documents/{id}/occupations` setzt einen Beruf aus dem Verzeichnis (`code` und `name`) und bestätigt
@@ -1590,6 +1591,16 @@ abbricht. Gemessen im Image mit zwei Kernen: 1.000 lange Texte
 brauchen 296 s, 1.000 übliche 68 s; der Kindprozess belegt höchstens 778 MiB.
 
 ### Normdaten
+
+Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
+
+1. `INTERPRETATION_ENABLED: "true"` und `IRI_BASE` setzen; ohne die Basis lassen sich Konzepte und Berufe nicht bestätigen.
+2. Die Normdaten holen und laden (unten). Die KldB muss geladen sein, **bevor** ein Dokument der beruflichen Bildung
+   gedeutet wird; sonst danach die Deutung noch einmal starten.
+3. Das Dokument deuten: auf seiner Seite, Abschnitt „Deutung“.
+4. Konzepte bestätigen („Konzepte prüfen“, `/konzepte`), den Beruf im Abschnitt „Beruf“ auf der Seite des Dokuments.
+5. Unter „Verknüpfungen prüfen“ (`/verknuepfungen`) den Lauf nach Regeln starten und über die Vorschläge entscheiden. Was erst
+   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren.
 
 Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
 keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:
