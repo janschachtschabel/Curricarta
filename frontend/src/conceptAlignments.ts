@@ -17,6 +17,7 @@ import {
 } from "@/api";
 import type { DecisionList } from "@/alignmentDecisions";
 import { notEditor, type RelationFacts } from "@/alignmentList";
+import { SYSTEMS } from "@/alignmentPlace";
 import { isEmptied, keyOf, useAlignmentRows, type AlignmentRow } from "@/alignmentRows";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -29,8 +30,6 @@ export const ALIGNED: Record<ConceptClass, readonly AlignmentSystem[]> = {
   competency: ["esco"],
   area: [],
 };
-/** The order they are shown in. */
-const SYSTEMS: readonly AlignmentSystem[] = ["wikidata", "gnd", "esco"];
 export const CONCEPT_ALIGNMENTS_ID = "concept-alignments";
 
 /** The systems of which no data are loaded, so that no entry can be found; not known, none. */
