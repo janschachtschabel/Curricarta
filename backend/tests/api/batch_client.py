@@ -4,7 +4,7 @@ beat, which a worker runs, run by hand."""
 import asyncio
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
@@ -72,7 +72,9 @@ def refused(answer: Any) -> tuple[int, str]:
 
 
 def make(client: TestClient, who: Headers, *sources: UUID, **more: Any) -> Any:
+    """Under a key of its own, where ``more`` names none."""
     body = {"title": "Physik NRW", "source_ids": [str(source) for source in sources], **more}
+    body.setdefault("request_key", str(uuid4()))
     return client.post(BATCHES, headers=who, json=body)
 
 

@@ -20,6 +20,9 @@ class BatchIn(BaseModel):
     title: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), OneSpelling, ShowsWhole
     ]
+    request_key: UUID = Field(
+        description="Chosen by the caller for this batch alone, and sent again whenever the request is"
+    )
     source_ids: list[UUID] = Field(min_length=1, max_length=MOST_SOURCES)  # each counts once
     # for the entries that name none of their own, by their notations: "school", "DE-NW"
     sector: Notation | None = None

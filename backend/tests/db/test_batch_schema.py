@@ -32,7 +32,8 @@ def made(connection: psycopg.Connection) -> dict[str, uuid.UUID]:
 
 def add_batch(connection: psycopg.Connection, account: uuid.UUID, **columns: Any) -> uuid.UUID:
     batch = new_id()
-    values = {"id": batch, "account_id": account, "title": "Physik"} | columns
+    values = {"id": batch, "account_id": account, "title": "Physik"}
+    values |= {"request_key": new_id(), "request_digest": bytes(32)} | columns
     connection.execute(
         f"INSERT INTO batch ({', '.join(values)}) VALUES ({', '.join(['%s'] * len(values))})",  # noqa: S608
         list(values.values()),
@@ -63,6 +64,7 @@ def test_the_states_are_those_of_the_code(connection: psycopg.Connection) -> Non
         {"state": "ready", "held_code": "cap_reached"},
         {"cap_tokens": 0},
         {"title": ""},
+        {"request_digest": bytes(31)},
         {"title": "x" * 201},
     ],
     ids=[
@@ -72,6 +74,7 @@ def test_the_states_are_those_of_the_code(connection: psycopg.Connection) -> Non
         "code, not held",
         "cap of none",
         "no title",
+        "no digest",
         "long title",
     ],
 )
@@ -80,6 +83,18 @@ def test_a_batch_that_contradicts_itself_is_refused(
 ) -> None:
     with pytest.raises(errors.CheckViolation):
         add_batch(connection, made["owner"], **columns)
+
+
+def test_an_account_makes_one_batch_by_a_key(
+    connection: psycopg.Connection, made: dict[str, uuid.UUID]
+) -> None:
+    key, other = new_id(), new_id()
+    connection.execute("INSERT INTO account (id, name) VALUES (%s, 'Andere')", (other,))
+    add_batch(connection, made["owner"], request_key=key)
+    add_batch(connection, other, request_key=key)
+
+    with pytest.raises(errors.UniqueViolation):
+        add_batch(connection, made["owner"], request_key=key)
 
 
 def test_a_source_stands_once_in_a_batch(connection: psycopg.Connection, made: dict[str, uuid.UUID]) -> None:

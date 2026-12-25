@@ -58,7 +58,9 @@ async def a_batch(connection: psycopg.AsyncConnection, sources: int) -> tuple[UU
     await connection.execute("INSERT INTO role_grant (account_id, role) VALUES (%s, 'redaktion')", (owner,))
     await connection.execute("INSERT INTO quota (account_id, token_limit) VALUES (%s, NULL)", (owner,))
     await connection.execute(
-        "INSERT INTO batch (id, account_id, title) VALUES (%s, %s, 'Physik')", (batch, owner)
+        "INSERT INTO batch (id, account_id, title, request_key, request_digest)"
+        " VALUES (%s, %s, 'Physik', gen_random_uuid(), sha256(''))",
+        (batch, owner),
     )
     for position in range(1, sources + 1):
         source, conversion = await converted_source(connection, owner, FIELDS)

@@ -252,7 +252,8 @@ def test_the_routes_of_batches_name_the_refusals_they_give(spec: dict[str, Any])
     named: dict[str, dict[str, tuple[str, ...]]] = {
         "": {
             "403": ("not_editor",),
-            "409": ("too_many_batches",),
+            "200": ("request_key",),
+            "409": ("too_many_batches", "key_taken"),
             "422": (
                 "sector_missing",
                 "no_way_to_fetch",

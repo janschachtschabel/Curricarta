@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.batch_answers import BatchDetail, BatchPage, batch_detail, batch_out
 from app.api.batch_bodies import BatchIn, ReleaseIn
@@ -70,10 +70,15 @@ Editor = Annotated[Principal, Depends(_editor)]
     summary="Make a batch of sources, prepared until its release (editors)",
     status_code=201,
     responses={
+        200: {
+            "model": BatchDetail,
+            "description": "The batch this request_key made before, as it is now: the request is a repeat",
+        },
         403: {"model": ErrorBody, "description": NOT_EDITOR},
         409: {
             "model": ErrorBody,
-            "description": f"too_many_batches: the account has {MOST_OPEN} neither done nor cancelled",
+            "description": f"too_many_batches: the account has {MOST_OPEN} neither done nor cancelled;"
+            " key_taken: the account made a batch of other contents by this request_key",
         },
         422: {
             "model": ErrorBody,
@@ -84,20 +89,25 @@ Editor = Annotated[Principal, Depends(_editor)]
         },
     },
 )
-async def make(body: BatchIn, request: Request, who: Editor) -> BatchDetail:
+async def make(body: BatchIn, request: Request, response: Response, who: Editor) -> BatchDetail:
+    """A browser may repeat the request by itself where the answer was lost: by its key it makes one batch."""
     async with request.app.state.pool.connection() as connection, connection.transaction():
         try:
-            batch_id = await make_batch(
+            batch_id, made = await make_batch(
                 connection,
                 _account(who),
                 body.title,
                 body.source_ids,
+                request_key=body.request_key,
                 sector=body.sector,
                 regions=body.regions,
             )
         except BatchRefused as refused:
             raise not_made(refused) from None
-        await _audit(connection, who, "batch.create", batch_id, {"sources": len(set(body.source_ids))})
+        if made:
+            await _audit(connection, who, "batch.create", batch_id, {"sources": len(set(body.source_ids))})
+        else:
+            response.status_code = 200
         return await _answer(connection, request, who, batch_id)
 
 
@@ -146,8 +156,8 @@ async def read_batch(
             "model": ErrorBody,
             "description": "not_ready: neither ready nor held (details.state); figures_changed: more is left"
             " to spend than was shown, or at another price (details: the proposal now);"
-            " nothing_to_read: no source is open; host_rests: the host of a source rests"
-            " (details.rests_until); figures_pending: sources"
+            " nothing_to_read: no source is left to pay for; the batch ends by itself;"
+            " host_rests: the host of a source rests (details.rests_until); figures_pending: sources"
             " are still fetched, converted or reckoned; figures_missing: a source has no figures, or older"
             " ones than the others",
         },
