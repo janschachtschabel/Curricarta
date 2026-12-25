@@ -25,6 +25,7 @@ from app.domain.standing import Listed, Missing
 
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
+USUAL, MOST = 50, 200  # rows of an answer
 
 
 class ProposedWorkOut(BaseModel):
@@ -109,16 +110,24 @@ async def read_what_is_to_settle(
     proposals: Annotated[
         bool, Query(description="false: without what is proposed, for who only follows the states")
     ] = True,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    document: Annotated[
+        list[UUID] | None,
+        Query(max_length=MOST, description="these alone; one not on the list, or no more, is missing"),
+    ] = None,
+    limit: Annotated[
+        int | None, Query(ge=1, le=MOST, description="50; with ``document`` all that are asked for")
+    ] = None,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> SettlingOut:
     if not who.roles & EDITORS:
         raise Refusal(403, "not_editor", "Only the editors freeze and publish.")
     settings = request.app.state.settings
+    if limit is None:
+        limit = USUAL if document is None else MOST
     async with request.app.state.pool.connection() as connection:
         page = await settling_page(
             connection, reader(who, settings), region=region, sector=sector, state=state, limit=limit,
-            offset=offset, proposals=proposals,
+            offset=offset, proposals=proposals, documents=None if document is None else set(document),
         )  # fmt: skip
     return SettlingOut(
         entries=[_row(row, page) for row in page.rows], total=page.total, limit=limit, offset=offset,

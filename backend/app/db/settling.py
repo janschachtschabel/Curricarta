@@ -11,6 +11,7 @@ one that is not there. All of it is read of one moment, and nothing is written.
 
 import asyncio
 from collections.abc import Collection, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -138,12 +139,17 @@ class SettlingPage:
 async def settling_page(
     connection: psycopg.AsyncConnection, reader: Reader, *, region: str | None, sector: str | None,
     state: Listed | None, limit: int, offset: int, proposals: bool = True,
+    documents: AbstractSet[UUID] | None = None,
 ) -> SettlingPage:  # fmt: skip
-    """The documents to settle that fit, the newest first, and how many there are; without ``proposals`` as
-    who only looks for a change of their states asks: nothing is reckoned over the whole list then."""
+    """The documents to settle that fit, the newest first, and how many there are, or those of ``documents``
+    among them; without ``proposals`` as who only looks for a change of their states asks: nothing is
+    reckoned over the whole list then, and of ``documents`` no other is read."""
+    which, binds = _LISTED, reader.binds()
+    if documents is not None and not proposals:
+        which, binds = f"{_LISTED} AND d.id = ANY(%(asked)s)", binds | {"asked": list(documents)}
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        found = await standings(connection, _LISTED, reader.binds())
+        found = await standings(connection, which, binds)
         rows = await _rows(connection, found)
         states: dict[UUID, Listed] = {
             each: now for each, standing in found.items() if (now := state_of(standing)) != "unread"
@@ -159,6 +165,7 @@ async def settling_page(
             row
             for row in rows
             if states.get(row.id) in ((state,) if state else LISTED)
+            and (documents is None or row.id in documents)
             and (region is None or region in row.regions)
             and (sector is None or sector == row.sector)
         ]

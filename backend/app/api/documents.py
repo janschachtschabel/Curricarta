@@ -66,7 +66,7 @@ from app.db.documents import (
     documents_of,
 )
 from app.db.nodes import lock_tree
-from app.db.runs import RunState, done_stages, runs_of
+from app.db.runs import RunState, done_stages, last_checks, runs_of
 from app.jobs.queue import JobStatus, OpenJob, account_lane, last_jobs
 from app.jobs.state import job_state
 from app.pipeline.extraction import REPAIR_KIND, unique_key
@@ -174,6 +174,8 @@ class DocumentOut(BaseModel):
     created_at: datetime
     # the latest extraction job, whatever became of it; of a published document to who edits it alone
     extraction: ExtractionRef | None
+    # its last check, to who edits it: sent with the freeze, which takes no other (POST …/freeze)
+    checked_run: UUID | None
     mem: MemOrigin | None  # an import's plan; none for an extracted document
 
 
@@ -457,12 +459,13 @@ async def document_out(
 async def documents_out(
     connection: psycopg.AsyncConnection, documents: list[Document], who: Principal
 ) -> list[DocumentOut]:
-    """The documents, read for the caller, as the API gives them, in four queries however many they are."""
+    """The documents, read for the caller, as the API gives them, in five queries however many they are."""
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     sectors = await notations_by_iri(connection, {document.sector_iri for document in documents})
     # a job is working state: of a published document nobody else is told of it
     watched = [document for document in documents if document.may_edit or not document.published]
     found = await last_jobs(connection, [unique_key(document.id) for document in watched])
+    checks = await last_checks(connection, [document.id for document in documents if document.may_edit])
     cursor = await connection.execute(
         "SELECT id, title, region, short_title, iri FROM work WHERE id = ANY(%s)",
         ([document.work_id for document in documents if document.work_id is not None],),
@@ -524,6 +527,7 @@ async def documents_out(
             ),
             created_at=document.created_at,
             extraction=extraction(document),
+            checked_run=checks.get(document.id),
         )
         for document in documents
     ]

@@ -57,7 +57,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
         "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING,
-        f"{SETTLING}?region&sector&state=ready&proposals=false",
+        f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}",
         # what sources are read together, and what for: the editors' work and the payer's money
         "/api/v1/batches", "/api/v1/batches/{batch_id}?state=waiting",
     ],

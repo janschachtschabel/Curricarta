@@ -179,6 +179,17 @@ async def x5_owed(connection: psycopg.AsyncConnection, document_id: UUID) -> boo
     return bool(found and found[0])
 
 
+async def last_checks(connection: psycopg.AsyncConnection, documents: list[UUID]) -> dict[UUID, UUID]:
+    """The last run of X5 that ended done, of those of the documents that have one: what a freeze is
+    refused for when it is another than the one shown (app/db/freezing.py)."""
+    cursor = await connection.execute(
+        f"SELECT d.id, last.id FROM document d {LAST_CHECK} WHERE d.id = ANY(%(documents)s)"  # noqa: S608
+        " AND last.id IS NOT NULL",
+        run_binds() | {"documents": documents},
+    )
+    return dict(await cursor.fetchall())
+
+
 async def lock_for_stage(connection: psycopg.AsyncConnection, document_id: UUID, stage: Stage) -> bool:
     """Lock the document for a stage's write, in the caller's transaction, and say whether a run of
     the stage is done on it - another job's, since this one looked: the stage then writes nothing.
