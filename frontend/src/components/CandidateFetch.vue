@@ -49,7 +49,19 @@ function restsOf(state: SourceFetch | null): string {
 }
 
 function failureOf(state: SourceFetch | null): string {
-  return state?.error_code ? `${t("entryPage.fetch.failed")} ${jobFailureText(state.error_code)}` : "";
+  return state?.error_code ? `${t("entryPage.fetch.failed")} ${whyText(state.error_code)}` : "";
+}
+
+/** Why, in a candidate's own words where the general ones have the reader take another address: this one stays. */
+function whyText(code: string): string {
+  switch (code) {
+    case "url_not_allowed":
+    case "unsupported_type":
+    case "too_many_redirects":
+      return t(`entryPage.fetch.failures.${code}`);
+    default:
+      return jobFailureText(code);
+  }
 }
 
 watch(

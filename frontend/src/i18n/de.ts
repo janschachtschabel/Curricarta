@@ -285,10 +285,22 @@ export const messages = {
       started: "Die Datei wird abgerufen.",
       notStarted: "Der Abruf wurde nicht gestartet.",
       // another editor's fetch: its job is theirs alone to read
-      following: "Jemand aus der Redaktion lässt die Datei gerade abrufen. Die Seite zeigt, sobald sie da ist.",
+      following: "Jemand aus der Redaktion lässt die Datei gerade abrufen. Die Seite zeigt es an, sobald sie da ist.",
       done: "Die Datei ist da.",
       stopped: "Der Abruf wurde abgebrochen.",
       failed: "Die Datei wurde nicht abgerufen.",
+      // why, where the general words (jobs.failures) have the reader take another address: a candidate's stays
+      failures: {
+        url_not_allowed:
+          "Die Adresse oder eine Weiterleitung lässt sich nicht auflösen, führt in ein internes Netz oder ist zu " +
+          "lang; der Server ruft sie nicht ab. Findest du das Dokument im Browser, lade es im Register hoch.",
+        unsupported_type:
+          "Unter der Adresse liegt keine Datei, die Curricarta lesen kann. Findest du das Dokument im Browser, " +
+          "lade es im Register hoch.",
+        too_many_redirects:
+          "Die Adresse leitet immer weiter, ohne bei einer Datei anzukommen. Findest du das Dokument im Browser, " +
+          "lade es im Register hoch.",
+      },
       restsUntil: "Der fremde Server hat um eine Pause gebeten. Ein neuer Abruf lohnt sich ab {moment}.",
     },
     // an editor takes a wrong file off an entry of no account (FileRemoval.vue)

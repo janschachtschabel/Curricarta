@@ -160,6 +160,17 @@ describe("the fetch of a candidate's file", () => {
     expect(document.activeElement?.id).toBe("source-fetch");
   });
 
+  it.each(["url_not_allowed", "unsupported_type", "too_many_redirects"] as const)(
+    "tells an editor to upload the document after %s, as a candidate's address stays",
+    async (code) => {
+      const wrapper = await open(candidate({ error_code: code }));
+
+      const why = wrapper.get("[data-test=fetch-failure]").text();
+      expect(why).toBe(`${t("entryPage.fetch.failed")} ${t(`entryPage.fetch.failures.${code}`)}`);
+      expect(why).toContain("lade es im Register hoch");
+    },
+  );
+
   it("offers it to nobody the server tells nothing of a fetch", async () => {
     const wrapper = await open(detail());
 
