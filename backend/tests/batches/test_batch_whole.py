@@ -177,7 +177,7 @@ async def test_two_documents_at_once_do_not_pass_the_cap_together(
 
     async with Running(pool, tmp_path, model, database_url, watch=watch):
         await until(connection, "ready")
-        await connection.execute("UPDATE batch_item SET expected_tokens = 1")
+        await connection.execute("UPDATE batch_item SET expected_tokens = 1, room_tokens = 0")
         await release(connection, batch, cap)
         await until(connection, "done", "held")
 
@@ -196,7 +196,7 @@ async def test_a_provider_that_bills_past_the_reservations_is_paid_no_request_af
 
     async with Running(pool, tmp_path, model, database_url, watch=False):
         await until(connection, "ready")
-        await connection.execute("UPDATE batch_item SET expected_tokens = 1")
+        await connection.execute("UPDATE batch_item SET expected_tokens = 1, room_tokens = 0")
         await release(connection, batch, cap)
         assert await until(connection, "done", "held") == "held"
 
