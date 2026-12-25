@@ -252,6 +252,24 @@ def add_run(connection: psycopg.Connection, document: uuid.UUID, stage: str = "s
     return run
 
 
+def frozen_document(connection: psycopg.Connection, made: dict[str, uuid.UUID], **columns: Any) -> uuid.UUID:
+    """A document as ``add_document`` makes it, frozen: what may be published."""
+    document = add_document(connection, made, **columns)
+    connection.execute(
+        "UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s",
+        (f"https://example.org/doc/{document.hex}", document),
+    )
+    return document
+
+
+def publish(connection: psycopg.Connection, document: uuid.UUID | str, by: uuid.UUID | None = None) -> None:
+    """The document published to every account, as the editors do it."""
+    connection.execute(
+        "INSERT INTO publication (document_id, audience, published_by) VALUES (%s, 'accounts', %s)",
+        (document, by),
+    )
+
+
 def listed_values(connection: psycopg.Connection, table: str, column: str) -> set[str]:
     """The values the CHECK of a column lists, as the database reads it back."""
     found = connection.execute(

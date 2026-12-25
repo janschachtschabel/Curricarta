@@ -1,5 +1,5 @@
 """A document checked again (plan M1 9; Paket 9 G9): POST /documents/{id}/check starts the job extract.check
-- X5 again, no model asked (app/pipeline/x5_check.py) - by who may read the document, its owner and the
+- X5 again, no model asked (app/pipeline/x5_check.py) - by who edits the document, its owner and the
 editors, once X5 has checked it (409 ``not_checked``: its extraction goes on) - a draft copy at once, an
 import from MEM-Schule once its run IM wrote the plan's tree (app/pipeline/extraction.py, checkable) -,
 not once it is frozen (409 ``frozen``). The job asks no model, so neither the token budget nor the start
@@ -7,8 +7,6 @@ limits of model jobs admit it. It goes in the owner's lane, as every job of the 
 routes meet it as their own; who started it sees it in the answer. It shares the extraction's key:
 beside a job of the document waiting or running it answers 200 with that one where the caller may
 follow it - the owner, an admin -, else 409 ``job_open``.
-
-simplify: who reads a document starts its check, as who edits it (app/db/editing.py).
 """
 
 from typing import Annotated
@@ -17,7 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
@@ -39,10 +37,7 @@ Account = Annotated[Principal, Depends(require_account)]
     status_code=202,
     responses={
         200: {"model": JobOut, "description": "A job of the document waiting or running: none is made"},
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {
             "model": ErrorBody,
@@ -58,7 +53,7 @@ async def start_check(document_id: UUID, request: Request, response: Response, w
         try:
             async with connection.transaction():
                 # as its extraction and its repair: the check reads the entry's content
-                document = await readable_document(connection, who, request.app.state.settings, document_id)
+                document = await editable_content(connection, who, request.app.state.settings, document_id)
                 key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # as the extraction's start (app/api/documents.py)
                 if await frozen(connection, document.id):

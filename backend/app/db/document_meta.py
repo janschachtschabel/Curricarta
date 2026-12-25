@@ -7,15 +7,15 @@ not read yet (``guard``, NotExtracted), as every edit of the tree: before X1 an 
 over with what it reads (once done, X1 is passed over), the work it leaves. A document named by its IRI -
 frozen once, or a draft copy of one - keeps its work, issuer and edition, which the IRI is made of
 (``DocumentNamed``); its title it may change. With the metadata goes the edition it supersedes (plan M3a
-B2, cur:supersedes): a document the reader sees, frozen, of the same work and under another IRI - and none
+B2, cur:supersedes): a document the reader reads, frozen, of the same work and under another IRI - and none
 whose own chain of editions, through any revision of their IRIs, comes back to this document's IRI -, else
-FieldError ``supersedes`` ``not_offered``, a document the reader does not see refused as one there is not;
+FieldError ``supersedes`` ``not_offered``, a document the reader does not read refused as one there is not;
 chosen under a lock of the work, so that two drafts do not choose each other at once. Chosen in its work, it
 goes when the work changes: a document of another work supersedes none of this one's editions. A change of
 the work or the metadata owes X5 a check: the Kern graph says both.
 
-simplify: who sees a document edits its metadata, as its tree (app/db/editing.py); the work is the
-editors' alone, which the API asks (app/api/document_meta.py).
+Who edits a document's tree edits its metadata (DOCUMENT, app/db/editing.py); the work is the editors' alone,
+which the API asks (app/api/document_meta.py).
 """
 
 from collections.abc import Mapping
@@ -26,8 +26,9 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 
+from app.db.access import DOCUMENT_READABLE
 from app.db.anchors import new_entity
-from app.db.documents import DOCUMENT_VISIBLE, DocumentError, unknown_regions
+from app.db.documents import DocumentError, unknown_regions
 from app.db.editing import DOCUMENT, guard, guard_document, mark_edited, target_of
 from app.db.source_queries import Reader
 from app.domain.text import UNSTORABLE
@@ -39,7 +40,7 @@ METADATA: Final = {"title": 1000, "issuer": 500, "edition": 200}
 _NAMING = frozenset({"issuer", "edition"})
 SUPERSEDES = "supersedes"  # the edition it supersedes, by its document's id
 _SUPERSEDES_LOCK = 0x6B6B_6173  # with the work's hash: the lock of choosing what an edition supersedes
-# an edition the document may supersede: one the reader sees, frozen, of its work, under another IRI, whose
+# an edition the document may supersede: one the reader reads, frozen, of its work, under another IRI, whose
 # editions superseded in turn - by any revision of their IRIs - never come back to the document's IRI
 _SUPERSEDABLE = f"""
 WITH RECURSIVE chain (iri) AS (
@@ -49,7 +50,7 @@ WITH RECURSIVE chain (iri) AS (
 )
 SELECT FROM document d, document own
 WHERE d.id = %(target)s AND own.id = %(document)s AND d.frozen_at IS NOT NULL AND d.work_id = own.work_id
-    AND d.iri IS DISTINCT FROM own.iri AND {DOCUMENT_VISIBLE}
+    AND d.iri IS DISTINCT FROM own.iri AND {DOCUMENT_READABLE}
     AND NOT EXISTS (SELECT FROM chain WHERE chain.iri = own.iri)
 """  # noqa: S608 - fixed parts
 
@@ -165,7 +166,7 @@ async def _supersedable(
     )
     cursor = await connection.execute(
         _SUPERSEDABLE,
-        {"target": target, "document": document_id, "me": reader.account_id, "all": reader.sees_all},
+        reader.binds() | {"target": target, "document": document_id},
     )
     if await cursor.fetchone() is None:
         raise FieldError(SUPERSEDES, "not_offered")

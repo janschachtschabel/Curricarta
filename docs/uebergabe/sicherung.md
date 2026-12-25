@@ -129,6 +129,8 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 - **Berufe (Migration 0048)** stören ein Image davor nicht: Es liest und schreibt ihre Tabellen nicht. Ihre
   Verknüpfungen mit ESCO zählt es unter den Normdaten mit, zeigt sie aber nicht in der Liste; entscheiden lassen
   sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
+- **Freigaben (Migration 0049)** stören ein Image davor nicht: Es kennt ihre Tabelle nicht und zeigt ein
+  freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine
@@ -279,6 +281,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Zähler: `rate_event`, `auth_failure` | beim Schreiben, was aus dem Zeitfenster gefallen ist | selbst | – |
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
 | Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
+| Freigabe eines Dokuments: `publication` | wenn die Redaktion sie zurücknimmt; sonst bleibt sie, wie das festgeschriebene Dokument | Rücknahme der Freigabe | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
 | Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |

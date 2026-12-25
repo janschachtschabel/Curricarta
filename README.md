@@ -258,8 +258,8 @@ ungültig.
     Version, Rechtestatus, Lizenz oder die Shapes ändern.
   - **Weigerungen:** 409 `export_not_frozen`, `not_mem_import` und `export_invalid` (Verletzungen je Zeile in
     `details.violations`); 503 `export_unavailable` mit `Retry-After`; 429 `too_many_exports`
-    (`EXPORTS_PER_MINUTE`, Standard 10). Zugriff hat, wer das Dokument und den Inhalt seines Eintrags
-    lesen darf.
+    (`EXPORTS_PER_MINUTE`, Standard 10). Zugriff hat, wer das Dokument bearbeiten und den Inhalt seines
+    Eintrags lesen darf.
   - **Oberfläche:** Den Import bietet die Seite des Eintrags Redaktion und Admin unter „Import aus
     MEM-Schule“ an, sobald die Umwandlung fertig ist: Suche nach Land (Bund für die KMK) und Titel, der
     Stand des Katalogs (Admins lesen ihn dort ein), Namensnennung und Lizenz des gewählten Plans. Die
@@ -420,7 +420,10 @@ ungültig.
   lesen darf – ein unbekanntes oder ihm verborgenes Werk gibt eine leere Liste), `GET /documents/{id}`,
   `GET /documents/{id}/runs`, `GET /documents/{id}/units`,
   `GET /documents/{id}/findings` lesen sie (`units` und `findings` nur, wer auch den Inhalt des Eintrags lesen
-  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut; jedes Dokument mit `issuer`, `edition`, `work` – Id, Titel, Land,
+  darf, sonst 403 `file_hidden` – ihre Pfade und Befunde nennen Titel und Wortlaut). Ein Dokument lesen und
+  bearbeiten sein Eigentümer und die Redaktion, ein freigegebenes lesen auch andere Konten; ändern und seinen
+  Arbeitsstand (Läufe, Einheiten, Befunde, Stand der Deutung) lesen dürfen diese nicht: 403 `not_yours_to_edit`
+  (jedes Dokument mit `issuer`, `edition`, `work` – Id, Titel, Land,
   Kurztitel, IRI –, `iri`, `revision`, `frozen_at` und `copy_of`, der Revision, die eine Entwurfskopie
   kopiert, und `mem` (Plan-IRI, Namensnennung und Lizenz eines Imports aus MEM-Schule, sonst leer); die Job-ID nur für Eigentümer und Admins, den Fehlercode des letzten Jobs,
   `extraction.error_code`, alle Leser; `units`: die Arbeitspakete mit Stand `done` samt Zahl der Aussagen,
@@ -496,7 +499,7 @@ ungültig.
   „© Statistik der Bundesagentur für Arbeit“.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
-  seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
+  seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt bearbeiten darf (sonst 404 `no_concept`).
   Frühere Namen und die Namen zusammengeführter Vorschläge zeigt und findet nur die Redaktion, sonst nur, wer mit
   dem Dokument sucht, aus dem sie stammen.
   Beides fragt weder ein Modell noch das Netz. Nur Redaktion/Admin (sonst 403 `not_editor`):
@@ -1011,6 +1014,9 @@ ungültig.
   Redaktion und Admin die Datei eines Registereintrags ohne Eigentümer (Saat, Recherche)
   bekommt, später auch seine Blöcke und sein Markdown: niemand, jedes Konto oder auch Besucher,
   diese nur bei `PUBLIC_ACCESS` ≠ `off`. Ein Upload bleibt bei seinem Konto.
+- `THIRD_PARTY_VERBATIM` (`full` | `quote` | `hidden`, Standard `full`): was andere Konten vom
+  Wortlaut eines freigegebenen Dokuments höchstens lesen. Es gilt immer das Strengere aus dieser
+  Einstellung und dem Rechtestatus der Quelle; `full` heißt: so weit der Status erlaubt.
 - `FORWARDED_ALLOW_IPS` (Standard `127.0.0.1,::1`): Adressen oder Netze der Proxys, deren
   `X-Forwarded-For` die Client-Adresse nennt; nie `*`, sonst wählt jeder Client seine Adresse
   selbst und umgeht das Limit. Aus demselben Grund wird ein Netz `/0` abgewiesen, und ein Netz
@@ -1225,7 +1231,7 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
     Job eine einzige Aussage oder einen einzigen Text, dessen Antwort immer abgeschnitten wird. Reicht auch
     das nicht, hält die Grenze den Job an, und ein neuer Start macht weiter. Beide Jobs enden vor ihrer ersten Anfrage mit `run_over_budget`, wo der Rest
     voraussichtlich nicht reicht (`EXTRACT_BUDGET_WATCH`); volle Listen rechnet diese Wacht nicht ein.
-  - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
+  - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt bearbeiten darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
     nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.
 - Offene Fälle der Normdaten: `align.choose` lässt das Sprachmodell dort wählen, wo die Regeln von `align.run`

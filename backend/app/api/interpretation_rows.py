@@ -2,11 +2,11 @@
 review of it (plan M3b F2; app/db/interpretations.py, interpretation_review.py). A link a person
 sets: interpretation_links.py.
 
-Read, reviewed and linked by who may edit the document - its owner, the editors, the admins - while its
-entry's content is theirs to read: a decomposition is that content in other words. It lies beside the
-document, so neither its being frozen nor a job of it stands in the way, nor the interpretation's switch. A
-change names each row by the revision it was read at, and is all or nothing. Its entry in the audit log
-says ids and numbers alone.
+Reviewed and linked by who may edit the document - its owner, the editors, the admins -, read by who reads
+it, while its entry's content is theirs to read: a decomposition is that content in other words. It lies
+beside the document, so neither its being frozen nor a job of it stands in the way, nor the interpretation's
+switch. A change names each row by the revision it was read at, and is all or nothing. Its entry in the audit
+log says ids and numbers alone.
 """
 
 from typing import Annotated, Literal
@@ -28,7 +28,7 @@ from app.api.concept_answers import (
     refusal,
 )
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content, readable_document
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.core.auth import Principal
@@ -187,7 +187,7 @@ async def read_node(
 @router.post(
     "/documents/{document_id}/interpretation/review",
     summary="Set the review status of decompositions and links at once",
-    responses=READ_RESPONSES | {409: {"model": ErrorBody, "description": STALE}},
+    responses=READ_RESPONSES | CONTENT_EDITED | {409: {"model": ErrorBody, "description": STALE}},
 )
 async def review_rows(
     document_id: UUID, body: InterpretationReviewIn, request: Request, who: Account
@@ -196,7 +196,7 @@ async def review_rows(
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, request.app.state.settings, document_id)
                 revisions = await review_interpretation(
                     connection, document_id, items, f"{CV}rev_{body.status}"
                 )

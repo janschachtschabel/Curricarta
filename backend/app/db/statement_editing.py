@@ -22,8 +22,8 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import write_anchor
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.drop_cascade import count_cut
 from app.db.editing import (
     CV,
@@ -59,7 +59,7 @@ from app.vocab.value_forms import value_form_of
 REJECTED = CV + "rev_rejected"
 DOCUMENT_OF_STATEMENT = f"""
 SELECT d.id, sector.notation FROM statement s JOIN document d ON d.id = s.document_id {SECTOR}
-WHERE s.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE s.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 _STATEMENT = """
 SELECT s.revision, s.verbatim, s.lead_in, s.statement_kind_iri AS statement_kind, s.subkind_iri AS subkind,

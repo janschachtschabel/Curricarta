@@ -34,7 +34,7 @@ from app.api.concept_answers import (
     stale_rows,
 )
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import editable_content, readable_document
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.interpretation_rows import READ_RESPONSES
@@ -173,7 +173,7 @@ async def read_open(document_id: UUID, request: Request, who: Account) -> list[O
     editors_only(who)
     pool, settings = request.app.state.pool, request.app.state.settings
     async with pool.connection() as connection:
-        document = await readable_document(connection, who, settings, document_id)
+        document = await editable_content(connection, who, settings, document_id)
     try:
         async with asyncio.timeout(WAIT_S), request.app.state.occupation_comparisons:
             found = await open_occupations(pool, settings, document)
@@ -204,7 +204,7 @@ async def review_link(
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 revision = await review_occupation(
                     connection, document_id, link_id, f"{CV}rev_{body.status}", revision=body.revision,
                     base=settings.iri_base,
@@ -242,7 +242,7 @@ async def put_occupation(
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 chosen = await choose_occupation(
                     connection, document_id, body.specification_id, OccupationName(body.code, body.name),
                     seen={row.id: row.revision for row in body.seen}, replaces=body.replaces,

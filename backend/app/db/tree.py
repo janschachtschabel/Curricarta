@@ -1,5 +1,5 @@
-"""A document's structure read back as a tree (plan M1 4.6, 9.2), by those who see its document
-(app/db/documents.py): its nodes from its top, each with its statements and children in their
+"""A document's structure read back as a tree (plan M1 4.6, 9.2), by those who read its document
+(DOCUMENT_READABLE, app/db/access.py): its nodes from its top, each with its statements and children in their
 order, all in one snapshot - as the editor shows it, each node and statement with the fields of its
 form and its anchors and values (app/db/value_rows.py), each node with its placements and their values
 (app/db/placement_rows.py, plan M3a K) and the findings on it, its statements, its placements and the values
@@ -14,7 +14,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.documents import DOCUMENT_VISIBLE
+from app.db.access import DOCUMENT_READABLE
 from app.db.findings import SEVERITIES
 from app.db.placement_rows import placements_of
 from app.db.source_queries import Reader
@@ -23,13 +23,13 @@ from app.domain.l1 import REVIEW_STATUSES, WORDING_FIELDS, Severity
 from app.domain.l2 import HeldValues, Holder
 from app.domain.placements import PlacementRow
 
-# each query of a tree asks who sees its document, all within one snapshot (read_tree)
-_VISIBLE = f"SELECT 1 FROM document d WHERE d.id = %(id)s AND {DOCUMENT_VISIBLE}"  # noqa: S608 - fixed parts
+# each query of a tree asks who reads its document, all within one snapshot (read_tree)
+_VISIBLE = f"SELECT 1 FROM document d WHERE d.id = %(id)s AND {DOCUMENT_READABLE}"  # noqa: S608 - fixed parts
 _NODES = f"""
 SELECT n.id, n.parent_id, n.position, n.function_iri, n.node_type_iri, n.code, n.code_assigned,
     n.original_title, n.obligation_iri, n.origin_iri, n.review_status_iri, n.revision, n.iri
 FROM node n JOIN document d ON d.id = n.document_id
-WHERE n.document_id = %(id)s AND {DOCUMENT_VISIBLE} ORDER BY n.position
+WHERE n.document_id = %(id)s AND {DOCUMENT_READABLE} ORDER BY n.position
 """  # noqa: S608 - fixed parts
 _STATEMENTS = f"""
 SELECT s.id, s.node_id, s.position, s.verbatim, s.lead_in, s.statement_kind_iri, s.subkind_iri,
@@ -38,7 +38,7 @@ SELECT s.id, s.node_id, s.position, s.verbatim, s.lead_in, s.statement_kind_iri,
         SELECT a.addressee_iri FROM statement_addressee a WHERE a.statement_id = s.id ORDER BY 1
     ) AS addressees
 FROM statement s JOIN document d ON d.id = s.document_id
-WHERE s.document_id = %(id)s AND {DOCUMENT_VISIBLE} ORDER BY s.position
+WHERE s.document_id = %(id)s AND {DOCUMENT_READABLE} ORDER BY s.position
 """  # noqa: S608 - fixed parts
 # a node's and a statement's anchors, each with its blocks as the document orders them
 _ANCHORS = f"""
@@ -50,7 +50,7 @@ SELECT a.id, a.node_id, a.statement_id, a.page_start, a.page_end, a.printed_page
         WHERE ab.anchor_id = a.id ORDER BY b.seq
     ) AS blocks
 FROM anchor a JOIN document d ON d.id = a.document_id
-WHERE a.document_id = %(id)s AND (a.node_id IS NOT NULL OR a.statement_id IS NOT NULL) AND {DOCUMENT_VISIBLE}
+WHERE a.document_id = %(id)s AND (a.node_id IS NOT NULL OR a.statement_id IS NOT NULL) AND {DOCUMENT_READABLE}
 ORDER BY a.id
 """  # noqa: S608 - fixed parts
 # the findings on a node, its statements, the anchors and the values of both - a workload's periods too
@@ -77,7 +77,7 @@ WITH owner (focus_id, node_id) AS (
 )
 SELECT o.node_id, f.severity, count(*)
 FROM validation_finding f JOIN owner o ON o.focus_id = f.focus_id JOIN document d ON d.id = f.document_id
-WHERE f.document_id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE f.document_id = %(id)s AND {DOCUMENT_READABLE}
 GROUP BY o.node_id, f.severity
 """  # noqa: S608 - fixed parts
 
@@ -176,7 +176,7 @@ def review_counts(tree: Sequence[TreeNode]) -> tuple[dict[str, int], dict[str, i
 async def _read_tree(
     connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID
 ) -> tuple[TreeNode, ...] | None:
-    params = {"id": document_id, "me": reader.account_id, "all": reader.sees_all}
+    params = reader.binds() | {"id": document_id}
     cursor = await connection.execute(_VISIBLE, params)
     if await cursor.fetchone() is None:
         return None

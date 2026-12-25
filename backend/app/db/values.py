@@ -25,9 +25,9 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import new_entity
 from app.db.assessments import DOCUMENT_OF_ASSESSMENT
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.editing import (
     DOCUMENT_OF_NODE,
     HUMAN,
@@ -53,7 +53,7 @@ __all__ = [
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 DOCUMENT_OF_SPECIFICATION = f"""
 SELECT d.id, sector.notation FROM specification s JOIN document d ON d.id = s.document_id {SECTOR}
-WHERE s.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE s.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 _DOCUMENT_OF: Final[dict[HolderKind, str]] = {
     "node": DOCUMENT_OF_NODE,

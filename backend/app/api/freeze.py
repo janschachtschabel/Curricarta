@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from app.api.deps import require_account
-from app.api.document_access import visible_document
+from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document, visible_document
 from app.api.documents import DocumentOut, document_out
 from app.api.edit_answers import REFUSED, Responses, answers, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
@@ -34,7 +34,10 @@ from app.db.freezing import FreezeRefused, freeze
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
 FREEZE_RESPONSES: Responses = {
-    403: {"model": ErrorBody, "description": "not_editor: the editors alone freeze a document"},
+    403: {
+        "model": ErrorBody,
+        "description": f"not_editor: the editors alone freeze a document; {NOT_YOURS_TO_EDIT}",
+    },
     409: {
         "model": ErrorBody,
         "description": "frozen, job_open (details.job_id to the owner and the admins), not_extracted,"
@@ -57,12 +60,13 @@ class FreezeIn(BaseModel):
 async def freeze_a_document(
     document_id: UUID, request: Request, who: Account, body: FreezeIn | None = None
 ) -> DocumentOut:
-    base = request.app.state.settings.iri_base
+    settings = request.app.state.settings
+    base = settings.iri_base
     accept = body is not None and body.accept_violations  # no body: no violations accepted
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await visible_document(connection, who, document_id)
+                await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors freeze a document.")
                 frozen = await freeze(connection, document_id, base, accept_violations=accept)
@@ -76,7 +80,9 @@ async def freeze_a_document(
             raise _refusal(error) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await document_out(connection, await visible_document(connection, who, document_id), who)
+        return await document_out(
+            connection, await visible_document(connection, who, settings, document_id), who
+        )
 
 
 @router.post(
@@ -84,7 +90,10 @@ async def freeze_a_document(
     status_code=201,
     summary="Copy the frozen document as a draft: its next revision, under its IRI - the editors alone",
     responses={
-        403: {"model": ErrorBody, "description": "not_editor: the editors alone copy a document"},
+        403: {
+            "model": ErrorBody,
+            "description": f"not_editor: the editors alone copy a document; {NOT_YOURS_TO_EDIT}",
+        },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {
             "model": ErrorBody,
@@ -94,10 +103,11 @@ async def freeze_a_document(
     },
 )
 async def copy_a_document(document_id: UUID, request: Request, who: Account) -> DocumentOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                document = await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors copy a document.")
                 copy = await copy_document(connection, document_id)
@@ -124,7 +134,7 @@ async def copy_a_document(document_id: UUID, request: Request, who: Account) -> 
                     assert_never(error.code)
         except DocumentError as error:  # taken away meanwhile
             raise Refusal(404, "no_document", "No such document.") from error
-        return await document_out(connection, await visible_document(connection, who, copy), who)
+        return await document_out(connection, await visible_document(connection, who, settings, copy), who)
 
 
 def _refusal(refused: FreezeRefused) -> Refusal:

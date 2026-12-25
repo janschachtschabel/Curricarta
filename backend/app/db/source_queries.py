@@ -12,6 +12,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.access import Level
+
 # The one rule of who sees an entry, in every query of the register
 _VISIBLE = "(s.owner_id = %(me)s OR s.owner_id IS NULL OR %(all)s)"
 _COLUMNS = """
@@ -25,6 +27,13 @@ _COLUMNS = """
 class Reader:
     account_id: UUID
     sees_all: bool  # editors and admins
+    # THIRD_PARTY_VERBATIM: what others are told of a document's wording at most (app/db/access.py); who
+    # leaves it out hides it
+    verbatim: Level = "hidden"
+
+    def binds(self) -> dict[str, Any]:
+        """What the rules of who sees an entry, and of who reads or edits a document, ask of the reader."""
+        return {"me": self.account_id, "all": self.sees_all, "verbatim": self.verbatim}
 
 
 @dataclass(frozen=True)
@@ -54,12 +63,7 @@ async def list_sources(
 ) -> tuple[list[dict[str, Any]], int]:
     """A page of the entries ``reader`` sees, newest first, and how many there are in all."""
     where = [_VISIBLE]
-    values: dict[str, Any] = {
-        "me": reader.account_id,
-        "all": reader.sees_all,
-        "limit": limit,
-        "offset": offset,
-    }
+    values: dict[str, Any] = reader.binds() | {"limit": limit, "offset": offset}
     if filters.status is not None:
         where.append("s.register_status = %(status)s")
         values["status"] = filters.status
@@ -109,7 +113,7 @@ async def get_source(
     await cursor.execute(
         f"SELECT {_COLUMNS} FROM source s LEFT JOIN source_file f ON f.id = s.file_id"  # noqa: S608 - fixed parts
         f" WHERE s.id = %(id)s AND {_VISIBLE}{lock}",
-        {"id": source_id, "me": reader.account_id, "all": reader.sees_all},
+        reader.binds() | {"id": source_id},
     )
     entry = await cursor.fetchone()
     if entry is None:

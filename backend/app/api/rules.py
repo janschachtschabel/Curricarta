@@ -14,7 +14,13 @@ import psycopg
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.deps import require_account
-from app.api.document_access import readable_content, readable_document, reader, visible_document
+from app.api.document_access import (
+    CONTENT_EDITED,
+    editable_content,
+    readable_content,
+    reader,
+    visible_document,
+)
 from app.api.document_tree import closed_of
 from app.api.edit_answers import HIDDEN, REFUSED, Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
@@ -22,7 +28,8 @@ from app.api.rule_answers import ChoiceOut, NewRuleIn, RuleEditIn, RuleOut, Rule
 from app.api.source_content import EDITORS
 from app.api.statement_editing import TakenOut
 from app.core.auth import Principal
-from app.db.editing import DOCUMENT, StaleRevision, extracted, target_of
+from app.core.settings import Settings
+from app.db.editing import StaleRevision, extracted, target_of
 from app.db.rule_rows import targets_of
 from app.db.rules import DOCUMENT_OF_RULE, add_rule, drop_or_reject_rule, edit_rule, rules_of
 from app.db.statement_editing import HandAnchor
@@ -66,10 +73,11 @@ TAKE_RESPONSES: Responses = {409: RULE_RESPONSES[409]}
     },
 )
 async def read_rules(document_id: UUID, request: Request, who: Account) -> RulesOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        document = await visible_document(connection, who, document_id)
-        await readable_content(connection, who, request.app.state.settings, document)
+        document = await visible_document(connection, who, settings, document_id)
+        await readable_content(connection, who, settings, document)
         found = await rules_of(connection, document_id)
         targets, said = await targets_of(connection, document_id)
         choices = {key: await _choices(connection, scheme) for key, scheme in _CHOICES.items()}
@@ -92,39 +100,43 @@ async def read_rules(document_id: UUID, request: Request, who: Account) -> Rules
     responses=answers(NO_RULE, RULE_RESPONSES) | HIDDEN,
 )
 async def edit_a_rule(rule_id: UUID, body: RuleEditIn, request: Request, who: Account) -> RuleOut:
+    settings = request.app.state.settings
     given: dict[str, Any] = body.model_dump(include=body.model_fields_set - {"expected_revision"})
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
                 document_id = await _document_of(connection, request, who, rule_id)
-                revision = await edit_rule(connection, reader(who), rule_id, body.expected_revision, given)
+                revision = await edit_rule(
+                    connection, reader(who, settings), rule_id, body.expected_revision, given
+                )
                 if revision is None:  # taken away meanwhile
                     raise _gone()
                 details = {"document": str(document_id), "revision": revision, "fields": sorted(given)}
                 await audit(connection, who, "rule.edit", f"rule:{rule_id}", details)
         except StaleRevision as error:
-            raise stale("rule", await rule_as_read(connection, who, rule_id)) from error
+            raise stale("rule", await rule_as_read(connection, who, settings, rule_id)) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, rule_id)
+        return await _read(connection, who, settings, rule_id)
 
 
 @router.post(
     "/documents/{document_id}/rules",
     status_code=201,
     summary="Add a rule after the document's others, on the blocks chosen - an editor's proposal",
-    responses=answers("no_document: none the caller may read", ADD_RESPONSES) | HIDDEN,
+    responses=answers("no_document: none the caller may read", ADD_RESPONSES) | CONTENT_EDITED,
 )
 async def add_a_rule(document_id: UUID, body: NewRuleIn, request: Request, who: Account) -> RuleOut:
+    settings = request.app.state.settings
     anchors = [HandAnchor(blocks=tuple(anchor.blocks), page=anchor.page) for anchor in body.anchors]
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                if await target_of(connection, DOCUMENT, reader(who), document_id) is None:
-                    raise Refusal(404, "no_document", "No such document.")
-                await readable_document(connection, who, request.app.state.settings, document_id)
-                made = await add_rule(connection, reader(who), document_id, body.kind, body.verbatim, anchors)
+                await editable_content(connection, who, settings, document_id)
+                made = await add_rule(
+                    connection, reader(who, settings), document_id, body.kind, body.verbatim, anchors
+                )
                 if made is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 details = {"document": str(document_id), "kind": body.kind, "anchors": len(anchors)}
@@ -137,7 +149,7 @@ async def add_a_rule(document_id: UUID, body: NewRuleIn, request: Request, who: 
             raise await refusal_of(connection, who, document_id, error) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, made)
+        return await _read(connection, who, settings, made)
 
 
 @router.delete(
@@ -146,27 +158,32 @@ async def add_a_rule(document_id: UUID, body: NewRuleIn, request: Request, who: 
     responses=answers(NO_RULE, TAKE_RESPONSES) | HIDDEN,
 )
 async def take_a_rule(rule_id: UUID, expected_revision: Revision, request: Request, who: Account) -> TakenOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
                 document_id = await _document_of(connection, request, who, rule_id)
-                taken = await drop_or_reject_rule(connection, reader(who), rule_id, expected_revision)
+                taken = await drop_or_reject_rule(
+                    connection, reader(who, settings), rule_id, expected_revision
+                )
                 if taken is None:
                     raise _gone()
                 action = "rule.delete" if taken.outcome == "deleted" else "rule.reject"
                 if taken.changed:  # a rule rejected already is none to note again
                     await audit(connection, who, action, f"rule:{rule_id}", {"document": str(document_id)})
         except StaleRevision as error:
-            raise stale("rule", await rule_as_read(connection, who, rule_id)) from error
+            raise stale("rule", await rule_as_read(connection, who, settings, rule_id)) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
     return TakenOut(outcome=taken.outcome, revision=taken.revision)
 
 
-async def rule_as_read(connection: psycopg.AsyncConnection, who: Principal, rule_id: UUID) -> RuleOut | None:
+async def rule_as_read(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, rule_id: UUID
+) -> RuleOut | None:
     """The rule as its document's list has it, where the caller sees it."""
-    target = await target_of(connection, DOCUMENT_OF_RULE, reader(who), rule_id)
+    target = await target_of(connection, DOCUMENT_OF_RULE, reader(who, settings), rule_id)
     if target is None:
         return None
     found = await rules_of(connection, target.document_id)
@@ -175,8 +192,10 @@ async def rule_as_read(connection: psycopg.AsyncConnection, who: Principal, rule
     return next((rule_out(rule, labels) for rule in found if rule.id == rule_id), None)
 
 
-async def _read(connection: psycopg.AsyncConnection, who: Principal, rule_id: UUID) -> RuleOut:
-    read = await rule_as_read(connection, who, rule_id)
+async def _read(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, rule_id: UUID
+) -> RuleOut:
+    read = await rule_as_read(connection, who, settings, rule_id)
     if read is None:  # taken away right after
         raise _gone()
     return read
@@ -186,10 +205,11 @@ async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, rule_id: UUID
 ) -> UUID:
     """The rule's document, whose content the caller reads; 404 where it sees none."""
-    target = await target_of(connection, DOCUMENT_OF_RULE, reader(who), rule_id)
+    settings = request.app.state.settings
+    target = await target_of(connection, DOCUMENT_OF_RULE, reader(who, settings), rule_id)
     if target is None:
         raise _gone()
-    await readable_document(connection, who, request.app.state.settings, target.document_id)
+    await editable_content(connection, who, settings, target.document_id)
     return target.document_id
 
 

@@ -31,6 +31,9 @@ class LimitSettings(BaseModel):
     # research - beside the editors and admins: nobody, every account, or anyone (visitors only
     # where PUBLIC_ACCESS is not off)
     third_party_markdown: Literal["hidden", "accounts", "public"] = "hidden"
+    # What other accounts are told of the wording of a published document at most (app/db/access.py): full
+    # - as far as the rights of its entry allow -, quote, or hidden: its outline alone
+    third_party_verbatim: Literal["full", "quote", "hidden"] = "full"
     # Imports by URL an account may start per minute; more are answered 429
     url_imports_per_minute: Annotated[int, Field(ge=1)] = 20
     # Conversions an account may start per minute - each may take a worker for CONVERT_TIMEOUT_S;

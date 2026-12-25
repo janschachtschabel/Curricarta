@@ -26,8 +26,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import new_entity
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.editing import (
     CV,
     DOCUMENT_OF_NODE,
@@ -47,7 +47,7 @@ from app.vocab.form_values import FieldError
 OBLIGATIONS: Final = CV + "Obligations"
 DOCUMENT_OF_PLACEMENT = f"""
 SELECT d.id, sector.notation FROM placement p JOIN document d ON d.id = p.document_id {SECTOR}
-WHERE p.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE p.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 # what a placement says, beside where it stands among its node's: what a set compares and writes
 _FIELDS: Final = ("specification_id", "variant_id", "in_node_id", "obligation_iri", "grade_weight")

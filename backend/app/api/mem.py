@@ -292,12 +292,13 @@ async def _made(
 ) -> Document:
     """The new document of the import, naming its plan - in a savepoint: a UniqueViolation of
     IMPORT_INDEX takes it back."""
+    settings = request.app.state.settings
     async with connection.transaction():
         try:
             document = await create_document(
                 connection,
-                reader(who),
-                third_party_content=request.app.state.settings.third_party_markdown != "hidden",
+                reader(who, settings),
+                third_party_content=settings.third_party_markdown != "hidden",
                 source_id=source_id,
                 conversion_id=conversion_id,
                 sector="school",

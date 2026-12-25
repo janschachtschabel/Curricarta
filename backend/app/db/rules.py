@@ -22,8 +22,8 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import new_entity, write_anchor
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.editing import (
     CV,
     DOCUMENT,
@@ -54,7 +54,7 @@ __all__ = [
 RuleKind = Literal["selection", "prerequisite", "completion", "recognition", "progression"]  # X3's ruleKind
 DOCUMENT_OF_RULE = f"""
 SELECT d.id, sector.notation FROM frame_part f JOIN document d ON d.id = f.document_id {SECTOR}
-WHERE f.id = %(id)s AND f.part_kind = 'rules' AND {DOCUMENT_VISIBLE}
+WHERE f.id = %(id)s AND f.part_kind = 'rules' AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 # the edit's link fields, by the role each sets; and the one kind of rule each but applies_to is of
 LINK_FIELDS: Final[dict[str, LinkRole]] = {

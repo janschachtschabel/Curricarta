@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document, reader
+from app.api.document_access import editable_content, reader
 from app.api.document_tree import StatementOut, statement_as_read
 from app.api.edit_answers import (
     HIDDEN,
@@ -28,6 +28,7 @@ from app.api.edit_answers import (
 )
 from app.api.errors import AUTH_RESPONSES, Refusal
 from app.core.auth import Principal
+from app.core.settings import Settings
 from app.db.editing import DOCUMENT_OF_NODE, StaleRevision, target_of
 from app.db.statement_editing import (
     DOCUMENT_OF_STATEMENT,
@@ -85,19 +86,22 @@ class TakenOut(BaseModel):
 async def edit_a_statement(
     statement_id: UUID, body: StatementEditIn, request: Request, who: Account
 ) -> StatementOut:
+    settings = request.app.state.settings
     anchors = None if body.anchors is None else _hand(body.anchors)
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
-                target = await target_of(connection, DOCUMENT_OF_STATEMENT, reader(who), statement_id)
+                target = await target_of(
+                    connection, DOCUMENT_OF_STATEMENT, reader(who, settings), statement_id
+                )
                 if target is None:
                     raise Refusal(404, "no_statement", "No such statement.")
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 revision = await edit_statement(
                     connection,
-                    reader(who),
+                    reader(who, settings),
                     statement_id,
                     body.expected_revision,
                     body.fields,
@@ -111,10 +115,12 @@ async def edit_a_statement(
                 }  # fmt: skip
                 await audit(connection, who, "statement.edit", f"statement:{statement_id}", details)
         except StaleRevision as error:
-            raise stale("statement", await statement_as_read(connection, who, statement_id)) from error
+            raise stale(
+                "statement", await statement_as_read(connection, who, settings, statement_id)
+            ) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, statement_id)
+        return await _read(connection, who, settings, statement_id)
 
 
 @router.post(
@@ -126,23 +132,26 @@ async def edit_a_statement(
 async def add_a_statement(
     node_id: UUID, body: NewStatementIn, request: Request, who: Account
 ) -> StatementOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
-                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who), node_id)
+                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who, settings), node_id)
                 if target is None:
                     raise Refusal(404, "no_node", "No such node.")
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
-                made = await add_statement(connection, reader(who), node_id, body.fields, _hand(body.anchors))
+                await editable_content(connection, who, settings, document_id)
+                made = await add_statement(
+                    connection, reader(who, settings), node_id, body.fields, _hand(body.anchors)
+                )
                 if made is None:  # taken away meanwhile
                     raise Refusal(404, "no_node", "No such node.")
                 details = {"document": str(document_id), "node": str(node_id), "fields": sorted(body.fields)}
                 await audit(connection, who, "statement.add", f"statement:{made}", details)
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, made)
+        return await _read(connection, who, settings, made)
 
 
 @router.delete(
@@ -153,17 +162,20 @@ async def add_a_statement(
 async def take_a_statement(
     statement_id: UUID, expected_revision: Revision, request: Request, who: Account
 ) -> TakenOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
-                target = await target_of(connection, DOCUMENT_OF_STATEMENT, reader(who), statement_id)
+                target = await target_of(
+                    connection, DOCUMENT_OF_STATEMENT, reader(who, settings), statement_id
+                )
                 if target is None:
                     raise Refusal(404, "no_statement", "No such statement.")
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 taken = await drop_or_reject_statement(
-                    connection, reader(who), statement_id, expected_revision
+                    connection, reader(who, settings), statement_id, expected_revision
                 )
                 if taken is None:
                     raise Refusal(404, "no_statement", "No such statement.")
@@ -172,7 +184,9 @@ async def take_a_statement(
                     connection, who, action, f"statement:{statement_id}", {"document": str(document_id)}
                 )
         except StaleRevision as error:
-            raise stale("statement", await statement_as_read(connection, who, statement_id)) from error
+            raise stale(
+                "statement", await statement_as_read(connection, who, settings, statement_id)
+            ) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
     return TakenOut(outcome=taken.outcome, revision=taken.revision)
@@ -182,8 +196,10 @@ def _hand(anchors: list[AnchorIn]) -> list[HandAnchor]:
     return [HandAnchor(blocks=tuple(anchor.blocks), page=anchor.page) for anchor in anchors]
 
 
-async def _read(connection: psycopg.AsyncConnection, who: Principal, statement_id: UUID) -> StatementOut:
-    read = await statement_as_read(connection, who, statement_id)
+async def _read(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, statement_id: UUID
+) -> StatementOut:
+    read = await statement_as_read(connection, who, settings, statement_id)
     if read is None:  # taken away right after
         raise Refusal(404, "no_statement", "No such statement.")
     return read

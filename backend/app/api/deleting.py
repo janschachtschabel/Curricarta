@@ -1,7 +1,7 @@
 """Taking a document or a register entry away (H-4e): DELETE /api/v1/documents/{id} and
 /api/v1/sources/{id}, 204 with no body.
 
-A document goes with all it holds, by whom sees it - its owner, the editors, the admins (as the editor's
+A document goes with all it holds, by whom edits it - its owner, the editors, the admins (as the editor's
 routes; app/api/document_access.py) -, never frozen and never beside a job of it waiting or running, its
 interpretation's included. Its entry, its conversion, its jobs and the ledger's bookings stay. An entry goes
 by its owner, or by an editor or an admin where it has an owner; never a seed entry, one with documents, or
@@ -19,7 +19,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from app.api.deps import require_account
-from app.api.document_access import visible_document
+from app.api.document_access import EDITED, editable_document
 from app.api.edit_answers import REFUSED, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api/v1", responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
 Responses = dict[int | str, dict[str, Any]]
 
-DOCUMENT_RESPONSES: Responses = {
+DOCUMENT_RESPONSES: Responses = EDITED | {
     404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     409: {
         "model": ErrorBody,
@@ -65,7 +65,7 @@ async def delete_document(document_id: UUID, request: Request, who: Account) -> 
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                document = await editable_document(connection, who, request.app.state.settings, document_id)
                 await guard_document(connection, document_id)  # the tree's lock; frozen, job_open
                 # what an editor's change does not wait for, and so guard_document does not ask
                 if (step := await open_interpretation(connection, document_id)) is not None:

@@ -1,12 +1,12 @@
 """The documents of the first layer (plan M1 4.6): made from a register entry's finished
-conversion, read by those who may see them - decided here, in SQL.
+conversion, read by those who may see them - decided in SQL, by the rules of app/db/access.py.
 
-A document is the account's that made it, and every editor's and admin's to read (``Reader.
-sees_all``); whom else it shows itself to - other accounts, visitors - follows with the editor
-(plan M1 9, Gesamtplan §7.4.7). It is made of a conversion of its entry's own file, by one who may
-read that entry's content, and its rights are the entry's when it is made. Its regions are the
-vocabulary's, its document type one of its sector's profile - each chosen only while active
-(app/vocab/lookup.py). Which roles may make documents at all is the API's to decide (plan M1 7.5).
+A document is the account's that made it, and every editor's and admin's (``Reader.sees_all``): they read
+and edit it. Published, it is every account's to read, and theirs alone to edit still. It is made of a
+conversion of its entry's own file, by one who may read that entry's content, and its rights are the entry's
+when it is made. Its regions are the vocabulary's, its document type one of its sector's profile - each chosen
+only while active (app/vocab/lookup.py). Which roles may make documents at all is the API's to decide (plan M1
+7.5).
 """
 
 from collections.abc import Sequence
@@ -19,6 +19,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.ids import new_id
+from app.db.access import DOCUMENT_EDITABLE, DOCUMENT_READABLE
 from app.db.source_queries import Reader
 from app.db.sources import sector_by_notation
 from app.domain.iris import draft_iri
@@ -26,18 +27,17 @@ from app.domain.l1 import ProfileProblem
 from app.sources.register import EDUCATION_SECTORS
 from app.vocab.lookup import REGIONS, profile_concepts
 
-# The one rule of who reads a document, in every query of the first layer (app/db/nodes.py too)
-DOCUMENT_VISIBLE = "(d.owner_id = %(me)s OR %(all)s)"
 _COLUMNS = """
     d.id, d.source_id, d.conversion_id, d.owner_id, d.work_id, d.draft_iri, d.iri, d.revision, d.frozen_at,
     d.title, d.document_type_iri, d.sector_iri, d.regions, d.rights_status, d.created_at, d.updated_at,
     d.copy_of, d.issuer, d.edition, d.mem_iri, d.mem_attribution, d.mem_licence, d.supersedes_id
 """
 _BY_ID = f"SELECT {_COLUMNS} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
-_VISIBLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_VISIBLE}"
-_VISIBLE = f"""
+_READABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_READABLE}"
+_EDITABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_EDITABLE}"
+_READABLE = f"""
 SELECT {_COLUMNS} FROM document d
-WHERE {DOCUMENT_VISIBLE} AND (%(source)s::uuid IS NULL OR d.source_id = %(source)s)
+WHERE {DOCUMENT_READABLE} AND (%(source)s::uuid IS NULL OR d.source_id = %(source)s)
     AND (%(work)s::uuid IS NULL OR d.work_id = %(work)s)
 ORDER BY d.created_at DESC, d.id DESC LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
@@ -178,8 +178,15 @@ async def create_document(
 async def get_document(
     connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID
 ) -> Document | None:
-    """The document, if ``reader`` sees it."""
-    return await _document(connection, _VISIBLE_BY_ID, document_id, reader)
+    """The document, if ``reader`` reads it."""
+    return await _document(connection, _READABLE_BY_ID, document_id, reader)
+
+
+async def get_editable_document(
+    connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID
+) -> Document | None:
+    """The document, if ``reader`` may edit it: none too where it is only theirs to read."""
+    return await _document(connection, _EDITABLE_BY_ID, document_id, reader)
 
 
 async def documents_of(
@@ -190,12 +197,10 @@ async def documents_of(
     work_id: UUID | None = None,
     limit: int | None = 100,
 ) -> list[Document]:
-    """The documents ``reader`` sees, of one entry where ``source_id`` names it, of one work where
+    """The documents ``reader`` reads, of one entry where ``source_id`` names it, of one work where
     ``work_id`` does; the newest first, ``limit`` at most (None: all)."""
-    params = {
-        "me": reader.account_id, "all": reader.sees_all, "source": source_id, "work": work_id, "limit": limit,
-    }  # fmt: skip
-    return await _documents(connection, _VISIBLE, params)
+    params = reader.binds() | {"source": source_id, "work": work_id, "limit": limit}
+    return await _documents(connection, _READABLE, params)
 
 
 async def documents_made_of(
@@ -261,15 +266,7 @@ async def set_document_type(connection: psycopg.AsyncConnection, document_id: UU
 async def _document(
     connection: psycopg.AsyncConnection, query: str, document_id: UUID, reader: Reader | None = None
 ) -> Document | None:
-    params = (
-        {"id": document_id, "me": None, "all": True}
-        if reader is None
-        else {
-            "id": document_id,
-            "me": reader.account_id,
-            "all": reader.sees_all,
-        }
-    )
+    params = {"id": document_id} | (reader.binds() if reader is not None else {})
     async with connection.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, params)
         row = await cursor.fetchone()

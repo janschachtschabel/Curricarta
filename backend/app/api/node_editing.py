@@ -13,11 +13,12 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document, reader
+from app.api.document_access import CONTENT_EDITED, editable_content, reader
 from app.api.document_tree import NodeRowOut, node_as_read
 from app.api.edit_answers import HIDDEN, REFUSED, TAKE_RESPONSES, Fields, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, Refusal
 from app.core.auth import Principal
+from app.core.settings import Settings
 from app.db.editing import DOCUMENT_OF_NODE, StaleRevision, add_node, edit_node, target_of
 from app.db.node_drop import drop_node
 
@@ -52,41 +53,45 @@ class DroppedOut(BaseModel):
     responses=answers(NO_NODE) | HIDDEN,
 )
 async def edit_a_node(node_id: UUID, body: NodeEditIn, request: Request, who: Account) -> NodeRowOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
-                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who), node_id)
+                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who, settings), node_id)
                 if target is None:
                     raise Refusal(404, "no_node", "No such node.")
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 revision = await edit_node(
-                    connection, reader(who), node_id, body.expected_revision, body.fields
+                    connection, reader(who, settings), node_id, body.expected_revision, body.fields
                 )
                 if revision is None:  # taken away meanwhile
                     raise Refusal(404, "no_node", "No such node.")
                 details = {"document": str(document_id), "revision": revision, "fields": sorted(body.fields)}
                 await audit(connection, who, "node.edit", f"node:{node_id}", details)
         except StaleRevision as error:
-            raise stale("node", await node_as_read(connection, who, node_id)) from error
+            raise stale("node", await node_as_read(connection, who, settings, node_id)) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, node_id)
+        return await _read(connection, who, settings, node_id)
 
 
 @router.post(
     "/documents/{document_id}/nodes",
     status_code=201,
     summary="Add a node after its siblings - an editor's proposal",
-    responses=answers("no_document, no_node: the parent") | HIDDEN,
+    responses=answers("no_document, no_node: the parent") | CONTENT_EDITED,
 )
 async def add_a_node(document_id: UUID, body: NewNodeIn, request: Request, who: Account) -> NodeRowOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                await readable_document(connection, who, request.app.state.settings, document_id)
-                made = await add_node(connection, reader(who), document_id, body.parent_id, body.fields)
+                await editable_content(connection, who, settings, document_id)
+                made = await add_node(
+                    connection, reader(who, settings), document_id, body.parent_id, body.fields
+                )
                 if made is None:
                     raise Refusal(404, "no_node", "No such parent node in the document.")
                 parent = None if body.parent_id is None else str(body.parent_id)
@@ -94,7 +99,7 @@ async def add_a_node(document_id: UUID, body: NewNodeIn, request: Request, who: 
                 await audit(connection, who, "node.add", f"node:{made}", details)
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        return await _read(connection, who, made)
+        return await _read(connection, who, settings, made)
 
 
 @router.delete(
@@ -105,16 +110,17 @@ async def add_a_node(document_id: UUID, body: NewNodeIn, request: Request, who: 
 async def drop_a_node(
     node_id: UUID, expected_revision: Revision, request: Request, who: Account
 ) -> DroppedOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         try:
             async with connection.transaction():
-                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who), node_id)
+                target = await target_of(connection, DOCUMENT_OF_NODE, reader(who, settings), node_id)
                 if target is None:
                     raise Refusal(404, "no_node", "No such node.")
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
-                dropped = await drop_node(connection, reader(who), node_id, expected_revision)
+                await editable_content(connection, who, settings, document_id)
+                dropped = await drop_node(connection, reader(who, settings), node_id, expected_revision)
                 if dropped is None:
                     raise Refusal(404, "no_node", "No such node.")
                 details = {
@@ -126,7 +132,7 @@ async def drop_a_node(
                 }
                 await audit(connection, who, "node.drop", f"node:{node_id}", details)
         except StaleRevision as error:
-            raise stale("node", await node_as_read(connection, who, node_id)) from error
+            raise stale("node", await node_as_read(connection, who, settings, node_id)) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
     return DroppedOut(
@@ -137,8 +143,10 @@ async def drop_a_node(
     )
 
 
-async def _read(connection: psycopg.AsyncConnection, who: Principal, node_id: UUID) -> NodeRowOut:
-    read = await node_as_read(connection, who, node_id)
+async def _read(
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, node_id: UUID
+) -> NodeRowOut:
+    read = await node_as_read(connection, who, settings, node_id)
     if read is None:  # taken away right after
         raise Refusal(404, "no_node", "No such node.")
     return read

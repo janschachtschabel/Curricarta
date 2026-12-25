@@ -26,6 +26,7 @@ from app.api.placement_answers import PlacementOut, placement_out
 from app.api.source_content import EDITORS
 from app.api.value_answers import ValuesOut, values_out
 from app.core.auth import Principal
+from app.core.settings import Settings
 from app.db.editing import DOCUMENT_OF_NODE, extracted, target_of
 from app.db.placements import places_of
 from app.db.statement_editing import DOCUMENT_OF_STATEMENT
@@ -129,11 +130,12 @@ class TreeOut(BaseModel):
     },
 )
 async def read_document_tree(document_id: UUID, request: Request, who: Account) -> TreeOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        document = await visible_document(connection, who, document_id)
-        await readable_content(connection, who, request.app.state.settings, document)
-        tree = await read_tree(connection, reader(who), document_id)
+        document = await visible_document(connection, who, settings, document_id)
+        await readable_content(connection, who, settings, document)
+        tree = await read_tree(connection, reader(who, settings), document_id)
         places = await places_of(connection, document_id)
         job = await open_job(connection, unique_key(document_id))
         all_there = await extracted(connection, document_id)
@@ -168,34 +170,34 @@ def closed_of(*, frozen: bool, job_open: bool, extracted: bool) -> Closed | None
 
 
 async def node_as_read(
-    connection: psycopg.AsyncConnection, who: Principal, node_id: UUID
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, node_id: UUID
 ) -> NodeRowOut | None:
     """The node as the tree has it, where the caller sees it.
 
     simplify: reads its document's whole tree for the one row - a change is an editor's, one at a time;
     a read of one row's parts would spare it."""
-    found = await _tree_of(connection, who, DOCUMENT_OF_NODE, node_id)
+    found = await _tree_of(connection, who, settings, DOCUMENT_OF_NODE, node_id)
     node = next((node for node in walk(found) if node.id == node_id), None)
     return None if node is None else NodeRowOut(**_node_parts(node))
 
 
 async def statement_as_read(
-    connection: psycopg.AsyncConnection, who: Principal, statement_id: UUID
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, statement_id: UUID
 ) -> StatementOut | None:
     """The statement as the tree has it, where the caller sees it (as ``node_as_read``)."""
-    found = await _tree_of(connection, who, DOCUMENT_OF_STATEMENT, statement_id)
+    found = await _tree_of(connection, who, settings, DOCUMENT_OF_STATEMENT, statement_id)
     said = (said for node in walk(found) for said in node.statements if said.id == statement_id)
     statement = next(said, None)
     return None if statement is None else _statement(statement)
 
 
 async def _tree_of(
-    connection: psycopg.AsyncConnection, who: Principal, query: str, row_id: UUID
+    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, query: str, row_id: UUID
 ) -> tuple[TreeNode, ...]:
-    target = await target_of(connection, query, reader(who), row_id)
+    target = await target_of(connection, query, reader(who, settings), row_id)
     if target is None:
         return ()
-    return await read_tree(connection, reader(who), target.document_id) or ()
+    return await read_tree(connection, reader(who, settings), target.document_id) or ()
 
 
 def _node(node: TreeNode) -> NodeOut:

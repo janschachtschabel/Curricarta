@@ -1,6 +1,7 @@
 """The export of a frozen MEM import (plan M2-6, E10; Nachtrag M2-1): ``GET /documents/{id}/export.ttl``
 gives MEM's own RDF of it as Turtle, checked against the MEM shapes (app/exports/mem_export.py) - by who
-may read the document and its entry's content (404 ``no_document``, 403 ``file_hidden``). Only a frozen
+edits the document and reads its entry's content (404 ``no_document``, 403 ``file_hidden``): MEM's data are
+handed on to nobody else, and no import is published (migration publication). Only a frozen
 document is exported (409 ``export_not_frozen``), only an import (409 ``not_mem_import``); a state the shapes
 refuse is not (409 ``export_invalid``, its violations by row, at most MAX_LISTED of them); a check that did
 not end in its time is no answer (503 ``export_unavailable``, try again), nor one gone from the store
@@ -16,7 +17,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document
+from app.api.document_access import CONTENT_EDITED, editable_content
 from app.api.downloads import ObjectDownload
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.limits import within_limit
@@ -41,10 +42,7 @@ RETRY_AFTER_S = 30
             "content": {"text/turtle": {"schema": {"type": "string", "format": "binary"}}},
             "description": "The document's MEM Turtle, as a download",
         },
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is not the caller's to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
         409: {
             "model": ErrorBody,
@@ -58,7 +56,7 @@ async def export_mem(document_id: UUID, request: Request, who: Account) -> Objec
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
-        document = await readable_document(connection, who, settings, document_id)
+        document = await editable_content(connection, who, settings, document_id)
         # what never changes first: a freeze would not make an export of a document of no import
         if document.mem_iri is None:
             raise Refusal(409, "not_mem_import", "Only an import from MEM-Schule is exported as MEM's RDF.")

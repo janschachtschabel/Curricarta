@@ -12,10 +12,11 @@ refuses: what started beside the request is followed whatever the admission says
 document's owner starts its extraction - the owner is charged for it (plan M1 5.6) and follows its
 job in their own lane - and only while the entry's content is still theirs to read (403
 ``file_hidden``); following the one waiting or running reads none. Another who sees the document
-(editors) is told 403, one who does not the 404 of no document. A start is admitted as a model job (budget,
-jobs in flight, starts a minute) in the transaction that makes it, so a refusal takes the
-document back too. Who may read a document reads its runs (app/db/documents.py, DOCUMENT_VISIBLE);
-its job is followed and cancelled at /api/v1/jobs (app/api/jobs.py).
+is told 403 - an editor ``not_owner``, who reads a published one ``not_yours_to_edit`` -, one who does not
+the 404 of no document. A start is admitted as a model job (budget, jobs in flight, starts a minute) in
+the transaction that makes it, so a refusal takes the document back too. Its runs and work packages are its
+working state: who edits it reads them (app/api/document_access.py); its job is followed and cancelled at
+/api/v1/jobs (app/api/jobs.py).
 
 A repair (plan M1 8b, app/pipeline/x6_repair.py) is started alike, by the owner, admitted alike, and
 shares the extraction's key: a start of either while one of them waits or runs gives that one back.
@@ -38,7 +39,16 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import require_account
-from app.api.document_access import readable_content, readable_document, reader, visible_document
+from app.api.document_access import (
+    CONTENT_EDITED,
+    EDITED,
+    NOT_YOURS_TO_EDIT,
+    editable_content,
+    editable_document,
+    readable_content,
+    reader,
+    visible_document,
+)
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
 from app.api.limits import admit_beside
@@ -196,7 +206,7 @@ async def make_document(
                 try:
                     document = await create_document(
                         connection,
-                        reader(who),
+                        reader(who, settings),
                         third_party_content=settings.third_party_markdown != "hidden",
                         source_id=body.source_id,
                         conversion_id=body.conversion_id,
@@ -242,7 +252,7 @@ async def make_document(
         **START_REFUSALS,
         403: {
             "model": ErrorBody,
-            "description": "no_budget: no tokens left; not_owner: another's document; "
+            "description": f"no_budget: no tokens left; not_owner: another's document; {NOT_YOURS_TO_EDIT}; "
             "file_hidden: the entry's content is no longer the owner's to read",
         },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
@@ -256,10 +266,10 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                settings = request.app.state.settings
+                document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its extraction.")
-                settings = request.app.state.settings
                 key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # an edit's look and write see no job begun between
                 await _open(connection, key)  # following the one waiting or running reads no content
@@ -291,7 +301,7 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
         **START_REFUSALS,
         403: {
             "model": ErrorBody,
-            "description": "no_budget: no tokens left; not_owner: another's document; "
+            "description": f"no_budget: no tokens left; not_owner: another's document; {NOT_YOURS_TO_EDIT}; "
             "file_hidden: the entry's content is no longer the owner's to read",
         },
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
@@ -308,10 +318,10 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                document = await visible_document(connection, who, document_id)
+                settings = request.app.state.settings
+                document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its repair.")
-                settings = request.app.state.settings
                 key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # as the extraction's start
                 await _open(connection, key)
@@ -355,7 +365,13 @@ async def list_documents(
     # a work's editions and their revisions are few: listed whole, so none an edition may supersede is cut
     limit = None if work_id is not None else MOST_LISTED
     async with request.app.state.pool.connection() as connection:
-        found = await documents_of(connection, reader(who), source_id=source_id, work_id=work_id, limit=limit)
+        found = await documents_of(
+            connection,
+            reader(who, request.app.state.settings),
+            source_id=source_id,
+            work_id=work_id,
+            limit=limit,
+        )
         return await _outs(connection, found, who)
 
 
@@ -366,17 +382,19 @@ async def list_documents(
 )
 async def read_document(document_id: UUID, request: Request, who: Account) -> DocumentOut:
     async with request.app.state.pool.connection() as connection:
-        return await document_out(connection, await visible_document(connection, who, document_id), who)
+        return await document_out(
+            connection, await visible_document(connection, who, request.app.state.settings, document_id), who
+        )
 
 
 @router.get(
     "/documents/{document_id}/runs",
     summary="The runs of the document's extraction stages, in the order they began",
-    responses={404: {"model": ErrorBody, "description": "no_document: none the caller may read"}},
+    responses={**EDITED, 404: {"model": ErrorBody, "description": "no_document: none the caller may read"}},
 )
 async def read_runs(document_id: UUID, request: Request, who: Account) -> list[RunOut]:
     async with request.app.state.pool.connection() as connection:
-        await visible_document(connection, who, document_id)
+        await editable_document(connection, who, request.app.state.settings, document_id)
         return [RunOut.model_validate(run.__dict__) for run in await runs_of(connection, document_id)]
 
 
@@ -384,17 +402,14 @@ async def read_runs(document_id: UUID, request: Request, who: Account) -> list[R
     "/documents/{document_id}/units",
     summary="The document's units, each with how far the extraction has come with it",
     responses={
-        403: {
-            "model": ErrorBody,
-            "description": "file_hidden: the entry's content is no longer yours to read",
-        },
+        **CONTENT_EDITED,
         404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
     },
 )
 async def read_units(document_id: UUID, request: Request, who: Account) -> list[UnitOut]:
     async with request.app.state.pool.connection() as connection:
         # a unit's path is the titles above it: the entry's content
-        await readable_document(connection, who, request.app.state.settings, document_id)
+        await editable_content(connection, who, request.app.state.settings, document_id)
         units = await document_units(connection, document_id)
     return [
         UnitOut(

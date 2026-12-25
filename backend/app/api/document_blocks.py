@@ -42,9 +42,10 @@ class DocumentPageOut(PageOut):
 async def read_document_blocks(
     document_id: UUID, page: Annotated[int, Query(ge=1, le=100_000)], request: Request, who: Account
 ) -> DocumentPageOut:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
-        document = await visible_document(connection, who, document_id)
-        await readable_content(connection, who, request.app.state.settings, document)
+        document = await visible_document(connection, who, settings, document_id)
+        await readable_content(connection, who, settings, document)
         printed = await printed_pages(connection, document.conversion_id)
         if page > len(printed):
             raise Refusal(404, "no_such_page", f"The document's file has {len(printed)} pages.")

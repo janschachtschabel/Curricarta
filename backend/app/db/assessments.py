@@ -21,9 +21,9 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 
+from app.db.access import DOCUMENT_EDITABLE
 from app.db.anchors import new_entity
 from app.db.assessment_choices import KINDS
-from app.db.documents import DOCUMENT_VISIBLE
 from app.db.editing import (
     CV,
     DOCUMENT,
@@ -43,7 +43,7 @@ from app.vocab.form_values import FieldError
 
 DOCUMENT_OF_ASSESSMENT = f"""
 SELECT d.id, sector.notation FROM assessment a JOIN document d ON d.id = a.document_id {SECTOR}
-WHERE a.id = %(id)s AND {DOCUMENT_VISIBLE}
+WHERE a.id = %(id)s AND {DOCUMENT_EDITABLE}
 """  # noqa: S608 - fixed parts
 # the parent's column by the table the parent is of
 _PARENT_COLUMNS: Final[dict[str, LiteralString]] = {

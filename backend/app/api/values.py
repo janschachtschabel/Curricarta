@@ -19,11 +19,12 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import require_account
-from app.api.document_access import readable_document, reader
+from app.api.document_access import editable_content, reader
 from app.api.document_tree import NodeRowOut, StatementOut, node_as_read, statement_as_read
 from app.api.edit_answers import HIDDEN, REFUSED, Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.core.auth import Principal
+from app.core.settings import Settings
 from app.db.assessments import DOCUMENT_OF_ASSESSMENT
 from app.db.editing import DOCUMENT_OF_NODE, StaleRevision, target_of
 from app.db.placements import DOCUMENT_OF_PLACEMENT
@@ -149,7 +150,7 @@ async def set_statement_values(
     return found
 
 
-AsRead = Callable[[psycopg.AsyncConnection, Principal, UUID], Awaitable[BaseModel | None]]
+AsRead = Callable[[psycopg.AsyncConnection, Principal, Settings, UUID], Awaitable[BaseModel | None]]
 
 
 async def set_values(
@@ -157,16 +158,19 @@ async def set_values(
 ) -> BaseModel:
     """Set the holder's values to ``body``; the holder as the tree has it after, ``gone`` where there is none
     the caller may read."""
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         document_id: UUID | None = None
         drafts = ValueDrafts()
         try:
             async with connection.transaction():
-                target = await target_of(connection, _DOCUMENT_OF[holder.kind], reader(who), holder.id)
+                target = await target_of(
+                    connection, _DOCUMENT_OF[holder.kind], reader(who, settings), holder.id
+                )
                 if target is None:
                     raise gone
                 document_id = target.document_id
-                await readable_document(connection, who, request.app.state.settings, document_id)
+                await editable_content(connection, who, settings, document_id)
                 # what the holder is, then what is wrong with the set: closed or stale before a field's fault
                 if not await hold(connection, document_id, holder, body.expected_revision):
                     raise gone
@@ -175,7 +179,7 @@ async def set_values(
                 form, kind = await value_form_of(connection), await _type_of(connection, holder)
                 check_values(form, holder.kind, drafts, held, holder_type=kind)
                 revision = await replace_values(
-                    connection, reader(who), holder, body.expected_revision, drafts
+                    connection, reader(who, settings), holder, body.expected_revision, drafts
                 )
                 if revision is None:  # taken away meanwhile
                     raise gone
@@ -183,7 +187,7 @@ async def set_values(
                     "document": str(document_id), "revision": revision, **_counts(drafts, holder.kind),
                 })  # fmt: skip
         except StaleRevision as error:
-            raise stale(holder.kind, await as_read(connection, who, holder.id)) from error
+            raise stale(holder.kind, await as_read(connection, who, settings, holder.id)) from error
         except UnknownValue as error:
             refused = FieldError(path_of(drafts, error.value_id), "unknown_value")
             raise await refusal_of(connection, who, document_id, refused) from error
@@ -192,7 +196,7 @@ async def set_values(
             raise await refusal_of(connection, who, document_id, refused) from error
         except REFUSED as error:
             raise await refusal_of(connection, who, document_id, error) from error
-        read = await as_read(connection, who, holder.id)
+        read = await as_read(connection, who, settings, holder.id)
     if read is None:  # taken away right after
         raise gone
     return read
