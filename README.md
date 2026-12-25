@@ -852,7 +852,8 @@ ungültig.
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
-  /api/v1/documents/{id}/publication` (204, jede Redaktion) nimmt die Freigabe zurück, ab der nächsten Antwort.
+  /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede
+  Redaktion und, auch ohne diese Rolle, das Konto, dem das Dokument und sein Eintrag gehören.
   Beide lassen sich wiederholen und ändern dann nichts. Abgewiesen mit 409: ein Entwurf (`not_frozen`), ein Import
   aus MEM-Schule (`mem_not_published`) und ein Dokument aus dem Eintrag eines anderen Kontos (`private_entry`) –
   das gibt nur frei, wem der Eintrag gehört, mit Redaktionsrolle. Eine spätere Revision ist nicht von selbst
@@ -860,8 +861,9 @@ ungültig.
   Dokument, seit wann. Was andere vom Wortlaut lesen, folgt dem Rechtestatus der Quelle, auch wenn er sich danach
   ändert. Audit `document.publish` und `document.withdraw` mit `audience` und dem Rechtestatus in dem Augenblick.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
-  freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, wie
-  geschrieben, höchstens 200 Zeichen), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
+  freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
+  Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
+  stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.

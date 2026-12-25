@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.api.interpreted import editor, stranger
-from tests.api.test_document_page import Shelf, a_work, shelf
+from tests.api.test_document_page import SPELT, Shelf, a_work, shelf
 from tests.api.test_documents import client, url
 
 pytestmark = pytest.mark.pg
@@ -81,3 +81,11 @@ def test_the_words_asked_are_no_pattern(client: TestClient, url: str, editor: He
     for params in ({"q": "a" * 201}, {"limit": 0}, {"limit": 51}):
         answer = client.get(WORKS, headers=editor, params=params)
         assert (answer.status_code, answer.json()["code"]) == (422, "validation_failed"), params
+
+
+def test_a_work_is_found_however_its_title_is_spelt(client: TestClient, url: str, editor: Header) -> None:
+    without_document(url, *SPELT)
+
+    for kept, typed in SPELT.items():
+        for q in (kept, typed, typed.upper()):
+            assert asked(client, editor, q=q) == ([kept], False), (kept, q)

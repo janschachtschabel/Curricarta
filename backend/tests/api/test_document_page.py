@@ -122,6 +122,31 @@ def test_the_search_finds_title_issuer_and_work_as_written(client: TestClient, s
         assert asked(client, shelf.header, q=q) == (documents, len(documents)), q
 
 
+# as a file's text gives them: decomposed, a word parted by a soft hyphen, spaces that do not break, a zero
+# width space, a line's end
+SPELT = {
+    "Pru\u0308fung": "Prüfung", "Lehr\u00adplan": "Lehrplan", "Klasse\u00a05": "Klasse 5",
+    "Klasse\u202f6": "Klasse 6", "Bildungs\u200bplan": "Bildungsplan", "Teil\nzwei": "Teil zwei",
+    "Ra\u00ad\u0308ume": "Räume",
+    "U\u0308ber\u00adblick\u00a07": "Überblick 7",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("column", ["title", "issuer", "work"])
+def test_the_search_finds_a_word_however_it_is_spelt(client: TestClient, shelf: Shelf, column: str) -> None:
+    for kept, typed in SPELT.items():
+        document = shelf.add(shown=False, **{column: f"X {kept} Y"})
+
+        for q in (kept, typed, typed.upper(), f"X {typed} Y"):
+            assert asked(client, shelf.header, q=q) == ([document], 1), (kept, q)
+    # what is dropped of a title parts no words that a space parts
+    assert asked(client, shelf.header, q="Klasse5") == ([], 0)
+    # and it is told as it is kept
+    if column != "work":
+        [entry] = client.get(PAGE, headers=shelf.header, params={"q": "Prüfung"}).json()["entries"]
+        assert entry[column] == "X Pru\u0308fung Y"
+
+
 @pytest.mark.parametrize(
     "params",
     [{"q": "a" * 201}, {"limit": 0}, {"limit": 201}, {"offset": -1}, {"offset": 1_000_001},
@@ -180,6 +205,12 @@ def test_a_row_of_the_page_is_told_as_the_document_is(
     assert entry["published_at"] is not None
 
 
+@pytest.mark.parametrize(("query", "part"), [(_PAGE, "readable"), (_WORKS, "theirs")], ids=["page", "works"])
+def test_what_the_caller_reads_is_held_before_it_is_searched(query: str, part: str) -> None:
+    # the planner may otherwise put the search into the look for it; on few rows it happens not to
+    assert query.split("(")[0].split() == ["WITH", part, "AS", "MATERIALIZED"]
+
+
 @pytest.mark.parametrize("query", [_PAGE, _WORKS], ids=["page", "works"])
 def test_no_word_is_looked_for_in_what_the_caller_may_not_read(shelf: Shelf, query: str) -> None:
     # else the time of a search would tell of them: the words are asked of what was found theirs, no table
@@ -205,16 +236,23 @@ def test_no_word_is_looked_for_in_what_the_caller_may_not_read(shelf: Shelf, que
 def test_more_than_a_hundred_of_one_entry_are_listed_whole(
     client: TestClient, shelf: Shelf, url: str, stranger: Header
 ) -> None:
-    documents = [shelf.add() for _ in range(101)]
-    Shelf(url, "Andere", b"\x02" * 32).add(shown=True)
+    documents = [shelf.add() for _ in range(101)] + [shelf.add(shown=True)]
+    elsewhere = Shelf(url, "Andere", b"\x02" * 32).add(shown=True)
 
     of_entry = client.get(
         "/api/v1/documents", headers=shelf.header, params={"source_id": str(shelf.made["source"])}
     )
     whatever = client.get("/api/v1/documents", headers=shelf.header)
+    others, all_others = (
+        client.get("/api/v1/documents", headers=stranger, params=params).json()
+        for params in ({"source_id": str(shelf.made["source"])}, {})
+    )
 
     assert [entry["id"] for entry in of_entry.json()] == documents[::-1]
     assert len(whatever.json()) == 100  # as before, for the pages still open
+    # whole for who reads it: to others the published one alone, no hint of the rest
+    assert [entry["id"] for entry in others] == documents[-1:]
+    assert [entry["id"] for entry in all_others] == [elsewhere, documents[-1]]
 
 
 def test_the_list_without_a_filter_is_told_to_be_on_its_way_out(client: TestClient) -> None:

@@ -1,13 +1,13 @@
-"""A frozen document published to every account, and taken back (plan M4v A4; app/db/publications.py), by the
-editors (Redaktion, Admin) alone.
+"""A frozen document published to every account, and taken back (plan M4v A4; app/db/publications.py): the
+first by the editors (Redaktion, Admin) alone, the second by them and by the owner of the document's entry.
 
 Published, it is every account's to read from the next answer on; what they are told of its wording follows
 the rights of its entry, then and later (app/db/access.py). Refused with 409: a draft (``not_frozen``), an
 import from MEM-Schule (``mem_not_published``), and a document of another account's entry (``private_entry``),
-which that account alone publishes, where it is an editor's. To take back is any editor's. Both may be asked
-again and change nothing then. A later revision is published for itself; the one before stays so
-until it is taken back. Audited as ``document.publish`` and ``document.withdraw`` with the audience and the
-entry's rights status then.
+which that account alone publishes, where it is an editor's. To take back is any editor's, and the
+owner's of an entry for their own document of it, editor or not: it shows less. Both may be asked again and
+change nothing then. A later revision is published for itself; the one before stays so until it is taken back.
+Audited as ``document.publish`` and ``document.withdraw`` with the audience and the rights status then.
 """
 
 from typing import Annotated, Literal, assert_never
@@ -24,18 +24,17 @@ from app.api.edit_answers import Responses, audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
-from app.core.settings import Settings
-from app.db.publications import PrivateEntry, Unfit, publish, withdraw
+from app.db.publications import NotTheirs, PrivateEntry, Unfit, publish, withdraw
 
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
-_REFUSED: Responses = {
-    403: {
-        "model": ErrorBody,
-        "description": f"not_editor: the editors alone publish or take back; {NOT_YOURS_TO_EDIT}",
-    },
-    404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
-}
+
+
+def _refused(not_editor: str) -> Responses:
+    return {
+        403: {"model": ErrorBody, "description": f"not_editor: {not_editor}; {NOT_YOURS_TO_EDIT}"},
+        404: {"model": ErrorBody, "description": "no_document: none the caller may read"},
+    }
 
 
 class PublicationIn(BaseModel):
@@ -46,7 +45,7 @@ class PublicationIn(BaseModel):
 @router.put(
     "/documents/{document_id}/publication",
     summary="Publish the frozen document to every account - the editors alone",
-    responses=_REFUSED
+    responses=_refused("the editors alone publish")
     | {
         409: {
             "model": ErrorBody,
@@ -61,7 +60,9 @@ async def publish_a_document(
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         async with connection.transaction():
-            await _for_the_editors(connection, who, settings, document_id)
+            await editable_document(connection, who, settings, document_id)
+            if not who.roles & EDITORS:
+                raise Refusal(403, "not_editor", "Only the editors publish a document.")
             try:
                 rights = await publish(connection, reader(who, settings), document_id)
             except PrivateEntry:
@@ -80,24 +81,22 @@ async def publish_a_document(
 @router.delete(
     "/documents/{document_id}/publication",
     status_code=204,
-    summary="Take the document's publication back - the editors alone",
-    responses=_REFUSED,
+    summary="Take the document's publication back - the editors, and the owner of its entry",
+    responses=_refused("to take back is the editors', and an owner's whose own the document's entry is too"),
 )
 async def withdraw_a_document(document_id: UUID, request: Request, who: Account) -> Response:
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
-        await _for_the_editors(connection, who, request.app.state.settings, document_id)
-        rights = await withdraw(connection, document_id)
+        await editable_document(connection, who, settings, document_id)
+        try:
+            rights = await withdraw(connection, reader(who, settings), document_id)
+        except NotTheirs:
+            raise Refusal(
+                403, "not_editor", "Only the editors and the owner of its entry take a publication back."
+            ) from None
         if rights is not None:
             await _audit(connection, who, "document.withdraw", document_id, "accounts", rights)
     return Response(status_code=204)
-
-
-async def _for_the_editors(
-    connection: psycopg.AsyncConnection, who: Principal, settings: Settings, document_id: UUID
-) -> None:
-    await editable_document(connection, who, settings, document_id)
-    if not who.roles & EDITORS:
-        raise Refusal(403, "not_editor", "Only the editors publish a document or take it back.")
 
 
 async def _audit(

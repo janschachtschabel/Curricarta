@@ -6,6 +6,9 @@ nobody publishes it in its place, whoever made the document (``PrivateEntry``). 
 that writes the row, with the entry held, so that neither its account nor its rights change before the
 publication stands. What may never be published - a draft, an import from MEM-Schule - the database refuses
 itself (``Unfit``). Who may publish at all is the API's to ask (app/api/publication.py).
+
+To take it back is any editor's, and without that role the owner's of both the document and its entry, as it
+shows less than before: asked in the statement that takes the row, the entry held as above (``NotTheirs``).
 """
 
 from typing import Literal
@@ -32,13 +35,24 @@ WITH asked AS MATERIALIZED (
 SELECT a.theirs, a.rights, EXISTS (SELECT FROM made) FROM asked a
 """
 _WITHDRAW = """
-WITH gone AS (DELETE FROM publication p WHERE p.document_id = %s RETURNING p.document_id)
-SELECT s.rights_status FROM gone g JOIN document d ON d.id = g.document_id JOIN source s ON s.id = d.source_id
+WITH asked AS MATERIALIZED (
+    SELECT d.id, s.rights_status AS rights,
+        (%(all)s OR (d.owner_id = %(me)s AND coalesce(s.owner_id = %(me)s, false))) AS theirs
+    FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
+), gone AS (
+    DELETE FROM publication p USING asked a WHERE p.document_id = a.id AND a.theirs RETURNING p.document_id
+)
+SELECT a.theirs, a.rights, EXISTS (SELECT FROM gone) FROM asked a
 """
+_OF_DOCUMENT = "publication_document_id_fkey"
 
 
 class PrivateEntry(Exception):
     """The document's entry is another account's."""
+
+
+class NotTheirs(Exception):
+    """To take the document's publication back is not the reader's: no editor, nor its entry's owner."""
 
 
 class Unfit(Exception):
@@ -61,6 +75,10 @@ async def publish(connection: psycopg.AsyncConnection, reader: Reader, document_
         if (code := _UNFIT.get(refused.diag.constraint_name)) is None:
             raise
         raise Unfit(code) from refused
+    except errors.ForeignKeyViolation as refused:  # the draft deleted while its entry was waited for
+        if refused.diag.constraint_name != _OF_DOCUMENT:
+            raise
+        return None
     if found is None:
         return None
     theirs, rights, made = found
@@ -69,8 +87,14 @@ async def publish(connection: psycopg.AsyncConnection, reader: Reader, document_
     return str(rights) if made else None
 
 
-async def withdraw(connection: psycopg.AsyncConnection, document_id: UUID) -> str | None:
-    """Take the document's publication back: the rights status its entry has now, None where it had none."""
-    cursor = await connection.execute(_WITHDRAW, (document_id,))
+async def withdraw(connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID) -> str | None:
+    """Take the document's publication back, ``reader`` the one who does: the rights status its entry has now,
+    None where it had none. NotTheirs, and then nothing is changed."""
+    cursor = await connection.execute(_WITHDRAW, reader.binds() | {"document": document_id})
     found = await cursor.fetchone()
-    return None if found is None else str(found[0])
+    if found is None:
+        return None
+    theirs, rights, gone = found
+    if not theirs:
+        raise NotTheirs(f"the publication of document {document_id} is not theirs to take back")
+    return str(rights) if gone else None

@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import class_row
 
 from app.db.access import DOCUMENT_READABLE
+from app.db.searched import holds
 from app.db.source_queries import Reader, like_pattern
 
 _WORKS = f"""
@@ -16,7 +17,7 @@ WITH theirs AS MATERIALIZED (
     SELECT w.id, w.title, w.region, w.short_title, w.iri FROM work w
     WHERE %(all)s OR w.id IN (SELECT d.work_id FROM document d WHERE {DOCUMENT_READABLE})
 )
-SELECT * FROM theirs t WHERE %(pattern)s::text IS NULL OR t.title ILIKE %(pattern)s
+SELECT * FROM theirs t WHERE %(pattern)s::text IS NULL OR {holds("t.title")}
 ORDER BY t.title, t.id LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 
@@ -33,8 +34,8 @@ class Work:
 async def works_of(
     connection: psycopg.AsyncConnection, reader: Reader, text: str | None, *, limit: int
 ) -> tuple[list[Work], bool]:
-    """The works whose title holds ``text`` as written, by title, ``limit`` at most, and whether there are
-    more."""
+    """The works whose title holds ``text`` (app/db/searched.py), by title, ``limit`` at most, and whether
+    there are more."""
     params = reader.binds() | {
         "pattern": None if text is None else like_pattern(text), "limit": limit + 1,
     }  # fmt: skip

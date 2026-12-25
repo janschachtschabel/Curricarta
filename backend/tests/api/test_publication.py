@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.app import create_app
-from app.db.publications import _PUBLISH
+from app.db.publications import _PUBLISH, _WITHDRAW
 from app.db.source_queries import Reader
 from tests.api.interpreted import BASE, editor, stranger
 from tests.api.test_documents import PUBLIC, a_conversion, an_account, hidden_from_its_owner, rows, url
@@ -90,9 +90,9 @@ def test_an_owner_alone_publishes_nothing(client: TestClient, url: str, stranger
     with psycopg.connect(url, autocommit=True) as connection:
         publish(connection, shown)
 
+    assert refused(client.put(at(mine), headers=header, json=ACCOUNTS)) == (403, "not_editor")
     asked: list[tuple[str, dict[str, Any]]] = [("PUT", {"json": ACCOUNTS}), ("DELETE", {})]
     for method, body in asked:
-        assert refused(client.request(method, at(mine), headers=header, **body)) == (403, "not_editor")
         # to who does not read it, it is none; who reads it alone is told so
         assert refused(client.request(method, at(mine), headers=stranger, **body)) == (404, "no_document")
         assert refused(client.request(method, at(uuid4()), headers=stranger, **body)) == (404, "no_document")
@@ -188,6 +188,134 @@ def test_a_withdrawal_takes_it_from_the_next_answer(
         ("document.publish", "unklar"), ("document.withdraw", "amtlich"),
     ]  # fmt: skip
     assert client.put(at(document), headers=editor, json=ACCOUNTS).status_code == 200  # and anew
+
+
+def test_an_owner_takes_their_own_back_without_the_editor_s_role(
+    client: TestClient, url: str, stranger: Header
+) -> None:
+    # published while they were an editor: to take it back shows less, and needs the role no more
+    owner, header = an_account(url)
+    mine = a_frozen(url, owner, ownerless=False)
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, mine)
+    assert client.get(f"/api/v1/documents/{mine}", headers=stranger).status_code == 200
+
+    answers = [client.delete(at(mine), headers=header) for _ in range(2)]
+
+    assert [answer.status_code for answer in answers] == [204, 204], answers[0].text
+    assert refused(client.get(f"/api/v1/documents/{mine}", headers=stranger)) == (404, "no_document")
+    said = {"audience": "accounts", "rights_status": "unklar"}
+    assert rows(url, AUDITED) == [("document.withdraw", f"document:{mine}", said)]
+    assert rows(url, "SELECT actor_id FROM audit_log WHERE action = 'document.withdraw'") == [(owner,)]
+
+
+@pytest.mark.parametrize("entry_of", ["nobody", "another"])
+def test_an_owner_takes_none_back_whose_entry_is_not_theirs(
+    client: TestClient, url: str, entry_of: str
+) -> None:
+    owner, header = an_account(url)
+    document = a_frozen(url, owner)
+    other, _ = an_account(url, "Andere")
+    with psycopg.connect(url, autocommit=True) as connection:
+        if entry_of == "another":
+            connection.execute("UPDATE source SET owner_id = %s", (other,))
+        publish(connection, document)
+
+    assert refused(client.delete(at(document), headers=header)) == (403, "not_editor")
+
+    assert (published(url), rows(url, AUDITED)) == ([document], [])
+
+
+def test_the_entry_s_owner_takes_back_no_document_of_another(client: TestClient, url: str) -> None:
+    owner, header = an_account(url)
+    a_frozen(url, owner, ownerless=False)
+    other, _ = an_account(url, "Andere", ("redaktion",))
+    [(source, conversion)] = rows(url, "SELECT source_id, conversion_id FROM document")
+    with psycopg.connect(url, autocommit=True) as connection:
+        made = frozen_document(connection, {"source": source, "conversion": conversion, "owner": other})
+        publish(connection, made)
+
+    assert refused(client.delete(at(made), headers=header)) == (403, "not_yours_to_edit")
+
+    assert published(url) == [made]
+
+
+def test_the_statement_itself_leaves_what_is_not_theirs_to_take_back(url: str) -> None:
+    # as above: who owns the entry alone, or the document alone, takes no row for a rollback to bring back
+    owner, _ = an_account(url)
+    document = a_frozen(url, owner, ownerless=False)
+    other, _ = an_account(url, "Andere")
+    with psycopg.connect(url) as connection:
+        publish(connection, document)
+        connection.execute("UPDATE source SET owner_id = %s", (other,))
+
+        for account in (owner, other):
+            found = connection.execute(
+                _WITHDRAW, Reader(account, sees_all=False).binds() | {"document": document}
+            )
+            assert found.fetchall() == [(False, "unklar", False)]
+        assert connection.execute("SELECT count(*) FROM publication").fetchone() == (1,)
+
+
+def test_an_entry_taken_from_its_owner_meanwhile_is_no_more_theirs(url: str, tmp_path: Path) -> None:
+    owner, header = an_account(url)
+    document = a_frozen(url, owner, ownerless=False)
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, document)
+    answers: list[Any] = []
+
+    def send() -> None:
+        app = create_app(make_settings(database_url=url, storage_dir=tmp_path))
+        with selector_client(app, base_url=PUBLIC) as client:
+            answers.append(client.delete(at(document), headers=header))
+
+    sending = threading.Thread(target=send)
+    with psycopg.connect(url) as connection:
+        connection.execute("UPDATE source SET owner_id = NULL")
+        sending.start()
+        until_waiting(url, 1)
+    sending.join(30)
+
+    assert refused(answers[0]) == (403, "not_editor"), answers[0].text
+    assert (published(url), rows(url, AUDITED)) == ([document], [])
+
+
+def test_a_closed_account_takes_nothing_back(client: TestClient, url: str) -> None:
+    owner, header = an_account(url)
+    mine = a_frozen(url, owner, ownerless=False)
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, mine)
+        connection.execute("UPDATE account SET disabled_at = now() WHERE id = %s", (owner,))
+
+    assert client.delete(at(mine), headers=header).status_code == 401
+
+    assert (published(url), rows(url, AUDITED)) == ([mine], [])
+
+
+def test_a_draft_deleted_while_it_is_being_published_is_none(
+    url: str, tmp_path: Path, editor: Header
+) -> None:
+    owner, _ = an_account(url)
+    with psycopg.connect(url, autocommit=True) as connection:
+        draft = add_document(connection, a_conversion(url, owner))
+    hidden_from_its_owner(url, str(draft))
+    answers: list[Any] = []
+
+    def send() -> None:
+        app = create_app(make_settings(database_url=url, storage_dir=tmp_path))
+        with selector_client(app, base_url=PUBLIC) as client:
+            answers.append(client.put(at(draft), headers=editor, json=ACCOUNTS))
+
+    sending = threading.Thread(target=send)
+    with psycopg.connect(url) as connection:  # the entry held: the request read the draft, and waits for it
+        connection.execute("SELECT FROM source FOR UPDATE")
+        sending.start()
+        until_waiting(url, 1)
+        connection.execute("DELETE FROM document WHERE id = %s", (draft,))
+    sending.join(30)
+
+    assert refused(answers[0]) == (404, "no_document"), answers[0].text
+    assert (published(url), rows(url, AUDITED)) == ([], [])
 
 
 def test_a_later_revision_is_not_published_with_the_one_before(

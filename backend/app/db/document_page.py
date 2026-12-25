@@ -13,6 +13,7 @@ from psycopg.rows import dict_row
 
 from app.db.access import DOCUMENT_READABLE
 from app.db.documents import TOLD, Document, document_of
+from app.db.searched import holds
 from app.db.source_queries import Reader, like_pattern
 from app.sources.register import EDUCATION_SECTORS
 
@@ -23,8 +24,7 @@ WITH readable AS MATERIALIZED (
     FROM document d WHERE {DOCUMENT_READABLE}
 ), found AS MATERIALIZED (
     SELECT r.id, r.created_at FROM readable r LEFT JOIN work w ON w.id = r.work_id
-    WHERE (%(pattern)s::text IS NULL OR r.title ILIKE %(pattern)s OR r.issuer ILIKE %(pattern)s
-            OR w.title ILIKE %(pattern)s)
+    WHERE (%(pattern)s::text IS NULL OR {holds("r.title")} OR {holds("r.issuer")} OR {holds("w.title")})
         AND (%(region)s::text IS NULL OR %(region)s = ANY (r.regions))
         AND (%(sector)s::text IS NULL OR r.sector_iri IN (
             SELECT c.iri FROM vocab_concept c WHERE c.scheme_iri = %(sectors)s AND c.notation = %(sector)s))
@@ -40,7 +40,7 @@ ORDER BY page.created_at DESC, page.id DESC
 
 @dataclass(frozen=True)
 class PageFilters:
-    text: str | None = None  # in the title, the issuer or the work's title, as written
+    text: str | None = None  # in the title, the issuer or the work's title (app/db/searched.py)
     region: str | None = None  # a notation, "DE-NW": one of the document's own
     sector: str | None = None  # a notation, "school"
     published: bool | None = None
