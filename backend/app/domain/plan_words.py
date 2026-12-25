@@ -51,7 +51,8 @@ STAGE_WORDS: Final = {  # each of app/domain/grades.py's that a school's plan is
     "upper_secondary": rf"{SECONDARY} (?:ii|2)|(?:gymnasiale[nr]? )?oberstufe",
 }
 _AND: Final = r"\s*(?:/|\+|-|und|u\.|sowie|bzw\.?)\s*"
-BOTH_SECONDARY: Final = rf"{SECONDARY} (?:i{_AND}ii|ii{_AND}i|1{_AND}2)"
+_TO: Final = rf"(?:{_AND}| bis (?:{SECONDARY} )?)"
+BOTH_SECONDARY: Final = rf"{SECONDARY} (?:i{_TO}ii|ii{_AND}i|1{_TO}2)"
 _STAGES: Final = (
     r"primar(?:stufe|bereichs?)|grundstufe|schuleingangsphase",
     rf"{SECONDARY}(?: (?:ii?|[12])(?:\s*(?:/|\+|und|u\.)\s*(?:ii|2))?)?",

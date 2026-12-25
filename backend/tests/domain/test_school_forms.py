@@ -53,7 +53,8 @@ def test_a_certificate_is_no_school_form(text: str) -> None:
      # a part is not told as the whole
      "Gymnasium und Oberschule", "Grund- und Mittelschule", "Haupt- und Werkrealschule",
      "Mittel- und Realschule", "Gymnasium, Abendgymnasium",
-     "Vorbereitung auf das Gymnasium", "Kooperation mit der Grundschule"],
+     "Vorbereitung auf das Gymnasium", "Aufbauend auf der Realschule",
+     "Im Anschluss an die Grundschule", "Kooperation mit der Grundschule"],
 )  # fmt: skip
 def test_what_leaves_the_form_in_doubt_is_none(text: str) -> None:
     assert school_forms_of(text) == ()

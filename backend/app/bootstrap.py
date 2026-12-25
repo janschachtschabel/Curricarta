@@ -14,6 +14,7 @@ import sys
 import psycopg
 
 from app.core.auth import MAX_NAME_SIGNS, plain_text
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db import accounts as store
@@ -74,7 +75,7 @@ def main(arguments: list[str]) -> int:
         log.error("an account of this name exists; choose another NAME")
         return 1
     except psycopg.Error as error:
-        log.error("no admin made: %s", " ".join(str(error).split()))
+        log.error("no admin made: %s", one_line(error))
         return 1
     if token is None:
         log.error("an admin exists already; further accounts come through the API")

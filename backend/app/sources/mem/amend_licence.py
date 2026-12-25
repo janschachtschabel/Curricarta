@@ -15,6 +15,7 @@ import sys
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.mem_plans import amend_licence
@@ -43,7 +44,7 @@ def main(arguments: list[str]) -> int:
     try:
         documents, plans = asyncio.run(amend(settings, arguments[0]), loop_factory=asyncio.SelectorEventLoop)
     except psycopg.Error as error:
-        log.error("no licence amended: %s", " ".join(str(error).split()))
+        log.error("no licence amended: %s", one_line(error))
         return 1
     print(documents, plans)
     return 0

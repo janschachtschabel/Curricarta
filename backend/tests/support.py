@@ -13,6 +13,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -78,9 +79,11 @@ def kept_logging() -> Iterator[None]:
     saved = {name: (logger.handlers[:], logger.level, logger.propagate) for name, logger in loggers.items()}
     # configure_logging filters every root handler, pytest's own too, which outlive the test
     filters = {handler: handler.filters[:] for handler in logging.getLogger().handlers}
+    hook = sys.excepthook
     try:
         yield
     finally:
+        sys.excepthook = hook
         logging.captureWarnings(False)
         for name, (handlers, level, propagate) in saved.items():
             logger = logging.getLogger(name)
