@@ -132,7 +132,9 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 - **Freigaben (Migration 0049)** stören ein Image davor nicht: Es kennt ihre Tabelle nicht und zeigt ein
   freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
 - **Stapel von Quellen** stören ein Image davor nicht: Es kennt ihre Tabellen nicht und führt keinen weiter. Sie
-  stehen, bis wieder ein Worker des neueren Images läuft. Zu löschen ist nichts.
+  stehen, bis wieder ein Worker des neueren Images läuft. Zu löschen ist nichts. Ihre Migration
+  (`*_batch.sql`) legt auch einen Index auf das Kostenbuch an (`llm_usage`): Bis er steht, warten die Buchungen
+  laufender Auslesungen. Bei einem großen Kostenbuch das Update in eine ruhige Zeit legen.
 - **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
   noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
   Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
