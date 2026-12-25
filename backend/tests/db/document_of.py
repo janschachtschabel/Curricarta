@@ -77,7 +77,6 @@ async def document_of(
     return await create_document(
         connection,
         Reader(owner, sees_all=False),
-        third_party_content=False,
         source_id=source,
         conversion_id=conversion_id,
         sector=sector,

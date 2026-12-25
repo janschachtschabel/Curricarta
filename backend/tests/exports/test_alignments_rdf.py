@@ -16,7 +16,9 @@ from rdflib import RDF, RDFS, SKOS, Graph, Literal, URIRef
 from rdflib.namespace import DCTERMS
 
 from app.db.alignments import alignments_of
+from app.db.introductions import introductions_of
 from app.db.occupations import OccupationLink, occupations_of, review_occupation
+from app.db.source_queries import SERVICE
 from app.domain.alignment import target_iri
 from app.exports import alignments_rows, concepts_rows
 from app.exports.alignments_rdf import ESCO_NOTICE
@@ -28,6 +30,7 @@ from app.exports.kern_rows import read_document
 from app.exports.occupations_rdf import BERUF, KLDB_SOURCE
 from app.pipeline.shacl_child import validate_graph
 from tests.db.alignment_rows import add_alignment
+from tests.db.authority_rows import entry, release
 from tests.db.concept_rows import add_concept, merge
 from tests.db.occupation_rows import BASE, FALTER, a_link, specification
 from tests.db.test_decompositions import CONFIRMED, REJECTED, sync
@@ -71,14 +74,14 @@ async def test_kern_concepts_and_alignments_together_pass_the_shapes(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await interpreted(connection, sync, document)
-    kern = Graph().parse(data=turtle(await read_document(connection, document.id)), format="turtle")
-    before = kern + concepts_graph(await read_concepts(connection, document.id))
+    kern = Graph().parse(data=turtle(await read_document(connection, document.id, SERVICE)), format="turtle")
+    before = kern + concepts_graph(await read_concepts(connection, document.id, SERVICE))
     content, competency = the(sync, "Stromstärke"), the(sync, "Stromstärke anwenden")
     by_hand(sync, content, ITEM, relation_iri=EXACT)
     confirmed(sync, content, RECORD, system="gnd")
     confirmed(sync, competency, SKILL, system="esco")
 
-    told = concepts_turtle(await read_concepts(connection, document.id))
+    told = concepts_turtle(await read_concepts(connection, document.id, SERVICE))
     after = kern + Graph().parse(data=told, format="turtle")
 
     def found(graph: Graph) -> list[tuple[str, str, str | None, str]]:
@@ -103,7 +106,7 @@ async def test_an_alignment_says_what_was_confirmed(
     chosen = confirmed(sync, content, ITEM)
     set_by_hand = by_hand(sync, topic, RECORD, system="gnd", relation_iri=EXACT)  # one only named as broader
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     graph = concepts_graph(rows)
 
     base = "https://example.org/alignment/"
@@ -134,7 +137,7 @@ async def test_a_shortcut_stands_only_with_its_alignment(
     by_hand(sync, content, OTHER, relation_iri=CV + "rel_noCorrespondence")
     add_alignment(sync, content, target_iri=target_iri("wikidata", "Q900000003"))
 
-    graph = concepts_graph(await read_concepts(connection, document.id))
+    graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
 
     subject = URIRef(f"{SCHEME}{content}")
     assert {
@@ -155,7 +158,7 @@ async def test_a_proposal_is_counted_and_not_exported(
     add_alignment(sync, content, system="gnd", target_iri=RECORD, review_status_iri=REJECTED)
     add_alignment(sync, add_concept(sync, None, "Nicht genannt"))
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     text = concepts_turtle(rows).decode()
 
     assert counts(rows) == (1, 1, 0)
@@ -175,7 +178,7 @@ async def test_a_merged_concept_s_alignments_stand_at_the_concept_named(
     own = confirmed(sync, merged, ITEM)
     merge(sync, merged, content, UUID(int=1))
 
-    graph = concepts_graph(await read_concepts(connection, document.id))
+    graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
 
     # the alignment keeps the name it had before the merge
     [alignment] = graph.subjects(RDF.type, CUR.Alignment)
@@ -193,11 +196,11 @@ async def test_two_exact_matches_a_merge_brought_together_are_both_close(
     by_hand(sync, content, ITEM, relation_iri=EXACT)
     by_hand(sync, merged, OTHER, relation_iri=EXACT)
     by_hand(sync, merged, RECORD, system="gnd", relation_iri=EXACT)  # the only one of its system
-    apart = await read_concepts(connection, document.id)
+    apart = await read_concepts(connection, document.id, SERVICE)
     merge(sync, merged, content, UUID(int=1))
     stored = sync.execute("SELECT * FROM alignment ORDER BY id").fetchall()
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     graph = concepts_graph(rows)
 
     assert (counts(apart), counts(rows)) == ((1, 0, 0), (3, 0, 2))
@@ -229,7 +232,7 @@ async def test_a_rejection_at_a_merged_concept_counts_for_no_exact_match(
     by_hand(sync, merged, target, relation_iri=EXACT)
     merge(sync, merged, content, UUID(int=1))
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     graph = concepts_graph(rows)
     assert {str(each) for each in graph.objects(None, CUR.target)} == stated
@@ -251,7 +254,7 @@ async def test_the_alignments_are_read_in_slices_between_which_the_loop_turns(
     by_hand(sync, the(sync, "Elektrizität"), ITEM, relation_iri=EXACT)
     add_alignment(sync, the(sync, "Stromstärke anwenden"), system="esco", target_iri=SKILL)
     merge(sync, merged, content, UUID(int=1))
-    whole = await read_concepts(connection, document.id)
+    whole = await read_concepts(connection, document.id, SERVICE)
     slices: list[int] = []
     turned: list[int] = []
 
@@ -265,7 +268,7 @@ async def test_the_alignments_are_read_in_slices_between_which_the_loop_turns(
     monkeypatch.setattr(alignments_rows, "SLICE", 1)
     monkeypatch.setattr(alignments_rows, "alignments_of", told)
 
-    sliced = await read_concepts(connection, document.id)
+    sliced = await read_concepts(connection, document.id, SERVICE)
 
     assert slices == [1, 1, 1]
     assert (counts(whole), sliced) == ((3, 1, 2), whole)
@@ -278,7 +281,7 @@ async def test_no_label_of_a_target_leaves_the_service(
     confirmed(sync, the(sync, "Stromstärke anwenden"), SKILL, system="esco",
               target_label="Erfundene Fertigkeit", rationale="Erfundene Begründung")  # fmt: skip
 
-    text = concepts_turtle(await read_concepts(connection, document.id)).decode()
+    text = concepts_turtle(await read_concepts(connection, document.id, SERVICE)).decode()
 
     assert SKILL.rpartition("/")[2] in text
     assert "Erfundene" not in text
@@ -293,9 +296,9 @@ async def test_the_esco_notice_stands_where_esco_is_named(
     skill = add_alignment(sync, competency, system="esco", target_iri=SKILL)
 
     # a proposal names no ESCO in the file
-    without = concepts_turtle(await read_concepts(connection, document.id)).decode()
+    without = concepts_turtle(await read_concepts(connection, document.id, SERVICE)).decode()
     sync.execute("UPDATE alignment SET review_status_iri = %s WHERE id = %s", (CONFIRMED, skill))
-    named = concepts_turtle(await read_concepts(connection, document.id)).decode()
+    named = concepts_turtle(await read_concepts(connection, document.id, SERVICE)).decode()
 
     assert ESCO_NOTICE not in without
     head = [line for line in named.splitlines() if line.startswith("#")]
@@ -328,7 +331,7 @@ async def trained(connection: psycopg.AsyncConnection, document: Any, mention: s
     link = await a_link(connection, document.id, of)
     await connection.execute("UPDATE occupation_link SET mention_text = %s WHERE id = %s", (mention, link))
     await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
-    [made] = await occupations_of(connection, document.id)
+    [made] = await occupations_of(connection, document.id, SERVICE)
     return made
 
 
@@ -340,9 +343,9 @@ async def test_the_export_names_the_occupation_in_the_document_s_words(
     link = await trained(connection, document, "Glimmerfalterin")
     target = "http://data.europa.eu/esco/occupation/00000000-0000-4000-8000-000000000001"
     confirmed(sync, link.occupation_id, target, system="esco", target_label="Erfundener Beruf")
-    kern = Graph().parse(data=turtle(await read_document(connection, document.id)), format="turtle")
+    kern = Graph().parse(data=turtle(await read_document(connection, document.id, SERVICE)), format="turtle")
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     text = concepts_turtle(rows).decode()
     graph = Graph().parse(data=text, format="turtle")
 
@@ -376,7 +379,7 @@ async def test_words_the_document_has_no_more_are_no_label(
     occupation = URIRef(f"{BASE}occupation/{link.occupation_id}")
 
     async def told() -> tuple[object, object]:
-        graph = concepts_graph(await read_concepts(connection, document.id))
+        graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
         return graph.value(occupation, RDFS.label), graph.value(occupation, BERUF.kldbCode)
 
     label, code = Literal("Glimmerfalterin"), Literal(FALTER.code)
@@ -408,7 +411,7 @@ async def test_an_occupation_named_in_two_ways_has_one_label(
         sync.execute("UPDATE occupation_link SET mention_text = %s WHERE id = %s", (mention, link))
         await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
 
-    graph = concepts_graph(await read_concepts(connection, document.id))
+    graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
 
     assert len(list(graph.subject_objects(CUR.occupation))) == 3
     assert list(graph.objects(None, BERUF.kldbCode)) == [Literal(FALTER.code)]
@@ -423,14 +426,14 @@ async def test_an_occupation_nobody_confirmed_is_counted_alone(
     link = await trained(connection, document, None)
 
     # a word the document does not say is not made up for it
-    graph = concepts_graph(await read_concepts(connection, document.id))
+    graph = concepts_graph(await read_concepts(connection, document.id, SERVICE))
     occupation = URIRef(f"{BASE}occupation/{link.occupation_id}")
     assert (occupation, RDF.type, CUR.Occupation) in graph
     assert graph.value(occupation, RDFS.label) is None
 
     for status, unreviewed in (("rev_proposed", 1), ("rev_rejected", 0)):
         sync.execute("UPDATE occupation_link SET review_status_iri = %s", (CV + status,))
-        rows = await read_concepts(connection, document.id)
+        rows = await read_concepts(connection, document.id, SERVICE)
         text = concepts_turtle(rows).decode()
         counted = rows.counted()
         assert (counted["occupations"], counted["unreviewed-occupations"]) == (0, unreviewed)
@@ -449,7 +452,7 @@ async def test_a_target_that_is_no_iri_is_left_out(
     broken = confirmed(sync, content, "http://www.wikidata.org/entity/Q9> <urn:x> <urn:y")
     confirmed(sync, content, ITEM)
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     graph = Graph().parse(data=concepts_turtle(rows), format="turtle")
     assert list(graph.objects(None, CUR.target)) == [URIRef(ITEM)]
@@ -457,12 +460,32 @@ async def test_a_target_that_is_no_iri_is_left_out(
     assert [str(broken) in record.getMessage() for record in caplog.records] == [True]
 
 
+async def test_no_export_holds_an_introduction(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    await interpreted(connection, sync, document)
+    confirmed(sync, the(sync, "Stromstärke"), ITEM)
+
+    async def exported() -> tuple[bytes, bytes]:
+        return (
+            concepts_turtle(await read_concepts(connection, document.id, SERVICE)),
+            turtle(await read_document(connection, document.id, SERVICE)),
+        )
+
+    before = await exported()
+    article = entry("Q900000001", "Glimmer", kind="article", description="Es glimmt.")
+    await release(connection, "wikipedia", article)
+
+    assert set(await introductions_of(connection, ["Q900000001"])) == {"Q900000001"}
+    assert await exported() == before
+
+
 async def test_kern_ttl_is_the_same_before_and_after(
     connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
 ) -> None:
     await interpreted(connection, sync, document)
-    before = turtle(await read_document(connection, document.id))
+    before = turtle(await read_document(connection, document.id, SERVICE))
     confirmed(sync, the(sync, "Stromstärke"), ITEM)
 
-    assert counts(await read_concepts(connection, document.id)) == (1, 0, 0)
-    assert turtle(await read_document(connection, document.id)) == before
+    assert counts(await read_concepts(connection, document.id, SERVICE)) == (1, 0, 0)
+    assert turtle(await read_document(connection, document.id, SERVICE)) == before

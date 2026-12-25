@@ -11,7 +11,8 @@ job ends with as things stand, whatever the numbers. Exit code 1 for an account 
 call amiss.
 
 Beside what is counted: an answer cut or out of form is asked in halves (``one_always_cut_adds``), and a case
-an answer leaves out is asked once more.
+an answer leaves out is asked once more. Introductions of Wikipedia's articles loaded after the reckoning go
+with each candidate that has one, which makes it too low: then reckon anew.
 """
 
 import asyncio

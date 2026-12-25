@@ -1073,7 +1073,13 @@ export const messages = {
       "Bestätigte Konzepte lassen sich mit Einträgen aus Normdaten verknüpfen: Inhalte mit Wikidata und der GND, " +
       "Kompetenzen und die Berufe beruflicher Dokumente mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
     means: "Nur bestätigte Verknüpfungen gelten und stehen in Exporten.",
-    systems: { wikidata: "Wikidata", gnd: "GND", esco: "ESCO", kldb: "Klassifikation der Berufe (KldB)" },
+    systems: {
+      wikidata: "Wikidata",
+      gnd: "GND",
+      esco: "ESCO",
+      kldb: "Klassifikation der Berufe (KldB)",
+      wikipedia: "Wikipedia (Einleitungen)",
+    },
     // the dumps loaded, the start of a run and how far it is (AlignmentRun.vue)
     run: {
       heading: "Einträge suchen",
@@ -1175,6 +1181,24 @@ export const messages = {
       noneFits: "Kein Eintrag passt",
       twins: "Als gleichwertig vorgesehen ist hier auch {names}.",
       oneExact: "Nur einer kann gleichwertig sein.",
+    },
+    // the beginning of Wikipedia's article about an entry, cited (ArticleIntroduction.vue, PickerIntroductions.vue)
+    introduction: {
+      // the link follows, and then where and when the article is from
+      excerpt: "Auszug aus dem",
+      // in the link before the article's name: the entry's own link may have the same
+      article: "Artikel",
+      of: "der Wikipedia, Stand {day}.",
+      authors: "Autorinnen und Autoren",
+      ofArticle: "des Artikels {title}",
+      license: "Lizenz:",
+      // beside an entry that is wider, narrower or only related
+      notConcept: "Dieser Text erklärt den Eintrag, nicht das Konzept.",
+      // in the list of a search, where no link can stand, and below it
+      short: "{text} (Wikipedia, {title}, {license})",
+      list: "Auszüge aus Artikeln der Wikipedia, Stand {day}. Lizenz:",
+      whole: "{count} {count|Auszug|Auszüge} ganz zeigen, mit Links {count|zum Artikel|zu den Artikeln}",
+      fold: "Auszüge ausblenden",
     },
     // asked before a case is closed: nothing takes that back
     close: {
@@ -1371,6 +1395,15 @@ export const messages = {
     not_extractable:
       "Dieses Dokument wird nicht extrahiert: Eine Entwurfskopie und ein Import aus MEM-Schule bringen ihren " +
       "Baum mit. Bearbeite und prüfe es. Brach der Import ab, bevor er den Baum schrieb: Starte den Import erneut.",
+    // a published document: who only reads it, and what is not published
+    not_yours_to_edit:
+      "Dieses Dokument kannst du nur lesen. Bearbeiten und seinen Arbeitsstand sehen können sein Eigentümer und " +
+      "die Redaktion.",
+    private_entry:
+      "Die Quelle gehört einem anderen Konto. Freigeben kann nur, wem sie gehört, mit Redaktionsrolle.",
+    rights_changed:
+      "Der Rechtestatus der Quelle hat sich geändert. Lies noch einmal, was andere sehen werden.",
+    mem_not_published: "Ein Import aus MEM-Schule lässt sich nicht freigeben.",
     // an import from MEM-Schule
     mem_no_conversion:
       "Zu diesem Eintrag gibt es keine fertige Umwandlung, in die sich der Lehrplan importieren lässt. " +

@@ -17,6 +17,7 @@ from app.db.concept_editing import ConceptLabel, edit_concept
 from app.db.documents import DocumentError
 from app.db.freezing import freeze
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports import concepts_rows
@@ -91,7 +92,7 @@ async def test_an_unreviewed_link_is_not_exported_but_counted(
     down = add_concept(sync, document.id, "Watt", review_status_iri=REJECTED)
     linked(sync, document, "decomposition_id", None, down)
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert rows.links == ((DOC + "/lf-1", "mentions", iri(told)),)
     assert [row.links for row in rows.decompositions] == [(), ()]
@@ -113,7 +114,7 @@ async def test_a_merged_concept_is_named_by_its_target(
     for source, into in ((proposal, between), (between, target), (content, target)):
         merge(sync, source, into, uuid.uuid4())
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert rows.links == ((DOC + "/lf-1", "mentions", iri(target)),)
     # a confirmed competency keeps the content it was confirmed with; what that was merged into is named
@@ -138,7 +139,7 @@ async def test_an_addressee_changed_since_takes_the_competency_out(
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert [row.links for row in rows.decompositions] == [(("mentions", iri(content)),)]
     assert (labels(rows), rows.unreviewed_links) == (["Stromstärke"], 0)
@@ -151,13 +152,13 @@ async def test_what_is_rejected_or_out_of_date_stays_out_with_its_links(
     concept = add_concept(sync, None, "Licht")
     for text in (WORDING, "Sie prüfen."):
         linked(sync, document, "decomposition_id", None, concept, text)
-    [first, second] = (await interpretation_of(connection, document.id)).decompositions
+    [first, second] = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     sync.execute("UPDATE decomposition SET review_status_iri = %s WHERE id = %s", (REJECTED, first.id))
     sync.execute(
         "UPDATE decomposition SET text_hash = %s WHERE id = %s", (text_hash("Sie wogen."), second.id)
     )
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert (rows.decompositions, rows.concepts, rows.unreviewed_links) == ((), (), 0)
 
@@ -168,7 +169,7 @@ async def test_the_link_of_a_title_read_otherwise_stays_out(
     top = await frozen(connection, document)
     linked(sync, document, "node_id", top, add_concept(sync, None, "Licht"), "Optik I")
 
-    assert (await read_concepts(connection, document.id)).links == ()
+    assert (await read_concepts(connection, document.id, SERVICE)).links == ()
 
 
 async def test_a_statement_s_own_link_is_named_by_the_statement(
@@ -178,7 +179,7 @@ async def test_a_statement_s_own_link_is_named_by_the_statement(
     concept = add_concept(sync, None, "Licht")
     linked(sync, document, "statement_id", await statement_id(connection, document.id, WORDING), concept)
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
     assert rows.links == ((DOC + "/lf-1/s-1", "mentions", iri(concept)),)
 
 
@@ -198,7 +199,7 @@ async def test_what_is_broader_is_followed_up_and_no_proposal_is_named(
     merge(sync, merged, middle, uuid.uuid4())
     linked(sync, document, "node_id", top, leaf, "Optik")
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert {concept.label: concept.broader for concept in rows.concepts} == {
         "a": (iri(middle),), "b": (iri(highest),), "c": (),
@@ -215,7 +216,7 @@ async def test_concepts_a_merge_made_broader_than_each_other_say_neither(
     merge(sync, merged, low, uuid.uuid4())
     linked(sync, document, "node_id", top, low, "Optik")
 
-    rows = await read_concepts(connection, document.id)
+    rows = await read_concepts(connection, document.id, SERVICE)
 
     assert {concept.label: concept.broader for concept in rows.concepts} == {
         "a": (), "b": (iri(highest),), "c": (),
@@ -237,7 +238,7 @@ async def test_a_wording_given_up_is_not_published(
     ) == ("Lichtlein im Heft",)
     linked(sync, document, "node_id", top, concept, "Optik")
 
-    [stated] = (await read_concepts(connection, document.id)).concepts
+    [stated] = (await read_concepts(connection, document.id, SERVICE)).concepts
 
     # nor is the label itself an alternative to it
     assert (stated.label, stated.alternatives) == ("Licht", (("Leuchten", "de"),))
@@ -267,8 +268,8 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
 
     with monkeypatch.context() as patched:
         patched.setattr(concepts_rows, "interpreted", reviewed_meanwhile)
-        before = await read_concepts(connection, document.id)
-    after = await read_concepts(connection, document.id)
+        before = await read_concepts(connection, document.id, SERVICE)
+    after = await read_concepts(connection, document.id, SERVICE)
 
     assert (len(before.links), labels(before), before.unreviewed_links) == (1, ["Farbe"], 1)
     assert (before.alignments.stated, before.alignments.unreviewed) == ((), 1)
@@ -311,7 +312,7 @@ async def test_a_large_document_is_read_in_batches_between_which_the_loop_turns(
     counted(concepts_rows, "StatedDecomposition")
     ticker = asyncio.create_task(turning())
     try:
-        rows = await read_concepts(connection, document.id)
+        rows = await read_concepts(connection, document.id, SERVICE)
     finally:
         ticker.cancel()
 
@@ -336,4 +337,4 @@ async def test_a_draft_is_none_to_export(connection: psycopg.AsyncConnection, do
     await ready(connection, document)
 
     with pytest.raises(DocumentError):
-        await read_concepts(connection, document.id)
+        await read_concepts(connection, document.id, SERVICE)

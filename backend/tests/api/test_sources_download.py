@@ -169,8 +169,10 @@ def test_a_visitor_still_reads_what_public_opens(database_url: str, tmp_path: Pa
         )
         connection.execute("INSERT INTO entity (id, kind) VALUES (%s, 'source')", (source_id,))
         connection.execute(
-            "INSERT INTO source (id, provenance, title, file_id, file_name, mime, register_status)"
-            " VALUES (%s, 'laenderrecherche', 'Bildungsplan', %s, 'plan.pdf', 'application/pdf', 'acquired')",
+            "INSERT INTO source (id, provenance, title, file_id, file_name, mime, register_status,"
+            " rights_status, rights_evidence)"
+            " VALUES (%s, 'laenderrecherche', 'Bildungsplan', %s, 'plan.pdf', 'application/pdf', 'acquired',"
+            " 'amtlich', 'Impressum')",
             (source_id, file_id),
         )
     settings = make_settings(

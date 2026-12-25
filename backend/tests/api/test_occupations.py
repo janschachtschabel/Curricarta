@@ -92,6 +92,7 @@ def test_who_reads_the_document_sees_its_occupation(
     # not as the directory calls it: that is for the editors
     occupation = {"id": str(link[0]), "name": None, "code": FALTER.code, "version": "2020"}
     assert told.json() == {
+        "wording": "full",
         "directory": "2020",
         "specifications": [{
             "id": str(trained.specification), "title": "Lehrplan Lichttechnik",

@@ -2,7 +2,9 @@
 
 In Compose the web server sets them; in a cluster the ingress hands /api/v1 straight to the
 API, so the API sets them itself. It answers JSON only: nothing may be loaded into it, nothing
-may frame it. A route that sets one of these headers (an export to be shown, M1) keeps its own.
+may frame it. What it answers under /api/v1 is one account's to read, and may be another's no more at the
+next request: no browser and no proxy keeps it. A route that sets one of these headers (an export to be
+shown, M1) keeps its own.
 """
 
 from starlette.datastructures import MutableHeaders
@@ -14,6 +16,7 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
 }
+NOT_KEPT = {"Cache-Control": "private, no-store"}
 
 
 class SecurityHeaders:
@@ -27,10 +30,12 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
 
+        told = SECURITY_HEADERS | (NOT_KEPT if scope["path"].startswith("/api/v1/") else {})
+
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                for name, value in SECURITY_HEADERS.items():
+                for name, value in told.items():
                     headers.setdefault(name, value)
             await send(message)
 

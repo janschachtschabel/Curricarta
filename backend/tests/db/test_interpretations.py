@@ -9,6 +9,7 @@ import pytest
 
 from app.db.concept_links import Holder, add_links
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from tests.db.concept_rows import add_concept
 from tests.db.test_decompositions import MEASURE, REJECTED, WORDING, decomposed, mentions, statement_id, sync
 from tests.db.test_editing import document
@@ -38,7 +39,7 @@ async def test_what_was_read_of_a_rejected_row_applies_no_more_and_takes_no_link
 ) -> None:
     top = await ready(connection, document)
     target = await decomposed(connection, document, WORDING, MEASURE)
-    (first,) = (await interpretation_of(connection, document.id)).decompositions
+    (first,) = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     first_concept, second_concept = add_concept(sync, document.id), add_concept(sync, document.id, "Strom")
     holders = [
         (Holder("decomposition", first.id), WORDING), (Holder("statement", target), WORDING),
@@ -48,7 +49,7 @@ async def test_what_was_read_of_a_rejected_row_applies_no_more_and_takes_no_link
 
     await connection.execute(change, {"rejected": REJECTED, "content": CV + "kind_content"})
 
-    read = await interpretation_of(connection, document.id)
+    read = await interpretation_of(connection, document.id, SERVICE)
     (now,) = read.decompositions
     applies = {link.holder.kind: link.applies for link in read.links}
     assert (now.applies, now.links[0].applies, applies["statement"], applies["node"]) == left
@@ -62,10 +63,10 @@ async def test_decompositions_and_their_links_are_read_at_one_moment(
 ) -> None:
     await ready(connection, document)
     await decomposed(connection, document, WORDING, MEASURE)
-    before = await interpretation_of(connection, document.id)
+    before = await interpretation_of(connection, document.id, SERVICE)
     holder = Holder("decomposition", before.decompositions[0].id)
     await add_links(connection, document.id, [mentions(holder, add_concept(sync, document.id), WORDING)])
-    before = await interpretation_of(connection, document.id)
+    before = await interpretation_of(connection, document.id, SERVICE)
 
     class Interrupted(psycopg.AsyncCursor[Any]):
         """A run replaces what stands right after the first query of the reading."""
@@ -77,7 +78,7 @@ async def test_decompositions_and_their_links_are_read_at_one_moment(
 
     connection.cursor_factory = Interrupted
 
-    assert await interpretation_of(connection, document.id) == before
+    assert await interpretation_of(connection, document.id, SERVICE) == before
     assert before.decompositions[0].links
 
 

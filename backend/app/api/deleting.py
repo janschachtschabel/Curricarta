@@ -29,7 +29,7 @@ from app.api.deps import require_account, require_role
 from app.api.document_access import EDITED, editable_document
 from app.api.edit_answers import REFUSED, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.source_content import EDITORS
+from app.api.source_content import EDITORS, reader
 from app.core.auth import Principal
 from app.db.deleting import EntryHeld, drop_document, drop_orphan_file, drop_source, take_file_off
 from app.db.editing import JobOpen, guard_document
@@ -145,8 +145,8 @@ async def delete_source(source_id: UUID, request: Request, who: Account) -> Resp
 async def delete_source_file(source_id: UUID, request: Request, who: Editor) -> Response:
     assert who.account_id is not None  # noqa: S101 - require_role refuses visitors
     async with request.app.state.pool.connection() as connection, connection.transaction():
-        reader = Reader(who.account_id, sees_all=True)
-        found = await get_source(connection, reader, source_id, for_update=True)
+        asking = reader(who, request.app.state.settings)
+        found = await get_source(connection, asking, source_id, for_update=True)
         if found is None:
             raise HTTPException(404, "No such register entry.")
         entry, _ = found

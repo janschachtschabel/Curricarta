@@ -1,7 +1,7 @@
 // The concepts documents speak of (plan M3b F2; backend app/api/concepts.py): as another row names one, looked up by
 // their names, and read one by one; and what the editors alone do with them (403 `not_editor`): the open proposals of
 // all documents (concept_proposals.py) and the decisions on them (concept_decisions.py).
-import type { Alignment } from "./alignments";
+import type { Alignment, Introductions } from "./alignments";
 import { apiFetch } from "./http";
 import type { Confidence } from "./interpretation";
 import type { Labels } from "./lexicon";
@@ -80,6 +80,8 @@ export interface Concept extends ConceptBrief {
   merged_into: ConceptBrief | null;
   /** To authority data, those of concepts merged into it too: the confirmed ones, and to editors the proposed ones. */
   alignments: Alignment[];
+  /** Absent where the server is older than the page, as for the moments of an update. */
+  introductions?: Introductions;
   /** The lists' values named above by their German labels. */
   labels: Labels;
 }

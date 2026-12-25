@@ -11,13 +11,14 @@ from uuid import UUID
 
 import psycopg
 
+from app.api.source_content import reader
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.core.settings import Settings
 from app.db.accounts import record_audit
 from app.db.rate_limits import RateLimited, take
 from app.db.source_fetches import fetch_key
-from app.db.source_queries import Reader, get_source
+from app.db.source_queries import get_source
 from app.jobs.queue import OpenJob, account_lane, enqueue, open_job
 from app.sources.fetch_job import LISTED_KIND
 
@@ -44,7 +45,7 @@ async def begin_fetch(
     open already counts for nothing. The audit names the ``batch`` it is started for."""
     assert who.account_id is not None  # noqa: S101 - an editor's account
     key = fetch_key(source_id)
-    found = await get_source(connection, Reader(who.account_id, sees_all=True), source_id)
+    found = await get_source(connection, reader(who, settings), source_id)
     if found is None:
         raise FetchRefused("no_entry", "No such register entry.")
     _fetchable(found[0])

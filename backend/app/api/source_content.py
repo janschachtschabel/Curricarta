@@ -3,7 +3,9 @@
 Its owner and the editors. The content of an entry of no account (seed, research) goes, beside
 them, to whom THIRD_PARTY_MARKDOWN names: ``hidden`` nobody, ``accounts`` every account,
 ``public`` visitors too - these only where PUBLIC_ACCESS lets them in at all: the stricter rule
-holds. Another account's upload is the 404 of an entry that does not exist.
+holds. Whatever the setting, only an entry whose rights allow its wording to be told whole
+(``amtlich``, ``offen_lizenziert``) goes to them: the queries ask it (app/db/access.py, ``content_open``).
+Another account's upload is the 404 of an entry that does not exist.
 """
 
 from typing import Any
@@ -20,6 +22,17 @@ from app.db.source_queries import Reader, get_source, ownerless_source
 EDITORS = frozenset({"redaktion", "admin"})
 
 
+def reader(who: Principal, settings: Settings) -> Reader:
+    """The caller, an account, as the queries ask them; what others may be told as the service is set."""
+    assert who.account_id is not None  # noqa: S101 - a principal of no account is anonymous
+    return Reader(
+        account_id=who.account_id,
+        sees_all=bool(who.roles & EDITORS),
+        verbatim=settings.third_party_verbatim,
+        opened=settings.third_party_markdown != "hidden",
+    )
+
+
 def visitors_may_read(settings: Settings) -> bool:
     """Whether a visitor may read any entry's content; where not, the routes refuse one before
     they take a database connection."""
@@ -34,18 +47,15 @@ async def content_row(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, source_id: UUID
 ) -> dict[str, Any]:
     """The entry, where ``who`` may read its content; 401, 404 or 403 ``file_hidden`` otherwise."""
-    opened_to = settings.third_party_markdown
     if who.anonymous:
         row = await ownerless_source(connection, source_id) if visitors_may_read(settings) else None
         if row is None:
             raise refuse_visitor()
         return row
-    assert who.account_id is not None  # noqa: S101 - a principal of no account is anonymous
-    found = await get_source(connection, Reader(who.account_id, bool(who.roles & EDITORS)), source_id)
+    found = await get_source(connection, reader(who, settings), source_id)
     if found is None:
         raise HTTPException(404, "No such register entry.")
     row = found[0]
-    own = row["owner_id"] is not None and row["owner_id"] == who.account_id
-    if not own and not who.roles & EDITORS and opened_to == "hidden":
+    if not row["content_open"]:
         raise Refusal(403, "file_hidden", "The file of this entry is for its editors only.")
     return row

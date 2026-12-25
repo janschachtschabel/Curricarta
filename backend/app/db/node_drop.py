@@ -53,7 +53,7 @@ async def drop_node(
 ) -> Dropped | None:
     """Take the node away with its subtree - its children, statements and the anchors of all, the assessments
     and the placements of other nodes at them; what names them and stays counts its revision one up
-    (app/db/drop_cascade.py) - and the findings on them; what went. None where ``reader`` sees no such node.
+    (app/db/drop_cascade.py) - and the findings on them; what went. None where ``reader`` edits no such node.
     StaleRevision or a refusal of ``guard``, and then nothing goes."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_NODE, reader, node_id)

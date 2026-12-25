@@ -24,6 +24,7 @@ from app.db.occupations import (
     occupations_of,
     review_occupation,
 )
+from app.db.source_queries import SERVICE
 from app.domain.concepts import label_key
 from app.domain.occupation import OccupationName, mention_of
 
@@ -74,7 +75,7 @@ async def choose_occupation(
             raise NoSpecification(f"no specification {specification_id}")
         there = {
             link.id: link
-            for link in await occupations_of(connection, document_id)
+            for link in await occupations_of(connection, document_id, SERVICE)
             if link.specification_id == specification_id
         }
         now = {link.id: link.revision for link in there.values()}

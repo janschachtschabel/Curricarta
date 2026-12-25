@@ -21,18 +21,17 @@ from app.api.deps import require_account
 from app.api.document_access import (
     CONTENT_EDITED,
     editable_content,
-    readable_content,
+    readable_document,
     reader,
-    visible_document,
 )
 from app.api.document_tree import Closed, closed_of
 from app.api.edit_answers import HIDDEN, REFUSED, TAKE_RESPONSES, Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.source_content import EDITORS
 from app.api.value_answers import Number, StatedOut, ValuesOut, values_out
 from app.api.values import VALUE_RESPONSES, Iri, ValuesIn, set_values
 from app.core.auth import Principal
 from app.core.settings import Settings
+from app.db.access import Level
 from app.db.assessment_choices import choices_of, kinds_of
 from app.db.assessment_rows import assessments_of
 from app.db.assessments import DOCUMENT_OF_ASSESSMENT, add_assessment, drop_assessment, edit_assessment
@@ -65,7 +64,7 @@ Targets = Annotated[list[UUID], Field(max_length=MOST_TARGETS)]
 class TargetOut(BaseModel):
     kind: str  # node, statement
     id: UUID
-    label: str | None  # a node's code and title, a statement's wording cut
+    label: str | None  # a node's code and title, a statement's wording cut - null where it is not told
 
 
 class AssessmentOut(StatedOut):
@@ -94,6 +93,7 @@ class KindOut(BaseModel):
 
 
 class AssessmentsOut(BaseModel):
+    wording: Level  # how much of its wording the caller is told: less than full, its words are null
     editable: bool  # the caller may edit them now
     closed: Closed | None  # why nobody may now, whoever reads
     assessments: list[AssessmentOut]  # each part after the assessment it is a part of
@@ -145,17 +145,17 @@ async def read_assessments(document_id: UUID, request: Request, who: Account) ->
     settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection, connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        document = await visible_document(connection, who, settings, document_id)
-        await readable_content(connection, who, settings, document)
-        found = await assessments_of(connection, document_id)
-        choices = await choices_of(connection, document_id)
+        document = await readable_document(connection, who, settings, document_id)
+        found = await assessments_of(connection, document_id, reader(who, settings))
+        choices = await choices_of(connection, document_id, reader(who, settings))
         kinds = await kinds_of(connection)
         job = await open_job(connection, unique_key(document_id))
         all_there = await extracted(connection, document_id)
     closed = closed_of(frozen=document.frozen_at is not None, job_open=job is not None, extracted=all_there)
     return AssessmentsOut(
-        editable=closed is None and (bool(who.roles & EDITORS) or document.owner_id == who.account_id),
+        editable=closed is None and document.may_edit,
         closed=closed,
+        wording=document.wording,
         assessments=[_assessment(row) for row in found],
         choices=[ChoiceOut(kind=each.kind, id=each.id, label=each.label) for each in choices],
         kinds=[KindOut(iri=kind.iri, label=kind.label) for kind in kinds],
@@ -273,11 +273,11 @@ async def set_assessment_values(
 async def assessment_as_read(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, assessment_id: UUID
 ) -> AssessmentOut | None:
-    """The assessment as its document's list has it, where the caller sees it."""
+    """The assessment as its document's list has it, where the caller edits it."""
     target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:
         return None
-    found = await assessments_of(connection, target.document_id)
+    found = await assessments_of(connection, target.document_id, reader(who, settings))
     return next((_assessment(row) for row in found if row.id == assessment_id), None)
 
 
@@ -293,7 +293,7 @@ async def _read(
 async def _document_of(
     connection: psycopg.AsyncConnection, request: Request, who: Principal, assessment_id: UUID
 ) -> UUID:
-    """The assessment's document, whose content the caller reads; 404 where it sees none."""
+    """The assessment's document, whose content the caller edits; 404 where it edits none."""
     settings = request.app.state.settings
     target = await target_of(connection, DOCUMENT_OF_ASSESSMENT, reader(who, settings), assessment_id)
     if target is None:

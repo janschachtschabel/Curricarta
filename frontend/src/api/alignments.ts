@@ -10,8 +10,8 @@ import type { ReviewStatus } from "./tree";
 /** What concepts are aligned to. */
 export type AlignmentSystem = "wikidata" | "gnd" | "esco";
 
-/** A source of authority data; the occupations' (KldB) is one no concept is aligned to. */
-export type AuthoritySource = AlignmentSystem | "kldb";
+/** A source of authority data. To two no concept is aligned: the occupations' (KldB), and Wikipedia's introductions. */
+export type AuthoritySource = AlignmentSystem | "kldb" | "wikipedia";
 
 /** Why nobody may start a run now: the code a start is refused with. */
 export type AlignmentClosed = "interpretation_locked" | "authority_not_loaded";
@@ -87,6 +87,25 @@ export async function startAlignment(model: boolean): Promise<{ job: AlignmentJo
   return { job: (await response.json()) as AlignmentJob, started: response.status === 202 };
 }
 
+/**
+ * What the German Wikipedia's article about an item of Wikidata says first (backend IntroductionOut). It is cited:
+ * shown nowhere without its article, day and licence, and never as a description, which is the entry's own source's.
+ */
+export interface Introduction {
+  /** The article's. */
+  title: string;
+  /** Plain text; where it was shortened within a sentence it ends " …". */
+  text: string;
+  url: string;
+  /** The day of the dump it was taken from. */
+  released_on: string;
+  license: string;
+  license_url: string;
+}
+
+/** What is said of the entries of an answer's alignments, by the alignment's id; one without an article is left out. */
+export type Introductions = Partial<Record<string, Introduction>>;
+
 /** The entry as it was called in the release the alignment was made from. */
 export interface AlignmentTarget {
   iri: string;
@@ -128,6 +147,8 @@ export interface AlignedConcept {
 export interface ConceptAlignments extends AlignedConcept {
   /** Rejected ones are not among them. */
   alignments: Alignment[];
+  /** Absent where the server is older than the page, as for the moments of an update. */
+  introductions?: Introductions;
 }
 
 /** What a concept or an occupation is aligned to, itself, whatever it was merged into. 404 `no_concept`. */
@@ -145,6 +166,7 @@ export interface AlignmentReviewItem {
   description: string | null;
   /** The present release does not know the entry (any more). */
   target_gone: boolean;
+  introduction: Introduction | null;
 }
 
 export interface AlignmentReviewPage {
@@ -233,6 +255,8 @@ export interface AuthorityEntry {
   /** A page that only lists what a word may mean. */
   ambiguous: boolean;
   version: string;
+  /** Of an item of Wikidata alone. */
+  introduction: Introduction | null;
 }
 
 /** The most entries one search answers. */

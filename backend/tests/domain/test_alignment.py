@@ -12,6 +12,7 @@ from app.domain.alignment import (
     alignment_confidence,
     alignment_iri,
     base_key,
+    item_id,
     same_name,
     source_hash,
     target_iri,
@@ -148,3 +149,11 @@ def test_an_alignment_s_iri_is_under_the_base_of_what_it_is_of(base: str) -> Non
 
     for iri in (concept_iri(base, source), occupation_iri(base, source)):
         assert alignment_iri(iri, alignment) == f"{base}alignment/{alignment}"
+
+
+def test_an_item_is_told_by_its_iri_and_nothing_else_is() -> None:
+    assert item_id(target_iri("wikidata", "Q900000001")) == "Q900000001"
+    no_items = ("", "P31", "Q0", "Q1/x", "Q1\n", "Q\u0661", "q1", "Q" + "9" * 17)
+    others = [target_iri("wikidata", each) for each in no_items]
+    others += [target_iri("gnd", "900000001"), "https://example.org/Q900000001", "Q900000001", ""]
+    assert [item_id(each) for each in others] == [None] * len(others)

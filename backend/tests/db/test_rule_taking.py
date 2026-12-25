@@ -12,7 +12,7 @@ import pytest
 
 from app.db.editing import DocumentFrozen, JobOpen, StaleRevision
 from app.db.rules import add_rule, drop_or_reject_rule, edit_rule, rules_of
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.statement_editing import HandAnchor, Taken
 from app.vocab.form_values import FieldError
 from tests.db.test_editing import a_finding, an_open_job, document, edited_at, one
@@ -35,7 +35,7 @@ async def test_a_rule_added_by_hand_stands_after_the_others_on_the_blocks_chosen
     )  # fmt: skip
 
     assert made is not None
-    found = await rules_of(connection, document.id)
+    found = await rules_of(connection, document.id, SERVICE)
     assert [rule.id for rule in found] == [first, made]
     rule = found[1]
     assert (rule.kind, rule.verbatim, rule.origin, rule.review_status, rule.by_hand, rule.revision) == (
@@ -58,7 +58,7 @@ async def test_a_rule_added_by_hand_stands_somewhere(
 
     assert (nowhere.value.key, nowhere.value.problem) == ("anchors", "required")
     assert (blank.value.key, blank.value.problem) == ("verbatim", "required")
-    assert await rules_of(connection, document.id) == []
+    assert await rules_of(connection, document.id, SERVICE) == []
 
 
 async def test_a_run_s_rule_is_rejected_and_an_editor_s_deleted_with_the_findings_on_it(
@@ -78,7 +78,7 @@ async def test_a_run_s_rule_is_rejected_and_an_editor_s_deleted_with_the_finding
     assert (rejected, again, deleted) == (Taken("rejected", 2), Taken("rejected", 2), Taken("deleted", None))
     # a second rejection changes nothing, and says so
     assert (rejected is not None and rejected.changed, again is not None and again.changed) == (True, False)
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (rule.id, rule.review_status) == (run_s, REJECTED)
     assert await one(
         connection,
@@ -128,7 +128,7 @@ async def test_a_rule_is_none_to_who_sees_not_its_document(
     assert (
         await add_rule(connection, stranger, document.id, "completion", "Alle.", [HandAnchor(page=1)]) is None
     )
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert rule.revision == 1
 
 
@@ -164,7 +164,7 @@ async def test_two_editors_taking_a_rule_away_at_once_one_wins(
 
     assert isinstance(lost.exception(), StaleRevision)
     assert lost.exception().current == 2
-    [rule] = await rules_of(connection, document.id)
+    [rule] = await rules_of(connection, document.id, SERVICE)
     assert (rule.review_status, rule.revision) == (REJECTED, 2)
 
 
@@ -183,7 +183,7 @@ async def test_an_edit_behind_the_deletion_of_an_editor_s_rule_finds_none(
     )  # fmt: skip
 
     assert edited.result() is None
-    assert await rules_of(connection, document.id) == []
+    assert await rules_of(connection, document.id, SERVICE) == []
 
 
 async def test_two_rules_added_at_once_take_a_place_each(
@@ -204,4 +204,7 @@ async def test_two_rules_added_at_once_take_a_place_each(
         document.id,
     )
     assert positions == ([1, 2], 2)
-    assert [rule.verbatim for rule in await rules_of(connection, document.id)] == ["Erste.", "Zweite."]
+    assert [rule.verbatim for rule in await rules_of(connection, document.id, SERVICE)] == [
+        "Erste.",
+        "Zweite.",
+    ]

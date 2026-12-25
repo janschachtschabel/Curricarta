@@ -8,6 +8,7 @@ import runpy
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -197,25 +198,63 @@ def test_a_file_of_other_bytes_is_replaced_by_the_pinned_one_alone(
     assert held.read_bytes() == CONTENT
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
-        "https://elsewhere.example.org/gnd/subjects.bin",
-        "//elsewhere.example.org/gnd/subjects.bin",
-        "http://dumps.example.org/gnd/subjects.bin",
-        "https://dumps.example.org@elsewhere.example.org/",
-    ],
-)
-def test_a_redirect_to_another_host_is_refused(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, location: str
+ELSEWHERE = "https://cdn.example.net/x/1?Signature=abc"
+
+
+def sent_on(content: bytes) -> Net:
+    """A source that keeps its files on another host, at a signed address."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "cdn.example.net":
+            return sending(content)(request)
+        return sending(status=302, headers={"location": ELSEWHERE})(request)
+
+    return Net(answer)
+
+
+def test_a_redirect_to_another_host_is_followed(tmp_path: Path) -> None:
+    net = sent_on(CONTENT)
+
+    assert run(tmp_path, "gnd", net=net) == 0
+
+    assert net.addresses == [f"{HOST}/gnd/subjects.bin", ELSEWHERE]
+    assert (tmp_path / "gnd" / "subjects.bin").read_bytes() == CONTENT
+    assert not [request for request in net.asked if "authorization" in request.headers]
+
+
+@pytest.mark.parametrize("content", [CONTENT[::-1], CONTENT[:-1], CONTENT + b"more"])
+def test_what_another_host_gives_is_held_to_the_size_and_the_sum(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes
 ) -> None:
-    net = Net(sending(CONTENT, status=302, headers={"location": location}))
+    assert run(tmp_path, "gnd", net=sent_on(content)) == 1
+
+    assert left_in(tmp_path) == []
+    assert "pinned" in caplog.text
+    assert "Signature" not in caplog.text and "cdn.example.net" not in caplog.text
+
+
+@pytest.mark.parametrize("host", ["dumps.example.org", "cdn.example.net"])
+def test_a_redirect_away_from_https_is_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, host: str
+) -> None:
+    net = Net(sending(CONTENT, status=302, headers={"location": f"http://{host}/gnd/subjects.bin"}))
 
     assert run(tmp_path, "gnd", net=net) == 1
 
     assert net.addresses == [f"{HOST}/gnd/subjects.bin"]
     assert left_in(tmp_path) == []
-    assert "another host" in caplog.text
+    assert "away from https" in caplog.text
+
+
+def test_an_optional_source_is_fetched_only_where_it_is_named(tmp_path: Path) -> None:
+    optional = replace(dump("wikipedia", "wikipedia/part.jsonl.gz"), optional=True)
+    dumps: dict[Source, Dump] = {"gnd": PINNED["gnd"], "wikipedia": optional}
+
+    assert run(tmp_path, net=Net(), dumps=dumps) == 0
+    assert left_in(tmp_path) == ["gnd/subjects.bin"]
+
+    assert run(tmp_path, "wikipedia", net=Net(), dumps=dumps) == 0
+    assert left_in(tmp_path) == ["gnd/subjects.bin", "wikipedia/part.jsonl.gz"]
 
 
 def test_a_redirect_on_the_same_host_is_followed(tmp_path: Path) -> None:
@@ -323,6 +362,27 @@ def test_a_file_that_cannot_be_read_is_told_and_the_next_source_fetched(
     assert str(tmp_path / "wikidata" / "page.bin") in caplog.text and "PermissionError" in caplog.text
 
 
+def test_a_file_another_program_holds_is_named_a_moment_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    replace, tried = Path.replace, []
+
+    def held(path: Path, target: Path) -> Path:  # as a virus scanner does on Windows
+        tried.append(path)
+        if len(tried) != 3:
+            raise PermissionError(13, "Permission denied", str(path))
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", held)
+    monkeypatch.setattr(fetch, "REPLACE_PAUSE_S", 0.001)
+
+    assert run(tmp_path, "gnd", net=Net()) == 0
+    (tmp_path / "gnd" / "subjects.bin").unlink()
+    assert run(tmp_path, "gnd", net=Net()) == 1
+    assert "gnd/subjects.bin was not fetched: PermissionError (Permission denied)" in caplog.text
+    assert str(tmp_path) not in caplog.text
+
+
 @pytest.mark.parametrize("arguments", [[], ["folder", "lexicon"], ["wikidata"], ["gnd", "wikidata"]])
 def test_a_call_amiss_fetches_nothing_and_says_how(
     arguments: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -332,7 +392,10 @@ def test_a_call_amiss_fetches_nothing_and_says_how(
 
     assert fetch.main(arguments, dumps=PINNED, transport=httpx2.MockTransport(net)) == 2
     assert net.asked == []
-    assert "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]" in caplog.text
+    assert (
+        "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia]"
+        in caplog.text
+    )
 
 
 @pytest.mark.parametrize("status", [404, 410])

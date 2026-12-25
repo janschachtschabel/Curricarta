@@ -9,46 +9,29 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args
-from uuid import UUID
 
-import psycopg
 import pytest
-from fastapi.routing import APIRoute, iter_route_contexts
 from psycopg.conninfo import conninfo_to_dict
 
 from app.api.app import create_app
 from app.api.internal import INTERNAL_PATHS
 from app.core.storage import FileSystemStorage
-from app.db.authority import Source
-from app.db.concept_standing import CONFIRMED
-from app.db.decompositions import PROPOSED
-from app.db.occupations import review_occupation
-from app.domain.alignment import target_iri
-from app.domain.occupation import OccupationName
+from app.db.authority import Searched
 from app.pipeline import occupation_said
-from tests.api.test_alignments import load
-from tests.api.test_concepts_export import interpreted
 from tests.api.test_documents import PUBLIC, an_account, url
-from tests.api.test_exports import DOC, an_import
-from tests.api.test_occupations import writing
-from tests.db.alignment_rows import add_alignment
-from tests.db.authority_rows import entry
-from tests.db.l1 import CV
-from tests.db.occupation_rows import BASE, a_link, directory, of_esco, specification
-from tests.db.test_authority_search import iri
+from tests.reading_routes import DOCUMENT, INTERNAL, everything, reading_routes, until_ready
 from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 __all__ = ["url"]  # the fixture, shared with test_documents
 
-INTERNAL = "http://testserver:9000"
 # What the routes of the alignments and the occupations read of the authority data, and a word that
 # is in no empty answer
-DOCUMENT = "/api/v1/documents/{document_id}"
 ALIGNED = {
+    "/api/v1/concepts/{concept_id}": "wikipedia.org/wiki/Strom_%28Physik%29",
     "/api/v1/alignments/run": '"kldb"',
     "/api/v1/alignments/counts": '"wikidata"',
-    "/api/v1/alignments/review": "Strom (Technik)",
+    "/api/v1/alignments/review": "wikipedia.org/wiki/Strom_%28Technik%29",
     "/api/v1/concepts/{concept_id}/alignments": "Strom (Physik)",
     "/api/v1/authority/{system}": '"version"',
     f"{DOCUMENT}/occupations": "Stromfalter/in",
@@ -56,7 +39,6 @@ ALIGNED = {
     "/api/v1/occupations": "Stromfalter/in",
     f"{DOCUMENT}/concepts.ttl": "kldbCode",
 }
-ITEMS = ("Q900000001", "Q900000002")
 OUTSIDE = ("example.org", 443)
 # Run by every Python started meanwhile, before its own code: where it asks for an address outside, that is
 # written down and refused
@@ -154,9 +136,10 @@ def test_the_reading_path_asks_no_third_party(
     empty = []
     told = dict.fromkeys(ALIGNED, "")
     with selector_client(app, base_url=PUBLIC) as client:
+        until_ready(client)
         for path, query in reading_routes(app):
             base = INTERNAL if path in INTERNAL_PATHS else PUBLIC
-            for system in get_args(Source) if "{system}" in path else [""]:
+            for system in get_args(Searched) if "{system}" in path else [""]:
                 given = values | {"system": system}
                 answer = client.get(
                     base + path.format_map(given), headers=admin, params={name: given[name] for name in query}
@@ -173,90 +156,3 @@ def test_the_reading_path_asks_no_third_party(
     assert empty == []  # nor does one that has nothing to tell
     assert told == {}
     assert asked == {}
-
-
-def reading_routes(app: Any) -> list[tuple[str, list[str]]]:
-    """Each route the app answers a GET on, with the query parameters it requires."""
-    routes = []
-    for context in iter_route_contexts(app.routes):
-        route = context.original_route
-        if "GET" in (getattr(route, "methods", None) or ()):
-            asked = route.dependant.query_params if isinstance(route, APIRoute) else []
-            routes.append(
-                (str(context.path), [each.alias for each in asked if each.field_info.is_required()])
-            )
-    assert "/api/v1/documents/{document_id}/concepts.ttl" in dict(routes)
-    return routes
-
-
-def everything(url: str, files: FileSystemStorage) -> dict[str, str]:
-    """A value of every parameter a GET route takes: a frozen import, which every export takes, interpreted,
-    its entry's file in the store, a job, and authority data with an entry for the words asked."""
-    owner, _ = an_account(url)
-    document, link = interpreted(url, owner, vocational(url, owner))
-    concept = aligned(url, link)
-    with psycopg.connect(url, autocommit=True) as connection:
-
-        def one(query: str, value: object = document) -> str:
-            row = connection.execute(query, (value,)).fetchone()
-            assert row is not None
-            return str(row[0])
-
-        source = one("SELECT source_id FROM document WHERE id = %s")
-        key = one("SELECT f.storage_key FROM source s JOIN source_file f ON f.id = s.file_id WHERE s.id = %s",
-                  UUID(source))  # fmt: skip
-        files.put(key, b"%PDF-1.7 (invented)")
-        connection.execute("INSERT INTO job_lane (lane) VALUES (%s)", (str(owner),))
-        job = one("INSERT INTO job (id, kind, lane, payload) VALUES (gen_random_uuid(), 'source.fetch', %s,"
-                  " '{}') RETURNING id", str(owner))  # fmt: skip
-        batch = one("INSERT INTO batch (id, account_id, title) VALUES (gen_random_uuid(), %s, 'Physik')"
-                    " RETURNING id", owner)  # fmt: skip
-        connection.execute("INSERT INTO batch_item (batch_id, position, source_id, document_id, sector)"
-                           " VALUES (%s, 1, %s, %s, 'school')", (batch, source, document))  # fmt: skip
-        return {
-            "account_id": str(owner), "batch_id": batch, "job_id": job, "source_id": source,
-            "document_id": document,
-            "node_id": one("SELECT id FROM node WHERE document_id = %s"),
-            "statement_id": one("SELECT id FROM statement WHERE document_id = %s"),
-            "concept_id": str(concept), "sector": "school", "page": "1", "q": "Strom", "kind": "unreviewed",
-        }  # fmt: skip
-
-
-def vocational(url: str, owner: UUID) -> str:
-    """A frozen import of vocational education, with a specification that trains for an occupation of the KldB
-    and one whose words name two; its id."""
-    falter, knicker = OccupationName("99998", "Stromfalter/in"), OccupationName("99999", "Stromknicker/in")
-    document = UUID(an_import(url, owner, frozen=False, sector_iri=CV + "sec_vocational"))
-
-    async def written(connection: psycopg.AsyncConnection) -> None:
-        await directory(connection, falter, knicker)
-        of = await specification(connection, document, falter.name)
-        await specification(connection, document, "Stromfalter und Stromknicker", key="b")
-        await connection.execute("UPDATE specification SET iri = %s || '/spec/' || key", (DOC,))
-        await connection.execute(
-            "UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s", (DOC, document)
-        )
-        link = await a_link(connection, document, of, falter)
-        await review_occupation(connection, document, link, CONFIRMED, revision=1, base=BASE)
-
-    writing(url, written)
-    return str(document)
-
-
-def aligned(url: str, link: UUID) -> UUID:
-    """A release of each source beside the KldB with an entry for "Strom", and the concept ``link`` leads to
-    aligned to one item for certain and to another as a proposal; its id."""
-    load(url, "wikidata", entry(ITEMS[0], "Strom (Physik)"), entry(ITEMS[1], "Strom (Technik)"))
-    load(url, "gnd", entry("900000001", "Strom"))
-    load(url, "esco", entry(iri(1), "Strom messen", kind="skill"), of_esco(2, "Stromfalter"))
-    with psycopg.connect(url, autocommit=True) as connection:
-        row = connection.execute("SELECT concept_id FROM concept_link WHERE id = %s", (link,)).fetchone()
-        assert row is not None
-        concept: UUID = row[0]
-        for item, label, status in (
-            (ITEMS[0], "Strom (Physik)", CONFIRMED),
-            (ITEMS[1], "Strom (Technik)", PROPOSED),
-        ):
-            target = {"target_iri": target_iri("wikidata", item), "target_label": label}
-            add_alignment(connection, concept, **target, review_status_iri=status)
-    return concept

@@ -55,6 +55,25 @@ def test_every_answer_carries_the_headers(app: FastAPI, base: str, path: str) ->
     assert {name: response.headers.get(name) for name in EXPECTED} == EXPECTED
 
 
+@pytest.mark.parametrize("path", ["/api/v1/info", "/api/v1/me", "/api/v1/nothing-here", "/api/v1/broken"])
+def test_no_answer_is_kept_by_a_browser(app: FastAPI, path: str) -> None:
+    """What an account may read of another's document may end with the next request."""
+    with TestClient(app, base_url=PUBLIC, raise_server_exceptions=False) as client:
+        assert client.get(path).headers.get_list("cache-control") == ["private, no-store"]
+
+
+def test_a_route_that_says_how_long_it_is_kept_is_left_to_it(app: FastAPI) -> None:
+    async def kept(response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "max-age=60"
+        return {}
+
+    app.add_api_route("/api/v1/kept", kept)
+    with TestClient(app, base_url=PUBLIC) as client:
+        assert client.get("/api/v1/kept").headers.get_list("cache-control") == ["max-age=60"]
+    with TestClient(app, base_url=INTERNAL) as client:  # nobody's to read, so none of the API's
+        assert "cache-control" not in client.get("/health").headers
+
+
 def test_a_route_that_sets_a_policy_of_its_own_keeps_it(app: FastAPI) -> None:
     with TestClient(app, base_url=PUBLIC) as client:
         response = client.get("/api/v1/own-policy")

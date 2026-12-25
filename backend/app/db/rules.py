@@ -109,7 +109,7 @@ async def edit_rule(
     given: Mapping[str, Any],
 ) -> int | None:
     """Set the rule's fields and links ``given`` - by CONTENT_KEYS' and LINK_FIELDS' keys - on its revision
-    ``revision``; its revision after, None where ``reader`` sees no such rule. FieldError, StaleRevision or a
+    ``revision``; its revision after, None where ``reader`` edits no such rule. FieldError, StaleRevision or a
     refusal of ``guard``, and then nothing is changed."""
     for key in given:
         if key not in CONTENT_KEYS and key not in LINK_FIELDS:
@@ -155,7 +155,7 @@ async def add_rule(
     anchors: Sequence[HandAnchor],
 ) -> UUID | None:
     """A new rule of ``kind`` worded ``verbatim`` on ``anchors`` - one at least - after the document's frame
-    parts, an editor's proposal; its id. None where ``reader`` sees no such document. FieldError or a refusal
+    parts, an editor's proposal; its id. None where ``reader`` edits no such document. FieldError or a refusal
     of ``guard``."""
     content = {
         "ruleKind": _kind(kind),
@@ -189,7 +189,7 @@ async def drop_or_reject_rule(
 ) -> Taken | None:
     """Take the rule away on its revision ``revision``: delete it where an editor made it, with the findings
     on it, its anchors and levels; else reject it, where it is not so already. Which was done; None where
-    ``reader`` sees no such rule. StaleRevision or a refusal of ``guard``, and then nothing is changed."""
+    ``reader`` edits no such rule. StaleRevision or a refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_RULE, reader, rule_id)
         if target is None:

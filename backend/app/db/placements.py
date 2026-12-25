@@ -94,7 +94,7 @@ async def replace_placements(
     drafts: Sequence[PlacementDraft],
 ) -> int | None:
     """Set the node's placements to ``drafts``, on its revision ``expected_revision``, as above; the node's
-    revision after, None where ``reader`` sees no such node. StaleRevision, FieldError or a refusal of
+    revision after, None where ``reader`` edits no such node. StaleRevision, FieldError or a refusal of
     ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT_OF_NODE, reader, node_id)

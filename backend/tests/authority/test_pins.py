@@ -4,6 +4,7 @@ single sources of the built-in one. What it says is invented."""
 import json
 import re
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,22 @@ def test_a_source_of_the_list_takes_the_place_of_the_built_in_one_alone(tmp_path
 
     assert net.addresses == [f"{HOST}/wikidata/page.bin", f"{HOST}/wikidata/props.bin", f"{HOST}/new.bin"]
     assert left_in(tmp_path / "dumps") == ["gnd-2/new.bin", "wikidata/page.bin", "wikidata/props.bin"]
+
+
+def test_an_optional_source_the_list_names_is_wanted_without_its_name(tmp_path: Path) -> None:
+    # who wrote it into a list asked for it; the pinned one stays out of a call without names
+    net = Net()
+    dumps = PINNED | {"gnd": replace(PINNED["gnd"], optional=True)}
+    del dumps["esco"]
+    folder = str(tmp_path / "dumps")
+
+    def fetched(*arguments: str) -> int:
+        return fetch.main([folder, *arguments], dumps=dumps, transport=httpx2.MockTransport(net))
+
+    assert fetched() == 0
+    assert left_in(tmp_path / "dumps") == ["wikidata/page.bin", "wikidata/props.bin"]
+    assert fetched("--pins", written(tmp_path, {"gnd": GND})) == 0
+    assert net.addresses[2:] == [f"{HOST}/new.bin"]
 
 
 def test_a_file_of_the_list_is_held_to_its_size_and_checksum(tmp_path: Path) -> None:

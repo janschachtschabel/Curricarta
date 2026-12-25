@@ -26,6 +26,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from app.api.alignment_answers import IntroductionOut, introductions_told
 from app.api.concept_answers import NOT_EDITOR, editors_only
 from app.api.concept_decisions import INVALID
 from app.api.deps import require_account
@@ -38,7 +39,7 @@ from app.core.settings import Settings
 from app.db.alignment_lookup import count_due
 from app.db.alignment_open import any_open, count_open
 from app.db.alignment_proposals import review_counts
-from app.db.authority import KINDS, Kind, Release, Source, active_release
+from app.db.authority import KINDS, Release, Searched, SearchedKind, Source, active_release
 from app.db.authority_search import entries_like
 from app.db.candidates import SEARCHED_SIGNS
 from app.db.decompose_notes import Asker
@@ -109,6 +110,7 @@ class EntryOut(BaseModel):
     code: str | None
     ambiguous: bool  # a disambiguation page
     version: str  # of the release it is of
+    introduction: IntroductionOut | None  # of an item of Wikidata, where its article is loaded
 
 
 @router.post(
@@ -211,7 +213,7 @@ async def read_counts(request: Request, who: Account) -> list[CountsOut]:
     responses=NOT_EDITOR | INVALID,
 )
 async def find_entries(
-    system: Source,
+    system: Searched,
     request: Request,
     who: Account,
     q: Annotated[
@@ -224,16 +226,21 @@ async def find_entries(
         ),
         AfterValidator(storable),
     ],
-    kind: Annotated[Kind | None, Query(description="Those of this kind only, one the source has")] = None,
+    kind: Annotated[
+        SearchedKind | None, Query(description="Those of this kind only, one the source has")
+    ] = None,
 ) -> list[EntryOut]:
-    """None where the source is not loaded: the run's status says which are."""
+    """None where the source is not loaded: the run's status says which are. That names Wikipedia's
+    introductions too, which are no entries to look up."""
     editors_only(who)
     if kind is not None and kind not in KINDS[system]:
         details = {"field": "kind", "problem": "not_offered"}
         raise Refusal(422, "invalid_field", "The source has no entries of that kind.", details=details)
     async with request.app.state.pool.connection() as connection:
         found = await entries_like(connection, system, q, kind=kind, limit=MOST_ENTRIES)
-    return [EntryOut.model_validate(vars(entry)) for entry in found]
+        items = [entry.id for entry in found] if system == "wikidata" else []
+        said = await introductions_told(connection, items)
+    return [EntryOut.model_validate(vars(entry) | {"introduction": said.get(entry.id)}) for entry in found]
 
 
 async def _releases(connection: psycopg.AsyncConnection) -> Releases:

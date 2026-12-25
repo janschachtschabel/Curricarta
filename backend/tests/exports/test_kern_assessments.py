@@ -17,6 +17,7 @@ from rdflib.namespace import PROV
 from app.db.assessments import add_assessment
 from app.db.freezing import freeze
 from app.db.review import ReviewItem, set_review
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values
 from app.domain.assessments import AssessmentDraft, AssessmentRow, ParentKind, Target
 from app.domain.l2 import HeldValues, Holder, Level, LevelDraft, ValueDrafts
@@ -170,7 +171,7 @@ async def test_an_assessment_the_editors_rejected_leaves_the_graph(
     assert made is not None
     await set_review(connection, document.id, CV + "rev_rejected", [ReviewItem("assessment", made, 1)])
 
-    graph = kern_graph(await read_document(connection, document.id))
+    graph = kern_graph(await read_document(connection, document.id, SERVICE))
 
     assert list(graph.subjects(RDF.type, CUR.Assessment)) == []
 
@@ -190,7 +191,7 @@ async def test_a_frozen_document_names_its_assessments_by_their_iris(
     )
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=False)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
     draft = kern_graph(rows, draft_naming())

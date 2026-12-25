@@ -18,7 +18,7 @@ from app.db.editing import DocumentFrozen, StaleRevision
 from app.db.findings import findings_of
 from app.db.review import ReviewItem, set_review
 from app.db.runs import x5_owed
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.specifications import edit_specification, specifications_of
 from app.db.values import UnknownValue, ValueRefused, replace_values, values_of
 from app.domain.l2 import ContextDraft, Holder, LevelDraft, TimeSpanDraft, ValueDrafts
@@ -118,7 +118,7 @@ async def test_a_context_holds_sector_formality_time_and_level(
     revision = await replace_values(connection, owner(document), made, 1, ValueDrafts(contexts=(CONTEXT,)))
 
     assert revision == 2
-    [context] = (await values_of(connection, document.id))[made].contexts
+    [context] = (await values_of(connection, document.id, SERVICE))[made].contexts
     value = context.value
     assert (value.sector, value.formality, value.institution_text, value.target_group_text) == (
         SCHOOL, FORMAL, "Gymnasium", "Erwachsene",
@@ -142,7 +142,7 @@ async def test_a_context_kept_by_its_id_keeps_its_values_and_one_left_out_goes_w
     made = await specification(connection, document)
     second = ContextDraft(sector=SCHOOL)
     await replace_values(connection, owner(document), made, 1, ValueDrafts(contexts=(CONTEXT, second)))
-    first, dropped = (await values_of(connection, document.id))[made].contexts
+    first, dropped = (await values_of(connection, document.id, SERVICE))[made].contexts
     level = first.levels[0]
     # a finding on a value of the context that goes, which goes with it
     await connection.execute(
@@ -158,7 +158,7 @@ async def test_a_context_kept_by_its_id_keeps_its_values_and_one_left_out_goes_w
     revision = await replace_values(connection, owner(document), made, 2, ValueDrafts(contexts=(changed,)))
 
     assert revision == 3
-    [context] = (await values_of(connection, document.id))[made].contexts
+    [context] = (await values_of(connection, document.id, SERVICE))[made].contexts
     assert (context.value.id, context.value.formality, context.stated.revision) == (first.value.id, None, 2)
     assert (context.levels[0].value.id, context.levels[0].stated.revision) == (level.value.id, 1)
     assert [each.value.level for each in context.levels] == [LVL + "EQF-4", LVL + "EQF-5"]
@@ -180,9 +180,9 @@ async def test_a_context_is_a_specification_s_alone_and_its_values_its_own(
         1,
         ValueDrafts(levels=(EQF4,), contexts=(CONTEXT,)),
     )
-    held = (await values_of(connection, document.id))[made["specification"]]
+    held = (await values_of(connection, document.id, SERVICE))[made["specification"]]
     own_level, context = held.levels[0], held.contexts[0]
-    before = await values_of(connection, document.id)
+    before = await values_of(connection, document.id, SERVICE)
 
     with pytest.raises(ValueRefused) as at_node:
         await replace_values(connection, owner(document), made["node"], 1, ValueDrafts(contexts=(CONTEXT,)))
@@ -200,7 +200,7 @@ async def test_a_context_is_a_specification_s_alone_and_its_values_its_own(
     for drafts in unknown:
         with pytest.raises(UnknownValue):
             await replace_values(connection, owner(document), made["specification"], 2, drafts)
-    assert await values_of(connection, document.id) == before
+    assert await values_of(connection, document.id, SERVICE) == before
 
 
 async def test_a_document_s_specifications_are_read_with_their_variants_contexts_and_values(
@@ -217,7 +217,7 @@ async def test_a_document_s_specifications_are_read_with_their_variants_contexts
         connection, owner(document), made, 1, ValueDrafts(levels=(EQF4,), contexts=(CONTEXT,))
     )
 
-    [read] = await specifications_of(connection, document.id)
+    [read] = await specifications_of(connection, document.id, SERVICE)
 
     assert (read.id, read.key, read.spec_kind, read.title, read.field_text, read.revision) == (
         made.id, "lp", "curriculum", "LP", None, 2,
@@ -235,7 +235,7 @@ async def test_a_review_of_a_context_or_its_value_counts_its_specification_s_rev
     # the specification's revision is the token its set is made on: a set read before the review is stale
     made = await specification(connection, document)
     await replace_values(connection, owner(document), made, 1, ValueDrafts(contexts=(CONTEXT,)))
-    [context] = (await values_of(connection, document.id))[made].contexts
+    [context] = (await values_of(connection, document.id, SERVICE))[made].contexts
     level = context.levels[0]
     assert context.value.id is not None and level.value.id is not None  # stored rows
 
@@ -248,7 +248,7 @@ async def test_a_review_of_a_context_or_its_value_counts_its_specification_s_rev
     assert done.revisions == {context.value.id: 2, level.value.id: 2}
     assert done.nodes == {}  # a specification is no node
     assert await revision_of(connection, made) == 3
-    [reviewed] = (await values_of(connection, document.id))[made].contexts
+    [reviewed] = (await values_of(connection, document.id, SERVICE))[made].contexts
     assert {reviewed.stated.review_status, reviewed.levels[0].stated.review_status} == {CONFIRMED}
 
 
@@ -257,7 +257,7 @@ async def test_a_finding_on_a_context_or_its_value_names_the_specification(
 ) -> None:
     made = await specification(connection, document)
     await replace_values(connection, owner(document), made, 1, ValueDrafts(contexts=(CONTEXT,)))
-    [context] = (await values_of(connection, document.id))[made].contexts
+    [context] = (await values_of(connection, document.id, SERVICE))[made].contexts
     focus = [context.value.id, context.levels[0].value.id, context.time_spans[0].value.id]
     for each in focus:
         await a_finding(connection, document, each)
@@ -310,7 +310,7 @@ async def test_a_value_the_store_refuses_in_a_context_names_that_context(
 ) -> None:
     made = await specification(connection, document)
     await replace_values(connection, owner(document), made, 1, ValueDrafts(contexts=(CONTEXT,)))
-    [kept] = (await values_of(connection, document.id))[made].contexts
+    [kept] = (await values_of(connection, document.id, SERVICE))[made].contexts
     no_level = LevelDraft(level=CV + "unit_lesson")  # no level concept (level_assignment_level_fits)
 
     with pytest.raises(ValueRefused) as new_one:

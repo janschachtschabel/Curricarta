@@ -3,7 +3,7 @@ names - its IRI, Land, class, subjects, school types, licence and attribution as
 its nodes and statements with their own IRIs, origins and what MEM said of them, a rejected statement left
 out; rows as the tables hold them, read in one snapshot.
 
-No visibility check: the route that exports for a reader checks what that reader sees first.
+No visibility check: the route gives it to who edits the document alone.
 """
 
 from dataclasses import dataclass
@@ -16,9 +16,9 @@ from app.db.documents import DocumentError
 from app.exports.kern_rows import Row, in_one_snapshot
 
 _DOCUMENT = """
-SELECT id, iri, title, rights_status, frozen_at, mem_iri, mem_land_iri, mem_class_iri, mem_subjects,
-    mem_school_types, mem_licence, mem_attribution
-FROM document WHERE id = %(document)s
+SELECT d.id, d.iri, d.title, s.rights_status, d.frozen_at, d.mem_iri, d.mem_land_iri, d.mem_class_iri,
+    d.mem_subjects, d.mem_school_types, d.mem_licence, d.mem_attribution
+FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s
 """
 _NODES = """
 SELECT id, parent_id, position, iri, origin_iri, review_status_iri, function_iri, node_type_iri,

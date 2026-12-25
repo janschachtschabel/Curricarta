@@ -14,7 +14,7 @@ from app.db.draft_copy import copy_document
 from app.db.freezing import freeze
 from app.db.interpretations import interpretation_of
 from app.db.runs import done_stages, stages_done_by, x5_owed
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.statement_editing import edit_statement
 from app.exports.kern_rows import read_document
 from app.jobs.queue import complete
@@ -56,7 +56,7 @@ async def test_a_checked_document_is_decomposed_and_booked(
 
     await interpret_document(context, job)
 
-    [made] = (await interpretation_of(connection, document.id)).decompositions
+    [made] = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     assert (made.action_text, made.object_text, made.operator_iri, made.checks) == (
         "messen", "Ströme", "https://w3id.org/wlo/curriculum/operator/messen", (),
     )  # fmt: skip
@@ -178,7 +178,7 @@ async def test_a_statement_decided_on_while_the_model_answers_stays_as_it_was_de
         n1_context(pool, tmp_path, answer, database_url), await n1_job(connection, document)
     )
 
-    [kept] = (await interpretation_of(connection, document.id)).decompositions
+    [kept] = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     assert (kept.review_status, kept.stale) == (CV + "rev_confirmed", True)
     _, (_, result) = await n1_runs(connection, document)
     assert (result["made"], result["dropped"], result["reasons"]) == (0, 1, {"decided": 1})
@@ -228,7 +228,7 @@ async def test_an_n1_run_owes_no_check(
     [(extraction,)] = await rows(connection, "SELECT id FROM job WHERE kind = 'extract.run'")
     before = await stages_done_by(connection, extraction)
     stages = await done_stages(connection, document.id)
-    exported = await read_document(connection, document.id)
+    exported = await read_document(connection, document.id, SERVICE)
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         entries = [entry(f"a{place}", "beschreiben") for place, _ in enumerate(asked_in(messages), 1)]
@@ -243,7 +243,7 @@ async def test_an_n1_run_owes_no_check(
     assert await x5_owed(connection, document.id) is False
     assert await stages_done_by(connection, extraction) == before == ["X1", "X2", "X3", "X4", "X5"]
     assert await done_stages(connection, document.id) - {"N1"} == stages
-    assert await read_document(connection, document.id) == exported
+    assert await read_document(connection, document.id, SERVICE) == exported
 
 
 async def test_a_frozen_document_is_interpreted(setup: Any, tmp_path: Path, database_url: str) -> None:

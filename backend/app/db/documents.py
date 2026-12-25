@@ -19,7 +19,8 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.ids import new_id
-from app.db.access import DOCUMENT_EDITABLE, DOCUMENT_READABLE
+from app.db.access import CONTENT_EDITABLE, DOCUMENT_EDITABLE, DOCUMENT_READABLE, WORDING, Level, content_open
+from app.db.publications import WITHDRAWABLE
 from app.db.source_queries import Reader
 from app.db.sources import sector_by_notation
 from app.domain.iris import draft_iri
@@ -29,32 +30,41 @@ from app.vocab.lookup import REGIONS, profile_concepts
 
 _COLUMNS = """
     d.id, d.source_id, d.conversion_id, d.owner_id, d.work_id, d.draft_iri, d.iri, d.revision, d.frozen_at,
-    d.title, d.document_type_iri, d.sector_iri, d.regions, d.rights_status, d.created_at, d.updated_at,
+    d.title, d.document_type_iri, d.sector_iri, d.regions, d.created_at, d.updated_at,
     d.copy_of, d.issuer, d.edition, d.mem_iri, d.mem_attribution, d.mem_licence, d.supersedes_id
 """
+# besides, to a reader: how they stand to it, and where its file came from - an entry's address is its owner's
+# to know, while it has one
+TOLD = f"""{_COLUMNS}, {CONTENT_EDITABLE} AS may_edit, {WORDING} AS wording,
+    (SELECT p.published_at FROM publication p WHERE p.document_id = d.id) AS published_at,
+    EXISTS (SELECT FROM publication p JOIN source s ON s.id = d.source_id
+        WHERE p.document_id = d.id AND {WITHDRAWABLE}) AS may_withdraw,
+    (SELECT u.url FROM source u WHERE u.id = d.source_id AND (u.owner_id IS NULL OR {CONTENT_EDITABLE}))
+        AS origin_url
+"""  # noqa: S608 - fixed parts
 _BY_ID = f"SELECT {_COLUMNS} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
-_READABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_READABLE}"
-_EDITABLE_BY_ID = f"{_BY_ID} AND {DOCUMENT_EDITABLE}"
+_TOLD_BY_ID = f"SELECT {TOLD} FROM document d WHERE d.id = %(id)s"  # noqa: S608 - fixed parts
+_READABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_READABLE}"
+_EDITABLE_BY_ID = f"{_TOLD_BY_ID} AND {DOCUMENT_EDITABLE}"
 _READABLE = f"""
-SELECT {_COLUMNS} FROM document d
+SELECT {TOLD} FROM document d
 WHERE {DOCUMENT_READABLE} AND (%(source)s::uuid IS NULL OR d.source_id = %(source)s)
     AND (%(work)s::uuid IS NULL OR d.work_id = %(work)s)
 ORDER BY d.created_at DESC, d.id DESC LIMIT %(limit)s
 """  # noqa: S608 - fixed parts
 _MADE_OF = f"""
-SELECT {_COLUMNS} FROM document d
-WHERE d.owner_id = %(owner)s AND d.source_id = %(source)s AND d.conversion_id = %(conversion)s
+SELECT {TOLD} FROM document d
+WHERE d.owner_id = %(me)s AND d.source_id = %(source)s AND d.conversion_id = %(conversion)s
 ORDER BY d.created_at DESC, d.id DESC
 """  # noqa: S608 - fixed parts
-# The entry whose content the maker may read, as app/api/source_content.py has it: its own, every
-# entry for the editors, one of no account where its content is open to accounts. Locked, so
-# its rights and its conversion stay what the document takes from them
-_ENTRY_RIGHTS = """
+# The entry whose content the maker may read (app/db/access.py). Locked, so its rights and its conversion stay
+# what the document takes from them
+_ENTRY_RIGHTS = f"""
 SELECT s.rights_status FROM source s JOIN conversion c ON c.source_file_id = s.file_id
 WHERE s.id = %(source)s AND c.id = %(conversion)s AND c.status = 'done'
-    AND (s.owner_id = %(me)s OR %(all)s OR (s.owner_id IS NULL AND %(third_party)s))
+    AND {content_open("s")}
 FOR SHARE OF s, c
-"""
+"""  # noqa: S608 - fixed parts
 _KNOWN_REGIONS = """
 SELECT notation FROM vocab_concept WHERE scheme_iri = %s AND retired_in IS NULL AND notation = ANY(%s)
 """
@@ -106,7 +116,6 @@ class Document:
     document_type_iri: str | None
     sector_iri: str
     regions: tuple[str, ...]
-    rights_status: str
     created_at: datetime
     updated_at: datetime
     copy_of: UUID | None  # the frozen revision a draft copy copies
@@ -116,34 +125,41 @@ class Document:
     mem_attribution: str | None = None  # the plan's attribution and licence, as recorded at its import (E14)
     mem_licence: str | None = None
     supersedes_id: UUID | None = None  # the edition of its work it supersedes (plan M3a B2)
+    # as it was read for somebody (``Reader``); read for a job it says nothing, and names nobody who may
+    may_edit: bool = False  # and read its entry's content: is told all of it
+    published_at: datetime | None = None  # to every account
+    may_withdraw: bool = False  # published, and the reader's to take back (app/db/publications.py)
+    wording: Level = "hidden"  # how much of its wording the reader is told
+    origin_url: str | None = None  # its entry's address, where the reader may know it
+
+    @property
+    def published(self) -> bool:
+        return self.published_at is not None
+
+
+def document_of(row: dict[str, Any]) -> Document:
+    """The document of a row of ``TOLD``."""
+    return Document(**{**row, "regions": tuple(row["regions"])})
 
 
 async def create_document(
     connection: psycopg.AsyncConnection,
     maker: Reader,
     *,
-    third_party_content: bool,
     source_id: UUID,
     conversion_id: UUID,
     sector: str,
     regions: Sequence[str] = (),
 ) -> Document:
     """A new document of ``maker``'s, of the entry's finished conversion, in the sector of this
-    notation (``school``) and the regions of these notations (``DE-NW``). ``third_party_content``:
-    whether the content of an entry of no account is open to accounts (THIRD_PARTY_MARKDOWN).
+    notation (``school``) and the regions of these notations (``DE-NW``).
     DocumentError where the conversion is none the maker may read, the sector or a region unknown."""
     document_id = new_id()
     regions = list(dict.fromkeys(regions))  # each once, in the order first given
     async with connection.transaction():
         cursor = await connection.execute(
             _ENTRY_RIGHTS,
-            {
-                "source": source_id,
-                "conversion": conversion_id,
-                "me": maker.account_id,
-                "all": maker.sees_all,
-                "third_party": third_party_content,
-            },
+            maker.binds() | {"source": source_id, "conversion": conversion_id},
         )
         entry = await cursor.fetchone()
         if entry is None:  # none, or none the maker may read: alike to the maker
@@ -170,7 +186,7 @@ async def create_document(
             ),
         )
         await connection.execute("INSERT INTO document_profile (document_id) VALUES (%s)", (document_id,))
-        made = await _document(connection, _BY_ID, document_id)
+        made = await get_document(connection, maker, document_id)
     assert made is not None  # noqa: S101 - written in this transaction
     return made
 
@@ -204,11 +220,11 @@ async def documents_of(
 
 
 async def documents_made_of(
-    connection: psycopg.AsyncConnection, owner_id: UUID, source_id: UUID, conversion_id: UUID
+    connection: psycopg.AsyncConnection, maker: Reader, source_id: UUID, conversion_id: UUID
 ) -> list[Document]:
-    """The documents of ``owner_id``'s made of the entry's conversion, the newest first. Another
+    """The documents of ``maker``'s own made of the entry's conversion, the newest first. Another
     entry of the same file shares the conversion, not its documents."""
-    params = {"owner": owner_id, "source": source_id, "conversion": conversion_id}
+    params = maker.binds() | {"source": source_id, "conversion": conversion_id}
     return await _documents(connection, _MADE_OF, params)
 
 
@@ -218,13 +234,13 @@ async def _documents(
     async with connection.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, params)
         rows = await cursor.fetchall()
-    return [Document(**{**row, "regions": tuple(row["regions"])}) for row in rows]
+    return [document_of(row) for row in rows]
 
 
 async def document_for_job(connection: psycopg.AsyncConnection, document_id: UUID) -> Document | None:
     """The document, for a job that works on it: whom it may be started for is checked when it is
     started (plan M1 7.5), so the job reads it as it stands."""
-    return await _document(connection, _BY_ID, document_id)
+    return await _document(connection, _BY_ID, document_id, None)
 
 
 async def imported_document(
@@ -264,12 +280,10 @@ async def set_document_type(connection: psycopg.AsyncConnection, document_id: UU
 
 
 async def _document(
-    connection: psycopg.AsyncConnection, query: str, document_id: UUID, reader: Reader | None = None
+    connection: psycopg.AsyncConnection, query: str, document_id: UUID, reader: Reader | None
 ) -> Document | None:
     params = {"id": document_id} | (reader.binds() if reader is not None else {})
     async with connection.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, params)
         row = await cursor.fetchone()
-    if row is None:
-        return None
-    return Document(**{**row, "regions": tuple(row["regions"])})
+    return None if row is None else document_of(row)

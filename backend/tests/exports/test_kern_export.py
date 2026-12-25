@@ -293,9 +293,7 @@ async def test_concepts_builds_leave_one_child_to_the_kern_export(
     monkeypatch.setattr(kern_export, "run_in_child", run)
     document = uuid.uuid4()
     async with asyncio.timeout(20):  # a hang's end alone: nothing is measured
-        concepts = [
-            asyncio.create_task(exporter.build(concepts_child.run_child, (), document)) for _ in range(2)
-        ]
+        concepts = [asyncio.create_task(_concepts(exporter, document)) for _ in range(2)]
         try:
             await busy.wait()
             await exporter.export(synthetic_rows(nodes=1, statements=1))
@@ -305,6 +303,12 @@ async def test_concepts_builds_leave_one_child_to_the_kern_export(
         assert await asyncio.gather(*concepts) == [b"made", b"made"]  # the second after the first
 
     assert beside == ["run_child", "run_child"]  # one concepts build's, the Kern export's
+
+
+async def _concepts(exporter: KernExporter, document: uuid.UUID) -> bytes:
+    """An editor's."""
+    async with exporter.slot(None) as deadline:
+        return await exporter.build(concepts_child.run_child, (), document, deadline)
 
 
 async def test_a_concepts_build_waits_its_time_for_the_one_before_it(
@@ -317,7 +321,7 @@ async def test_a_concepts_build_waits_its_time_for_the_one_before_it(
 
     with pytest.raises(ExportUnavailable):
         async with asyncio.timeout(20):  # a hang's end
-            await exporter.build(concepts_child.run_child, (), uuid.uuid4())
+            await _concepts(exporter, uuid.uuid4())
     assert started == []
 
 

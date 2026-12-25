@@ -18,7 +18,16 @@ from app.api.app import create_app
 from app.vocab.forms import NODE_FIELDS, STATEMENT_FIELDS
 from tests.api.test_document_findings import finding
 from tests.api.test_document_units import a_run
-from tests.api.test_documents import PUBLIC, a_conversion, an_account, client, end_job, make, url
+from tests.api.test_documents import (
+    PUBLIC,
+    a_conversion,
+    an_account,
+    client,
+    end_job,
+    make,
+    opened_to_all,
+    url,
+)
 from tests.db.l1 import CV, add_node, add_statement
 from tests.db.l2 import LVL, add_value
 from tests.support import make_settings, selector_client
@@ -218,7 +227,7 @@ def test_a_tree_whose_entry_is_no_longer_the_owner_s_to_read_is_refused_to_the_o
     _, editor = an_account(url, "Redaktion", ("redaktion",))
     made = a_conversion(url, owner)
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("UPDATE source SET owner_id = NULL WHERE id = %s", (made["source"],))
+        opened_to_all(connection, made["source"])
     opened = make_settings(database_url=url, storage_dir=tmp_path, third_party_markdown="accounts")
     with selector_client(create_app(opened), base_url=PUBLIC) as while_open:
         started = make(while_open, url, header, made)

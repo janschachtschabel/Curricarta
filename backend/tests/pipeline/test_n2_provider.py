@@ -175,7 +175,7 @@ async def test_a_case_the_model_fails_on_alone_is_not_paid_for_again(
 
     assert (ended, counted(result)) == ("done", {"chosen": 3, kind: 1})
     assert await linked(db) == ["Folge", "Kette", "Liste"]
-    assert await noted(db, failing) == ("open", "gpt-6-luna", "n2/1")
+    assert await noted(db, failing) == ("open", "gpt-6-luna", "n2/2")
     assert (await chosen(db, context))[1]["cases"] == 0
 
 
@@ -231,7 +231,7 @@ async def test_a_case_left_out_is_asked_once_more_and_then_held_back(
     assert (ended, [len(request) for request in wrong.asked], wrong.labels[1]) == ("done", [2, 1], ["Reihe"])
     assert counted(result) == ({"chosen": 1, "unanswered": 1} if always else {"chosen": 2})
     assert (result["dropped"], result["reasons"]) == (1 + always, {"unknown_candidate": 1 + always})
-    assert await noted(db, left_out) == ("open", "gpt-6-luna", "n2/1")
+    assert await noted(db, left_out) == ("open", "gpt-6-luna", "n2/2")
     assert (await chosen(db, context))[1]["cases"] == 0
 
 

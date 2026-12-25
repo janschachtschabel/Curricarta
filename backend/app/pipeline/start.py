@@ -23,6 +23,7 @@ from app.db.accounts import record_audit
 from app.db.documents import Document, create_document, documents_made_of
 from app.db.editing import frozen
 from app.db.nodes import lock_tree
+from app.db.source_queries import Reader
 from app.jobs.queue import OpenJob, account_lane, enqueue, open_job, open_jobs
 from app.pipeline.extraction import KIND, unique_key
 from app.usage.admission import MODEL_JOB_KINDS, Look, admit_beside
@@ -61,11 +62,10 @@ async def begin_document(
     """A document of ``who``'s made of the entry's finished conversion, and the job of ``kind`` that extracts
     it. The audit names the ``batch`` it is made for."""
     assert who.account_id is not None  # noqa: S101 - its callers refuse visitors
-    owner = who.account_id
+    owner, maker = who.account_id, reader(who, settings)
     document = await create_document(
         connection,
-        reader(who, settings),
-        third_party_content=settings.third_party_markdown != "hidden",
+        maker,
         source_id=source_id,
         conversion_id=conversion_id,
         sector=sector,
@@ -73,7 +73,7 @@ async def begin_document(
     )
 
     async def look() -> None:
-        await _being_extracted(connection, owner, source_id, conversion_id)
+        await _being_extracted(connection, maker, source_id, conversion_id)
 
     await _admit(connection, settings, owner, look)
     job_id = await enqueue_on(connection, document, kind)
@@ -139,12 +139,12 @@ async def enqueue_on(connection: psycopg.AsyncConnection, document: Document, ki
 
 
 async def _being_extracted(
-    connection: psycopg.AsyncConnection, owner: UUID, source_id: UUID, conversion_id: UUID
+    connection: psycopg.AsyncConnection, maker: Reader, source_id: UUID, conversion_id: UUID
 ) -> None:
     # an import from MEM-Schule is no extraction, whatever its job (app/api/mem.py)
     made = [
         document
-        for document in await documents_made_of(connection, owner, source_id, conversion_id)
+        for document in await documents_made_of(connection, maker, source_id, conversion_id)
         if document.mem_iri is None
     ]
     found = await open_jobs(connection, [unique_key(document.id) for document in made])

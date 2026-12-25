@@ -14,7 +14,7 @@ import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
-import { EXACT, alignmentOf, caseOf, conceptWith, placeKey, proposalOf, serve as serveAlignments } from "./alignmentFixtures";
+import { BROAD, EXACT, alignmentOf, caseOf, conceptWith, introductionOf, placeKey, proposalOf, serve as serveAlignments } from "./alignmentFixtures";
 import { describeViolations, pageViolations } from "./axe";
 import { block, blockPage, conversion, table } from "./conversions";
 import { TERM, competencyOf, conceptRead, groupOf, serve } from "./conceptReviewFixtures";
@@ -254,9 +254,9 @@ describe("accessibility of the pages", () => {
     api.setToken("curricarta_token");
     setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });
     serveAlignments([
-      proposalOf("1", "Strom", { description: "Erfundene Beschreibung" }),
-      proposalOf("2", "Kraft"),
-      proposalOf("3", "Arbeit"),
+      proposalOf("1", "Strom", { description: "Erfundene Beschreibung", introduction: introductionOf("Strom") }),
+      proposalOf("2", "Kraft", { introduction: introductionOf("Kraft") }),
+      proposalOf("3", "Arbeit", { introduction: introductionOf("Arbeit") }),
       proposalOf("4", "Masse", { alignment: alignmentOf("4", "Masse (alt)", { review_status: TREE_CV + "rev_confirmed" }), target_gone: true }),
       caseOf("5", "Folge"),
     ]);
@@ -294,7 +294,8 @@ describe("accessibility of the pages", () => {
         state: "merged",
         merged_into: conceptOf("k2", "Elektrische Spannung"),
         broader: [conceptOf("k3", "Elektrizität")],
-        alignments: [alignmentOf("1", "Spannung (Eintrag)")],
+        alignments: [alignmentOf("1", "Spannung (Eintrag)"), alignmentOf("2", "Spannung (Zweiter)", { relation: BROAD })],
+        introductions: { "1": introductionOf("Spannung"), "2": introductionOf("Zweiter") },
       }),
     );
     const wrapper = await show("/konzepte/k1");

@@ -493,9 +493,18 @@ def test_an_admin_gets_every_file(client: TestClient, migrated: str, world: dict
         assert (answer.status_code, answer.content) == (200, PDF)
 
 
+def of_open_rights(url: str, source: UUID) -> None:
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE source SET rights_status = 'amtlich', rights_evidence = 'Impressum' WHERE id = %s",
+            (source,),
+        )
+
+
 def test_third_party_files_may_be_opened_to_accounts(
     migrated: str, store: Path, world: dict[str, Any]
 ) -> None:
+    of_open_rights(migrated, world["seed"])
     with client_for(migrated, store, third_party_markdown="accounts") as client:
         assert client.get(f"/api/v1/sources/{world['seed']}/file", headers=world["other"]).status_code == 200
         assert client.get(f"/api/v1/sources/{world['seed']}/file").status_code == 401
@@ -504,6 +513,7 @@ def test_third_party_files_may_be_opened_to_accounts(
 def test_third_party_files_may_be_opened_to_visitors(
     migrated: str, store: Path, world: dict[str, Any]
 ) -> None:
+    of_open_rights(migrated, world["seed"])
     with client_for(migrated, store, third_party_markdown="public", public_access="lookup") as client:
         assert client.get(f"/api/v1/sources/{world['seed']}/file").status_code == 200
         # an account's own upload stays its own

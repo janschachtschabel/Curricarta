@@ -242,7 +242,6 @@ async def _unsaved(
         document_type_iri=None,
         sector_iri=sector_iri,
         regions=tuple(regions),
-        rights_status="unklar",
         created_at=now,
         updated_at=now,
         copy_of=None,

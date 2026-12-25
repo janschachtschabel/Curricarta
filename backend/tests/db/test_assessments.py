@@ -22,7 +22,7 @@ from app.db.findings import findings_of
 from app.db.freezing import freeze
 from app.db.node_drop import drop_node
 from app.db.runs import x5_owed
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.values import replace_values, values_of
 from app.domain.assessments import AssessmentDraft
 from app.domain.l2 import HeldValues, Holder, Level, LevelDraft, Stated, ValueDrafts
@@ -49,7 +49,7 @@ async def an_exam(connection: psycopg.AsyncConnection, document: Any, parent: UU
 
 
 async def read(connection: psycopg.AsyncConnection, document: Any) -> dict[UUID, Any]:
-    return {row.id: row for row in await assessments_of(connection, document.id)}
+    return {row.id: row for row in await assessments_of(connection, document.id, SERVICE)}
 
 
 async def test_an_assessment_is_added_after_the_parts_of_its_parent_an_editor_s_proposal(
@@ -64,7 +64,7 @@ async def test_an_assessment_is_added_after_the_parts_of_its_parent_an_editor_s_
                           targets=(node, statement))  # fmt: skip
     second = await an_exam(connection, document, exam, kind=PART, label=" ", weight_percent=Decimal(40))
 
-    rows = await assessments_of(connection, document.id)
+    rows = await assessments_of(connection, document.id, SERVICE)
     assert [row.id for row in rows] == [exam, first, second]  # each part after its parent, in its order
     by_id = {row.id: row for row in rows}
     assert (by_id[exam].parent_kind, by_id[exam].parent_id, by_id[exam].label, by_id[exam].graded) == (
@@ -174,7 +174,7 @@ async def test_an_assessment_taken_away_takes_its_parts_their_levels_and_the_fin
         )
         == 2
     )
-    [level] = (await values_of(connection, document.id))[Holder("assessment", part)].levels
+    [level] = (await values_of(connection, document.id, SERVICE))[Holder("assessment", part)].levels
     kept = await a_finding(connection, document, other)
     for focus in (exam, part, level.value.id):
         await a_finding(connection, document, focus)
@@ -198,7 +198,7 @@ async def test_a_node_taken_away_takes_its_assessments_and_the_findings_on_them(
     await replace_values(
         connection, owner(document), Holder("assessment", part), 1, ValueDrafts(levels=(GRADE,))
     )
-    [level] = (await values_of(connection, document.id))[Holder("assessment", part)].levels
+    [level] = (await values_of(connection, document.id, SERVICE))[Holder("assessment", part)].levels
     for focus in (module, part, level.value.id):
         await a_finding(connection, document, focus)
 
@@ -217,7 +217,7 @@ async def test_a_finding_on_an_assessment_or_a_level_at_it_names_the_assessment(
     await replace_values(
         connection, owner(document), Holder("assessment", exam), 1, ValueDrafts(levels=(GRADE,))
     )
-    [level] = (await values_of(connection, document.id))[Holder("assessment", exam)].levels
+    [level] = (await values_of(connection, document.id, SERVICE))[Holder("assessment", exam)].levels
     await a_finding(connection, document, exam)
     await a_finding(connection, document, level.value.id)
 
@@ -234,7 +234,7 @@ async def test_what_an_assessment_may_be_a_part_of_or_assess_is_read_in_the_tree
 ) -> None:
     held = await holders(connection, document)
 
-    choices = await choices_of(connection, document.id)
+    choices = await choices_of(connection, document.id, SERVICE)
 
     assert [(choice.kind, choice.id) for choice in choices] == [
         ("specification", held["specification"].id), ("node", held["node"].id),
@@ -343,7 +343,7 @@ async def test_the_assessments_take_the_values_a_reader_read_already(
     handed = Level(replace(GRADE, id=uuid4()), Stated(HUMAN, PROPOSED, None, 1))
 
     [row] = await assessments_of(
-        connection, document.id, values={Holder("assessment", exam): HeldValues((handed,))}
+        connection, document.id, SERVICE, values={Holder("assessment", exam): HeldValues((handed,))}
     )
 
     assert row.levels == (handed,)

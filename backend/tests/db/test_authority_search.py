@@ -11,7 +11,7 @@ import pytest
 
 from app.db import authority_search
 from app.db.authority import Entry, Source, replace_release
-from app.db.authority_search import LIKENED, Found, entries_like, of_items, skills_like, titled
+from app.db.authority_search import LIKENED, Found, entries_like, of_ids, of_items, skills_like, titled
 from app.db.migrate import migrate
 from tests.db.test_candidate_indexes import scans
 
@@ -300,6 +300,20 @@ async def test_the_searches_are_led_by_their_indexes(connection: psycopg.AsyncCo
         assert "authority_label" not in by_key | by_words
         assert "authority_entry" not in by_item
         await connection.execute("ANALYZE authority_label, authority_entry")
+
+
+async def test_each_id_is_looked_up_by_itself(connection: psycopg.AsyncConnection) -> None:
+    many = [f"Q{900000000 + number}" for number in range(20_000)]
+    await load(connection, "wikidata", *(entry(item, "Folge") for item in many))
+
+    # before the server has counted the rows, as after the first load of all, and after
+    for _ in range(2):
+        asked = {"source": "wikidata", "ids": many[:20]}
+        assert await led_by(connection, (authority_search._BY_ID, asked)) == {
+            "authority_source_pkey", "authority_release_id_source_key", "authority_entry_pkey",
+        }  # fmt: skip
+        assert list(await of_ids(connection, "wikidata", [*many[:20], "Q1"])) == many[:20]
+        await connection.execute("ANALYZE authority_entry")
 
 
 async def led_by(connection: psycopg.AsyncConnection, asked: tuple[str, dict[str, Any]]) -> set[str]:

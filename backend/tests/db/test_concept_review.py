@@ -24,6 +24,7 @@ from app.db.concepts import NewConcept, by_label, canonical, propose
 from app.db.decompositions import NewDecomposition
 from app.db.embeddings import due_texts, store_vectors
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from app.vocab.form_values import FieldError
 from tests.db.concept_rows import OP, add_competency, add_concept
 from tests.db.interpretation_rows import add_link
@@ -456,7 +457,7 @@ async def test_a_proposal_says_where_it_is_named(
     top = await ready(connection, document)
     apply = NewDecomposition(action_text="anwenden", object_text=None, operator_iri=OP + "anwenden")
     target = await decomposed(connection, document, WORDING, MEASURE, apply)
-    measure, other = (await interpretation_of(connection, document.id)).decompositions
+    measure, other = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     concept = add_concept(sync, document.id)
     add_link(sync, document.id, "decomposition_id", measure.id, concept)
     add_link(sync, document.id, "decomposition_id", other.id, concept, review_status_iri=REJECTED)

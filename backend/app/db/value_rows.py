@@ -1,7 +1,8 @@
 """The second layer's values as rows (plan M3a D2; migrations l2_values, applicability): which columns each
 table holds, a draft's content as the columns take it, a row read back as a draft - and the document's
 values read by holder (``values_of``), which app/db/values.py sets. A specification's applicability contexts
-are read with its values, each with the time spans and levels it holds (plan M3a H1)."""
+are read with its values, each with the time spans and levels it holds (plan M3a H1). Who reads the document
+without editing it is told the values shown to others, a context's texts as its wording (app/db/access.py)."""
 
 from collections import defaultdict
 from typing import Any, Final, LiteralString
@@ -11,6 +12,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from app.db.access import SHOWN, content_shown
+from app.db.source_queries import Reader
 from app.domain.l2 import (
     Context,
     ContextDraft,
@@ -76,27 +79,51 @@ NESTED: Final[dict[str, tuple[LiteralString, tuple[LiteralString, ...]]]] = {
     "workload": ("workload_id", ("time_span",)),
     "applicability_context": ("applicability_context_id", ("level_assignment", "time_span")),
 }
+# the content columns in the document's words: told where its wording is
+WORDINGS: Final = frozenset({"institution_text", "target_group_text"})
 _STATED: Final = sql.SQL("origin_iri, review_status_iri, rule_id, revision")
 
 
-async def values_of(connection: psycopg.AsyncConnection, document_id: UUID) -> Values:
-    """The document's values by holder, each kind in order: one query a kind, all in one snapshot - in a
-    read-only transaction of its own; within the caller's, as that one reads (as app/db/tree.py does), so a
-    set between two reads never shows a workload without its periods. A level at a rule's frame part is
-    the rules' (plan M3a I) and not among them."""
+async def values_of(connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> Values:
+    """The document's values by holder, those ``reader`` is told, each kind in order: one query a kind, all in
+    one snapshot - in a read-only transaction of its own; within the caller's, as that one reads (as
+    app/db/tree.py does), so a set between two reads never shows a workload without its periods. A level at a
+    rule's frame part is the rules' (plan M3a I) and not among them."""
     if connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
-        return await _values_of(connection, document_id)
+        return await _values_of(connection, document_id, reader)
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        return await _values_of(connection, document_id)
+        return await _values_of(connection, document_id, reader)
 
 
-async def _values_of(connection: psycopg.AsyncConnection, document_id: UUID) -> Values:
-    rows = {
-        table: await read_rows(connection, table, sql.SQL("document_id = %s"), document_id)
-        for table in TABLES
-    }
-    return _by_holder(rows)
+async def _values_of(connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> Values:
+    params = reader.binds() | {"document": document_id}
+    return _by_holder({table: await _told_rows(connection, table, params) for table in TABLES})
+
+
+async def _told_rows(
+    connection: psycopg.AsyncConnection, table: str, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The rows of ``table`` in the document as ``read_rows`` gives them, those the reader is told."""
+    columns = [
+        sql.SQL("CASE WHEN a.whole THEN v.{0} END AS {0}").format(sql.Identifier(column))
+        if column in WORDINGS
+        else sql.SQL("v.{}").format(sql.Identifier(column))
+        for column in ("id", "position", *HOLDERS_OF[table], *CONTENT[table])
+    ]
+    holder = sql.SQL(", ").join(sql.SQL("v.{}").format(sql.Identifier(each)) for each in HOLDERS_OF[table])
+    query = sql.SQL(
+        "WITH RECURSIVE {} SELECT {}, {} FROM {} v CROSS JOIN asked a"
+        " LEFT JOIN shown w ON w.id = coalesce({})"
+        " WHERE v.document_id = %(document)s AND (a.edits OR ({} AND w.id IS NOT NULL))"
+        " ORDER BY v.position, v.id"
+    ).format(
+        sql.SQL(SHOWN), sql.SQL(", ").join(columns), _STATED, sql.Identifier(table),
+        holder, sql.SQL(content_shown("v")),
+    )  # fmt: skip
+    async with connection.cursor(row_factory=dict_row) as cursor:
+        await cursor.execute(query, params)
+        return await cursor.fetchall()
 
 
 async def held_values_of(connection: psycopg.AsyncConnection, holder: Holder) -> HeldValues | None:

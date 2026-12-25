@@ -120,7 +120,7 @@ async def test_a_row_of_another_document_is_none_of_this_one(
 ) -> None:
     top, _ = await a_tree(connection, document)
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     with pytest.raises(NotExtracted):  # not yet: X4 has not read it

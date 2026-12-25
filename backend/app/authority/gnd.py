@@ -119,6 +119,13 @@ def _records(path: Path, count: Count) -> Iterator[_Record]:
     depth = 0  # of the brackets around a line of the record
     predicate = last = b""
     for number, line in lines(path):
+        if line is None:
+            if inside and record is not None:  # counted as that record
+                record.readable = False
+            else:
+                count.read += 1
+                count.miss(number)
+            continue
         text = line.strip()
         if not quoted and (not text or text.startswith(b"#")):
             continue

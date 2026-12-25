@@ -12,7 +12,7 @@ from app.db.authority import Source
 
 ROOT = Path(__file__).resolve().parents[3]
 FOLDER = "data/authority"
-PACKED = (".sql.gz", ".ttl.gz")
+PACKED = (".sql.gz", ".ttl.gz", ".json.bz2", ".jsonl.gz")
 
 
 def _rules(name: str) -> list[str]:
@@ -35,11 +35,19 @@ def _dumps_among(paths: list[str], dumps: Mapping[Source, Dump]) -> list[str]:
 def test_a_dump_is_known_by_its_ending_its_pinned_name_or_its_folder() -> None:
     skills = DumpFile("esco/skills.csv", 1, "0" * 64, None)
     dumps: dict[Source, Dump] = {"esco": Dump("esco", "1", date(2026, 1, 2), (skills,))}
-    paths = ["a/page.sql.gz", "b/GND.TTL.GZ", "docs/Skills.csv", "docs/other.csv", "ontology/kern.ttl"]
+    paths = [
+        "a/page.sql.gz",
+        "b/GND.TTL.GZ",
+        "c/part-00000.jsonl.gz",
+        "c/d.json.bz2",
+        "docs/Skills.csv",
+        "docs/other.csv",
+        "ontology/kern.ttl",
+    ]
     unpacked = ["data/authority/dewiki-page.sql", "Data/authority/esco/other.csv"]
 
     assert _dumps_among([*paths, *unpacked, "data/other.csv"], dumps) == [
-        "a/page.sql.gz", "b/GND.TTL.GZ", "docs/Skills.csv", *unpacked
+        "a/page.sql.gz", "b/GND.TTL.GZ", "c/part-00000.jsonl.gz", "c/d.json.bz2", "docs/Skills.csv", *unpacked
     ]  # fmt: skip
 
 

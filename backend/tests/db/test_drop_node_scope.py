@@ -25,7 +25,7 @@ async def a_document(url: str, connection: psycopg.AsyncConnection) -> Any:
     with psycopg.connect(url, autocommit=True) as sync:
         made = add_conversion(sync, digest=os.urandom(32))
     document = await create_document(
-        connection, Reader(made["owner"], sees_all=False), third_party_content=False,
+        connection, Reader(made["owner"], sees_all=False),
         source_id=made["source"], conversion_id=made["conversion"], sector="school",
     )  # fmt: skip
     await extracted(connection, document)

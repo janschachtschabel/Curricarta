@@ -15,6 +15,7 @@ from app.db.freezing import freeze
 from app.db.node_drop import drop_node
 from app.db.placement_rows import placements_of
 from app.db.placements import replace_placements
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values
 from app.domain.l2 import Holder, ValueDrafts, WorkloadDraft
 from app.domain.placements import PlacementDraft
@@ -35,7 +36,7 @@ async def test_a_frozen_document_s_placements_are_named_and_its_draft_copy_keeps
     drafts = [PlacementDraft(BINDING, specification_id=made["specification"]),
               PlacementDraft(ELECTIVE, variant_id=made["variant"])]  # fmt: skip
     await replace_placements(connection, owner(document), made["module"], 1, drafts)
-    first = (await placements_of(connection, document.id))[0].id
+    first = (await placements_of(connection, document.id, SERVICE))[0].id
     workload = WorkloadDraft(Decimal(5), CV + "unit_ectsCredit", periods=(SEMESTER,))
     await replace_values(connection, owner(document), Holder("placement", first), 1,
                          ValueDrafts(time_spans=(SEMESTER,), workloads=(workload,)))  # fmt: skip
@@ -52,9 +53,9 @@ async def test_a_frozen_document_s_placements_are_named_and_its_draft_copy_keeps
         " WHERE n.document_id = %s", made["module"], copy_id,
     )  # fmt: skip
     kept = [PlacementDraft(row.obligation, row.specification_id, row.variant_id, id=row.id)
-            for row in await placements_of(connection, copy_id)]  # fmt: skip
+            for row in await placements_of(connection, copy_id, SERVICE)]  # fmt: skip
     specification = kept[0].specification_id
-    [copied_first] = [row for row in await placements_of(connection, copy_id) if row.position == 1]
+    [copied_first] = [row for row in await placements_of(connection, copy_id, SERVICE) if row.position == 1]
     assert [(len(row.periods), row.value.amount) for row in copied_first.values.workloads] == [
         (1, Decimal(5))
     ]

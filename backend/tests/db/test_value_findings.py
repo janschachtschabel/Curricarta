@@ -14,6 +14,7 @@ import pytest
 from app.db.findings import findings_of
 from app.db.node_drop import drop_node
 from app.db.nodes import drop_statements, write_subtree
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import HandAnchor, add_statement, drop_or_reject_statement
 from app.db.tree import read_tree
 from app.db.values import replace_values, values_of
@@ -41,7 +42,7 @@ async def valued(
     """The holder's values set to ``drafts``, as stored."""
     revision = await one(connection, f"SELECT revision FROM {holder.kind} WHERE id = %s", holder.id)  # noqa: S608
     await replace_values(connection, owner(document), holder, revision[0], drafts)
-    return (await values_of(connection, document.id))[holder]
+    return (await values_of(connection, document.id, SERVICE))[holder]
 
 
 def ids(held: HeldValues) -> list[UUID | None]:

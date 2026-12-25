@@ -17,6 +17,7 @@ from rdflib.namespace import PROV
 
 from app.db.rule_rows import Link, Rule, RuleAnchor
 from app.db.rules import add_rule, drop_or_reject_rule, edit_rule
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import HandAnchor
 from app.exports.kern_naming import draft_naming, frozen_naming
 from app.exports.kern_rdf import CUR, kern_graph
@@ -204,7 +205,7 @@ async def test_the_rules_are_read_and_a_rejected_one_or_a_rejected_target_left_o
         "UPDATE statement SET review_status_iri = %s WHERE id = %s", (CV + "rev_rejected", said)
     )
 
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
     graph = kern_graph(rows)
 
     assert [rule.id for rule in rows.rules] == [kept]
@@ -230,7 +231,7 @@ async def test_a_frozen_rule_is_named_by_its_iri_and_the_graph_is_the_draft_s_un
     assert made is not None
     await checked(connection, document)
     await freeze(connection, document.id, BASE, accept_violations=True)
-    rows = await read_document(connection, document.id)
+    rows = await read_document(connection, document.id, SERVICE)
 
     frozen = kern_graph(rows, frozen_naming())
     draft = kern_graph(rows, draft_naming())

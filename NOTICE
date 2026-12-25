@@ -46,7 +46,7 @@ fetches such data at run time, on its operator's request; the test fixtures are 
 (backend/tests/sources/fixtures/mem/HERKUNFT.md).
 
 Nor is any authority data part of this repository or of its images: the operator fetches or copies the files
-into the installation (app.authority.fetch, app.authority.load); the tests use invented entries. An
+into the installation (app.authority.fetch, app.authority.intros, app.authority.load); the tests use invented entries. An
 installation that has loaded them uses the work of others, under their terms:
 
   ESCO
@@ -60,7 +60,15 @@ installation that has loaded them uses the work of others, under their terms:
   Gemeinsame Normdatei (GND) of the Deutsche Nationalbibliothek
     https://data.dnb.de/opendata/ - CC0 1.0 Universal
   Wikidata, its identifiers, read with the page titles from the dumps of the German Wikipedia
-    https://dumps.wikimedia.org/dewiki/ - Wikidata's data CC0 1.0 Universal; no text of an article is read
+    https://dumps.wikimedia.org/dewiki/ - Wikidata's data CC0 1.0 Universal
+  Wikipedia in German, the introductions of its articles, where the operator chose to load them
+    Their authors, named in each article's history; Creative Commons Attribution-ShareAlike 4.0
+    International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+    https://huggingface.co/datasets/JanSchachtschabel/wikipedia-de-einleitungen, made of
+    https://dumps.wikimedia.org/other/cirrus_search_index/ - Curricarta comes with none of them. They are shown
+    shortened, with remains of templates and empty brackets taken out, always with the article's title and address,
+    the day of the dump and the licence, and are part of no export. Whoever passes them on keeps these, says that
+    they were changed, and passes a changed version on under the same licence.
 
 Fonts are bundled at build time from npm packages under the SIL Open Font License 1.1; the build writes
 their licences to dist/licenses.txt.
