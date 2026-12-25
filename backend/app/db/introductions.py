@@ -1,6 +1,7 @@
 """What Wikipedia says of Wikidata's items (plan M3d B3; app/authority/wikipedia.py): the introductions of its
 articles, read by the item and shown beside a link to that, always with their source and licence
-(app/api/alignment_answers.py, IntroductionOut). No search offers them, and no export, log or prompt has them.
+(app/api/alignment_answers.py, IntroductionOut). N2's question shows the model
+their beginning (app/pipeline/n2_batches.py). No search offers them, and no export or log has them.
 """
 
 from collections.abc import Collection

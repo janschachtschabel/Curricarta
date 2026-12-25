@@ -208,6 +208,7 @@ class Found:
     ambiguous: bool
     version: str
     rank: int
+    introduction: str | None = None  # of an item's article, where who shows it adds it; no search has it
 
 
 async def titled(
