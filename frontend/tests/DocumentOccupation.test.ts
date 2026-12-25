@@ -1,92 +1,28 @@
-import { flushPromises, mount, shallowMount, type DOMWrapper, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError } from "@/api";
-import { isolate } from "@/bidi";
 import DocumentOccupation from "@/components/DocumentOccupation.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
 import { messages, t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
-import { clearSession, setSession } from "@/session";
 import DocumentView from "@/views/DocumentView.vue";
 
 import { alignmentOf } from "./alignmentFixtures";
-import { describeViolations, violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { CONFIRMED, REJECTED, occupationLinkOf, serveOccupations, trainedOf } from "./occupationFixtures";
 import { deferred } from "./registerEntries";
+import { BACK, CHOOSE, CONFIRM, LOST, OTHER, REJECT, SOURCE, STALE, accessible, begin, buttons, end, inQuestion, links, open, pick, press, reader, said } from "./occupationSection";
 
-const CONFIRM = "Bestätigen";
-const REJECT = "Verwerfen";
-const BACK = "Zurücknehmen";
-const OTHER = "Anderen Beruf wählen";
-const CHOOSE = "Beruf wählen";
-const SOURCE = "© Statistik der Bundesagentur für Arbeit";
-const LOST = () => new ApiError("network", 0);
-const STALE = () => new ApiError("server", 409, "stale_revision", "English.", { stale: [] });
-
-type Part = Pick<VueWrapper, "findAll">;
-let shown: VueWrapper | null = null;
-
-const editor = () => setSession({ id: "r", name: "Redaktion", roles: ["redaktion"] });
-const reader = () => setSession({ id: "x", name: "Lesend", roles: [] });
-
-async function open(): Promise<VueWrapper> {
-  shown = mount(DocumentOccupation, { props: { documentId: "d1", refresh: 0 }, attachTo: document.body });
-  await flushPromises();
-  return shown;
-}
-
-const inQuestion = (code: string) => t("occupations.nameAndCode", { name: isolate("Musterbauer/in"), code });
-const links = (wrapper: Part) => wrapper.findAll("[data-test=occupation]");
-const buttons = (wrapper: Part) => wrapper.findAll("button").map((one) => one.text());
-const said = (wrapper: VueWrapper) => wrapper.get("[data-test=occupation-status]").text();
-
-async function press(part: Part, words: string): Promise<void> {
-  const found = part.findAll("button").find((one) => one.text() === words);
-  expect(found, words).toBeDefined();
-  (found as DOMWrapper<HTMLButtonElement>).element.focus();
-  await found?.trigger("click");
-  await flushPromises();
-}
-
-/** Looks a name up and takes the first by keyboard. */
-async function pick(wrapper: VueWrapper, words: string): Promise<void> {
-  const input = wrapper.get<HTMLInputElement>("[role=combobox]");
-  await input.setValue(words);
-  await vi.advanceTimersByTimeAsync(300);
-  await flushPromises();
-  await input.trigger("keydown", { key: "ArrowDown" });
-  await input.trigger("keydown", { key: "Enter" });
-  await flushPromises();
-}
-
-async function accessible(wrapper: VueWrapper): Promise<void> {
-  vi.useRealTimers(); // axe waits by them
-  const found = await violations(wrapper.html());
-  expect(found, describeViolations(found)).toEqual([]);
-}
-
-beforeEach(() => {
-  vi.restoreAllMocks();
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  editor();
-});
-
-afterEach(() => {
-  shown?.unmount();
-  shown = null;
-  vi.useRealTimers();
-  document.body.innerHTML = "";
-  clearSession();
-});
+beforeEach(begin);
+afterEach(end);
 
 describe("the page of a document", () => {
   it.each(Object.keys(messages.documents.sectors) as api.Sector[])("shows the occupation in vocational documents alone: %s", async (sector) => {
     vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(documentOf({ sector })));
     vi.spyOn(api, "getRuns").mockImplementation(() => Promise.resolve([]));
-    shown = shallowMount(DocumentView, { props: { id: "d1" } });
+    const shown = shallowMount(DocumentView, { props: { id: "d1" } });
     await flushPromises();
 
     expect(shown.findComponent(DocumentOccupation).exists()).toBe(sector === "vocational");

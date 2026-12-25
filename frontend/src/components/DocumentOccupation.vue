@@ -40,6 +40,8 @@ const inEsco = computed(() => linked.value.some(({ alignments }) => alignments.l
 
 const open = ref<OpenSpecification[]>([]);
 const openFailure = ref<Notice | null>(null);
+/** They are being compared, which may take a while. */
+const comparing = ref(false);
 let asked = 0;
 
 const isSettled = ({ links }: TrainedSpecification) => links.some((link) => statusOf(link.review_status) === "confirmed");
@@ -54,6 +56,7 @@ const inQuestion = (one: TrainedSpecification) =>
 
 async function askOpen(): Promise<void> {
   const mine = ++asked;
+  comparing.value = true;
   try {
     const found = unsettled.value ? await getOpenOccupations(props.documentId) : [];
     if (mine !== asked) return;
@@ -64,6 +67,7 @@ async function askOpen(): Promise<void> {
     open.value = [];
     openFailure.value = failureNotice(error, t("occupations.openFailed"));
   }
+  comparing.value = false;
 }
 
 const partial = computed(() => (shown.value === null ? null : (failure.value ?? openFailure.value)));
@@ -107,6 +111,7 @@ onMounted(load);
         :acts="acts"
       />
     </template>
+    <LoadingState v-if="comparing" :label="t('occupations.comparing')" />
     <!-- always in the page, so the first word is read out -->
     <p class="occupation__status" role="status" data-test="occupation-status">{{ said }}</p>
     <PartialState :notice="partial" :retry="!hidden" @retry="retryPart()" />

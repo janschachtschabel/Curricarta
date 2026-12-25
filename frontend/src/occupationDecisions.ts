@@ -21,13 +21,15 @@ import { sayAnew } from "@/liveRegion";
 import { statusIri } from "@/reviewStatus";
 
 /** Refused since something stands otherwise than shown. */
-const OUTDATED: ReadonlySet<string> = new Set(["stale_revision", "no_link", "no_specification"]);
+const OUTDATED: ReadonlySet<string> = new Set(["stale_revision", "no_specification"]);
 
 /** Why the last decision did not go through, and at which specification. */
 export interface OccupationRefused {
   specification: string;
   refused: Refused;
   attempt: number;
+  /** Not known whether it took effect: looks again, and gives what the decision would have. */
+  again?: () => Promise<string | null>;
 }
 
 /** `load` reads the section again. */
@@ -61,10 +63,11 @@ export function useOccupationDecisions(documentId: () => string, load: () => Pro
       said.value = sayAnew(said.value, words);
     } catch (error) {
       const refused = refusedBy(error, t("occupations.failed"), { no_such_target: t("occupations.noSuchName") });
-      if (error instanceof UnknownOutcome) refused.again = () => decide(specification, words, act, true).then(() => null);
+      const again = error instanceof UnknownOutcome ? () => decide(specification, words, act, true) : undefined;
+      if (again) refused.again = () => again().then(() => null);
       if (OUTDATED.has(codeOf(error))) await load();
       said.value = "";
-      problem.value = { specification, refused, attempt: ++attempts };
+      problem.value = { specification, refused, attempt: ++attempts, again };
     }
     busy.value = false;
     return done;
@@ -73,7 +76,7 @@ export function useOccupationDecisions(documentId: () => string, load: () => Pro
   function review({ id: at }: TrainedSpecification, { id, revision, occupation }: OccupationLink, status: ReviewStatus): Promise<string | null> {
     const look = async () => {
       const now = (await linksNow(at)).find((link) => link.id === id);
-      return now && now.revision > revision && now.review_status === statusIri(status) ? seen(now) : null;
+      return now && now.review_status === statusIri(status) ? seen(now) : null;
     };
     return decide(at, t(`occupations.said.${status}`, { name: isolate(occupation.name) }), (lookOnly) =>
       send(`${status} ${id}`, () => reviewOccupation(documentId(), id, { status, revision }), look, lookOnly),
@@ -83,9 +86,14 @@ export function useOccupationDecisions(documentId: () => string, load: () => Pro
   /** In place of the link `replaces`, or beside those there are. */
   function choose(specification: TrainedSpecification, { code, name }: OccupationName, replaces: string | null): Promise<string | null> {
     const { id: at, links } = specification;
+    const before = new Map(links.map(({ id, revision }) => [id, revision]));
     const look = async () => {
       const now = await linksNow(at);
-      const made = now.find(({ occupation, review_status }) => occupation.code === code && occupation.name === name && review_status === statusIri("confirmed"));
+      // by the code: the server keeps all the forms of a name as one occupation, under the first it was given
+      const made = now.find(
+        ({ id, revision, occupation, review_status }) =>
+          occupation.code === code && review_status === statusIri("confirmed") && revision > (before.get(id) ?? 0),
+      );
       const gone = now.every(({ id, review_status }) => id !== replaces || id === made?.id || review_status === statusIri("rejected"));
       return made && gone ? seen(made) : null;
     };

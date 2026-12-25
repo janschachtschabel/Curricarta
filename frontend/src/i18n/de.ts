@@ -1328,6 +1328,7 @@ export const messages = {
     oneMore: "Weiteren Beruf wählen",
     // names the text may mean, each a button that chooses it
     open: "Der Text sagt nicht eindeutig, welcher Beruf gemeint ist. Infrage kommen zum Beispiel:",
+    comparing: "Es wird nachgesehen, welche Berufe infrage kommen …",
     openFailed: "Welche Berufe infrage kommen, wurde nicht geladen.",
     notLoaded:
       "Das Verzeichnis der Berufe (KldB) ist auf diesem Server nicht geladen. Wählen lässt sich deshalb zurzeit kein Beruf. " +

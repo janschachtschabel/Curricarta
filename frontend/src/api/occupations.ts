@@ -61,7 +61,7 @@ export function getOpenOccupations(documentId: string): Promise<OpenSpecificatio
   return apiFetch<OpenSpecification[]>(`${path(documentId)}/open`);
 }
 
-/** 404 `no_link`; 409 `stale_revision`, `no_iri_base`. */
+/** 409 `stale_revision` - also where the link is gone -, `no_iri_base`. */
 export function reviewOccupation(
   documentId: string,
   linkId: string,

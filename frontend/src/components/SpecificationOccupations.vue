@@ -39,9 +39,15 @@ const picking = ref<{ replaces: string | null } | null>(null);
 const refused = computed(() => (props.problem?.specification === props.specification.id ? props.problem : null));
 const standing = computed(() => props.specification.links.some((link) => statusOf(link.review_status) !== "rejected"));
 
+/** The link to replace while it stands; gone or rejected meanwhile, the choice is for one more. */
+const replaced = computed(() => {
+  const link = props.specification.links.find((one) => one.id === picking.value?.replaces);
+  return link && statusOf(link.review_status) !== "rejected" ? link.id : null;
+});
+
 const linkId = (link: string) => `${id}-${link}`;
 const openerId = (link: string | null) => `${id}-opener-${link ?? "more"}`;
-const isOpen = (link: string | null) => picking.value !== null && picking.value.replaces === link;
+const isOpen = (link: string | null) => picking.value !== null && replaced.value === link;
 /** What a button is named by: its own words, the occupation, and the specification where there are several. */
 const namedBy = (...parts: string[]) => [...parts, ...(props.named ? [titleId] : [])].join(" ");
 
@@ -55,18 +61,31 @@ function offered(link: OccupationLink): { status: ReviewStatus; words: string }[
   ].filter((one) => one.status !== status);
 }
 
-async function review(link: OccupationLink, status: ReviewStatus): Promise<void> {
-  await props.acts.review(props.specification, link, status);
+/** The keyboard, where what it rested on went, to this place. */
+async function goTo(place: string): Promise<void> {
   await nextTick();
-  if (focusIsFree()) document.getElementById(linkId(link.id))?.focus();
+  if (focusIsFree()) document.getElementById(place)?.focus();
+}
+
+/** How the last decision ends, with the link where it went through: also once it is looked for again. */
+let end: (link: string | null) => Promise<void> = async () => {};
+
+async function review(link: OccupationLink, status: ReviewStatus): Promise<void> {
+  if (props.busy) return; // another's end stays
+  end = () => goTo(linkId(link.id));
+  await end(await props.acts.review(props.specification, link, status));
 }
 
 async function choose(name: OccupationName): Promise<void> {
-  const link = await props.acts.choose(props.specification, name, picking.value?.replaces ?? null);
-  if (link === null) return;
-  picking.value = null;
-  await nextTick();
-  if (focusIsFree()) document.getElementById(linkId(link))?.focus();
+  end = (link) => {
+    if (link !== null) picking.value = null;
+    return goTo(link === null ? openerId(replaced.value) : linkId(link));
+  };
+  await end(await props.acts.choose(props.specification, name, replaced.value));
+}
+
+async function lookAgain(): Promise<void> {
+  await end((await refused.value?.again?.()) ?? null);
 }
 
 function pick(replaces: string | null): void {
@@ -76,11 +95,11 @@ function pick(replaces: string | null): void {
 
 /** Back to the button that opened it, or the one for one more where that went. */
 async function letGo(): Promise<void> {
-  const from = picking.value?.replaces ?? null;
+  const from = openerId(replaced.value);
   picking.value = null;
   props.acts.forget();
   await nextTick();
-  (document.getElementById(openerId(from)) ?? document.getElementById(openerId(null)))?.focus();
+  document.getElementById(from)?.focus();
 }
 </script>
 
@@ -168,7 +187,7 @@ async function letGo(): Promise<void> {
       </button>
       <OccupationPicker v-if="picking" :key="picking.replaces ?? 'more'" :busy="busy" @choose="choose" @cancel="letGo" />
     </template>
-    <ConceptRefusal v-if="refused" :refused="refused.refused" :attempt="refused.attempt" :busy="busy" @again="refused.refused.again?.()" />
+    <ConceptRefusal v-if="refused" :refused="refused.refused" :attempt="refused.attempt" :busy="busy" @again="lookAgain()" />
   </div>
 </template>
 
