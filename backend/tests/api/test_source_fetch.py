@@ -199,6 +199,23 @@ def test_a_fetch_counts_as_an_import_by_address(migrated: str, tmp_path: Path, e
     assert rows(migrated, "SELECT count(*) FROM job") == [(1,)]
 
 
+def test_starts_at_once_at_the_limit_follow_the_one_that_was_made(
+    migrated: str, tmp_path: Path, editor: Account
+) -> None:
+    # each looks for a fetch before the first is there, and then waits for the count: the limit it meets is
+    # the first one's, whose job there is to follow
+    source_id = add_entry(migrated)
+
+    async def together(limited: TestClient) -> list[Any]:
+        return await asyncio.gather(*(asyncio.to_thread(start, limited, source_id, editor) for _ in range(4)))
+
+    with client_for(migrated, tmp_path, url_imports_per_minute=1) as limited:
+        answers = asyncio.run(together(limited))
+
+    assert sorted(answer.status_code for answer in answers) == [200, 200, 200, 202]
+    assert len({answer.json()["id"] for answer in answers}) == 1
+
+
 def test_the_entry_says_how_its_fetch_stands(client: TestClient, migrated: str, editor: Account) -> None:
     source_id = add_entry(migrated)
     another = seed_account(migrated, "Andere Redaktion", ["redaktion"])
@@ -239,3 +256,20 @@ def test_a_host_held_off_by_the_check_is_said_before_any_fetch(
     rest(migrated, "lehrplaene.example", 3600)
 
     assert fetch_at(client, source_id, editor)["rests_until"] is not None
+
+
+def test_the_entry_s_own_host_at_rest_is_said_where_the_one_met_rests_no_longer(
+    client: TestClient, migrated: str, editor: Account
+) -> None:
+    source_id = add_entry(migrated)
+    job_id = start(client, source_id, editor).json()["id"]
+    end(migrated, job_id, "host_resting", {"code": "host_resting", "params": {"host": "dateien.example"}})
+    rest(migrated, "lehrplaene.example", 3600)
+
+    first = fetch_at(client, source_id, editor)["rests_until"]
+    rest(migrated, "dateien.example", 7200)  # both at rest: the later time, as the way asks both
+    both = fetch_at(client, source_id, editor)["rests_until"]
+
+    times = dict(rows(migrated, "SELECT host, next_at FROM host_throttle"))
+    assert first is not None and datetime.fromisoformat(first) == times["lehrplaene.example"]
+    assert datetime.fromisoformat(both) == times["dateien.example"]

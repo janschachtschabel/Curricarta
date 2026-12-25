@@ -16,10 +16,11 @@ SELECT id, status, CASE WHEN status = 'failed' THEN error->>'code' END,
     CASE WHEN progress->>'code' = 'host_resting' THEN progress->'params'->>'host' END
 FROM job WHERE unique_key = %s ORDER BY created_at DESC, id DESC LIMIT 1
 """
+# The later time where both the entry's own host and the one its last fetch met rest: the way asks both.
 # A host whose turn comes within what a job waits for it is not at rest
 _RESTS = """
-SELECT next_at FROM host_throttle
-WHERE host = %s AND next_at > clock_timestamp() + make_interval(secs => %s)
+SELECT max(next_at) FROM host_throttle
+WHERE host = ANY(%s) AND next_at > clock_timestamp() + make_interval(secs => %s)
 """
 
 
@@ -38,7 +39,7 @@ def fetch_key(source_id: UUID) -> str:
 async def fetch_state(connection: psycopg.AsyncConnection, source_id: UUID, url: str) -> FetchState:
     cursor = await connection.execute(_LAST, (fetch_key(source_id),))
     job_id, status, error_code, host = await cursor.fetchone() or (None, None, None, None)
-    resting = await connection.execute(_RESTS, (host or _host(url), HOST_WAIT_S))
+    resting = await connection.execute(_RESTS, ([host or "", _host(url)], HOST_WAIT_S))
     found = await resting.fetchone()
     return FetchState(
         job_id=job_id if status in ("queued", "running") else None,

@@ -234,6 +234,40 @@ async def test_a_host_whose_robots_txt_cannot_be_had_now_rests(context: JobConte
     assert await status_of(context, source_id) == "unchecked"
 
 
+async def test_the_host_robots_txt_led_to_is_named_as_the_one_that_rests(context: JobContext) -> None:
+    _, job = await listed(context)
+    network = Network(
+        {
+            "a.example/robots.txt": reply(302, location="https://b.example/robots.txt"),
+            "b.example/robots.txt": reply(503, **{"retry-after": "600"}),
+        }
+    )
+
+    assert await refused(context, job, network.transport()) == "host_resting"
+
+    assert await rest_of(context, "b.example") > 500
+    async with context.pool.connection() as connection:
+        state = await job_state(connection, job.id, None)
+    assert state is not None and state.progress == {"code": "host_resting", "params": {"host": "b.example"}}
+
+
+async def test_a_host_that_came_to_rest_during_the_wait_is_not_asked(context: JobContext) -> None:
+    # another worker's request was answered with a request to wait while this one slept for its turn
+    source_id, job = await listed(context)
+    network = Network({"a.example/lp.pdf": GIVES_PDF})
+
+    async def meanwhile(seconds: float) -> None:
+        async with context.pool.connection() as connection:
+            await hold_host(connection, "a.example", 3600)
+
+    with pytest.raises(PermanentError) as failed:
+        await fetch_listed(context, job, transport=network.transport(), sleep=meanwhile)
+
+    assert failed.value.code == "host_resting"
+    assert network.paths() == ["a.example/robots.txt"]  # its first turn came without a wait
+    assert await status_of(context, source_id) == "unchecked"
+
+
 async def test_a_name_that_never_resolves_ends_the_job(context: JobContext) -> None:
     source_id, job = await listed(context)
 

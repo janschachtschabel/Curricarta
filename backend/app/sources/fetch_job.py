@@ -150,7 +150,7 @@ async def _fetched(
         await _note(context, source_id, "unreachable")
         raise PermanentError("url_not_allowed", "The way leads to a host that is not asked.") from None
     except HostRests as resting:
-        raise await _host_rests(context, job, resting.host) from None
+        raise await _host_rests(context, job, resting.resting) from None
     except UrlNotAllowed as error:
         if isinstance(error, HostNotResolved) and error.transient:  # the resolver's bad moment
             if last_attempt:

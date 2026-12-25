@@ -52,12 +52,22 @@ class NotToBeAsked(Exception):
     """The way leads to a host that is not to be asked."""
 
 
-class HostRests(Exception):
-    """The way leads to a host that is not to be asked now: ``host``."""
+@dataclass(frozen=True)
+class _Deferred:
+    """An origin that waits for later, its robots.txt not to be had now for ``resting``: the origin's
+    host, or the one a redirect of robots.txt led to."""
 
-    def __init__(self, host: str) -> None:
+    resting: str
+
+
+class HostRests(Exception):
+    """The way leads to a host that is not to be asked now: ``host``. ``resting`` is the one that rests:
+    another than ``host`` where its robots.txt led there."""
+
+    def __init__(self, host: str, resting: str | None = None) -> None:
         super().__init__(host)
         self.host = host
+        self.resting = resting or host
 
 
 @dataclass
@@ -65,7 +75,7 @@ class Gate:
     context: JobContext
     transport: httpx2.AsyncBaseTransport | None  # the network (tests); None: url_fetch's own
     sleep: Sleep = asyncio.sleep  # the wait for a host's turn
-    robots: dict[str, Rules | _NoHost | None] = field(default_factory=dict)  # None: deferred
+    robots: dict[str, Rules | _NoHost | _Deferred] = field(default_factory=dict)
     host_asked: str = ""  # the host of the address asked last, redirects followed
     # the hosts that wait for later, however the way leads to them
     deferred: set[str] = field(default_factory=set)
@@ -86,8 +96,8 @@ class Gate:
         # one origin however the address spells it: "WWW.Example.de" is where a redirect to
         # "www.example.de" leads
         rules = await self._rules(f"{parts.scheme.lower()}://{parts.netloc.lower()}")
-        if rules is None:
-            raise HostRests(host)
+        if isinstance(rules, _Deferred):
+            raise HostRests(host, rules.resting)
         if isinstance(rules, _NoHost):
             raise NotToBeAsked
         if not rules.allows(address):
@@ -102,14 +112,14 @@ class Gate:
             async with self.context.pool.connection() as connection:
                 await hold_host(connection, host, seconds)
 
-    async def _rules(self, origin: str) -> Rules | _NoHost | None:
+    async def _rules(self, origin: str) -> Rules | _NoHost | _Deferred:
         if origin not in self.robots:
             self.robots[origin] = await self._read_rules(origin)
         return self.robots[origin]
 
-    async def _read_rules(self, origin: str) -> Rules | _NoHost | None:
+    async def _read_rules(self, origin: str) -> Rules | _NoHost | _Deferred:
         """The origin's rules, robots.txt asked as a document is: each hop of its way in its
-        host's turn, no host that waits asked. None: the origin waits for later, as does
+        host's turn, no host that waits asked. _Deferred: the origin waits for later, as does
         the host on the way asked last where robots.txt could not be had - the one that asked to
         wait or gave no answer now, the one refused where a redirect led, or, where the
         redirect's address may not be asked at all, the one that sent it on."""
@@ -131,14 +141,14 @@ class Gate:
                 user_agent=settings.fetch_user_agent,
                 before_hop=hop,
             )
-        except HostRests:
-            return None
+        except HostRests as waiting:
+            return _Deferred(waiting.resting)
         except HostDeferred as deferred:
             self.deferred.add(asked)
             await self.hold(asked, deferred.retry_after)
-            return None
+            return _Deferred(asked)
         except HostNotResolved as error:
-            return None if error.transient else _NoHost()
+            return _Deferred(asked) if error.transient else _NoHost()
         except UrlNotAllowed:
             return _NoHost()
 

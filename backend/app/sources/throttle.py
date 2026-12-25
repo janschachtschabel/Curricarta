@@ -5,7 +5,9 @@ next time and now, which moves one interval on. Workers asking at once queue on 
 and take slots one interval apart; every time is the database's, so the workers' clocks do not
 matter. The worker then sleeps until its slot. A server that asks to wait (Retry-After) holds its
 host off for as long; a host whose next turn lies further off than a worker will wait gives no
-turn at all, and its addresses wait for a later check.
+turn at all, and its addresses wait for a later check. A worker that slept looks once more: held
+off meanwhile for longer than turns alone reach, the host is not asked in the turn taken before.
+A shorter hold is not told from the turns of others, which move the same time on.
 """
 
 import asyncio
@@ -27,6 +29,7 @@ _HOLD = """
     VALUES (%(host)s, clock_timestamp() + make_interval(secs => %(seconds)s))
     ON CONFLICT (host) DO UPDATE SET next_at = greatest(throttle.next_at, EXCLUDED.next_at)
 """
+_AHEAD = "SELECT extract(epoch FROM next_at - clock_timestamp()) FROM host_throttle WHERE host = %s"
 
 
 async def take_turn(
@@ -69,12 +72,22 @@ async def wait_turn(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     max_wait_s: float = math.inf,
 ) -> bool:
-    """Take ``host``'s next slot and wait for it; False, without a slot, where it lies further off
-    than ``max_wait_s``."""
+    """Take ``host``'s next slot and wait for it; False where it lies further off than ``max_wait_s``
+    (no slot taken), or where the host came to rest while the worker slept."""
     async with pool.connection() as connection:
         wait = await take_turn(connection, host, interval_s, max_wait_s=max_wait_s)
     if wait is None:
         return False
     if wait > 0:
         await sleep(wait)
+        async with pool.connection() as connection:
+            # turns alone reach one interval past the longest wait given
+            return not await _held(connection, host, max_wait_s + interval_s)
     return True
+
+
+async def _held(connection: psycopg.AsyncConnection, host: str, seconds: float) -> bool:
+    """Whether ``host``'s next time lies more than ``seconds`` off."""
+    cursor = await connection.execute(_AHEAD, (host,))
+    found = await cursor.fetchone()
+    return found is not None and float(found[0]) > seconds

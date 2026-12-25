@@ -75,7 +75,13 @@ async def start_fetch(source_id: UUID, request: Request, response: Response, who
                 _fetchable(found[0])
                 if (waiting := await open_job(connection, key)) is not None:
                     raise OpenJob(waiting)
-                await within_limit(connection, who.account_id, "source.import", limit, "too_many_imports")
+                try:
+                    await within_limit(connection, who.account_id, "source.import", limit, "too_many_imports")
+                except Refusal:
+                    # one started at once took the last of the limit while this waited for the count: followed
+                    if (waiting := await open_job(connection, key)) is not None:
+                        raise OpenJob(waiting) from None
+                    raise
                 lane, payload = account_lane(who.account_id), {"source_id": str(source_id)}
                 job_id = await enqueue(connection, LISTED_KIND, lane, payload, unique_key=key)
                 await record_audit(
