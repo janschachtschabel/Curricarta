@@ -13,11 +13,12 @@ import { violations } from "./axe";
 import { facetsOf, gapsOf, KNOWN_WORK, pageOf, proposalOf, rowOf } from "./settlingFixtures";
 
 let shown: VueWrapper | null = null;
+const boundOf = (of: Row) => ({ row: of, draft: draftOf(of), chosen: false, mayChoose: true, iriBase: true, moved: null, turn: null, locked: false });
 function row(of: Row, props: Record<string, unknown> = {}): VueWrapper {
   shown = mount(
     { components: { SettlingRow }, props: ["bound"], template: "<ul><SettlingRow v-bind='bound' /></ul>" },
     {
-      props: { bound: { row: of, draft: draftOf(of), chosen: false, mayChoose: true, iriBase: true, moved: null, turn: null, locked: false, ...props } },
+      props: { bound: { ...boundOf(of), ...props } },
       global: { plugins: [router] },
       attachTo: document.body,
     },
@@ -52,6 +53,8 @@ describe("a row of the editors' list", () => {
     expect(box(wrapper).attributes("aria-label")).toContain("Lehrplan a");
     await box(wrapper).trigger("click");
     expect(own(wrapper).emitted("choose")).toEqual([[true]]);
+    // the browser's own tick stands: one held back is put back after the page has drawn the row as chosen
+    expect(box(wrapper).element.checked).toBe(true);
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -94,7 +97,7 @@ describe("a row of the editors' list", () => {
     expect(wrapper.text()).toContain(t("settling.row.proposed", { value: "2019" }));
     expect(wrapper.text()).toContain(t("settling.row.openValue"));
 
-    await wrapper.setProps({ bound: { row: of, draft: { ...draftOf(of), edition: "2021", issuer: "MSB" }, written: true, chosen: false, mayChoose: true, iriBase: true, moved: null, turn: null, locked: false } });
+    await wrapper.setProps({ bound: { ...boundOf(of), draft: { ...draftOf(of), edition: "2021", issuer: "MSB" }, written: true } });
     expect(wrapper.text()).toContain("2021");
     expect(wrapper.text()).not.toContain(t("settling.row.proposed", { value: "2021" }));
   });
@@ -169,7 +172,7 @@ describe("the form of a row's gaps", () => {
     const wrapper = await open(gapsOf("a"));
     const short = labelled(wrapper, t("documents.page.edition.workShortTitle"));
     expect(short.attributes("aria-invalid")).toBeUndefined();
-    await wrapper.setProps({ bound: { ...wrapper.props("bound"), draft: { ...draftOf(gapsOf("a")), work: { kind: "new", title: "Physik", region: "DE-NW", short_title: "Physik 5" } } } });
+    await wrapper.setProps({ bound: { ...boundOf(gapsOf("a")), draft: { ...draftOf(gapsOf("a")), work: { kind: "new", title: "Physik", region: "DE-NW", short_title: "Physik 5" } } } });
     await short.trigger("blur");
     expect(short.attributes("aria-invalid")).toBe("true");
     expect(wrapper.text()).toContain(t("documents.page.edition.workShortTitleBad"));
