@@ -3,7 +3,7 @@ signs nobody sees, and the address of the article it is of. Every text here is i
 
 import pytest
 
-from app.domain.introductions import INTRODUCTION_SIGNS, article_address, introduction
+from app.domain.introductions import INTRODUCTION_SIGNS, article_address, cleaned, introduction
 
 SHORT = "Glimmern ist ein erfundenes Leuchten."
 
@@ -30,9 +30,9 @@ def test_an_introduction_ends_at_a_sentence_within_the_limit() -> None:
     assert introduction(f"{filled(INTRODUCTION_SIGNS)}. Danach mehr.") != f"{filled(INTRODUCTION_SIGNS)}."
 
 
-@pytest.mark.parametrize("end", ["!", "?", ".“", ".)", ".«"])
+@pytest.mark.parametrize("end", [".“", ".)", ".]", ".«"])
 def test_a_sentence_ends_with_what_closes_it(end: str) -> None:
-    opened = "(" if end == ".)" else ""
+    opened = {".)": "(", ".]": "["}.get(end, "")
     first = f"{opened}{filled(100)}{end}"
 
     assert introduction(f"{first} Danach {filled(700)}") == first
@@ -40,10 +40,17 @@ def test_a_sentence_ends_with_what_closes_it(end: str) -> None:
 
 @pytest.mark.parametrize(
     "dotted",
-    ["z. B. Lampen", "am 3. Oktober", "im 19. Jahrhundert", "von Dr. Glimmer", "und/oder (Glimmer. Und",
-     "der sog. Glanz", "bzw. Lampen", "an J. Glimmer", "etwa 3.5 Meter", "das Glim. glimmt"],
+    ["z. B. Lampen", "am 3. Oktober", "im 19. Jahrhundert", "zum 100. Glimmerfest", "die 150. Ausgabe",
+     "seit Glimmer XIV. Der", "von Dr. Glimmer", "und/oder (Glimmer. Und", "als Glanz [glims. X] und",
+     "der sog. Glanz", "bzw. Lampen", "an A. Glimmer", "etwa 3.5 Meter", "das Glim. glimmt",
+     "bei Glimmer & Co. KG", "bei Glimmer Inc. Der", "mit Glimmer Jr. Der", "seit dem 3. Sept. Und",
+     "seit Jan. Und", "in Bd. Zwei", "von Glimmer (Hrsg.) Die", "von Hrsg. Glimmer", "bspw. Lampen",
+     "mit Mr. Glimmer", "als Op. Glanz", "nach Dipl.-Ing. Glimmer", "nach Abb. 3 und", "nach Glimp. 3 und",
+     "nach Xqrst. Und",
+     "und so weiter ... Der", "in Glimmert! Der", "in Wer glimmt? Der"],
 )  # fmt: skip
-def test_a_dot_that_ends_no_sentence_is_passed_by(dotted: str) -> None:
+def test_what_may_be_no_end_of_a_sentence_is_none(dotted: str) -> None:
+    # a cut at a word says that something is left out; a wrong end says that nothing is
     assert introduction(f"{SHORT} Es leuchtet {dotted} {filled(700)}") == SHORT
 
 
@@ -84,7 +91,14 @@ def test_control_and_direction_signs_go() -> None:
     assert introduction(persian) == persian
 
 
-@pytest.mark.parametrize("text", ["", " \n\t ", "\u200e\x00 \u202c"])
+def test_a_text_is_cleaned_and_not_shortened() -> None:
+    # as the extract holds it
+    long = filled(5000)
+
+    assert cleaned(f" {long}\n\u200b{long} ") == f"{long} {long}"
+
+
+@pytest.mark.parametrize("text", ["", " \n\t ", "\u200e\x00 \u202c", "\u200d \u200c"])
 def test_a_text_that_says_nothing_is_none(text: str) -> None:
     assert introduction(text) is None
 

@@ -15,22 +15,36 @@ _LEFT_OUT: Final = " …"
 # Signs nobody sees: control signs, those that turn the direction of a text, and others of format; and lone
 # surrogates, which no store takes. Not spaces, which part words, nor the two joiners, which are spelling
 _UNSEEN = regex.compile(r"(?![\s\x1c-\x1f\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]")
-_END = re.compile(r"[.!?][\"“”»«’')\]]*(?= )")  # noqa: RUF001 - the quotation marks texts have
-_BEFORE = re.compile(r"\w+\Z")
-# A dot after one of these, a single letter ("z. B.") or a number of a day or a century ends no sentence.
-# Those an encyclopaedia's first lines have; one that is missing makes an excerpt end early, no more
+_JOINERS: Final = "\u200c\u200d "
+_END = re.compile(r"\.[\"“”»«’')\]]*(?= )")  # noqa: RUF001 - the quotation marks texts have
+_WORD = re.compile(r"\w+\Z")
+_NUMERAL = re.compile(r"[IVXLC]+|[0-9]{1,3}")  # "Friedrich III.", "zum 100. Geburtstag"
+_VOWEL = re.compile(r"[aeiouyäöü0-9]", re.IGNORECASE)
+# A dot after one of these ends no sentence. One without a vowel ("Hrsg.") is told by that
 _SHORTENED: Final = frozenset(
-    "abk altgr altgriech amtl bzw ca chem chr dr dt ehem eigtl einschl engl etc evtl fa franz frz geb gegr"  # noqa: SIM905
-    " gest ggf griech hl inkl insb insbes ital jh jhd kath lat lt max min mind mio mrd nr österr poln prof"
-    " russ schweiz sog span st std str tschech türk ugs usw vgl zz zzt".split()
+    "abb abk abs abt afrik ahd akad alb allg altgr altgriech amer amtl anm apr arab arch art"  # noqa: SIM905
+    " aufl aug ausg bes bez biol bot bulg ca chem chin co corp dän dez dipl ehem eigtl einschl"
+    " eng engl etc etw ev evang evtl exkl fa feb finn franz geb gegr gem gen geogr geol germ"
+    " ges gesch gest ggü griech habil hebr hist hon hpts idg inc incl ing inkl insb insbes inv"
+    " ital jan jap jun kap kath kgl kor kroat lat lit mag mär masch math med mex mhd min mind"
+    " mio nat niederl no norw nov okt op orig österr pers phil pl plur pol poln port prof ref"
+    " röm rum rumän russ schwed schweiz sen sept serb sing slaw slow sog sozial span spätlat"
+    " sup tel theol tschech türk ugs ukr ungar univ urspr usf usw ver verh vietnam vol vorm"
+    " wiss wörtl zool zus".split()
 )
 
 
-def introduction(text: str) -> str | None:
-    """``text`` on one line, without signs nobody sees: whole, or up to the last sentence that ends within
-    INTRODUCTION_SIGNS; where none does up to a word, and " …" says so. None where it says nothing. What
-    came out of it goes in and comes out as it is."""
+def cleaned(text: str) -> str:
+    """``text`` on one line, without signs nobody sees; "" where it says nothing."""
     text = " ".join(_UNSEEN.sub("", text).split())
+    return text if text.strip(_JOINERS) else ""
+
+
+def introduction(text: str) -> str | None:
+    """``text``, ``cleaned``: whole, or up to the last sentence that ends within INTRODUCTION_SIGNS; where
+    none does up to a word, and " …" says so. None where it says nothing. What came out of it goes in and
+    comes out as it is."""
+    text = cleaned(text)
     if len(text) <= INTRODUCTION_SIGNS:
         return text or None
     for end in reversed([*_END.finditer(text, 0, INTRODUCTION_SIGNS + 1)]):
@@ -47,14 +61,22 @@ def article_address(title: str) -> str:
 
 
 def _is_end(text: str, end: re.Match[str]) -> bool:
-    """Whether a sentence ends there: not in an open parenthesis, nor before a small letter, nor with a dot
-    that shortens a word or makes a number an ordinal."""
-    if text[end.end() + 1].islower() or text.count("(", 0, end.end()) > text.count(")", 0, end.end()):
+    """Whether a sentence ends with the dot there, for certain. In doubt it does not: that costs a sentence,
+    while one broken off would pass for whole. So no end is in an open bracket, before a small letter or a
+    digit ("Sept. 1900"), after another dot, or after a word that may be shortened or a number that may be an
+    ordinal; nor is "!" or "?" one, which names have ("Wer glimmt?")."""
+    after = text[end.end() + 1]
+    if after.islower() or after.isdigit():
         return False
-    if text[end.start()] != ".":
-        return True
+    if any(text.count(one, 0, end.end()) > text.count(other, 0, end.end()) for one, other in ("()", "[]")):
+        return False
     # the last signs alone: from the text's start each of its words would be tried, for each dot
-    if (found := _BEFORE.search(text, max(0, end.start() - 20), end.start())) is None:
-        return True
+    if (found := _WORD.search(text, max(0, end.start() - 20), end.start())) is None:
+        return text[end.start() - 1] not in " ."
     word = found[0]
-    return not (len(word) == 1 or (word.isdigit() and len(word) == 2) or word.casefold() in _SHORTENED)
+    return not (
+        len(word) == 1
+        or _NUMERAL.fullmatch(word)
+        or _VOWEL.search(word) is None
+        or word.casefold() in _SHORTENED
+    )
