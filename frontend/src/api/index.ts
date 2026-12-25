@@ -4,6 +4,7 @@
 export * from "./account";
 export * from "./alignments";
 export * from "./assessments";
+export * from "./batches";
 export * from "./concepts";
 export * from "./conversions";
 export * from "./documents";

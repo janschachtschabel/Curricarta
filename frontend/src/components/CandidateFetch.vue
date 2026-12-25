@@ -16,9 +16,9 @@ import AppIcon from "@/components/AppIcon.vue";
 import JobProgress from "@/components/JobProgress.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { isLost } from "@/conceptRefusals";
+import { fetchFailureText } from "@/fetchWords";
 import { focusIsFree } from "@/focusRescue";
 import { momentFormat, t } from "@/i18n/de";
-import { jobFailureText } from "@/jobMessages";
 import { askWithBackoff, mayAskAgain, type JobWatch } from "@/jobWatch";
 import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
@@ -49,19 +49,7 @@ function restsOf(state: SourceFetch | null): string {
 }
 
 function failureOf(state: SourceFetch | null): string {
-  return state?.error_code ? `${t("entryPage.fetch.failed")} ${whyText(state.error_code)}` : "";
-}
-
-/** Why, in a candidate's own words where the general ones have the reader take another address: this one stays. */
-function whyText(code: string): string {
-  switch (code) {
-    case "url_not_allowed":
-    case "unsupported_type":
-    case "too_many_redirects":
-      return t(`entryPage.fetch.failures.${code}`);
-    default:
-      return jobFailureText(code);
-  }
+  return state?.error_code ? `${t("entryPage.fetch.failed")} ${fetchFailureText(state.error_code)}` : "";
 }
 
 watch(

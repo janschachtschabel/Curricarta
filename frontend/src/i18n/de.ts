@@ -14,6 +14,7 @@ export const messages = {
       start: "Start",
       documents: "Lehrpläne",
       sources: "Quellen",
+      batches: "Stapel",
       concepts: "Konzepte",
       alignments: "Verknüpfungen",
       lexicon: "Lexikon",
@@ -26,6 +27,8 @@ export const messages = {
       sources: "Quellen",
       source: "Registereintrag",
       conversion: "Blöcke",
+      batches: "Stapel",
+      batch: "Stapel von Quellen",
       documents: "Lehrpläne",
       document: "Dokument",
       documentTree: "Baum des Dokuments",
@@ -89,6 +92,7 @@ export const messages = {
       sources:
         "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
         "Wortlaut lesen.",
+      batches: "Lies viele Quellen auf einmal aus. Vorher siehst du, was es kostet.",
       concepts: "Entscheide, welche vorgeschlagenen Konzepte für alle Lehrpläne gelten.",
       alignments: "Entscheide, welche Konzepte mit Wikidata, der GND und ESCO verknüpft sind.",
       lexicon: "Entscheide, welche Wörter im Text auf einen Typ hinweisen.",
@@ -830,14 +834,14 @@ export const messages = {
         "Bitte die Administration um mehr Budget, oder warte, bis laufende Aufträge fertig sind.",
       // a batch's cap holds no further request (backend app/db/batch_budget.py); what is done is not paid again
       batch_cap:
-        "Die Obergrenze an Tokens, die für den Stapel freigegeben ist, reicht nicht für den Rest des Auftrags. " +
+        "Die Obergrenze an Tokens, bis zu der die Kosten des Stapels freigegeben sind, reicht nicht für den Rest des Auftrags. " +
         "Er wurde deshalb beendet. Was schon fertig war, bleibt erhalten: Mit einer höheren Obergrenze geht es " +
         "dort weiter, wo er endete.",
       // the worker's model or its price is another than the batch was released for: nothing more was asked
       price_changed:
-        "Das Sprachmodell oder sein Preis hat sich geändert, seit der Stapel freigegeben wurde. Der Auftrag wurde " +
-        "deshalb beendet, bevor das neue Modell gefragt wurde. Was schon fertig war, bleibt erhalten: Nach einer " +
-        "neuen Freigabe des Stapels geht es dort weiter, wo er endete.",
+        "Das Sprachmodell oder sein Preis hat sich geändert, seit die Kosten des Stapels freigegeben wurden. Der " +
+        "Auftrag wurde deshalb beendet, bevor das neue Modell gefragt wurde. Was schon fertig war, bleibt erhalten: " +
+        "Sind die Kosten neu freigegeben, geht es dort weiter, wo er endete.",
       model_unanswered:
         "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +
         "Auftrag später noch einmal; scheitert er wieder, melde es der Administration.",
@@ -1594,6 +1598,224 @@ export const messages = {
     proposal_waiting: "Hier wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
     nothing_to_ask:
       "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Lauf „Nach Regeln verknüpfen“, wenn Konzepte dazukommen.",
+    // the batches of sources (backend app/api/batch_refusals.py)
+    not_payer: "Das kann nur das Konto, das den Stapel angelegt hat: Es bezahlt ihn.",
+    no_batch: "Diesen Stapel gibt es nicht, oder er gehört einem anderen Konto.",
+    too_many_batches: "Du hast schon drei offene Stapel. Warte, bis einer fertig ist, oder brich einen ab.",
+    unknown_source: "Einige der gewählten Quellen gibt es im Register nicht mehr.",
+    no_way_to_fetch:
+      "Einige der gewählten Quellen haben noch keine Datei, und der Stapel kann sie nicht abrufen: Es fehlt die " +
+      "Adresse, oder jemand hat die Quelle selbst eingebracht.",
+    sector_missing: "Einige der gewählten Quellen haben keinen Bildungsbereich. Wähle einen für sie.",
+    not_ready: "Der Stand des Stapels hat sich inzwischen geändert. Hier steht jetzt der neue.",
+    nothing_to_read: "In diesem Stapel ist keine Quelle mehr auszulesen.",
+    host_rests: "Der Server einer Quelle möchte gerade nicht gefragt werden. Danach geht es von selbst weiter.",
+    figures_pending: "Einige Quellen werden noch vorbereitet. Danach steht hier, was das Auslesen kostet.",
+    figures_missing: "Die Schätzung wird gerade erneuert. Danach steht hier, was das Auslesen kostet.",
+    figures_changed: "Es ist jetzt mehr auszugeben als gezeigt, oder der Preis ist ein anderer. Sieh dir die neuen Zahlen an und drück " +
+      "dann noch einmal.",
+    cap_too_low: "Die Obergrenze reicht nicht einmal für die kleinste Quelle.",
+    nothing_to_retry: "Keine der gescheiterten Quellen lässt sich noch einmal versuchen.",
+    still_reading: "Eine Quelle wird gerade ausgelesen. Versuch es wieder, sobald sie fertig ist.",
+    batch_done: "Der Stapel ist schon fertig.",
+  },
+  // Batches of sources, the editors' alone (plan M4v B5; BatchesView.vue, BatchView.vue, BatchStart.vue). "Freigegeben"
+  // is a curriculum published to every account: of a batch it is always its costs that are (tests/batchWords.test.ts)
+  batches: {
+    heading: "Stapel",
+    intro:
+      "Ein Stapel nimmt viele Quellen auf einmal: Er ruft ihre Dateien ab, wandelt sie um und schätzt, was das " +
+      "Auslesen kostet. Ausgelesen wird erst, wenn du die Kosten freigibst.",
+    toRegister: "Quellen für einen Stapel auswählen",
+    listHeading: "Liste",
+    emptyTitle: "Noch kein Stapel",
+    emptyBody: "Wähle im Register Quellen aus und leg daraus einen Stapel an.",
+    shown: "{shown} von {total} {total|Stapel|Stapeln}",
+    loadFailed: "Die Stapel wurden nicht geladen.",
+    moreFailed: "Weitere Stapel wurden nicht geladen.",
+    made: "angelegt am {date}",
+    anothers: "von einem anderen Konto",
+    ended: "{done} von {total} {total|Quelle|Quellen} abgeschlossen",
+    prepared: "{done} von {total} {total|Quelle|Quellen} vorbereitet",
+    units: { million: "Mio.", billion: "Mrd." },
+    about: "etwa {count}",
+    range: "{from} bis {to}",
+    // a batch's state on its pill (BatchState)
+    states: {
+      preparing: "in Vorbereitung",
+      ready: "wartet auf Kostenfreigabe",
+      running: "läuft",
+      held: "angehalten",
+      done: "fertig",
+      cancelled: "abgebrochen",
+    },
+    sentences: {
+      preparing: "Die Dateien werden abgerufen, umgewandelt und geschätzt. Ein Sprachmodell wird dabei nicht gefragt.",
+      ready: "Die Quellen sind vorbereitet, so weit es gerade geht. Ausgelesen wird erst, wenn die Kosten freigegeben sind.",
+      running: "Die Quellen werden nacheinander ausgelesen.",
+      held: "Der Stapel hält an.",
+      done: "Der Stapel ist fertig.",
+      doneSomeFailed:
+        "Der Stapel ist fertig. {count} {count|Quelle ist|Quellen sind} gescheitert; warum, steht bei {count|ihr|ihnen}.",
+      cancelled: "Der Stapel wurde abgebrochen. Dateien, Umwandlungen und fertige Lehrpläne bleiben erhalten.",
+    },
+    // why a running batch stopped (HeldCode)
+    held: {
+      cap_reached:
+        "Der Stapel hält an: Die Obergrenze reicht für keine weitere Quelle. Mit einer höheren Obergrenze geht es " +
+        "weiter; was fertig ist, wird nicht noch einmal bezahlt.",
+      no_budget:
+        "Der Stapel hält an: Das Token-Budget des Kontos, das ihn bezahlt, ist aufgebraucht. Mehr Budget vergibt die " +
+        "Administration.",
+      price_changed:
+        "Der Stapel hält an: Das Sprachmodell oder sein Preis hat sich geändert. Die Quellen werden neu geschätzt; " +
+        "danach geht es weiter, sobald die Kosten neu freigegeben sind.",
+    },
+    // why no cap is proposed yet (WaitsFor)
+    waits: {
+      nothing_to_read: "In diesem Stapel ist keine Quelle mehr auszulesen.",
+      host_rests: "Der Server einer Quelle möchte gerade nicht gefragt werden. Danach geht es von selbst weiter.",
+      figures_pending: "Einige Quellen werden noch vorbereitet. Danach steht hier, was das Auslesen kostet.",
+      figures_missing: "Die Schätzung wird gerade erneuert. Danach steht hier, was das Auslesen kostet.",
+    },
+    hostRestsUntil:
+      "Der Server einer Quelle möchte bis {moment} nicht gefragt werden. Danach geht es von selbst weiter; so lange " +
+      "lassen sich die Kosten nicht freigeben.",
+    itemStates: {
+      waiting: "wartet",
+      fetching: "wird abgerufen",
+      converting: "wird umgewandelt",
+      reckoning: "wird geschätzt",
+      prepared: "vorbereitet",
+      extracting: "wird ausgelesen",
+      done: "fertig",
+      failed: "gescheitert",
+      skipped: "übersprungen",
+    },
+    itemWaits: "Der Server dieser Quelle möchte gerade nicht gefragt werden. Danach geht es von selbst weiter.",
+    itemWaitsUntil: "Der Server dieser Quelle möchte bis {moment} nicht gefragt werden. Danach geht es von selbst weiter.",
+    // the batch's own codes of a source, and one that means something else elsewhere (batchWords.ts); any other is said
+    // in the words the fetch, the conversion and the reading have
+    codes: {
+      cancelled: "Der Stapel oder ein Schritt dieser Quelle wurde abgebrochen.",
+      file_taken_off:
+        "Jemand aus der Redaktion hat die Datei dieser Quelle entfernt. Unter der Adresse läge wieder dieselbe.",
+      has_document: "Aus dieser Datei gibt es schon einen ausgelesenen Lehrplan; sie wird nicht noch einmal bezahlt.",
+      host_resting: "Der Server dieser Quelle möchte auch nach mehreren Versuchen nicht gefragt werden.",
+      host_given_up: "Nicht abgerufen: Der Server hat schon eine andere Quelle dieses Stapels mehrmals abgewiesen.",
+      reads_in_windows:
+        "Die Datei passt nicht auf einmal in das Sprachmodell und wird in Teilen gelesen. Die Schätzung ist deshalb " +
+        "weniger sicher.",
+      lost: "Der Registereintrag oder das Ergebnis dieser Quelle ist nicht mehr da.",
+      private_entry: "Ein anderes Konto hat diese Quelle eingebracht. Der Stapel darf ihre Datei nicht abrufen.",
+      unexpected: "Diese Quelle ist an einem unerwarteten Fehler gescheitert. Bleibt es dabei, melde es der Administration.",
+    },
+    notes: {
+      begun_before: "Schon zum Teil ausgelesen, in einem anderen Lehrplan. Hier wird sie von vorn gelesen und noch einmal bezahlt.",
+      being_read:
+        "Wird gerade in einem anderen Lehrplan ausgelesen. Der Stapel wartet darauf und überspringt die Quelle, sobald " +
+        "er fertig ist.",
+    },
+    price:
+      "Gezählt wird für das Sprachmodell {model} nach Preis: Ein Token der Antwort zählt wie {answer} der Anfrage, ein " +
+      "wiederverwendeter wie {cached}.",
+    // from the register's choice to a batch (BatchStart.vue, SourceTable.vue)
+    start: {
+      none: "Wähle in der Tabelle Quellen aus, um sie zusammen auszulesen.",
+      chosen: "{count} {count|Quelle|Quellen} ausgewählt",
+      pick: "{title} auswählen",
+      pickAll: "Alle auf dieser Seite auswählen",
+      column: "Auswahl",
+      clear: "Auswahl aufheben",
+      tooMany: "Ein Stapel nimmt höchstens {most} {most|Quelle|Quellen}. Nimm einige aus der Auswahl.",
+      open: "Stapel anlegen ({count})",
+      heading: "Stapel aus {count} {count|Quelle|Quellen}",
+      intro:
+        "Die Dateien werden abgerufen, umgewandelt und geschätzt. Ausgelesen wird erst, wenn du auf der Seite des " +
+        "Stapels die Kosten freigibst.",
+      title: "Titel des Stapels",
+      titleMissing: "Gib dem Stapel einen Titel.",
+      sectorHint: "Gilt für {count} {count|Quelle|Quellen} ohne eigenen Bildungsbereich.",
+      regionsHint: "Gilt für {count} {count|Quelle|Quellen} ohne eigenes Land.",
+      submit: "Stapel anlegen",
+      close: "Schließen",
+      drop: "Diese {count|Quelle|Quellen} aus der Auswahl nehmen",
+      failed: "Der Stapel wurde nicht angelegt.",
+      unknown:
+        "Es kam keine Antwort. Ob der Stapel angelegt ist, ist nicht bekannt. Sieh in der Liste der Stapel nach, " +
+        "bevor du es noch einmal versuchst.",
+    },
+    // what a batch costs, and the consent to it (BatchRelease.vue)
+    release: {
+      heading: "Kosten",
+      figures:
+        "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}; dein Kontingent hat noch {left} übrig.",
+      figuresNoLimit:
+        "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}; dein Kontingent ist nicht begrenzt.",
+      figuresOfAnother: "Voraussichtlich {tokens} gewichtete Token für {count} {count|Quelle|Quellen}.",
+      without: "{count} {count|Quelle ist|Quellen sind} noch nicht geschätzt und {count|fehlt|fehlen} in dieser Zahl.",
+      begunBefore:
+        "{count} der Quellen {count|ist|sind} schon zum Teil ausgelesen, in einem anderen Lehrplan. Hier {count|wird|werden} " +
+        "sie von vorn gelesen und noch einmal bezahlt. Willst du das nicht, brich den Stapel ab und leg " +
+        "einen neuen ohne sie an; in der Liste steht es bei {count|ihr|ihnen}.",
+      spent: "Ausgegeben sind {spent} von höchstens {cap} gewichteten Token.",
+      spentWithoutCap: "Ausgegeben sind {spent} gewichtete Token.",
+      anothers: "Die Kosten kann nur das Konto freigeben, das den Stapel angelegt hat: Es bezahlt ihn.",
+      notEnough:
+        "Dein Kontingent reicht nicht für den ungünstigen Fall. Der Stapel hält dann an, bevor alle Quellen ausgelesen sind.",
+      cap: "Obergrenze in gewichteten Token",
+      capHint:
+        "Mehr gibt der Stapel nicht aus. Vorgeschlagen ist, was auch im ungünstigen Fall reicht, höchstens aber der " +
+        "Rest deines Kontingents.",
+      spentCounts: "Die schon ausgegebenen {spent} zählen mit.",
+      capNoNumber: "Gib eine ganze Zahl ein, zum Beispiel 20.000.000.",
+      capOverBudget: "Dein Kontingent lässt höchstens {count} zu.",
+      capTooLow: "Das reicht nicht einmal für die kleinste Quelle. Nötig sind mindestens {count}.",
+      submit: "Kosten freigeben und auslesen",
+      released: "Die Kosten sind freigegeben.",
+      failed: "Die Kosten sind nicht freigegeben.",
+      unknown:
+        "Es kam keine Antwort. Ob die Kosten freigegeben sind, ist nicht bekannt. Lade erst den Stand neu, bevor du " +
+        "etwas anderes tust.",
+      figuresMoved: "Die geschätzten Kosten haben sich geändert.",
+    },
+    page: {
+      back: "Alle Stapel",
+      loadFailed: "Der Stapel wurde nicht geladen.",
+      reloadFailed: "Der neueste Stand wurde nicht geladen. Hier steht der vorige.",
+      readAgain: "Stand neu laden",
+      standing: "Stand",
+      largeLater: "Reicht der Rest der Obergrenze für eine große Quelle nicht, kommen kleinere vor ihr dran.",
+      sources: "Quellen",
+      scrollLabel: "Quellen des Stapels, seitlich scrollbar",
+      filter: "Zeigen",
+      all: "alle Quellen",
+      stateCount: "{state} ({count})",
+      columns: { source: "Quelle", state: "Stand", cost: "Geschätzt in gewichteten Token" },
+      noCostYet: "noch nicht geschätzt",
+      noCost: "entfällt",
+      sourceGone: "Der Registereintrag ist nicht mehr da.",
+      toDocument: "Zum Lehrplan",
+      toBegun: "Zum anderen Lehrplan",
+      shown: "{from} bis {to} von {total}",
+      noneShown: "Keine Quelle in diesem Stand",
+      previous: "Vorige Quellen",
+      next: "Nächste Quellen",
+      retry: "{count} gescheiterte {count|Quelle|Quellen} noch einmal versuchen",
+      retryHint: "Danach wird neu geschätzt, und du gibst die Kosten neu frei. Was fertig ist, bleibt.",
+      retried: "Die gescheiterten Quellen werden noch einmal versucht.",
+      retryFailed: "Die gescheiterten Quellen werden nicht noch einmal versucht.",
+      retryUnknown: "Es kam keine Antwort. Ob die gescheiterten Quellen noch einmal versucht werden, ist nicht bekannt.",
+      cancel: "Stapel abbrechen",
+      cancelNot: "Nicht abbrechen",
+      cancelHint: "Was schon gefragt ist, wird noch bezahlt.",
+      cancelTitle: "Diesen Stapel abbrechen?",
+      cancelMessage:
+        "Was schon gefragt ist, wird noch bezahlt. Dateien, Umwandlungen und fertige Lehrpläne bleiben erhalten. Ein " +
+        "abgebrochener Stapel lässt sich nicht fortsetzen.",
+      cancelFailed: "Der Stapel ist nicht abgebrochen.",
+      cancelUnknown: "Es kam keine Antwort. Ob der Stapel abgebrochen ist, ist nicht bekannt.",
+    },
   },
   // the occupation a vocational document trains for (plan M3c F2; DocumentOccupation.vue and what stands in it)
   occupations: {

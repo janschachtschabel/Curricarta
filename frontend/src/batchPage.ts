@@ -1,0 +1,132 @@
+// A batch as its page shows it (BatchView.vue): read with a page of its sources, asked for again while anything of it
+// moves, and changed by its account's word - a release, a retry, a cancel (batchActions.ts). What came last holds: an
+// answer asked for before is dropped. The page's live region says a change of the batch's state, and nothing of its
+// sources one by one.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+
+import { getBatch, type BatchDetail, type BatchItemState } from "@/api";
+import { openCount, stateText } from "@/batchWords";
+import { t } from "@/i18n/de";
+import { mayAskAgain } from "@/jobWatch";
+import { sayAnew } from "@/liveRegion";
+import { failureNotice, type Notice } from "@/notice";
+
+/** Which of its sources are shown. */
+export interface SeenSources {
+  state?: BatchItemState;
+  offset: number;
+}
+
+const POLL_MS = 10_000;
+
+/** Whether the batch changes without anybody's word: its sources move, or its figures are reckoned anew. */
+function moves(batch: BatchDetail): boolean {
+  switch (batch.state) {
+    case "preparing":
+    case "running":
+      return true;
+    case "ready":
+    case "held":
+      return openCount(batch) > batch.counts.prepared || (batch.waits_for !== null && batch.waits_for.code !== "nothing_to_read");
+    case "cancelled":
+      return openCount(batch) > 0;
+    case "done":
+      return false;
+  }
+}
+
+const sameFigures = (one: BatchDetail["proposal"], other: BatchDetail["proposal"]): boolean =>
+  one?.tokens === other?.tokens && one?.rest_tokens === other?.rest_tokens && one?.price === other?.price;
+
+export function useBatchPage(id: string) {
+  const batch = shallowRef<BatchDetail | null>(null);
+  const loading = ref(true);
+  /** Another page of its sources is on its way. */
+  const turning = ref(false);
+  /** It did not load at all; or its newest state did not come, and what is shown is older. */
+  const failure = ref<Notice | null>(null);
+  const status = ref("");
+  /** What is asked for, and what is shown. */
+  const asked = ref<SeenSources>({ offset: 0 });
+  let shown: SeenSources = { offset: 0 };
+
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
+
+  function schedule(): void {
+    clearTimeout(timer);
+    if (!left) timer = setTimeout(() => void read(), POLL_MS);
+  }
+
+  function say(...sentences: string[]): void {
+    status.value = sayAnew(status.value, sentences.filter(Boolean).join(" "));
+  }
+
+  /** The batch as it stands now; `done`: what the reader's action did, said with it. */
+  function take(now: BatchDetail, done = ""): void {
+    generation += 1;
+    clearTimeout(timer);
+    const before = batch.value;
+    batch.value = now;
+    failure.value = null;
+    const stands = before !== null && (before.state !== now.state || before.held_code !== now.held_code);
+    if (done || stands) say(done, stands ? stateText(now) : "");
+    // consented to by who heard the old ones: said, though the state is the same
+    else if (before?.proposal && now.proposal && !sameFigures(before.proposal, now.proposal)) say(t("batches.release.figuresMoved"));
+    if (moves(now)) schedule();
+  }
+
+  /** An action's answer brings the first page of all sources: where another is shown, that one is read anew. */
+  function takeAnswer(now: BatchDetail, done: string): void {
+    const before = batch.value;
+    const other = shown.state !== undefined || shown.offset > 0;
+    take(other && before ? { ...now, items: before.items, total: before.total, offset: before.offset } : now, done);
+    if (other) void read();
+  }
+
+  const ask = (): Promise<BatchDetail> => getBatch(id, { state: asked.value.state, offset: asked.value.offset });
+
+  async function read(): Promise<void> {
+    const mine = ++generation;
+    clearTimeout(timer);
+    const wanted = asked.value;
+    loading.value = batch.value === null;
+    try {
+      const now = await ask();
+      if (left || mine !== generation) return;
+      if (!now.items.length && now.total > 0 && wanted.offset > 0) {
+        // the sources of the page shown went on to another state: the last there is
+        asked.value = { ...wanted, offset: Math.floor((now.total - 1) / now.limit) * now.limit };
+        return void (await read());
+      }
+      shown = wanted;
+      take(now);
+    } catch (error) {
+      if (left || mine !== generation) return;
+      failure.value = failureNotice(error, t(batch.value ? "batches.page.reloadFailed" : "batches.page.loadFailed"));
+      asked.value = shown;
+      if (batch.value && mayAskAgain(error)) schedule();
+    } finally {
+      if (mine === generation || batch.value) loading.value = false;
+    }
+  }
+
+  async function see(wanted: SeenSources): Promise<void> {
+    asked.value = wanted;
+    turning.value = true;
+    await read();
+    // another was asked for meanwhile: that one's to end it
+    if (asked.value === wanted || asked.value === shown) turning.value = false;
+  }
+
+  onMounted(read);
+  onBeforeUnmount(() => {
+    left = true;
+    clearTimeout(timer);
+  });
+
+  return { batch, loading, turning, failure, status, asked: computed(() => asked.value), read, see, ask, take, takeAnswer, schedule };
+}
+
+export type BatchPageState = ReturnType<typeof useBatchPage>;

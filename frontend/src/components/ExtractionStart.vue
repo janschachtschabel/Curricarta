@@ -6,12 +6,13 @@
  * for, the entry's own Land chosen already. A refusal - no budget, too many starts - is said
  * below the form, which keeps what was chosen.
  */
-import { computed, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { makeDocument, type Sector } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import RegionBoxes from "@/components/RegionBoxes.vue";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
 import type { Notice } from "@/notice";
@@ -35,9 +36,6 @@ const sectorField = ref<HTMLSelectElement | null>(null);
 const busy = ref(false);
 const failure = ref<Notice | null>(null);
 
-// in the order the list gives them, however they were ticked
-const chosenRegions = computed(() => REGIONS.filter((code) => regions.value.includes(code)));
-
 async function onSubmit(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
   failure.value = null;
@@ -54,7 +52,7 @@ async function onSubmit(): Promise<void> {
       source_id: props.sourceId,
       conversion_id: props.conversionId,
       sector: sector.value,
-      regions: chosenRegions.value,
+      regions: regions.value,
     });
     // where one ran already for the file, its page says so: what the form chose was not taken
     const to = { name: "document", params: { id: started.document.id } };
@@ -90,16 +88,7 @@ async function onSubmit(): Promise<void> {
           <AppIcon name="warning" /> {{ t("documents.start.sectorMissing") }}
         </p>
       </div>
-      <fieldset class="extraction-start__regions" aria-describedby="extraction-regions-hint">
-        <legend>{{ t("documents.start.regions") }}</legend>
-        <p id="extraction-regions-hint" class="field__hint">{{ t("documents.start.regionsHint") }}</p>
-        <div class="extraction-start__boxes">
-          <label v-for="code in REGIONS" :key="code" class="extraction-start__box">
-            <input v-model="regions" type="checkbox" :value="code" />
-            {{ messages.sources.countries[code as keyof typeof messages.sources.countries] }}
-          </label>
-        </div>
-      </fieldset>
+      <RegionBoxes v-model="regions" :hint="t('documents.start.regionsHint')" />
       <p v-if="failure" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="failure" /></p>
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
       <button type="submit" class="btn primary" data-test="extraction-start" :aria-disabled="busy || undefined">
@@ -121,41 +110,5 @@ async function onSubmit(): Promise<void> {
 .extraction-start__intro {
   max-width: var(--reading-width);
   margin: 0 0 var(--space-2);
-}
-
-.extraction-start__regions {
-  margin: 0 0 var(--space-2);
-  padding: 0;
-  border: 0;
-}
-
-.extraction-start__regions legend {
-  padding: 0;
-  font-weight: 600;
-}
-
-/* as many columns as fit: at 320px one, a long name wraps within its own */
-.extraction-start__boxes {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
-  gap: var(--space-0) var(--space-2);
-}
-
-.extraction-start__box {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-}
-
-/* The box beside its name, as .checkbox-field has it (style.css): the rule for every input would
-   stretch it across the column and push the name to the far end. WCAG 2.5.8: 24px at least. */
-.extraction-start__box input[type="checkbox"] {
-  flex: none;
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
 }
 </style>

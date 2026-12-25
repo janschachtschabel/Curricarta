@@ -1,0 +1,165 @@
+import { flushPromises, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "@/api";
+import { ApiError } from "@/api";
+import { t } from "@/i18n/de";
+
+import { batchOf, heldOf, PRICE, runningOf } from "./batchFixtures";
+import { beginBatchPage, endBatchPage, openBatch, press, said, settle, wait } from "./batchPage";
+import { deferred } from "./registerEntries";
+
+const MIO = 1_000_000;
+const network = () => new ApiError("network", 0);
+const cap = (wrapper: VueWrapper) => wrapper.get<HTMLInputElement>("#batch-cap");
+const problem = (wrapper: VueWrapper) => wrapper.get("[data-test=batch-problem]").text();
+/** A refusal as the server sends it. */
+function refused(code: string, status = 409, details?: Record<string, unknown>): ApiError {
+  return new ApiError("server", status, code, undefined, details);
+}
+
+beforeEach(() => beginBatchPage());
+afterEach(endBatchPage);
+
+describe("a release refused", () => {
+  const dearer = { tokens: 30 * MIO, rest_tokens: 30 * MIO, price: PRICE };
+
+  it("for figures that changed shows the new ones and needs a new press", async () => {
+    const release = vi.spyOn(api, "releaseBatch").mockRejectedValueOnce(refused("figures_changed", 409, dearer)).mockResolvedValue(runningOf());
+    const now = batchOf({ proposal: dearer, estimate: { ...batchOf().estimate, unfavourable_tokens: 29 * MIO } });
+    const wrapper = await openBatch(batchOf(), now);
+
+    await press(wrapper, "release");
+
+    expect(problem(wrapper)).toContain(t("batches.release.failed"));
+    expect(problem(wrapper)).toContain(t("refusals.figures_changed"));
+    expect(wrapper.text()).toContain("9 bis 29 Mio.");
+    expect(cap(wrapper).element.value).toBe("30.000.000");
+    // the press after it was meant for the old figures
+    await press(wrapper, "release");
+    expect(release).toHaveBeenCalledTimes(1);
+    settle();
+    await press(wrapper, "release");
+    expect(release.mock.calls[1][1]).toEqual({ cap_tokens: 30 * MIO, shown_rest_tokens: 30 * MIO, price: PRICE });
+  });
+
+  it("shows the refusal's own figures where the batch cannot be read", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("figures_changed", 409, dearer));
+    const wrapper = await openBatch(batchOf(), network());
+
+    await press(wrapper, "release");
+
+    expect(cap(wrapper).element.value).toBe("30.000.000");
+  });
+
+  it("for a cap no source fits under says the least at the field", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("cap_too_low", 422, { least_tokens: 1_234_567 }));
+    const wrapper = await openBatch(batchOf());
+    await cap(wrapper).setValue("1000");
+
+    await press(wrapper, "release");
+
+    expect(wrapper.get("#batch-cap-error").text()).toContain("1.234.567");
+    expect(cap(wrapper).element.value).toBe("1000");
+    expect(document.activeElement?.id).toBe("batch-cap");
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+
+  it("is said to be done where the first of a repeated request had been", async () => {
+    // the browser sent it again: the first went through
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready", 409, { state: "running" }));
+    const wrapper = await openBatch(batchOf(), runningOf());
+
+    await press(wrapper, "release");
+
+    expect(said(wrapper)).toContain(t("batches.release.released"));
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+
+  it("is not said to be done where another cap was released meanwhile", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(refused("not_ready", 409, { state: "running" }));
+    const other = runningOf({ spending: { ...runningOf().spending, cap_tokens: 5 * MIO } });
+    const wrapper = await openBatch(batchOf(), other);
+
+    await press(wrapper, "release");
+
+    expect(said(wrapper)).not.toContain(t("batches.release.released"));
+    expect(problem(wrapper)).toContain(t("refusals.not_ready"));
+    expect(wrapper.find("[data-test=release]").exists()).toBe(false);
+  });
+});
+
+describe("a release whose answer was lost", () => {
+  it("is not said to be done where the batch is held with the cap it had", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
+    const same = heldOf({ spending: { ...heldOf().spending, cap_tokens: 20 * MIO } });
+    const wrapper = await openBatch(same);
+
+    await press(wrapper, "release");
+
+    expect(said(wrapper)).not.toContain(t("batches.release.released"));
+    expect(problem(wrapper)).toContain(t("batches.release.failed"));
+  });
+
+  it("asks nothing more once the page is left", async () => {
+    const answer = deferred<api.BatchDetail>();
+    vi.spyOn(api, "releaseBatch").mockReturnValue(answer.promise);
+    const wrapper = await openBatch(batchOf());
+    await press(wrapper, "release");
+    wrapper.unmount();
+    answer.reject(network());
+    await flushPromises();
+    const asked = vi.mocked(api.getBatch).mock.calls.length;
+    await wait(60_000);
+    expect(api.getBatch).toHaveBeenCalledTimes(asked);
+  });
+
+  it("reads the batch again and says it is released where it is", async () => {
+    const release = vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
+    const wrapper = await openBatch(batchOf(), runningOf());
+
+    await press(wrapper, "release");
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(said(wrapper)).toContain(t("batches.release.released"));
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+
+  it("released and held again at once, counts as released", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(new ApiError("server", 502));
+    const again = heldOf({ spending: { ...heldOf().spending, cap_tokens: 20 * MIO } });
+    const wrapper = await openBatch(heldOf(), again);
+
+    await press(wrapper, "release");
+
+    expect(said(wrapper)).toContain(t("batches.release.released"));
+  });
+
+  it("says it is not released where it is not, looks once more, and takes that back where it came late", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
+    const wrapper = await openBatch(batchOf(), batchOf(), runningOf());
+
+    await press(wrapper, "release");
+    expect(problem(wrapper)).toContain(t("batches.release.failed"));
+    expect(wrapper.find("[data-test=release]").exists()).toBe(true);
+
+    await wait(10_000);
+    expect(said(wrapper)).toContain(t("batches.sentences.running"));
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+
+  it("says it does not know where the batch cannot be read, and offers no second press until it can", async () => {
+    vi.spyOn(api, "releaseBatch").mockRejectedValue(network());
+    const wrapper = await openBatch(batchOf(), network(), batchOf());
+
+    await press(wrapper, "release");
+
+    expect(problem(wrapper)).toBe(t("batches.release.unknown"));
+    expect(wrapper.find("[data-test=release]").exists()).toBe(false);
+    expect(document.activeElement?.id).toBe("batch-standing");
+
+    await press(wrapper, "read-again");
+    expect(wrapper.find("[data-test=release]").exists()).toBe(true);
+    expect(wrapper.find("[data-test=batch-problem]").exists()).toBe(false);
+  });
+});

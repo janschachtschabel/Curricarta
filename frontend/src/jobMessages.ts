@@ -69,7 +69,7 @@ export const JOB_FAILURE_CODES = [
 
 type JobFailureCode = (typeof JOB_FAILURE_CODES)[number];
 
-function isJobFailureCode(code: unknown): code is JobFailureCode {
+export function isJobFailureCode(code: unknown): code is JobFailureCode {
   return (JOB_FAILURE_CODES as readonly unknown[]).includes(code);
 }
 
