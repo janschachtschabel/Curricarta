@@ -371,7 +371,7 @@ export const messages = {
         "Quelldatei, falls die Administration ihn nicht sperrt.",
       // others changed the entry, or what is published of it, since the page showed it (rightsSaving.ts): what of this
       // is so, how it stands, how many are published, what to do
-      changedMeanwhile: "Es wurde nichts gespeichert, denn die Quelle hat sich inzwischen geändert.",
+      changedMeanwhile: "Es wurde nichts gespeichert, denn die Quelle oder ihre Freigaben haben sich inzwischen geändert.",
       lostMeanwhile: "Ob deine Eingaben gespeichert wurden, ist nicht bekannt. Inzwischen hat jemand die Quelle geändert.",
       nowStands: "Der Rechtestatus ist jetzt „{rights}“.",
       checkAgain: "Prüfe deine Eingaben und speichere dann noch einmal.",
