@@ -13,12 +13,23 @@ from app.core.ids import new_id
 from app.db.runs import stage_iri
 from app.llm.client import price_of
 from app.pipeline.reckon_ahead import reckoned_for
-from tests.db.l1 import add_document, add_run
+from app.vocab.lookup import REGIONS
+from tests.db.l1 import CV, add_document, add_run, seed_vocabulary
 from tests.llm.test_client import llm_settings
 from tests.support import make_settings
 
 HOST = "lehrplaene.example"
 LLM = llm_settings()  # what a source is reckoned for
+DE_NW = "https://w3id.org/wlo/curriculum/region/DE-NW"
+
+
+def seed_names(url: str) -> None:
+    """The vocabulary with the sector and the region a source of a batch names."""
+    with psycopg.connect(url) as connection:
+        seed_vocabulary(connection)
+        seed_vocabulary(connection, {REGIONS: [(DE_NW, [], [])]})
+        for iri, notation in ((CV + "sec_school", "school"), (DE_NW, "DE-NW")):
+            connection.execute("UPDATE vocab_concept SET notation = %s WHERE iri = %s", (notation, iri))
 
 
 @dataclass

@@ -16,13 +16,15 @@ from app.db.runs import stage_iri
 from app.llm.metering import PriceChanged
 from app.pipeline.extraction import BATCH_KIND
 
-# Of batch ``b``: its cap - none without a release - less what its jobs spent and hold
-_LEFT_OF = """
+# What the jobs of batch ``b`` spent, over its whole life, and what they hold for requests not yet answered
+SPENT_OF = """(SELECT coalesce(sum(u.charged_tokens), 0) FROM batch_job o JOIN llm_usage u
+    ON u.job_id = o.job_id WHERE o.batch_id = b.id)"""
+RESERVED_OF = """(SELECT coalesce(sum(r.charged_tokens), 0) FROM batch_job o JOIN usage_reservation r
+    ON r.job_id = o.job_id WHERE o.batch_id = b.id)"""
+# Of batch ``b``: its cap - none without a release - less both
+_LEFT_OF = f"""
 SELECT CASE WHEN b.state IN ('running', 'held') THEN coalesce(b.cap_tokens, 0) ELSE 0 END
-    - (SELECT coalesce(sum(u.charged_tokens), 0) FROM batch_job o JOIN llm_usage u ON u.job_id = o.job_id
-        WHERE o.batch_id = b.id)
-    - (SELECT coalesce(sum(r.charged_tokens), 0) FROM batch_job o JOIN usage_reservation r
-        ON r.job_id = o.job_id WHERE o.batch_id = b.id)
+    - {SPENT_OF} - {RESERVED_OF}
 """
 _LEFT = f"""{_LEFT_OF}, b.account_id = %(account)s,
     b.state IN ('running', 'held') AND (b.released_for = %(price)s::text) IS NOT TRUE
@@ -57,16 +59,16 @@ _ENDED = "i.state IN ('done', 'failed', 'skipped')"
 # What each source spent, with what its open units cost at the unfavourable figure; beside them the most room
 # one of them holds. No row where nothing is open, or a figure is missing or was reckoned for something else
 # than another
-_PROPOSED = f"""
+PROPOSED = f"""
 SELECT sum(s.spent + CASE WHEN {_ENDED} THEN 0 ELSE {rest_of("i.unfavourable_tokens")} END)
-        + max(i.room_tokens) FILTER (WHERE NOT {_ENDED}),
-    min(i.price) FILTER (WHERE NOT {_ENDED})
+        + max(i.room_tokens) FILTER (WHERE NOT {_ENDED}) AS tokens,
+    min(i.price) FILTER (WHERE NOT {_ENDED}) AS price
 FROM batch_item i CROSS JOIN LATERAL (
     SELECT coalesce(sum(u.charged_tokens), 0) AS spent
     FROM batch_job o JOIN llm_usage u ON u.job_id = o.job_id
     WHERE o.batch_id = i.batch_id AND o.position = i.position
 ) s CROSS JOIN LATERAL ({OPEN_SHARE}) o
-WHERE i.batch_id = %s
+WHERE i.batch_id = %(batch)s
 HAVING count(DISTINCT i.reckoned_for) FILTER (WHERE NOT {_ENDED}) = 1
     AND bool_and({_ENDED} OR num_nulls(i.unfavourable_tokens, i.room_tokens, i.whole_tokens, i.price,
         i.reckoned_for) = 0)
@@ -115,6 +117,6 @@ async def proposed_cap(connection: psycopg.AsyncConnection, batch_id: UUID) -> P
     reckoned at, as the worker wrote it: a release takes both from here and reckons neither. None while a
     source not at its end is without its figures or they were not all reckoned for the same, and where no
     source is left to read."""
-    cursor = await connection.execute(_PROPOSED, (batch_id,))
+    cursor = await connection.execute(PROPOSED, {"batch": batch_id})
     found = await cursor.fetchone()
     return None if found is None else Proposed(int(found[0]), found[1])
