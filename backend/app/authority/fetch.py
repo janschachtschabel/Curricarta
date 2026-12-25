@@ -39,6 +39,9 @@ READ_TIMEOUT_S = 30.0
 # that needs longer is copied by hand
 TOTAL_TIMEOUT_S = 3600.0
 MAX_REDIRECTS = 3
+# On Windows a virus scanner may hold a new file for a moment, and it cannot take its name meanwhile
+REPLACE_TRIES: Final = 10
+REPLACE_PAUSE_S = 0.5
 # The name alone: whose installation asks is none of a source's business. And the file as it lies there:
 # packed for the way, its bytes would not be those pinned
 HEADERS: Final = {"User-Agent": "Curricarta", "Accept-Encoding": "identity"}
@@ -129,7 +132,7 @@ def _fetched(folder: Path, file: DumpFile, transport: httpx2.AsyncBaseTransport 
     except Refused as refused:
         log.error("%s was not fetched: %s", file.path, refused)
     except Exception as error:  # the net down, the disk full: the next file is tried too
-        log.error("%s was not fetched: %s", file.path, type(error).__name__)
+        log.error("%s was not fetched: %s", file.path, cause_of(error))
     else:
         return True
     return False
@@ -146,9 +149,28 @@ async def _fetch(folder: Path, file: DumpFile, url: str, transport: httpx2.Async
             await _download(client, url, folder / part, file.size)
         if not _as_pinned(folder, part, file):  # read back: what counts is what the disk holds
             raise Refused(f"its size or SHA-256 is not the one pinned{_OTHER}")
-        (folder / part).replace(folder / file.path)
+        await renamed(folder / part, folder / file.path)
     finally:
         (folder / part).unlink(missing_ok=True)
+
+
+def cause_of(error: Exception) -> str:
+    """The error's class, and the system's words where it has some ("No space left on device"): never the
+    whole of it, which names a path or an address."""
+    words = error.strerror if isinstance(error, OSError) else None
+    return f"{type(error).__name__} ({words})" if words else type(error).__name__
+
+
+async def renamed(part: Path, target: Path) -> None:
+    """``part`` in the place of ``target``, tried again for some seconds where another program holds it."""
+    for left in reversed(range(REPLACE_TRIES)):
+        try:
+            part.replace(target)
+            return
+        except PermissionError:
+            if not left:
+                raise
+        await asyncio.sleep(REPLACE_PAUSE_S)
 
 
 async def _download(client: httpx2.AsyncClient, url: str, part: Path, size: int) -> None:

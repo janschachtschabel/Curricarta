@@ -102,6 +102,13 @@ def name(number: int) -> str:
     return f"wikipedia/{DAY}/part-{number:05}.jsonl.gz"
 
 
+def taken(*numbers: int) -> list[str]:
+    """The files of these parts: each has what was found in it beside its extract."""
+    return sorted(
+        f"wikipedia/{DAY}/part-{each:05}{end}" for each in numbers for end in (".json", ".jsonl.gz")
+    )
+
+
 def extracted(folder: Path, number: int = 0) -> list[Any]:
     return [json.loads(line) for line in gzip.decompress((folder / name(number)).read_bytes()).splitlines()]
 
@@ -178,29 +185,70 @@ def test_a_part_with_too_many_unreadable_lines_is_not_kept(
     # eleven bad ones are more than one in a thousand of the records; their headers are no records
     server = a_run(part(*(record(number) for number in range(1, 9000)), b"{\n" * 11))
 
-    assert take(tmp_path, server) == 1
+    assert take(tmp_path, server) == 3
 
     assert left_in(tmp_path) == []
     assert "11 of 9010 records are unreadable" in caplog.text
 
 
-@pytest.mark.parametrize(
-    "records",
-    [
-        [], [header()] * 20, [redirect(number) for number in range(1, 20)],
-        [record(number, opening_text=None, opening="Es glimmt.") for number in range(1, 20)],
-        [record(1), *(record(number, opening_text=None) for number in range(2, 20))],
-        [record(1), *(record(number, wikibase_item=None) for number in range(2, 20))],
-    ],
-    ids=["empty", "headers", "redirects", "another-name", "hardly-an-opening", "hardly-an-item"],
-)  # fmt: skip
-def test_a_dump_of_another_shape_leaves_no_extract_that_looks_finished(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], records: list[bytes]
-) -> None:
-    assert take(tmp_path, a_run(part(record(1)), part(*records))) == 1
+def lacking(count: int) -> bytes:
+    """A part of ``count`` articles, one in ten of them with an introduction: too few."""
+    return part(*(record(n, opening_text="Es glimmt." if n % 10 == 0 else None) for n in range(1, count + 1)))
 
-    assert left_in(tmp_path) == [name(0)]
+
+SMALL = {
+    "empty": part(), "headers": part(*[header()] * 20), "redirects": part(*map(redirect, range(1, 6))),
+    "without-an-opening": part(*(record(number, opening_text=None) for number in range(1, 4))),
+    "below-the-bound": lacking(999),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("small", SMALL.values(), ids=SMALL)
+def test_a_small_part_without_articles_is_finished_as_any_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], small: bytes
+) -> None:
+    whole = part(*(record(number) for number in range(1, 500)))
+    server = a_run(whole, small, whole)
+
+    assert take(tmp_path, server) == 0
+    first = capsys.readouterr().out
+    assert len(json.loads(first)["wikipedia"]["files"]) == 3
+
+    server.asked.clear()
+    assert take(tmp_path, server) == 0
+    assert server.paths == [DONE, address(3), DONE]
+    assert capsys.readouterr().out == first
+
+
+@pytest.mark.parametrize("gone", ["opening_text", "wikibase_item"])
+def test_a_part_of_another_shape_ends_the_run_at_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    changed = part(*(record(number, **{gone: None}) for number in range(1, 1001)))
+    server = a_run(part(record(1)), changed, part(record(2)))
+
+    assert take(tmp_path, server) == 3
+
+    assert server.paths[-1] == address(1)
+    assert left_in(tmp_path) == taken(0)
     assert "part 00001" in caplog.messages[-1] and "shape" in caplog.messages[-1]
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [[part()], [part(redirect(1))], [lacking(500)] * 3, [part(record(1, namespace=1))] * 2],
+    ids=["empty", "redirects", "hardly-an-opening", "another-namespace"],
+)
+def test_small_parts_of_another_shape_are_refused_together(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], parts: list[bytes]
+) -> None:
+    server = a_run(*parts)
+
+    # the second call finds the parts finished, and what was left out of them told beside them
+    assert [take(tmp_path, server), take(tmp_path, server)] == [3, 3]
+
+    assert "shape" in caplog.messages[-1]
     assert capsys.readouterr().out == ""
 
 
@@ -218,22 +266,25 @@ WHOLE = part(record(1)) + part(record(2))
 
 
 @pytest.mark.parametrize(
-    ("answer", "why"),
+    ("answer", "why", "code"),
     [
         # cut between two streams, which are whole each: the length alone tells it
-        (lambda: sending(part(record(1)), len(WHOLE)), "bytes"),
-        (lambda: sending(WHOLE[:-5]), "cut short"),
-        (lambda: sending(WHOLE[: len(part(record(1))) + 2]), "cut short"),
-        (lambda: sending(b""), "cut short"),
-        (lambda: sending(part(record(1)) + b"no stream"), "bz2"),
-        (lambda: sending(b"<html>busy</html>"), "bz2"),
-        (lambda: httpx2.Response(200, content=pieces(WHOLE)), "length"),
-        (breaking, "ReadError"),
-        (lambda: httpx2.Response(503), "503"),
-        (lambda: httpx2.Response(302, headers={"location": "https://e.example.org/"}), "another host"),
+        (lambda: sending(part(record(1)), len(WHOLE)), "bytes", 1),
+        (lambda: sending(WHOLE[:-5]), "cut short", 1),
+        (lambda: sending(WHOLE[: len(part(record(1))) + 2]), "cut short", 1),
+        (lambda: sending(b""), "cut short", 1),
+        (lambda: sending(part(record(1)) + b"no stream"), "bz2", 1),
+        (lambda: sending(b"<html>busy</html>"), "bz2", 1),
+        (lambda: httpx2.Response(200, content=pieces(WHOLE)), "length", 3),
+        (breaking, "ReadError", 1),
+        (lambda: httpx2.Response(503), "503", 1),
+        (lambda: httpx2.Response(302, headers={"location": "https://e.example.org/"}), "another host", 3),
+        (lambda: httpx2.Response(429), "429", 1),
+        (lambda: httpx2.Response(403), "403", 3),
+        (lambda: httpx2.Response(410), "410", 3),
     ],
     ids=["short", "within-a-stream", "within-the-next", "nothing", "rest", "page", "no-length", "net", "503",
-         "elsewhere"],
+         "elsewhere", "429", "403", "410"],
 )  # fmt: skip
 def test_a_part_cut_short_is_not_kept(
     tmp_path: Path,
@@ -241,13 +292,14 @@ def test_a_part_cut_short_is_not_kept(
     capsys: pytest.CaptureFixture[str],
     answer: Callable[[], httpx2.Response],
     why: str,
+    code: int,
 ) -> None:
     server = a_run(part(record(3)), b"", part(record(4)))
     server.files[address(1)] = answer
 
-    assert take(tmp_path, server) == 1
+    assert take(tmp_path, server) == code  # 1 where calling again may help, for a loop to go by
 
-    assert left_in(tmp_path) == [name(0)]  # those before stay; the net is not asked on
+    assert left_in(tmp_path) == taken(0)  # those before stay; the net is not asked on
     assert server.paths == [DONE, address(0), address(1)]
     assert "part 00001" in caplog.messages[-1] and why in caplog.messages[-1]
     assert capsys.readouterr().out == ""
@@ -273,14 +325,101 @@ def test_a_second_call_asks_only_for_what_is_missing(
     assert "3 parts, 3 articles" in caplog.text
 
 
-@pytest.mark.parametrize("held", [b"", gzip.compress(b""), gzip.compress(b"{}\n" * 99)[:-9], b"no gzip"])
+@pytest.mark.parametrize("held", [b"", gzip.compress(b"{}\n" * 99)[:-9], b"no gzip"])
 def test_a_part_that_does_not_read_back_is_taken_again(tmp_path: Path, held: bytes) -> None:
-    (tmp_path / name(0)).parent.mkdir(parents=True)
+    server = a_run(part(record(1)))
+    assert take(tmp_path, server) == 0
     (tmp_path / name(0)).write_bytes(held)
 
-    assert take(tmp_path, a_run(part(record(1)))) == 0
+    assert take(tmp_path, server) == 0
 
     assert [each["id"] for each in extracted(tmp_path)] == ["Q900000001"]
+
+
+def test_an_empty_part_a_crash_left_without_bytes_is_taken_again(tmp_path: Path) -> None:
+    server = a_run(part(record(1)), part())
+    assert take(tmp_path, server) == 0
+    whole = (tmp_path / name(1)).read_bytes()
+    (tmp_path / name(1)).write_bytes(b"")
+
+    assert take(tmp_path, server) == 0
+    assert (tmp_path / name(1)).read_bytes() == whole != b""
+
+
+@pytest.mark.parametrize("counts", [None, b"", b"\x00" * 9, b"7", b'{"article": 2, "taken": 2}'])
+def test_a_part_whose_counts_are_lost_is_taken_again(tmp_path: Path, counts: bytes | None) -> None:
+    server = a_run(part(record(1)))
+    assert take(tmp_path, server) == 0
+    beside = tmp_path / taken(0)[0]
+    was = beside.read_bytes()
+    beside.unlink() if counts is None else beside.write_bytes(counts)
+    server.asked.clear()
+
+    assert take(tmp_path, server) == 0
+    assert address(0) in server.paths and beside.read_bytes() == was
+
+
+def test_what_was_left_out_is_told_for_the_whole_dump(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    server = a_run(part(record(1), redirect(2), record(3, opening_text=None)), b"")
+    server.files[address(1)] = breaking
+    assert take(tmp_path, server) == 1
+    server.files[address(1)] = part(record(4), redirect(5))
+
+    assert take(tmp_path, server) == 0
+    assert (
+        "of 3 articles 2 taken; 0 without an item, 1 without an introduction; besides 2 redirects"
+        in (caplog.messages[-1])
+    )
+
+
+@pytest.mark.parametrize(("failures", "code"), [(2, 0), (99, 3)])
+def test_a_file_another_program_holds_is_named_a_moment_later(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failures: int,
+    code: int,
+) -> None:
+    replace, tried = Path.replace, []
+
+    def held(path: Path, target: Path) -> Path:  # as a virus scanner does on Windows
+        tried.append(path)
+        if len(tried) <= failures:
+            raise PermissionError(13, "Permission denied", str(path))
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", held)
+    monkeypatch.setattr(fetch, "REPLACE_PAUSE_S", 0.001)
+    server = a_run(part(record(1)))
+
+    assert take(tmp_path, server) == code
+    assert server.paths.count(address(0)) == 1
+    assert len(tried) == min(failures + 1, fetch.REPLACE_TRIES)
+    assert ("PermissionError (Permission denied)" in caplog.text) == (code == 3)
+    assert str(tmp_path) not in caplog.text and "part-" not in caplog.text
+
+
+def test_a_full_disk_is_told_as_one_and_no_loop_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def full(*_: object) -> int:
+        raise OSError(28, "No space left on device", str(tmp_path))
+
+    monkeypatch.setattr(gzip.GzipFile, "write", full)
+
+    assert take(tmp_path, a_run(part(record(1)))) == 3
+    assert "OSError (No space left on device)" in caplog.messages[-1]
+    assert str(tmp_path) not in caplog.text
+
+
+@pytest.mark.parametrize(("status", "code"), [(503, 1), (404, 3)])
+def test_the_sign_of_a_whole_dump_may_be_asked_for_again(tmp_path: Path, status: int, code: int) -> None:
+    server = a_run(part(record(1)))
+    server.files[DONE] = lambda: httpx2.Response(status)
+
+    assert take(tmp_path, server) == code
 
 
 def test_an_unfinished_dump_is_refused(
@@ -289,7 +428,7 @@ def test_an_unfinished_dump_is_refused(
     server = a_run(part(record(1)))
     del server.files[DONE]
 
-    assert take(tmp_path, server) == 1
+    assert take(tmp_path, server) == 3
 
     assert server.paths == [DONE]
     assert left_in(tmp_path) == []
@@ -308,13 +447,13 @@ def test_a_run_taken_away_meanwhile_does_not_look_finished(
 
     server.files[address(0)] = last  # behind it 404 for the next part, as at the run's end
 
-    assert take(tmp_path, server) == 1
+    assert take(tmp_path, server) == 3
     assert "unfinished" in caplog.messages[-1]
     assert capsys.readouterr().out == ""
 
 
 def test_a_run_without_its_first_part_is_refused(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    assert take(tmp_path, a_run()) == 1
+    assert take(tmp_path, a_run()) == 3
     assert "part 00000" in caplog.text
 
 

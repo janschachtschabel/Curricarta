@@ -11,16 +11,20 @@ from app.authority.files import DumpUnreadable
 _PIECE: Final = 1 << 20
 
 
+class NotWhole(DumpUnreadable):
+    """A file that came cut short or damaged: asked for again, it may come whole."""
+
+
 async def unpacked_lines(chunks: AsyncIterable[bytes]) -> AsyncIterator[bytes | None]:
     """The lines of a packed file without their ends, None for one past ``dump_lines.LINE_LIMIT``.
-    DumpUnreadable where the file is no bzip2 or ends within a stream; it may have several in a row."""
+    NotWhole where the file is no bzip2 or ends within a stream; it may have several in a row."""
     unpacking, cutting = _Unpacking(), _Cutting()
     async for chunk in chunks:
         for piece in unpacking.pieces(chunk):
             for line in cutting.lines(piece):
                 yield line
     if not unpacking.whole:
-        raise DumpUnreadable("the file is cut short: its last stream has no end")
+        raise NotWhole("the file is cut short: its last stream has no end")
     if cutting.begun:  # the last line may have no end
         for line in cutting.lines(b"\n"):
             yield line
@@ -38,7 +42,7 @@ class _Unpacking:
             try:
                 piece = self._stream.decompress(chunk, _PIECE)
             except OSError as error:
-                raise DumpUnreadable("the file is no bz2, or damaged") from error
+                raise NotWhole("the file is no bz2, or damaged") from error
             self.whole = self._stream.eof
             chunk = self._stream.unused_data
             yield piece
