@@ -58,7 +58,7 @@ def named(folder: Path, dump: Dump, part: str) -> Path:
 
 def lines(path: Path) -> Iterator[tuple[int, bytes | None]]:
     """The lines of a packed file with their numbers, as they are unpacked. None for one past LINE_LIMIT,
-    which is passed over in pieces and never held: the reader counts it as unreadable."""
+    which is passed over in pieces and never held: the reader says what is lost with it."""
     number = 0
     try:
         with gzip.open(path) as unpacked:

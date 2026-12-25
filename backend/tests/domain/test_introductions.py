@@ -46,7 +46,11 @@ def test_a_sentence_ends_with_what_closes_it(end: str) -> None:
      "bei Glimmer & Co. KG", "bei Glimmer Inc. Der", "mit Glimmer Jr. Der", "seit dem 3. Sept. Und",
      "seit Jan. Und", "in Bd. Zwei", "von Glimmer (Hrsg.) Die", "von Hrsg. Glimmer", "bspw. Lampen",
      "mit Mr. Glimmer", "als Op. Glanz", "nach Dipl.-Ing. Glimmer", "nach Abb. 3 und", "nach Glimp. 3 und",
-     "nach Xqrst. Und",
+     "nach Xqrst. Und", "bei Glimmer Bros. Lampen", "bei Gebr. Glimmer", "bei Glimmer & Cie. Lampen",
+     "bei Glimmer Nachf. Lampen", "nach Glimmer et al. Lampen", "von Joh. Glimmer", "von Wilh. Glimmer",
+     "als Übers. Glimmer", "im Verl. Glimmer", "als Red. Glimmer", "von Präs. Glimmer", "der Fam. Glimmer",
+     "von Rev. Glimmer", "von Col. Glimmer", "der Soc. Glimmer", "in Sta. Glimma", "in Glimma, Calif. Und",
+     "in Glimma, Mass. Und", "im Gouv. Glimma",
      "und so weiter ... Der", "in Glimmert! Der", "in Wer glimmt? Der"],
 )  # fmt: skip
 def test_what_may_be_no_end_of_a_sentence_is_none(dotted: str) -> None:

@@ -22,15 +22,16 @@ _NUMERAL = re.compile(r"[IVXLC]+|[0-9]{1,3}")  # "Friedrich III.", "zum 100. Geb
 _VOWEL = re.compile(r"[aeiouyäöü0-9]", re.IGNORECASE)
 # A dot after one of these ends no sentence. One without a vowel ("Hrsg.") is told by that
 _SHORTENED: Final = frozenset(
-    "abb abk abs abt afrik ahd akad alb allg altgr altgriech amer amtl anm apr arab arch art"  # noqa: SIM905
-    " aufl aug ausg bes bez biol bot bulg ca chem chin co corp dän dez dipl ehem eigtl einschl"
-    " eng engl etc etw ev evang evtl exkl fa feb finn franz geb gegr gem gen geogr geol germ"
-    " ges gesch gest ggü griech habil hebr hist hon hpts idg inc incl ing inkl insb insbes inv"
-    " ital jan jap jun kap kath kgl kor kroat lat lit mag mär masch math med mex mhd min mind"
-    " mio nat niederl no norw nov okt op orig österr pers phil pl plur pol poln port prof ref"
-    " röm rum rumän russ schwed schweiz sen sept serb sing slaw slow sog sozial span spätlat"
-    " sup tel theol tschech türk ugs ukr ungar univ urspr usf usw ver verh vietnam vol vorm"
-    " wiss wörtl zool zus".split()
+    "abb abk abs abt afrik ahd akad al alb allg altgr altgriech amer amtl anm apr arab"  # noqa: SIM905
+    " arch art aufl aug ausg bes bez biol bot bros bulg ca calif chem chin cie co col corp"
+    " dän dez dipl ehem eigtl einschl eng engl etc etw ev evang evtl exkl fa fam feb finn"
+    " franz geb gebr gegr gem gen geogr geol germ ges gesch gest ggü gouv griech habil"
+    " hebr hist hon hpts idg inc incl ing inkl insb insbes inv ital jan jap joh jun kap"
+    " kath kgl kor kroat lat lit mag mär masch mass math med mex mhd min mind mio nachf"
+    " nat niederl no norw nov okt op orig österr pers phil pl plur pol poln port präs prof"
+    " red ref rev röm rum rumän russ schwed schweiz sen sept serb sing slaw slow soc sog"
+    " sozial span spätlat sta sup tel theol tschech türk übers ugs ukr ungar univ urspr"
+    " usf usw ver verh verl vietnam vol vorm wilh wiss wörtl zool zus".split()
 )
 
 

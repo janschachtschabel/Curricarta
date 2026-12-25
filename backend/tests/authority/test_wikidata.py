@@ -3,6 +3,7 @@ and item here is invented."""
 
 import gzip
 import logging
+import re
 from pathlib import Path
 
 import psycopg
@@ -252,15 +253,12 @@ async def test_the_tables_take_what_is_read(tmp_path: Path, database_url: str) -
     assert made.entries == 3
 
 
-def test_a_line_past_the_limit_is_passed_over_and_counted(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_line_past_the_limit_refuses_the_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a statement in one line may hold any number of rows: nobody could say how much is lost with it
     monkeypatch.setattr(dump_lines, "LINE_LIMIT", 1000)
     props = [item(1, 900000001), item(2, 900000002), item(3, 900000003)]
     pages = [page(1, "Eins"), sql_row((2, 0, "Zwei", 0, "9" * 1000)), page(3, "Drei")]
+    pinned = wikidata(tmp_path, props, pages, row_a_line=True)
 
-    with caplog.at_level(logging.INFO, "app.authority.wikidata"):
-        found = list(read_wikidata(tmp_path, wikidata(tmp_path, props, pages, row_a_line=True)))
-
-    assert [each.label for each in found] == ["Eins", "Drei"]
-    assert "1 unreadable rows" in caplog.text
+    with pytest.raises(DumpUnreadable, match=rf"^{re.escape(PAGE)}: line [0-9]+ is past the limit$"):
+        list(read_wikidata(tmp_path, pinned))
