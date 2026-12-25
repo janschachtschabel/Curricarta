@@ -5,7 +5,10 @@ words of the app's own and of the system stay."""
 import asyncio
 import io
 import logging
+import subprocess
+import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx2
 import psycopg
@@ -187,3 +190,61 @@ def test_an_error_whose_text_cannot_be_made_is_logged(stream: io.StringIO) -> No
     log.error("failed", exc_info=ExceptionGroup("both", [Mute(), row()]))
 
     assert "Mute" in stream.getvalue() and SECRET not in stream.getvalue()
+
+
+class Askew(psycopg.Error):
+    """An error whose own code fails where the log looks at it."""
+
+    def __getattr__(self, name: str) -> object:
+        raise RuntimeError(f"{name} of {SECRET}")
+
+
+def noted_askew() -> Exception:
+    error = ValueError(SECRET)
+    error.__notes__ = 7  # type: ignore[assignment]
+    return error
+
+
+@pytest.mark.parametrize("make", [lambda: Askew(SECRET), noted_askew])
+def test_an_error_the_filter_cannot_read_ends_no_caller_and_is_named(
+    stream: io.StringIO, make: Callable[[], Exception]
+) -> None:
+    error = make()
+
+    log.error("job %s failed", 7, exc_info=error)
+    log.error("job %s failed: %s", 7, error, exc_info=error)
+    log.error(f"job failed: {error.args}", exc_info=error)
+
+    lines = stream.getvalue().splitlines()
+    assert len(lines) == 3 and SECRET not in stream.getvalue()
+    assert all(type(error).__name__ in line and "test_logged_errors" in line for line in lines)
+    assert "job %s failed" in lines[0]
+
+
+def ended_by(raised: str, format_: str) -> subprocess.CompletedProcess[str]:
+    """A command that logs as the service does and ends by an error it does not catch."""
+    code = (
+        "import sys\nfrom psycopg import errors\nfrom app.core.logging import configure_logging\n"
+        f"configure_logging('INFO', '{format_}', stream=sys.stderr)\n"
+        f"def judge():\n    raise {raised}\njudge()\n"
+    )
+    return subprocess.run(  # noqa: S603 - this interpreter, the test's own code
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("format_", ["json", "text"])
+def test_a_command_ended_by_an_uncaught_error_does_not_quote_it(format_: str) -> None:
+    done = ended_by(f"errors.CheckViolation('Failing row (' + '{SECRET}' + ')')", format_)
+
+    assert done.returncode == 1
+    assert "Failing row (" + SECRET not in done.stderr
+    assert "CheckViolation: 23514" in done.stderr and "in judge" in done.stderr
+    assert "CRITICAL" in done.stderr
+
+
+def test_a_command_stopped_by_hand_ends_as_ever() -> None:
+    done = ended_by("KeyboardInterrupt", "json")
+
+    assert done.stderr.startswith("Traceback") and done.returncode != 0
