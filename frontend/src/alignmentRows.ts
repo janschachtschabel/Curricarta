@@ -43,6 +43,12 @@ export function useAlignmentRows(heading: string) {
     document.getElementById(item ? headingId(keyOf(item)) : heading)?.focus();
   }
 
+  /** The keyboard to the row at this place, and that to the middle of the viewport: the reader comes from another page. */
+  function arriveAt(at: number): void {
+    focusAt(at);
+    if (items.value?.[at]) document.activeElement?.scrollIntoView?.({ block: "center" });
+  }
+
   /** The place of the row that holds the keyboard; -1: none does. */
   function focusedAt(): number {
     return (items.value ?? []).findIndex((item) =>
@@ -61,6 +67,7 @@ export function useAlignmentRows(heading: string) {
     items,
     placeOf,
     focusAt,
+    arriveAt,
     focusedAt,
     show,
     has: (key: string) => placeOf(key) >= 0,

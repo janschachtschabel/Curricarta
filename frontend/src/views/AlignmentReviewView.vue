@@ -6,8 +6,9 @@
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
  * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
  * saved, a decision being sent, one not known to be saved and one that can still be taken back: the way back goes with
- * the page. Later a concept's link can be changed on its own page alone, an occupation's nowhere. The address holds where the list begins and the system it is of (alignmentPlace.ts), so a reload
- * finds both; it is replaced, not left, and asks nothing.
+ * the page. Later a concept's link can be changed on its own page alone, an occupation's nowhere. The address holds
+ * where the list begins and the system it is of (alignmentPlace.ts), so a reload finds both; it is replaced, not left,
+ * and asks nothing. Back from a concept's page the row it was gone to from is in sight again.
  * For the editors alone: the router keeps others off, and the server refuses them.
  */
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
@@ -17,7 +18,7 @@ import { getAlignmentCounts, type AlignmentCounts, type AlignmentSystem } from "
 import { useAlignmentDecisions } from "@/alignmentDecisions";
 import { useAlignmentLeave } from "@/alignmentLeave";
 import { LIST_ID, useAlignmentList } from "@/alignmentList";
-import { placeOf, withPlace } from "@/alignmentPlace";
+import { NONE_LEFT, leaveBy, leftBy, placeOf, withPlace } from "@/alignmentPlace";
 import { keyOf, twinsOf } from "@/alignmentRows";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
 import AlignmentFilter from "@/components/AlignmentFilter.vue";
@@ -39,7 +40,7 @@ const router = useRouter();
 const ownRoute = route.name;
 const addressed = placeOf(route.query);
 
-const list = useAlignmentList(addressed.key, addressed.system, () => shut.value !== null);
+const list = useAlignmentList(addressed.key, addressed.system, () => shut.value !== null, leftBy(router.options.history.state, addressed.system));
 const { items, facts, failure, partial, closed, loadingMore, system, place, begun, further } = list;
 const { decisions, said, revocable, paired, say, acts } = useAlignmentDecisions(list, () => void recount());
 const saidHeight = ref(0);
@@ -69,8 +70,9 @@ const shut = computed(() => {
   return chosen.value ? t("alignments.filter.chosen") : null;
 });
 
-// replace, not push: a further page or another system is no step the way back has to walk
-const writeAddress = () => void router.replace({ query: withPlace(route.query, { key: place.value, system: system.value }) });
+// replace, not push: a further page or another system is no step the way back has to walk. The row left by was of the
+// list as it was before
+const writeAddress = () => void router.replace({ query: withPlace(route.query, { key: place.value, system: system.value }), state: NONE_LEFT });
 watch([place, system], writeAddress);
 // a link to this page - the navigation's names the start of all systems -, or the way back or on; the address written
 // here names what the list has already
@@ -164,6 +166,7 @@ onMounted(readAgain);
           :acts="acts"
           :twins="twinsOf(item, items)"
           :closed="closed"
+          @followed="leaveBy(list.leftBy(keyOf(item)))"
           @choosing="holdsChoice(keyOf(item), $event)"
           @sending="holdsSending(keyOf(item), $event)"
           @unsure="holdsUnsure(keyOf(item), $event)"

@@ -48,7 +48,7 @@ const props = withDefaults(
   }>(),
   { closable: true, named: true },
 );
-const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean]; unsure: [now: boolean] }>();
+const emit = defineEmits<{ choosing: [now: boolean]; sending: [now: boolean]; unsure: [now: boolean]; followed: [] }>();
 
 const heading = computed(() => headingId(keyOf(props.item)));
 const alignment = computed(() => props.item.alignment);
@@ -136,6 +136,10 @@ async function letGo(): Promise<void> {
   await nextTick();
   opener.value?.focus();
 }
+/** The router takes the press, and not the browser for another tab. */
+function follow(event: MouseEvent): void {
+  if (event.defaultPrevented) emit("followed");
+}
 </script>
 
 <template>
@@ -149,7 +153,7 @@ async function letGo(): Promise<void> {
     <h3 v-else :id="heading" tabindex="-1">
       <!-- an occupation is no concept: it has no page -->
       <bdi v-if="item.concept.concept_class === 'occupation'">{{ conceptName(item.concept) }}</bdi>
-      <RouterLink v-else class="section-link" :to="{ name: 'concept', params: { id: item.concept.id } }">
+      <RouterLink v-else class="section-link" :to="{ name: 'concept', params: { id: item.concept.id } }" @click="follow">
         <bdi>{{ conceptName(item.concept) }}</bdi>
       </RouterLink>
       <span class="alignment-item__kind">

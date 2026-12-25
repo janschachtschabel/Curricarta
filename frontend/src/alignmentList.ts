@@ -3,10 +3,12 @@
 // rejected leaves a case open. Readings follow one another, and one asked for before a decision is dropped, so what
 // was decided does not come back. An alignment is shown once, by its id, wherever it stands by now, and its row keeps
 // what was chosen in it.
-// The list begins past the key the address named, and holds one system or all; another system is another list.
+// The list begins past the key the address named, and holds one system or all; another system is another list. Come
+// back to, it is read as far as it was shown, and the keyboard goes to the row it was left by, or to that one's place.
 import { computed, nextTick, ref, shallowRef } from "vue";
 
 import { ApiError, listAlignments, type AlignmentReviewItem, type AlignmentReviewPage, type AlignmentSystem, type Labels } from "@/api";
+import type { LeftRow } from "@/alignmentPlace";
 import { keyOf, useAlignmentRows } from "@/alignmentRows";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
@@ -32,16 +34,18 @@ function once(rows: AlignmentReviewItem[]): AlignmentReviewItem[] {
 
 /**
  * `from`: the key the list begins past, null for its start; `only`: the system it holds, null for all; `kept`: whether
- * something is chosen in a row, which would go with it.
+ * something is chosen in a row, which would go with it; `left`: how the list was left, where it is come back to.
  */
-export function useAlignmentList(from: string | null, only: AlignmentSystem | null, kept: () => boolean) {
-  const { items, placeOf, focusAt, focusedAt, show, has, focusOn } = useAlignmentRows(LIST_ID);
+export function useAlignmentList(from: string | null, only: AlignmentSystem | null, kept: () => boolean, left: LeftRow | null = null) {
+  const { items, placeOf, focusAt, arriveAt, focusedAt, show, has, focusOn } = useAlignmentRows(LIST_ID);
   const facts = shallowRef<RelationFacts>({ relations: [], labels: {} });
   const next = ref<string | null>(null);
   const system = ref(only);
-  let start = from;
+  /** Until the list is read. */
+  let resumed = left;
+  let start = left ? left.past : from;
   /** What the rows shown begin past: `start`, once it is read. */
-  const shownPast = ref(from);
+  const shownPast = ref(start);
   /** The key the page loaded last begins past: where a reload of the browser goes on. */
   const place = ref(from);
   /** Nothing came at all; or what is shown may be old, or goes on, and did not come. */
@@ -69,7 +73,7 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
    * after each page, as something may be chosen, or let go, while one is on its way. No longer `wanted`, it stops.
    */
   async function readAgain(whole: boolean, wanted: () => boolean): Promise<AlignmentReviewPage> {
-    const want = Math.max(PAGE, whole ? (items.value?.length ?? 0) : 0);
+    const want = Math.max(PAGE, whole ? (items.value?.length ?? resumed?.shown ?? 0) : 0);
     const last = next.value;
     // keys follow one another as their signs do
     const short = (key: string) => kept() && (last === null || key < last);
@@ -90,6 +94,14 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
     return rows;
   }
 
+  /** The first time the rows are there: the keyboard to the row the list was left by, else to what stands in its place. */
+  function resume(): void {
+    if (!resumed) return;
+    const { row, at } = resumed;
+    resumed = null;
+    if (focusIsFree()) arriveAt(has(row) ? placeOf(row) : Math.min(at, (items.value ?? []).length - 1));
+  }
+
   /** Reads the list again; whether it is as the server has it, once no reading is left to wait for. */
   async function reload({ whole = true }: { whole?: boolean } = {}): Promise<boolean> {
     const mine = ++asked;
@@ -105,6 +117,7 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
         next.value = all.next;
         shownPast.value = start;
         await show(withHeld(all.items));
+        resume();
       } catch (error) {
         if (mine !== asked) return;
         current = false;
@@ -162,6 +175,7 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
     beginning += 1;
     loadingMore.value = false;
     start = place.value = past;
+    resumed = null;
   }
 
   /** From the first row on, what is chosen kept. */
@@ -214,6 +228,8 @@ export function useAlignmentList(from: string | null, only: AlignmentSystem | nu
     loadingMore,
     system,
     place,
+    /** The list as it stands, left by the row of this key. */
+    leftBy: (row: string): LeftRow => ({ row, at: placeOf(row), past: shownPast.value, shown: items.value?.length ?? 0 }),
     begun: computed(() => shownPast.value !== null),
     further: computed(() => next.value !== null),
     has,

@@ -3,7 +3,7 @@
 // follows on a key, and what a decision took is gone from the next reading.
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
-import { createMemoryHistory, createRouter, RouterView } from "vue-router";
+import { createMemoryHistory, createRouter, RouterView, type RouterHistory } from "vue-router";
 import { vi } from "vitest";
 
 import * as api from "@/api";
@@ -179,9 +179,9 @@ export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = run
 let shown: VueWrapper | null = null;
 
 /** The page mounted under a router, in the document. */
-export async function page(path = "/verknuepfungen"): Promise<VueWrapper> {
+export async function page(path = "/verknuepfungen", history: RouterHistory = createMemoryHistory()): Promise<VueWrapper> {
   const router = createRouter({
-    history: createMemoryHistory(),
+    history,
     routes: [
       { path: "/verknuepfungen", name: "alignments", component: AlignmentReviewView },
       { path: "/konzepte/:id", name: "concept", component: defineComponent({ render: () => h("p", "concept") }) },
