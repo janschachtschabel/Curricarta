@@ -83,7 +83,8 @@ async def write_subtree(
         position = await cursor.fetchone()
         assert position is not None  # noqa: S101 - an aggregate yields its row
         writer = _Writer(connection, document_id, conversion_id, run_id)
-        return await writer.node(root, parent_id, int(position[0]))
+        async with connection.pipeline():  # as in append_statements
+            return await writer.node(root, parent_id, int(position[0]))
 
 
 async def append_statements(
@@ -114,10 +115,13 @@ async def append_statements(
         if await cursor.fetchone() is None:
             raise DocumentError(f"no node {node_id} in document {document_id}")
         writer = _Writer(connection, document_id, conversion_id, run_id)
-        return [
-            await writer.statement(statement, node_id, first_position + place)
-            for place, statement in enumerate(statements)
-        ]
+        # no round trip for each row: the writer reads nothing back, and a bad row's error comes by the end
+        # of the block, within the transaction
+        async with connection.pipeline():
+            return [
+                await writer.statement(statement, node_id, first_position + place)
+                for place, statement in enumerate(statements)
+            ]
 
 
 async def drop_statements(
