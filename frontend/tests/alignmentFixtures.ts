@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { vi } from "vitest";
 
 import * as api from "@/api";
-import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AuthorityEntry, ConceptAlignments } from "@/api";
+import type { Alignment, AlignmentCounts, AlignmentJob, AlignmentReviewItem, AlignmentRunState, AlignmentSystem, AuthorityEntry, ConceptAlignments } from "@/api";
 import AlignmentReviewView from "@/views/AlignmentReviewView.vue";
 
 import { CV } from "./treeFixtures";
@@ -118,6 +118,11 @@ export interface Served {
 
 const keyOf = (item: AlignmentReviewItem) => item.alignment?.id ?? `${item.concept.id}.${item.system}`;
 
+/** The key a page goes on past, as the server makes it, of the row with this number. */
+export const placeKey = (id: string, system: AlignmentSystem = "wikidata"): string =>
+  `0.00000000-0000-4000-8000-${id.replace(/\D/g, "").padStart(12, "0")}.${system}`;
+const placeOf = ({ alignment, concept, system }: AlignmentReviewItem) => placeKey(alignment?.id ?? concept.id, system);
+
 /** The server's answers; a test puts its own in place of one. */
 export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = runOf()): Served {
   const server: Served = { items, run, due: 0, toAsk: 1 };
@@ -142,12 +147,15 @@ export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = run
       }),
     ),
   );
-  vi.spyOn(api, "listAlignments").mockImplementation(({ after, limit }) => {
-    const from = after === null ? 0 : server.items.findIndex((item) => keyOf(item) === after) + 1;
-    const page = server.items.slice(from, from + limit);
-    const more = server.items.length > from + limit;
+  vi.spyOn(api, "listAlignments").mockImplementation(({ after, limit, system }) => {
+    const own = server.items.filter((item) => !system || item.system === system);
+    const at = own.findIndex((item) => placeOf(item) === after);
+    const past = own.findIndex((item) => after === null || placeOf(item) > after);
+    const from = at >= 0 ? at + 1 : past >= 0 ? past : own.length;
+    const page = own.slice(from, from + limit);
+    const more = own.length > from + limit;
     return Promise.resolve(
-      structuredClone({ items: page, next: more ? keyOf(page[page.length - 1]) : null, relations: [EXACT, CLOSE, BROAD], labels: LABELS }),
+      structuredClone({ items: page, next: more ? placeOf(page[page.length - 1]) : null, relations: [EXACT, CLOSE, BROAD], labels: LABELS }),
     );
   });
   vi.spyOn(api, "reviewAlignment").mockImplementation((id, { status, revision }) => {
@@ -171,7 +179,7 @@ export function serve(items: AlignmentReviewItem[], run: AlignmentRunState = run
 let shown: VueWrapper | null = null;
 
 /** The page mounted under a router, in the document. */
-export async function page(): Promise<VueWrapper> {
+export async function page(path = "/verknuepfungen"): Promise<VueWrapper> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -180,7 +188,7 @@ export async function page(): Promise<VueWrapper> {
       { path: "/elsewhere", name: "elsewhere", component: defineComponent({ render: () => h("p", "elsewhere") }) },
     ],
   });
-  await router.push("/verknuepfungen");
+  await router.push(path);
   shown = mount(RouterView, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return shown;

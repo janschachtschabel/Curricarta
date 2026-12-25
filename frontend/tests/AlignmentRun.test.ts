@@ -203,6 +203,54 @@ describe("a run under way", () => {
     expect(buttonNames(run(wrapper))).toEqual([RULE, MODEL]);
   });
 
+  it("reads the list again when another run took the place of the one followed", async () => {
+    const server = serve([], runOf({ job: jobOf() }));
+    const wrapper = await page();
+    server.items = [proposalOf("1", "Strom")];
+    server.run = runOf({ job: jobOf({ kind: "align.choose", created_at: "2026-12-24T09:30:00Z" }) });
+    await wait(1000);
+
+    expect(wrapper.findAll("article")).toHaveLength(1);
+    expect(api.getAlignmentCounts).toHaveBeenCalledTimes(2);
+    expect(said(wrapper)).toContain("Der vorige Lauf (Nach Regeln verknüpfen) ist zu Ende.");
+    expect(said(wrapper)).toContain("Wie er ausging, ist hier nicht bekannt.");
+    expect(said(wrapper)).toContain("Auswahl durch das Modell");
+
+    // the new one is followed in its turn
+    server.items = [];
+    server.run = runOf({ job: jobOf({ kind: "align.choose", created_at: "2026-12-24T09:30:00Z", status: "done", finished_at: "2026-12-24T09:40:00Z" }) });
+    await wait(2000);
+    expect(wrapper.findAll("article")).toHaveLength(0);
+    expect(api.getAlignmentCounts).toHaveBeenCalledTimes(3);
+    expect(said(wrapper)).not.toContain("Der vorige Lauf");
+  });
+
+  it("is told once where the run that took its place ended as well", async () => {
+    const server = serve([], runOf({ job: jobOf() }));
+    const wrapper = await page();
+    server.run = runOf({ job: jobOf({ created_at: "2026-12-24T09:30:00Z", status: "done", finished_at: "2026-12-24T09:30:01Z" }) });
+    await wait(1000);
+
+    expect(said(wrapper)).toContain("Der vorige Lauf");
+    expect(said(wrapper)).toContain(t("jobs.status.done"));
+    expect(api.getAlignmentCounts).toHaveBeenCalledTimes(2);
+  });
+
+  it("that ended while its state could not be read is told by the retry", async () => {
+    const server = serve([], runOf({ job: jobOf() }));
+    const wrapper = await page();
+    const refusal = new ApiError("forbidden", 403, "forbidden");
+    vi.mocked(api.getAlignmentRun).mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+    await wait(1000);
+    server.items = [proposalOf("1", "Strom")];
+    server.run = runOf({ job: jobOf({ status: "done", finished_at: "2026-12-24T09:10:00Z" }) });
+
+    await press(run(wrapper), t("states.retry"));
+
+    expect(wrapper.findAll("article")).toHaveLength(1);
+    expect(said(wrapper)).toContain(t("jobs.status.done"));
+  });
+
   it("of one's own can be cancelled, and says why it failed", async () => {
     const server = serve([], runOf({ job: jobOf({ job_id: "j1", kind: "align.choose" }) }));
     const state: api.Job = {

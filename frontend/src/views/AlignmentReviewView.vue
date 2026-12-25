@@ -6,17 +6,21 @@
  * decision's way back beside it. What there is to do is counted on opening, after a decision and at a run's end: every
  * alignment is read for it. Before the page is left it is asked, once, about an entry or a relation chosen and not
  * saved, a decision being sent, one not known to be saved and one that can still be taken back: a confirmed alignment is
- * shown nowhere else.
+ * shown nowhere else. The address holds where the list begins and the system it is of (alignmentPlace.ts), so a reload
+ * finds both; it is replaced, not left, and asks nothing.
  * For the editors alone: the router keeps others off, and the server refuses them.
  */
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem } from "@/api";
 import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
 import { LIST_ID, keyOf, useAlignmentList } from "@/alignmentList";
+import { placeOf, withPlace } from "@/alignmentPlace";
 import { EXACT } from "@/alignmentWords";
 import { statusOf } from "@/reviewStatus";
 import AlignmentDecisions from "@/components/AlignmentDecisions.vue";
+import AlignmentFilter from "@/components/AlignmentFilter.vue";
 import AlignmentItem from "@/components/AlignmentItem.vue";
 import AlignmentRun from "@/components/AlignmentRun.vue";
 import ConceptSaid from "@/components/ConceptSaid.vue";
@@ -31,8 +35,13 @@ import { useLeaveGuard } from "@/leaveGuard";
 import { failureNotice, type Notice } from "@/notice";
 import { useUnsavedParts } from "@/unsavedParts";
 
-const list = useAlignmentList();
-const { items, facts, failure, partial, closed, loadingMore, further } = list;
+const route = useRoute();
+const router = useRouter();
+const ownRoute = route.name;
+const addressed = placeOf(route.query);
+
+const list = useAlignmentList(addressed.key, addressed.system);
+const { items, facts, failure, partial, closed, loadingMore, system, place, begun, further } = list;
 const { decisions, said, revocable, paired, say, acts } = useAlignmentDecisions(list, () => void recount());
 const saidHeight = ref(0);
 const counts = shallowRef<AlignmentCounts[] | null>(null);
@@ -41,7 +50,8 @@ let counted = 0;
 
 /** What the list holds, in words, of each kind there is. */
 const waiting = computed(() => {
-  const sum = (of: "unreviewed" | "open" | "target_gone") => (counts.value ?? []).reduce((total, one) => total + one[of], 0);
+  const listed = (counts.value ?? []).filter((one) => system.value === null || one.system === system.value);
+  const sum = (of: "unreviewed" | "open" | "target_gone") => listed.reduce((total, one) => total + one[of], 0);
   const [unreviewed, open, gone] = [sum("unreviewed"), sum("open"), sum("target_gone")];
   return [
     ...(unreviewed ? [t("alignments.list.unreviewed", { count: unreviewed })] : []),
@@ -67,6 +77,29 @@ watch(leaving, (asks) => {
   ];
   question.value = { message: parts.join(" "), confirm: chosen.value ? t("conceptReview.leave.confirm") : t("conceptReview.leave.anyway") };
 });
+
+/** Why no other system can be chosen: what a row holds, or waits for, would go with it. */
+const shut = computed(() => {
+  if (sending.value) return t("alignments.filter.sending");
+  if (unsure.value) return t("alignments.filter.unknown");
+  return chosen.value ? t("alignments.filter.chosen") : null;
+});
+
+// replace, not push: a further page or another system is no step the way back has to walk
+const writeAddress = () => void router.replace({ query: withPlace(route.query, { key: place.value, system: system.value }) });
+watch([place, system], writeAddress);
+// a link to this page names its own place - the navigation's none: the start of all systems
+watch(
+  () => route.query,
+  (query) => {
+    if (route.name !== ownRoute || closed.value) return;
+    const named = placeOf(query);
+    const another = named.system !== system.value;
+    if (another && shut.value === null) return void list.choose(named.system);
+    if (place.value !== null && named.key === null) void list.fromStart(shut.value !== null);
+    if (another) writeAddress(); // the system stays with what is chosen in it
+  },
+);
 
 /** Numbers that may be old go where none came. */
 async function recount(): Promise<void> {
@@ -116,6 +149,7 @@ onMounted(readAgain);
     <section class="alignment-review__list" :aria-labelledby="LIST_ID">
       <!-- tabindex -1: where the keyboard goes once nothing is left below, or a retry's button went -->
       <h2 :id="LIST_ID" tabindex="-1">{{ t("alignments.list.heading") }}</h2>
+      <AlignmentFilter v-if="!closed" :model-value="system" :shut="shut" @update:model-value="list.choose($event)" />
       <ul v-if="!closed && waiting.length" class="alignment-review__text" data-test="alignments-waiting">
         <li v-for="line in waiting" :key="line">{{ line }}</li>
       </ul>
@@ -126,7 +160,16 @@ onMounted(readAgain);
         <LoadingState v-else :label="t('alignments.list.loading')" />
       </template>
       <template v-else>
-        <EmptyState v-if="!items.length" :level="3" :title="t('alignments.list.noneTitle')" :body="t('alignments.list.noneBody')" />
+        <div v-if="begun" class="page-notice page-notice__row">
+          <p class="page-notice__text">{{ items.length ? t("alignments.list.fromPlace") : t("alignments.list.noneFromPlace") }}</p>
+          <button v-if="!closed" type="button" class="btn btn-sm secondary" @click="list.fromStart(shut !== null)">{{ t("alignments.list.fromStart") }}</button>
+        </div>
+        <EmptyState
+          v-else-if="!items.length"
+          :level="3"
+          :title="t('alignments.list.noneTitle')"
+          :body="system ? t('alignments.list.noneOfSystem', { system: t(`alignments.systems.${system}`) }) : t('alignments.list.noneBody')"
+        />
         <AlignmentItem
           v-for="item in items"
           :key="keyOf(item)"

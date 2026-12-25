@@ -45,15 +45,15 @@ describe("the requests of the editors' review of alignments", () => {
     expect(again()).toEqual([["POST", "/api/v1/alignments/run", { model: true }]]);
   });
 
-  it("list what waits from the start or past a key", async () => {
+  it("list what waits from the start or past a key, of all systems or of one", async () => {
     const asked = answering();
 
-    await listAlignments({ after: null, limit: 20 });
-    await listAlignments({ after: "3.p9.gnd", limit: 50 });
+    await listAlignments({ after: null, limit: 20, system: null });
+    await listAlignments({ after: "3.p9.gnd", limit: 50, system: "gnd" });
 
     expect(asked()).toEqual([
       ["GET", "/api/v1/alignments/review?limit=20"],
-      ["GET", "/api/v1/alignments/review?limit=50&after=3.p9.gnd"],
+      ["GET", "/api/v1/alignments/review?limit=50&after=3.p9.gnd&system=gnd"],
     ]);
   });
 

@@ -1025,6 +1025,8 @@ export const messages = {
       already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",
       state: "{kind}: {status}",
       last: "Zuletzt: {line}, {moment}",
+      // another run was found in place of the one followed: how that one ended is not known
+      replaced: "Der vorige Lauf ({kind}) ist zu Ende. Wie er ausging, ist hier nicht bekannt. Der jetzige: {line}",
       following: "Der Lauf gehört einem anderen Konto. Sein Stand wird hier laufend nachgeladen.",
     },
     list: {
@@ -1035,6 +1037,11 @@ export const messages = {
       moreFailed: "Weitere Einträge der Liste wurden nicht geladen.",
       noneTitle: "Nichts zu entscheiden",
       noneBody: "Zurzeit wartet kein Vorschlag und kein offener Fall. Neue kommen dazu, wenn ein Lauf weitere Konzepte nachschlägt.",
+      noneOfSystem: "Für {system} wartet zurzeit nichts. Unter „Anzeigen für“ kannst du wieder alle wählen.",
+      // read from where the reader was, not from the start
+      fromPlace: "Die Liste beginnt dort, wo du zuletzt warst. Davor kann noch etwas zu entscheiden sein.",
+      noneFromPlace: "Ab hier wartet nichts mehr auf dich. Davor kann noch etwas zu entscheiden sein.",
+      fromStart: "Von vorn anzeigen",
       shown: "{count} {count|Zeile|Zeilen} angezeigt.",
       more: "Weitere laden",
       // how much waits in all, of each kind there is
@@ -1042,6 +1049,15 @@ export const messages = {
       open: "{count} {count|Fall hat|Fälle haben} keinen Vorschlag. Den passenden Eintrag suchst du dort selbst.",
       targetGone:
         "{count} bestätigte {count|Verknüpfung führt|Verknüpfungen führen} zu einem Eintrag, den der geladene Abzug nicht mehr kennt.",
+    },
+    // which system's rows are listed, and why that cannot be changed now (AlignmentFilter.vue)
+    filter: {
+      label: "Anzeigen für",
+      all: "alle Normdaten",
+      hint: "Wechselst du, beginnt die Liste von vorn.",
+      chosen: "Deine Auswahl ist noch nicht gespeichert. Entscheide dort oder nimm sie zurück, dann kannst du hier wechseln.",
+      sending: "Eine Entscheidung wird gerade gespeichert. Danach kannst du hier wechseln.",
+      unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Sieh dort nach, dann kannst du hier wechseln.",
     },
     // asked before the page is left (title and buttons are those of the concepts' review)
     leave: {

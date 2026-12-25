@@ -3,9 +3,10 @@
 // rejected leaves a case open. Readings follow one another, and one asked for before a decision is dropped, so what
 // was decided does not come back. An alignment is shown once, by its id, wherever it stands by now, and its row keeps
 // what was chosen in it. The keyboard stays where it is; where its row went, it goes to the next, else to the heading.
+// The list begins past the key the address named, and holds one system or all; another system is another list.
 import { computed, nextTick, ref, shallowRef } from "vue";
 
-import { ApiError, listAlignments, type AlignmentReviewItem, type AlignmentReviewPage, type Labels } from "@/api";
+import { ApiError, listAlignments, type AlignmentReviewItem, type AlignmentReviewPage, type AlignmentSystem, type Labels } from "@/api";
 import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
@@ -31,10 +32,15 @@ function once(rows: AlignmentReviewItem[]): AlignmentReviewItem[] {
   return rows.filter((row, at) => last.get(keyOf(row)) === at);
 }
 
-export function useAlignmentList() {
+/** `from`: the key the list begins past, null for its start; `only`: the system it holds, null for all. */
+export function useAlignmentList(from: string | null, only: AlignmentSystem | null) {
   const items = shallowRef<AlignmentReviewItem[] | null>(null);
   const facts = shallowRef<RelationFacts>({ relations: [], labels: {} });
   const next = ref<string | null>(null);
+  const system = ref(only);
+  const start = ref(from);
+  /** The key the page loaded last begins past: where a reload of the browser goes on. */
+  const place = ref(from);
   /** Nothing came at all; or what is shown may be old, or goes on, and did not come. */
   const failure = ref<Notice | null>(null);
   const partial = ref<{ notice: Notice; retry: () => Promise<void> } | null>(null);
@@ -44,6 +50,8 @@ export function useAlignmentList() {
   /** Rows the server names no more, kept for what is chosen in them; until it names them again or they go. */
   const held = new Map<string, AlignmentReviewItem>();
   let asked = 0;
+  /** Which beginning the list has: a further page asked for under the one before is of another list. */
+  let beginning = 0;
   let current = false;
   let queue: Promise<void> = Promise.resolve();
 
@@ -73,14 +81,15 @@ export function useAlignmentList() {
     if (at >= 0 && focusIsFree()) focusAt(at);
   }
 
-  /** From the start on, as many as are shown and a page at least. */
-  async function readAgain(): Promise<AlignmentReviewPage> {
-    const want = Math.max(PAGE, items.value?.length ?? 0);
-    const all: AlignmentReviewPage = { items: [], next: null, relations: [], labels: {} };
+  /** From where the list begins, a page at least; `whole`: as many as are shown, and as far as `past` returns true. */
+  async function readAgain(whole: boolean, past: (next: string) => boolean): Promise<AlignmentReviewPage> {
+    const want = Math.max(PAGE, whole ? (items.value?.length ?? 0) : 0);
+    const all: AlignmentReviewPage = { items: [], next: start.value, relations: [], labels: {} };
     do {
-      const page = await listAlignments({ after: all.next, limit: Math.min(MOST_ASKED, Math.max(PAGE, want - all.items.length)) });
+      const limit = Math.min(MOST_ASKED, Math.max(PAGE, want - all.items.length));
+      const page = await listAlignments({ after: all.next, limit, system: system.value });
       Object.assign(all, page, { items: once([...all.items, ...page.items]) });
-    } while (all.next !== null && all.items.length < want);
+    } while (all.next !== null && (all.items.length < want || !past(all.next)));
     return all;
   }
 
@@ -93,12 +102,12 @@ export function useAlignmentList() {
   }
 
   /** Reads the list again; whether it is as the server has it, once no reading is left to wait for. */
-  async function reload(): Promise<boolean> {
+  async function reload({ whole = true, past = () => true }: { whole?: boolean; past?: (next: string) => boolean } = {}): Promise<boolean> {
     const mine = ++asked;
     void enqueue(async () => {
       if (mine !== asked) return; // a later one reads it all
       try {
-        const all = await readAgain();
+        const all = await readAgain(whole, past);
         if (mine !== asked) return;
         current = true;
         closed.value = false;
@@ -134,17 +143,21 @@ export function useAlignmentList() {
     loadingMore.value = true;
     const from = document.activeElement;
     await enqueue(async () => {
+      const mine = beginning;
       const after = next.value;
       if (after === null) return;
       try {
-        const page = await listAlignments({ after, limit: PAGE });
+        const page = await listAlignments({ after, limit: PAGE, system: system.value });
+        if (mine !== beginning) return;
         const rows = once([...(items.value ?? []), ...page.items]);
         partial.value = null;
         facts.value = page;
+        place.value = after;
         next.value = page.next;
         await show(rows);
         if (document.activeElement === from || focusIsFree()) focusAt(rows.length - once(page.items).length);
       } catch (error) {
+        if (mine !== beginning) return;
         if (notEditor(error)) closed.value = true;
         partial.value = { notice: failureNotice(error, t("alignments.list.moreFailed")), retry: more };
         await nextTick();
@@ -152,6 +165,26 @@ export function useAlignmentList() {
       }
     });
     loadingMore.value = false;
+  }
+
+  /** From the first row on; `whole`: as far as it is shown, where something chosen would go. */
+  async function fromStart(whole: boolean): Promise<void> {
+    const last = next.value; // of what is shown; none: it goes to the end
+    beginning += 1;
+    start.value = place.value = null;
+    // keys follow one another as their signs do
+    await reload({ whole, past: (key) => !whole || (last !== null && key >= last) });
+    if (focusIsFree()) focusAt(-1);
+  }
+
+  /** The list of another system, or of all, from its start; nothing of the one before stays, so nothing may be chosen in it. */
+  async function choose(other: AlignmentSystem | null): Promise<void> {
+    beginning += 1;
+    system.value = other;
+    start.value = place.value = next.value = null;
+    items.value = failure.value = partial.value = null;
+    held.clear();
+    await reload();
   }
 
   /** The row goes, decided on; a reading under way still has it, and is dropped for the one that follows. */
@@ -179,6 +212,9 @@ export function useAlignmentList() {
     partial,
     closed,
     loadingMore,
+    system,
+    place,
+    begun: computed(() => start.value !== null),
     further: computed(() => next.value !== null),
     has: (key: string) => placeOf(key) >= 0,
     /** The keyboard to the row, where it is shown. */
@@ -190,6 +226,8 @@ export function useAlignmentList() {
     reload,
     retry,
     more,
+    fromStart,
+    choose,
     remove,
     hold,
   };

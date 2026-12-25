@@ -154,10 +154,19 @@ export interface AlignmentReviewPage {
   labels: Labels;
 }
 
-/** What waits past the key `after`; `limit` 1 to 50. */
-export function listAlignments({ after, limit }: { after: string | null; limit: number }): Promise<AlignmentReviewPage> {
+/** What waits past the key `after`, in `system` or, null, in all; `limit` 1 to 50. */
+export function listAlignments({
+  after,
+  limit,
+  system,
+}: {
+  after: string | null;
+  limit: number;
+  system: AlignmentSystem | null;
+}): Promise<AlignmentReviewPage> {
   const asked = new URLSearchParams({ limit: String(limit) });
   if (after) asked.set("after", after);
+  if (system) asked.set("system", system);
   return apiFetch<AlignmentReviewPage>(`/api/v1/alignments/review?${asked.toString()}`);
 }
 

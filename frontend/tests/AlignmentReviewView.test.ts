@@ -7,7 +7,7 @@ import { ApiError } from "@/api";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
 
-import { BROAD, CLOSE, EXACT, alignmentOf, caseOf, conceptWith, entryOf, leavePage, page, proposalOf, serve } from "./alignmentFixtures";
+import { BROAD, CLOSE, EXACT, alignmentOf, caseOf, conceptWith, entryOf, leavePage, page, placeKey, proposalOf, serve } from "./alignmentFixtures";
 import { button, buttonNames, field, focused, items, names, press, said, words } from "./conceptReviewPage";
 import { deferred } from "./registerEntries";
 import { CV } from "./treeFixtures";
@@ -320,6 +320,226 @@ describe("what waits for a decision", () => {
     expect(items(wrapper)[21].text()).toContain("Nicht mehr im Abzug");
     expect(focused()).toContain("Wort 21");
     expect(buttonNames(wrapper)).not.toContain("Weitere laden");
+  });
+});
+
+describe("the place of the list", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, at) => proposalOf(String(at + 1), `Wort ${at + 1}`));
+  const ofGnd = (id: string, label: string) => proposalOf(id, label, { alignment: alignmentOf(id, `${label} (Eintrag)`, { system: "gnd" }) });
+  const query = (wrapper: VueWrapper) => wrapper.vm.$router.currentRoute.value.query;
+  const filter = (wrapper: VueWrapper) => field(wrapper, "Anzeigen") as unknown as { element: HTMLSelectElement; setValue: (value: string) => Promise<void> };
+  const choose = async (wrapper: VueWrapper, system: string) => {
+    await filter(wrapper).setValue(system);
+    await flushPromises();
+  };
+  const hint = (wrapper: VueWrapper) => document.getElementById(filter(wrapper).element.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+  const lastAsked = () => vi.mocked(api.listAlignments).mock.lastCall?.[0];
+
+  it("begins where the address says, and offers the start", async () => {
+    serve(many(23));
+    const first = await page();
+    await press(first, "Weitere laden");
+    expect(query(first).ab).toBe(placeKey("20"));
+    leavePage();
+
+    const wrapper = await page(`/verknuepfungen?ab=${placeKey("20")}`);
+    expect(names(wrapper)).toEqual(["Wort 21", "Wort 22", "Wort 23"]);
+    expect(wrapper.text()).toContain("Die Liste beginnt dort, wo du zuletzt warst.");
+
+    await press(wrapper, "Von vorn anzeigen");
+
+    expect(names(wrapper)[0]).toBe("Wort 1");
+    expect(query(wrapper).ab).toBeUndefined();
+    expect(focused()).toBe(t("alignments.list.heading"));
+    expect(buttonNames(wrapper)).not.toContain("Von vorn anzeigen");
+  });
+
+  it("offers the start where nothing is left from the place on", async () => {
+    serve(three());
+    const wrapper = await page(`/verknuepfungen?ab=${placeKey("9")}`);
+    expect(wrapper.text()).toContain("Ab hier wartet nichts mehr auf dich.");
+    expect(wrapper.text()).not.toContain(t("alignments.list.noneTitle"));
+
+    await press(wrapper, "Von vorn anzeigen");
+
+    expect(names(wrapper)).toHaveLength(3);
+  });
+
+  it("asks for the system chosen alone, and keeps it over a reload", async () => {
+    serve([...many(22), ofGnd("30", "Strom"), ofGnd("31", "Kraft")]);
+    const wrapper = await page();
+    await press(wrapper, "Weitere laden");
+
+    await choose(wrapper, "gnd");
+
+    expect(lastAsked()).toEqual({ after: null, limit: 20, system: "gnd" });
+    expect(names(wrapper)).toEqual(["Strom", "Kraft"]);
+    expect(query(wrapper)).toEqual({ system: "gnd" });
+    // what waits is told of what the list holds
+    expect(wrapper.get("[data-test=alignments-waiting]").text()).toBe(t("alignments.list.unreviewed", { count: 2 }));
+
+    const address = wrapper.vm.$router.currentRoute.value.fullPath;
+    leavePage();
+    const again = await page(address);
+    expect(filter(again).element.value).toBe("gnd");
+    expect(names(again)).toEqual(["Strom", "Kraft"]);
+
+    await choose(again, "");
+    expect(query(again)).toEqual({});
+    expect(names(again)).toHaveLength(20);
+  });
+
+  it("goes on within the system chosen", async () => {
+    serve([...many(3), ...Array.from({ length: 22 }, (_, at) => ofGnd(String(at + 4), `Gabe ${at + 1}`))]);
+    const wrapper = await page("/verknuepfungen?system=gnd");
+
+    await press(wrapper, "Weitere laden");
+
+    expect(names(wrapper)).toHaveLength(22);
+    expect(query(wrapper)).toEqual({ system: "gnd", ab: placeKey("23", "gnd") });
+  });
+
+  it.each([
+    ["a key that is none", "ab=nichts", null],
+    ["a system no concept is linked with", "system=kldb", null],
+    ["a place in the list of another system", `ab=${placeKey("2", "gnd")}&system=wikidata`, "wikidata"],
+  ])("takes for none %s", async (_what, asked, system) => {
+    serve(three());
+    const wrapper = await page(`/verknuepfungen?${asked}`);
+
+    expect(lastAsked()).toEqual({ after: null, limit: 20, system });
+    expect(names(wrapper)).toHaveLength(3);
+    expect(wrapper.text()).not.toContain("wo du zuletzt warst");
+  });
+
+  it("says that nothing waits in the system chosen, not that nothing waits", async () => {
+    serve(three());
+    const wrapper = await page("/verknuepfungen?system=gnd");
+
+    expect(wrapper.text()).toContain("Für GND wartet zurzeit nichts.");
+    expect(wrapper.text()).not.toContain(t("alignments.list.noneBody"));
+  });
+
+  it("shows no row of the system before where the one chosen did not come", async () => {
+    serve([...three(), ofGnd("4", "Folge")]);
+    const wrapper = await page();
+    vi.mocked(api.listAlignments).mockRejectedValueOnce(new ApiError("network", 0));
+
+    await choose(wrapper, "gnd");
+    expect(items(wrapper)).toHaveLength(0);
+    expect(wrapper.text()).toContain(t("alignments.list.loadFailed"));
+
+    await press(wrapper, t("states.retry"));
+    expect(names(wrapper)).toEqual(["Folge"]);
+  });
+
+  it("drops a further page asked for before the system was chosen", async () => {
+    serve([...many(22), ofGnd("30", "Strom")]);
+    const wrapper = await page();
+    const late = await api.listAlignments({ after: placeKey("20"), limit: 20, system: null });
+    const answer = deferred<api.AlignmentReviewPage>();
+    vi.mocked(api.listAlignments).mockReturnValueOnce(answer.promise);
+    await press(wrapper, "Weitere laden");
+    await choose(wrapper, "gnd");
+
+    answer.resolve(late);
+    await flushPromises();
+
+    expect(names(wrapper)).toEqual(["Strom"]);
+    expect(query(wrapper)).toEqual({ system: "gnd" });
+    // read once: the page that came late moved no place, which would begin the list again
+    expect(vi.mocked(api.listAlignments).mock.calls.filter(([asked]) => asked.system === "gnd")).toHaveLength(1);
+  });
+
+  it("keeps the filter shut while something chosen is not saved, and says why", async () => {
+    serve(three());
+    const wrapper = await page();
+    expect(filter(wrapper).element.disabled).toBe(false);
+    await press(items(wrapper)[0], OTHER);
+
+    expect(filter(wrapper).element.disabled).toBe(true);
+    expect(hint(wrapper)).toContain("Deine Auswahl ist noch nicht gespeichert.");
+
+    await press(items(wrapper)[0], "Abbrechen");
+    expect(filter(wrapper).element.disabled).toBe(false);
+    expect(hint(wrapper)).not.toContain("nicht gespeichert");
+  });
+
+  it("keeps the filter shut while a decision is sent, and while it is not known whether it was saved", async () => {
+    serve(three());
+    const wrapper = await page();
+    const answer = deferred<api.AtRevision>();
+    vi.mocked(api.reviewAlignment).mockReturnValueOnce(answer.promise);
+    vi.spyOn(api, "getConceptAlignments").mockRejectedValue(new ApiError("network", 0));
+    await press(items(wrapper)[0], CONFIRM);
+    expect(filter(wrapper).element.disabled).toBe(true);
+    expect(hint(wrapper)).toContain("wird gerade gespeichert");
+
+    answer.reject(new ApiError("network", 0));
+    await flushPromises();
+
+    expect(filter(wrapper).element.disabled).toBe(true);
+    expect(hint(wrapper)).toContain("nicht bekannt, ob sie gespeichert wurde");
+  });
+
+  it("changes without a question where a decision can still be taken back, which stays", async () => {
+    serve([...three(), ofGnd("4", "Folge")]);
+    const wrapper = await page();
+    await press(items(wrapper)[0], CONFIRM);
+
+    await choose(wrapper, "gnd");
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(query(wrapper)).toEqual({ system: "gnd" });
+    expect(names(wrapper)).toEqual(["Folge"]);
+    expect(buttonNames(decided(wrapper))).toContain(UNDO);
+  });
+
+  it("is the start of all systems where a link to the page names none", async () => {
+    serve([...many(22), ofGnd("30", "Strom")]);
+    const wrapper = await page(`/verknuepfungen?system=wikidata&ab=${placeKey("20")}`);
+    expect(names(wrapper)).toHaveLength(2);
+
+    await wrapper.vm.$router.push("/verknuepfungen");
+    await flushPromises();
+
+    expect(lastAsked()).toEqual({ after: null, limit: 20, system: null });
+    expect(filter(wrapper).element.value).toBe("");
+    expect(query(wrapper)).toEqual({});
+  });
+
+  it("keeps a system and what is chosen in it where a link to the page names none, and the address with them", async () => {
+    serve([...many(22), ofGnd("30", "Strom")]);
+    const wrapper = await page("/verknuepfungen?system=wikidata");
+    await relation(items(wrapper)[0]).setValue(EXACT);
+
+    await wrapper.vm.$router.push("/verknuepfungen");
+    await flushPromises();
+
+    expect(query(wrapper)).toEqual({ system: "wikidata" });
+    expect(relation(items(wrapper)[0]).element.value).toBe(EXACT);
+  });
+
+  it("goes to the start without losing what is chosen further on", async () => {
+    serve(many(45));
+    const wrapper = await page(`/verknuepfungen?ab=${placeKey("20")}`);
+    await relation(items(wrapper)[19]).setValue(EXACT);
+    expect(names(wrapper)[19]).toBe("Wort 40");
+
+    await press(wrapper, "Von vorn anzeigen");
+
+    expect(names(wrapper)[0]).toBe("Wort 1");
+    expect(relation(items(wrapper)[39]).element.value).toBe(EXACT);
+  });
+
+  it("offers neither filter nor start once the role is gone", async () => {
+    serve(many(23));
+    const wrapper = await page(`/verknuepfungen?ab=${placeKey("20")}`);
+    vi.mocked(api.reviewAlignment).mockRejectedValueOnce(new ApiError("server", 403, "not_editor"));
+    await press(items(wrapper)[0], REJECT);
+
+    expect(wrapper.findAll("select")).toHaveLength(0);
+    expect(buttonNames(wrapper)).not.toContain("Von vorn anzeigen");
   });
 });
 
@@ -949,6 +1169,18 @@ describe("an exact link whose entry is gone, replaced by another exact one", () 
 
     expect(buttonNames(items(wrapper)[0])).toEqual([OTHER]);
     expect(items(wrapper)[0].text()).not.toContain("gilt trotzdem weiter");
+  });
+
+  it("leaves no row of its system behind where another is chosen once the choice is let go", async () => {
+    const { wrapper } = await chosen();
+    vi.mocked(api.setAlignment).mockRejectedValueOnce(new ApiError("server", 429, "rate_limited"));
+    await press(items(wrapper)[0], LINK);
+    await press(items(wrapper)[0], "Abbrechen");
+
+    await (field(wrapper, "Anzeigen") as unknown as { setValue: (value: string) => Promise<void> }).setValue("gnd");
+    await flushPromises();
+
+    expect(items(wrapper)).toHaveLength(0);
   });
 
   it("takes the concept's new revision where that changed between the two", async () => {
