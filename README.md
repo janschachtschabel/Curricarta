@@ -1815,16 +1815,18 @@ docker compose -f deploy/docker-compose.yml --profile authority run --rm -T auth
 
 **Neuer Stand:** dasselbe mit einem neueren Tag; `CurricartaAuthorityStale` erinnert nach 400 Tagen. Er ändert, was
 angezeigt wird, und lässt keinen Fall noch einmal fragen. Der alte Auszug bleibt im Volume, je Tag rund 505 MB. Dieser Befehl
-zeigt, welche älter sind als der geladene Tag; stimmt die Liste, denselben Befehl noch einmal mit `rm` dahinter, dann
+zeigt, welche älter sind als der geladene Tag, den er aus der Datenbank liest: Ein geholter, noch nicht geladener zählt nicht,
+und ohne geladenen zeigt und löscht er nichts. Stimmt die Liste, denselben Befehl noch einmal mit `rm` dahinter, dann
 löscht er sie. Vorher aufheben, was noch gebraucht wird (Schritt 4):
 
 ```bash
-day=20261220   # der geladene Tag: Er und neuere bleiben
+# der geladene Tag: Er und neuere bleiben
+day=$(docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -At -c "SELECT to_char(r.released_on, 'YYYYMMDD') FROM authority_source s JOIN authority_release r ON r.id = s.active_release_id WHERE s.source = 'wikipedia'")
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros sh -c 'cd /authority/wikipedia && for one in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do if [ "$one" -lt "$0" ]; then du -sh "$one"; if [ "$1" = rm ]; then rm -r "$one"; fi; fi; done' "$day"
 ```
 
 Im Cluster dieselbe Zeile ab `sh -c` hinter `kubectl exec <Pod> --`, in einem Hilfs-Pod, der den Claim beschreibbar einhängt
-(`deploy/helm-values.example.yaml`, „helper pod“).
+(`deploy/helm-values.example.yaml`, „helper pod“); die Abfrage läuft dort mit `psql` gegen die eigene Datenbank.
 
 **Wieder entfernen**, während kein Laden läuft. Die Verknüpfungen bleiben, nur die Texte verschwinden, ohne Neustart. Es ist
 eine Transaktion über 2,8 Mio. Zeilen: Sie dauert, und bis zu ihrem Ende bleiben die Texte zu sehen.
@@ -1838,7 +1840,7 @@ hinter `-c` mit deren eigenem `psql`, in einem Aufruf. `wikipedia` dann aus beid
 Befehlen von `authorityLoad` nehmen.
 
 Den Platz verwendet PostgreSQL danach selbst wieder; die Auszüge im Volume löscht der Befehl unter „Neuer Stand“ mit
-`day=99999999`.
+`day=99999999` statt der Abfrage.
 
 **Lizenz.** Die Texte stehen unter CC BY-SA 4.0. Oberfläche und API nennen zu jedem den Artikel mit Adresse, den Stand und die
 Lizenz und zeigen höchstens die ersten 600 Zeichen; kein Export enthält sie. Wer sie über eine öffentliche Instanz zeigt oder

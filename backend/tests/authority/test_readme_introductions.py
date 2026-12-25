@@ -154,6 +154,21 @@ def test_the_extracts_older_than_the_one_loaded_are_shown_and_then_deleted(
 
 
 @pytest.mark.pg
+def test_the_day_before_which_extracts_are_deleted_is_the_one_loaded(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    text = block("rm -r")
+    [query] = re.findall(r'^day=\$\(.* psql .*-At -c "([^"]+)"\)$', text, re.MULTILINE)
+    assert len(re.findall(r"^day=", text, re.MULTILINE)) == 1
+
+    # none loaded: no day, and nothing is older than that
+    assert db.execute(query).fetchall() == []
+    dumps = articles(tmp_path, "Glimmer")
+    assert command(dumps, "wikipedia").code == 0
+    assert db.execute(query).fetchall() == [(f"{dumps['wikipedia'].released_on:%Y%m%d}",)]
+
+
+@pytest.mark.pg
 def test_the_introductions_are_taken_off_again_and_nothing_else(
     command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
 ) -> None:
