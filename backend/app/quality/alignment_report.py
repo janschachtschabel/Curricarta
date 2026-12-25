@@ -1,5 +1,5 @@
-"""``python -m app.quality.alignment_report``: how well the alignments of confirmed concepts to Wikidata, the
-GND and ESCO held before the editors (plan M3c G1), as counts alone.
+"""``python -m app.quality.alignment_report [--sample N [--seed TEXT]]``: how well the alignments of confirmed
+concepts to Wikidata, the GND and ESCO held before the editors (plan M3c G1), as counts alone.
 
 - ``precision``: of the proposals of each rule, or of the model by its method, the share the editors confirmed
   among those they confirmed or rejected. One confirmed with another relation is a hit and told beside
@@ -29,17 +29,24 @@ line over both alone. As the best links are changed so, to exact matches, a rule
 best, and has no rate. An entry set by hand that was proposed already, with the same relation, stands as
 that proposal confirmed. A proposal taken away unseen, as its concept was renamed, is not there to be counted.
 
+With ``--sample`` it prints as JSON, instead of the report, the ids of N competencies drawn by chance from
+those ESCO has ``open`` or ``without`` (app/quality/alignment_draw.py), how many there were of each, and the
+seed: without one given, one by chance.
+
 Read in one snapshot that refuses every write (app/db/snapshot.py), and printed only where every name is a
 code (app/quality/closed.py). Exit code 1 where one is not, 2 for a call amiss."""
 
 import argparse
 import asyncio
+import json
 import logging
+import re
+import secrets
 import sys
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from itertools import batched
-from typing import Final, LiteralString, get_args
+from typing import Final, get_args
 from uuid import UUID
 
 import psycopg
@@ -57,12 +64,14 @@ from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.snapshot import snapshot
 from app.domain.alignment import System, target_iri
 from app.pipeline.n2_batches import candidates_of
+from app.quality.alignment_draw import Draw, draw
 from app.quality.alignment_sections import Coverage, Found, Precision, Report, printed
-from app.quality.closed import NOT_CLOSED
+from app.quality.alignment_states import BATCH, CONCEPTS, STATES, state_of
+from app.quality.closed import LEAF, NOT_CLOSED, closed
+from app.quality.sample import a_size, matching
 
 log = logging.getLogger("app.quality.alignment_report")  # also when run as __main__
 
-BATCH: Final = 100  # concepts a query
 SYSTEMS: Final[tuple[System, ...]] = get_args(System)
 MODEL: Final = "meth_llmChoice"
 # Which rules propose in a system (app/pipeline/n2_rules.py)
@@ -73,12 +82,6 @@ RULES: Final[Mapping[System, tuple[str, ...]]] = {
 }  # fmt: skip
 _GND_RULES: Final = "/".join(RULES["gnd"])
 
-STATES: Final = ("linked", "open", "without", "not_looked_up")
-
-_CONCEPTS: Final[LiteralString] = f"""
-SELECT id, concept_class FROM {SOURCES} c
-WHERE home_document_id IS NULL AND merged_into_id IS NULL AND concept_class = ANY(%s) ORDER BY id
-"""  # noqa: S608 - fixed parts
 # Each alignment a run proposed, and whether the run asked a model
 _PROPOSED_BY = """
 SELECT a.id, r.model IS NOT NULL FROM alignment a JOIN alignment_run r ON r.id = a.run_id
@@ -94,7 +97,7 @@ async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
     precision: dict[tuple[System, str], Precision] = {}
     found, coverage = {}, {}
     for system in SYSTEMS:
-        cursor = await connection.execute(_CONCEPTS, (list(ALIGNED[system]),))
+        cursor = await connection.execute(CONCEPTS, (list(ALIGNED[system]),))
         concepts: dict[UUID, str] = dict(await cursor.fetchall())
         verdicts = {line: Counter[str]() for line in (*RULES[system], *([] if system == "gnd" else [MODEL]))}
         covered: Counter[str] = Counter()
@@ -122,7 +125,7 @@ async def alignment_report(connection: psycopg.AsyncConnection) -> Report:
                     counts["rejected" if row.review_status == REJECTED else "confirmed"] += 1
                     counts["changed"] += changed and row.review_status == CONFIRMED
             outcomes = await outcomes_of(connection, system, some)
-            covered.update(_state(read[concept], outcomes.get(concept)) for concept in some)
+            covered.update(state_of(read[concept], outcomes.get(concept)) for concept in some)
         own, joint = RULES[system], _GND_RULES
         untold = joint in verdicts
         if system == "gnd":
@@ -147,17 +150,6 @@ def _changed_line(system: System, concept_class: str, asked_model: bool) -> str:
     if system == "esco":
         return "n2.occupation" if concept_class == "occupation" else "n2.skill"
     return _GND_RULES if system == "gnd" else "n2.title"
-
-
-def _state(rows: Collection[AlignmentRow], outcome: str | None) -> str:
-    """A concept's in a system, by its alignments there and what its last look-up came to. What a rule linked
-    and the editors rejected is a case left open, as one it found several entries for."""
-    statuses = {row.review_status for row in rows}
-    if CONFIRMED in statuses:
-        return "linked"
-    if PROPOSED in statuses or outcome in ("linked", "open"):
-        return "open"
-    return "not_looked_up" if outcome is None else "without"
 
 
 async def _found(
@@ -200,21 +192,36 @@ async def _offered(
     }
 
 
-async def _report(settings: Settings) -> Report:
+async def _read(settings: Settings, sample: int | None, seed: str) -> Report | Draw:
     async with snapshot(settings.database_url.get_secret_value()) as connection:  # read only, one snapshot
-        return await alignment_report(connection)
+        return await (alignment_report(connection) if sample is None else draw(connection, sample, seed))
+
+
+def _told(made: Report | Draw) -> str:
+    if isinstance(made, Report):
+        return printed(made)
+    told = made.printed()
+    closed(told)
+    return json.dumps(told, indent=1) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.quality.alignment_report", description="How well the alignments held."
     )
-    parser.parse_args(sys.argv[1:] if argv is None else list(argv))  # a call amiss exits with 2
+    parser.add_argument("--sample", type=a_size, metavar="N", help="draw N competencies instead")
+    parser.add_argument("--seed", type=matching(re.compile(LEAF), "a seed"), help="of the sample")
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))  # a call amiss exits with 2
+    if args.seed is not None and args.sample is None:
+        parser.error("--seed goes with --sample")
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
-    made = asyncio.run(_report(settings), loop_factory=asyncio.SelectorEventLoop)
+    made = asyncio.run(
+        _read(settings, args.sample, args.seed or secrets.token_hex(8)),
+        loop_factory=asyncio.SelectorEventLoop,
+    )
     try:
-        told = printed(made)
+        told = _told(made)
     except ValueError as error:
         log.error("%s: %s", NOT_CLOSED, error)
         return 1

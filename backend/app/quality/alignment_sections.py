@@ -21,9 +21,9 @@ recall@{FIRST} is a lower bound: what the model found is not set by hand. "at mo
   proposals as found
 neither bound says whether ESCO needs a search by vectors. That takes a sample, drawn after align.run, before
   align.choose and before anyone sets or closes anything in ESCO: draw by chance from the concepts open and
-  without together, and have editors link them by hand, until "set by hand" is 50 or more. A concept ESCO
-  has no entry for adds nothing there, so draw more than 50. Run this report before align.choose is started:
-  recall@{FIRST} of esco below 0.80 calls for vectors
+  without together (--sample), and have editors link them by hand, until "set by hand" is 50 or more. A
+  concept ESCO has no entry for adds nothing there, so draw more than 50. Run this report before
+  align.choose is started: recall@{FIRST} of esco below 0.80 calls for vectors
 a concept is searched as the model is offered candidates now: by today's release, label and alternatives; a
   concept merged into another by that one's label and alternatives alone, which lowers the recall
 """

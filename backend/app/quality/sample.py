@@ -161,7 +161,7 @@ def matching(pattern: re.Pattern[str], what: str) -> Callable[[str], str]:
     return check
 
 
-def _size(value: str) -> int:
+def a_size(value: str) -> int:
     if not value.isdigit() or not 1 <= int(value) <= 2000:
         raise argparse.ArgumentTypeError("the size lies between 1 and 2000")
     return int(value)
@@ -173,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--kind", required=True, choices=get_args(SampleKind))
     parser.add_argument("--label", required=True, type=matching(LABEL, "a label"))
     parser.add_argument("--account", required=True)
-    parser.add_argument("--size", type=_size)
+    parser.add_argument("--size", type=a_size)
     parser.add_argument("--seed", default=SEED, type=matching(SEED_TEXT, "a seed"))
     return parser
 
