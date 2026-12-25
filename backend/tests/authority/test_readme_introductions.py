@@ -1,0 +1,130 @@
+"""README, "Einleitungen der Wikipedia": the commands an operator copies from there, run as they stand (plan
+M3d B5). For Compose a stand-in is called that notes the call; what the commands do is run beside it, against
+the tests' database. Every record is invented."""
+
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from tests.authority.test_load import Ended, articles, command, db, names, outcomes, subjects
+from tests.deploy.files import COMPOSE, HELM, ROOT
+
+__all__ = ["Ended", "command", "db"]  # the fixtures
+
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+SECTION = (
+    README.split("\n#### Einleitungen der Wikipedia\n", 1)[-1].split("\n#### ", 1)[0].split("\n### ", 1)[0]
+)
+BLOCKS: list[str] = re.findall(r"```bash\n(.*?)```", SECTION, re.DOTALL)
+MOUNT = "/authority"
+
+
+def block(word: str) -> str:
+    [found] = [each for each in BLOCKS if word in each]
+    return found
+
+
+def calls(text: str) -> list[list[str]]:
+    """The words behind ``docker compose -f … --profile authority run --rm -T`` of each such line."""
+    lines = [line.strip() for line in text.splitlines() if "--profile authority run" in line]
+    return [shlex.split(line.split("run --rm -T ", 1)[1]) for line in lines]
+
+
+def bash() -> str:
+    """Git's on Windows, where the one on the path may be another system's."""
+    git = shutil.which("git")
+    beside = Path(git).parents[1] / "bin" / "bash.exe" if git and sys.platform == "win32" else None
+    found = str(beside) if beside is not None and beside.exists() else shutil.which("bash")
+    if found is None or (sys.platform == "win32" and beside is None):
+        pytest.skip("no bash")
+    return found
+
+
+@pytest.mark.parametrize(
+    ("codes", "asked", "kept"),
+    [([0], 1, True), ([1, 1, 0], 3, True), ([3], 1, False), ([2], 1, False), ([1] * 9, 5, False)],
+    ids=["whole", "again", "no use", "amiss", "limited"],
+)
+def test_the_loop_goes_on_after_code_1_alone_and_keeps_a_whole_list_alone(
+    codes: list[int], asked: int, kept: bool, tmp_path: Path
+) -> None:
+    script = f"""
+        codes=({" ".join(map(str, codes))}); at=0
+        docker() {{
+            echo "$*" >> calls.txt
+            local code=${{codes[$at]}}; at=$((at + 1))
+            [ "$code" -eq 0 ] && echo '{{"wikipedia": 1}}'
+            return "$code"
+        }}
+        sleep() {{ :; }}
+        {block("app.authority.intros")}
+    """
+    ended = subprocess.run(  # noqa: S603 - the README's own words, with a stand-in for docker
+        [bash(), "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=60,
+        env={"PATH": os.environ["PATH"]},
+    )
+
+    said = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    assert len(said) == asked, ended.stderr
+    [word] = {each.split(f"app.authority.intros {MOUNT} ")[1] for each in said}
+    assert re.fullmatch(r"[0-9]{8}", word)
+    lists = [path.name for path in tmp_path.glob("*.json")]
+    assert lists == ([f"wikipedia-{word}.json"] if kept else [])
+
+
+def test_the_commands_are_those_of_the_services() -> None:
+    named = [call for text in BLOCKS for call in calls(text)]
+    services = [next(word for word in call if word in COMPOSE["services"]) for call in named]
+
+    assert {"authority-intros", "authority-load"} <= set(services)
+    [intros] = [call for call in calls(block("app.authority.intros"))]
+    assert intros[1:5] == COMPOSE["services"]["authority-intros"]["command"]
+    [load] = calls(block("app.authority.load"))
+    # the list beside the volume, read only, and the one source named: the others are not touched
+    assert load[-3:] == ["wikipedia", "--pins", "/pins.json"]
+    assert any(word.endswith(":/pins.json:ro") for word in load)
+
+
+def test_the_list_is_read_out_of_a_job_s_log(tmp_path: Path) -> None:
+    # a cluster's log has the list and the lines told beside it, in one
+    [line] = [line for line in SECTION.splitlines() if "kubectl logs" in line and "sed" in line]
+    [cut] = re.findall(r"sed -n '([^']+)'", line)
+    listed = '{\n  "wikipedia": {\n    "files": [\n      {\n        "size": 1\n      }\n    ]\n  }\n}\n'
+    log = "INFO part 00000: 5 bytes\n" + listed + "INFO the end\n"
+
+    ended = subprocess.run(  # noqa: S603 - as above
+        [bash(), "-c", f"sed -n '{cut}'"], input=log.encode(), capture_output=True, timeout=60, check=True
+    )
+
+    assert ended.stdout.decode().replace("\r", "") == listed
+    assert HELM["authorityIntros"]["command"][2] == "app.authority.intros"
+
+
+@pytest.mark.pg
+def test_the_introductions_are_taken_off_again_and_nothing_else(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    dumps = subjects(tmp_path, "Folge") | articles(tmp_path, "Glimmer", "Schimmer")
+    assert command(dumps).code == 0
+    assert set(outcomes(db)) == {"gnd", "wikipedia"}
+    [statements] = re.findall(r'-c "([^"]+)"', block("DELETE FROM authority_source"))
+
+    db.execute(statements)
+
+    assert (names(db), set(outcomes(db))) == (["Erfundenort", "Folge"], {"gnd"})
+    assert db.execute("SELECT count(*) FROM authority_entry WHERE kind = 'article'").fetchone() == (0,)
+    assert db.execute("SELECT DISTINCT source FROM authority_release").fetchall() == [("gnd",)]
+    # and may come again
+    assert command(dumps, "wikipedia").code == 0
+    assert set(outcomes(db)) == {"gnd", "wikipedia"}

@@ -36,7 +36,7 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
   sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
   Konzepten nur über die Wörter. Ihr Verlust kostet Rechenzeit, kein Geld.
 
-Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB). Sie entstehen aus den Dateien neu,
+Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB, Einleitungen der Wikipedia). Sie entstehen aus den Dateien neu,
 und keine andere Tabelle zeigt auf sie. `pg_dump` lässt ihre Zeilen mit
 `--exclude-table-data='authority_*'` weg, die leeren Tabellen kommen mit; das Skript unten nimmt sie mit, wer
 sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen erst `python -m app.authority.fetch`,
@@ -45,6 +45,11 @@ leer, und die von ESCO kommen vorher wieder von Hand hinein. Bis dahin findet di
 Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Volume mit ihren Dateien (`authority`)
 ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
 die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.
+
+Wer die **Einleitungen der Wikipedia** geladen hat, sichert ihren Auszug (rund 560 MB, Ordner `wikipedia/<Tag>` im
+Volume `authority`) und die Liste dazu, die der Betrieb außerhalb des Volumes hält, am besten nebeneinander: Der
+Suchabzug eines Tages verschwindet bei Wikimedia nach rund vier Wochen, und ohne ihn entsteht weder der Auszug noch die
+Liste ein zweites Mal. Fehlt eines von beiden, bleibt nur ein neuerer Tag. Befehle: README, „Einleitungen der Wikipedia“.
 
 Die Verknüpfungen selbst (`alignment`, mit `alignment_lookup` und `alignment_run`) gehören in **jede**
 Sicherung: In ihnen stehen die Entscheidungen der Redaktion, und kein Laden bringt sie zurück.
