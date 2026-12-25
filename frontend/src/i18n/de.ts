@@ -77,11 +77,22 @@ export const messages = {
   },
   start: {
     welcome: "Willkommen, {name}",
-    intro:
-      "Hier entsteht die Wissenslandkarte der Lehrpläne: erfassen, an Kompetenz- und " +
-      "Niveauschemata andocken, vernetzen. Unter „Quellen“ legst du die Lehrplandokumente an; " +
-      "weitere Werkzeuge folgen.",
-    toSources: "Zu den Quellen",
+    // where the navigation leads the account, by the destination's name, and what for
+    ways: {
+      documents: "Lies die freigegebenen Lehrpläne und deine eigenen.",
+      sources:
+        "Lade ein Lehrplandokument hoch oder gib seine Adresse an, und leg daraus einen Lehrplan an. Ihn sehen nur du " +
+        "und die Redaktion, bis er freigegeben ist.",
+    },
+    waysOfEditors: {
+      documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei.",
+      sources:
+        "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
+        "Wortlaut lesen.",
+      concepts: "Entscheide, welche vorgeschlagenen Konzepte für alle Lehrpläne gelten.",
+      alignments: "Entscheide, welche Konzepte mit Wikidata, der GND und ESCO verknüpft sind.",
+      lexicon: "Entscheide, welche Wörter im Text auf einen Typ hinweisen.",
+    },
     about: "Curricarta erfasst Lehrpläne aller Bildungsbereiche und verbindet sie zu einer Wissenslandkarte.",
     // What PUBLIC_ACCESS opens to a visitor without an account.
     visitor: {

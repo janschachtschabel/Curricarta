@@ -8,6 +8,8 @@ import { clearSession, setSession } from "@/session";
 import { refusalText } from "@/refusals";
 import StartView from "@/views/StartView.vue";
 
+import { violations } from "./axe";
+
 function info(publicAccess: api.Info["public_access"]): api.Info {
   return { name: "Curricarta", version: "0.1.0", public_access: publicAccess, max_upload_mb: 50 };
 }
@@ -78,15 +80,30 @@ describe("the start page for an account", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
-  // "Unter „Quellen“ legst du … an" without a way there (UI review m10)
-  it("leads to the sources it speaks of", async () => {
+  const ways = (wrapper: Awaited<ReturnType<typeof render>>) =>
+    wrapper.findAll("[data-test=ways] li").map((one) => [one.get("a").attributes("href"), one.get("a").text(), one.get("p").text()]);
+
+  // the start did not know the curricula (browser trial, I6)
+  it("leads to the curricula first, then to the sources, and says what each is for", async () => {
     setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
 
     const wrapper = await render();
 
-    const link = wrapper.get("[data-test=to-sources]");
-    expect(link.attributes("href")).toBe("/quellen");
-    expect(link.text()).toBe(t("start.toSources"));
+    expect(ways(wrapper)).toEqual([
+      ["/dokumente", "Lehrpläne", "Lies die freigegebenen Lehrpläne und deine eigenen."],
+      ["/quellen", "Quellen", expect.stringContaining("Lade ein Lehrplandokument hoch")],
+    ]);
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("tells an editor what is theirs to do, at each place the navigation has for them", async () => {
+    setSession({ id: "0190-a", name: "Redaktion", roles: ["redaktion"] });
+
+    const told = ways(await render());
+
+    expect(told.map(([href]) => href)).toEqual(["/dokumente", "/quellen", "/konzepte", "/verknuepfungen", "/lexikon"]);
+    expect(told[0][2]).toBe("Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei.");
+    expect(told[1][2]).toContain("Rechtestatus");
   });
 });
 
