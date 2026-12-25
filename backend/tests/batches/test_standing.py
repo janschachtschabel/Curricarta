@@ -212,6 +212,11 @@ async def test_a_document_read_by_hand_is_waited_for(world: World, pool: AsyncCo
     world.rows("UPDATE batch_item SET changed_at = now() - interval '3 hours'")
     assert await standing(pool) == 3
 
-    a_job(world, "running", key=f"extract.run:{document}")
-
+    by_hand = a_job(world, "running", key=f"extract.run:{document}")
     assert await standing(pool) == 0
+
+    # but not while that job waits for a worker, though another batch's runs
+    world.rows("DELETE FROM job WHERE id = %s", by_hand)
+    a_job(world, "queued", key=f"extract.run:{document}")
+    with_job(world, aged(world, "reckoning"), "running")
+    assert await standing(pool) == 3
