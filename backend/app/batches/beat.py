@@ -54,7 +54,7 @@ from app.db.batches import (
 from app.db.deleting import hold_entry_now
 from app.db.rate_limits import RateLimited
 from app.db.source_fetches import host_of
-from app.domain.batches import HOST_RESTING, MAX_RESTS, UNEXPECTED, judge
+from app.domain.batches import HOST_GIVEN_UP, HOST_RESTING, MAX_RESTS, UNEXPECTED, judge, rest_after
 from app.jobs.queue import OpenJob
 from app.sources.convert_start import begin_conversion
 from app.sources.fetch_start import begin_fetch
@@ -297,7 +297,7 @@ async def _refused(connection: psycopg.AsyncConnection, batch: Batch, item: Item
     if rests >= MAX_RESTS:
         await move(connection, batch, item.position, "fetching", "failed", code=HOST_RESTING, rests=rests)
         return
-    until = await rests_until(connection, item.source_id, item.url or "")
+    until = await rests_until(connection, batch.id, item.source_id, item.url or "")
     await _wait(connection, batch, item, until, rests)
 
 
@@ -315,7 +315,7 @@ async def _wait(
         item.seen.state,
         "waiting",
         code=HOST_RESTING,
-        rest=True,
+        rest=rest_after(rests or 0),
         until=until,
         rests=rests,
     )
@@ -346,9 +346,9 @@ async def _begin(
         return False
     if item.url is not None:
         if await given_up(connection, batch.id, item.url):
-            await move(connection, batch, item.position, "waiting", "failed", code=HOST_RESTING)
+            await move(connection, batch, item.position, "waiting", "failed", code=HOST_GIVEN_UP)
             return False
-        until = await rests_until(connection, item.source_id, item.url)
+        until = await rests_until(connection, batch.id, item.source_id, item.url)
         if until is not None:  # not asked, it waits with the host: no refusal of its own
             await _wait(connection, batch, item, until)
             return False

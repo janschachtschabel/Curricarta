@@ -26,8 +26,10 @@ def with_slots(world: World, slots: int) -> Settings:
     )
 
 
-async def window(pool: AsyncConnectionPool, settings: Settings, world: World, serves: int) -> int:
-    """Ten minutes of a host that answers ``serves`` requests, then asks to wait; how many it was asked for.
+async def window(
+    pool: AsyncConnectionPool, settings: Settings, world: World, serves: int, minutes: int = 11
+) -> int:
+    """Some minutes of a host that answers ``serves`` requests, then asks to wait; how many it was asked for.
     Conversions end as they are begun."""
     asked = 0
     while True:
@@ -45,13 +47,13 @@ async def window(pool: AsyncConnectionPool, settings: Settings, world: World, se
                 world.end(job["id"])
             else:
                 world.end(job["id"], "failed", code="host_resting", host=HOST)
-    pass_time(world)
+    pass_time(world, minutes)
     return asked
 
 
-def pass_time(world: World) -> None:
+def pass_time(world: World, minutes: int = 11) -> None:
     for column, table in [("finished_at", "job"), ("wait_until", "batch_item"), ("changed_at", "batch_item")]:
-        world.rows(f"UPDATE {table} SET {column} = {column} - interval '11 minutes'")  # noqa: S608
+        world.rows(f"UPDATE {table} SET {column} = {column} - %s", timedelta(minutes=minutes))  # noqa: S608
 
 
 @pytest.mark.parametrize("slots", [1, 50])
@@ -76,8 +78,8 @@ async def test_a_file_served_now_and_then_counts_the_rests_anew(
     batch = world.batch(*(world.entry() for _ in range(4)))
 
     for _ in range(4):
-        for serves in (0, 0, 0, 1):
-            await window(pool, settings, world, serves=serves)
+        for serves, minutes in ((0, 11), (0, 21), (0, 41), (1, 11)):  # each rest twice the one before
+            await window(pool, settings, world, serves=serves, minutes=minutes)
 
     assert world.states(batch) == [("converting", None)] * 4
 
@@ -96,13 +98,15 @@ async def test_an_address_refused_is_an_answer_too(pool: AsyncConnectionPool, wo
 async def test_a_host_given_up_that_answers_again_is_asked_again(
     pool: AsyncConnectionPool, settings: Settings, world: World
 ) -> None:
-    batch = world.batch(world.entry(), world.entry(), world.entry())
+    first = world.entry()
+    batch = world.batch(first, world.entry(), world.entry())
+    world.fetched(first, code="host_resting", host=HOST)
     world.set_item(batch, 1, state="failed", code="host_resting", rests=5)
     pass_time(world)
     world.set_item(batch, 3, wait_until="infinity")
 
     await beat(pool, settings)
-    assert world.states(batch)[1] == ("failed", "host_resting")  # with the first: not asked
+    assert world.states(batch)[1] == ("failed", "host_given_up")  # with the first: not asked
 
     world.fetched(world.entry())
     world.set_item(batch, 3, wait_until=None)
@@ -131,12 +135,15 @@ async def test_a_host_that_serves_nobody_ends_its_sources_and_no_other_s(
     batch = world.batch(*(world.entry() for _ in range(30)), elsewhere)
     world.set_item(batch, 31, wait_until="infinity")
 
-    asked = [await window(pool, settings, world, serves=0) for _ in range(5)]
+    rests = [11, 21, 41, 81, 11]
+    asked = [await window(pool, settings, world, serves=0, minutes=minutes) for minutes in rests]
     await window(pool, settings, world, serves=0)
 
     # not five windows for each of thirty: the host was given up with the first that met it five times
-    assert world.states(batch) == [("failed", "host_resting")] * 30 + [("waiting", None)]
-    assert asked == [1 if slots == 1 else 30] * 5
+    met = 1 if slots == 1 else 30
+    ends = [("failed", "host_resting")] * met + [("failed", "host_given_up")] * (30 - met)
+    assert world.states(batch) == [*ends, ("waiting", None)]
+    assert asked == [met] * 5
 
     # a retry asks again
     world.set_item(batch, 31, state="done")
@@ -144,6 +151,41 @@ async def test_a_host_that_serves_nobody_ends_its_sources_and_no_other_s(
     async with pool.connection() as connection:
         assert await retry_batch(connection, batch)
     assert await window(pool, settings, world, serves=30) == 30
+
+
+@pytest.mark.parametrize("slots", [1, 50])
+async def test_a_host_away_for_an_hour_and_more_loses_no_source(
+    pool: AsyncConnectionPool, world: World, slots: int
+) -> None:
+    # it names no time: each rest is twice as long as the one before, and nobody else asks in between
+    settings = with_slots(world, slots)
+    batch = world.batch(*(world.entry() for _ in range(20)))
+
+    asked = [await window(pool, settings, world, serves=0, minutes=10) for _ in range(12)]
+    met = 1 if slots == 1 else 20
+    assert asked == [met, met, 0, met, 0, 0, 0, met, 0, 0, 0, 0]
+
+    for _ in range(4):
+        await window(pool, settings, world, serves=20)
+    assert world.states(batch) == [("converting", None)] * 20
+
+
+async def test_a_host_is_not_given_up_for_the_one_its_address_led_to(
+    pool: AsyncConnectionPool, world: World
+) -> None:
+    # the first address leads to a file server at rest; the host it stands on has refused nobody
+    settings = with_slots(world, 1)
+    led_on = world.entry()
+    batch = world.batch(led_on, world.entry(), world.entry(host="cdn.example"))
+    world.fetched(led_on, code="host_resting", host="cdn.example")
+    world.set_item(batch, 1, state="failed", code="host_resting", rests=5)
+
+    await beat(pool, settings)
+
+    assert world.states(batch)[1:] == [("fetching", None), ("waiting", None)]
+    world.end(world.jobs()[0]["id"], "failed", code="download_refused")
+    await beat(pool, settings)
+    assert world.states(batch)[2] == ("failed", "host_given_up")  # the one that did refuse
 
 
 async def test_a_file_put_there_meanwhile_does_not_wait_for_the_host(

@@ -44,22 +44,33 @@ WHERE j.finished_at > %(since)s AND j.status IN ('done', 'failed', 'cancelled')
     AND (j.status = 'done' OR j.status = 'failed' AND j.error->>'code' = ANY(%(answered)s))
     AND EXISTS (SELECT FROM unnest(%(hosts)s::text[]) h WHERE strpos(lower(s.url), h) > 0)
 """
-_GIVEN_UP = """
-SELECT s.url, i.changed_at FROM batch_item i JOIN source s ON s.id = i.source_id
-WHERE i.batch_id = %s AND i.state = 'failed' AND i.code = %s AND strpos(lower(s.url), %s) > 0
-ORDER BY i.changed_at DESC
+# The last fetch of each entry of the batch that a host refused, by the host that did: the entry's own, or one
+# its address led on to (index job_by_key)
+_REFUSED_BY = """
+FROM batch_item i JOIN LATERAL (
+    SELECT o.finished_at, o.progress FROM job o WHERE o.unique_key = 'source.fetch:' || i.source_id
+    ORDER BY o.created_at DESC, o.id DESC LIMIT 1
+) j ON j.progress->>'code' = 'host_resting' AND j.progress->'params'->>'host' = %(host)s
+WHERE i.batch_id = %(batch)s
 """
+_GIVEN_UP = f"SELECT max(j.finished_at) {_REFUSED_BY} AND i.state = 'failed' AND i.code = %(code)s"
+_WAITED_FOR = f"SELECT max(i.wait_until) {_REFUSED_BY} AND i.wait_until > now() AND i.rests > 0"
 
 
-async def rests_until(connection: psycopg.AsyncConnection, source_id: UUID, url: str) -> datetime | None:
-    """From when on the source's host may be asked: where it said so, or a fetch from it was met by its rest
-    less than LEAST_REST ago - the batch's own patience with a host that names no time. None: now."""
+async def rests_until(
+    connection: psycopg.AsyncConnection, batch_id: UUID, source_id: UUID, url: str
+) -> datetime | None:
+    """From when on the source's host may be asked: where it said so, a fetch from it was met by its rest less
+    than LEAST_REST ago, or a source of the batch it refused waits for it - the batch's own patience with a
+    host that names no time. None: now."""
     cursor = await connection.execute(
         _MET_AT_REST, {"least": LEAST_REST, "kind": LISTED_KIND, "host": host_of(url)}
     )
     found = await cursor.fetchone()
+    cursor = await connection.execute(_WAITED_FOR, {"batch": batch_id, "host": host_of(url)})
+    waited = await cursor.fetchone()
     named = (await fetch_state(connection, source_id, url)).rests_until
-    return max((time for time in (named, found and found[0]) if time), default=None)
+    return max((time for time in (named, found and found[0], waited and waited[0]) if time), default=None)
 
 
 async def served_meanwhile(
@@ -73,12 +84,14 @@ async def served_meanwhile(
 
 
 async def given_up(connection: psycopg.AsyncConnection, batch_id: UUID, url: str) -> bool:
-    """Whether a source of the batch ended at the rests of this address's host, which answered nobody since:
-    the others need not be refused as often one after another."""
+    """Whether a source of the batch ended at the refusals of this very host - not of one its own led on to -,
+    which answered nobody since: the others need not be refused as often one after another."""
     host = host_of(url)
-    cursor = await connection.execute(_GIVEN_UP, (batch_id, HOST_RESTING, host))
-    ended = [at for other, at in await cursor.fetchall() if host_of(other) == host]
-    return bool(ended) and not await _answered(connection, (host,), ended[0])
+    cursor = await connection.execute(_GIVEN_UP, {"batch": batch_id, "code": HOST_RESTING, "host": host})
+    ended = await cursor.fetchone()
+    if ended is None or ended[0] is None:
+        return False
+    return not await _answered(connection, (host,), ended[0])
 
 
 async def _answered(connection: psycopg.AsyncConnection, hosts: Collection[str], since: datetime) -> bool:

@@ -44,13 +44,20 @@ CANCELLED = "cancelled"
 FILE_TAKEN_OFF = "file_taken_off"  # an editor took the entry's file off: the address leads to the same again
 HAS_DOCUMENT = "has_document"  # its conversion was read before
 HOST_RESTING = "host_resting"  # the fetch's own (app/sources/fetch_job.py)
+HOST_GIVEN_UP = "host_given_up"  # not asked: its host had refused another of the batch MAX_RESTS times
 LOST = "lost"  # its entry is gone, or its job without a trace of what it made
 UNEXPECTED = "unexpected"
 # A host at rest is asked again after it said, but after this long at the least: one that names no time is
-# held off by the gate for a moment alone. Refused so many times by a host that served nobody meanwhile, the
-# source ends (app/db/batch_hosts.py)
+# held off by the gate for a moment alone. Each refusal while the host serves nobody doubles that, so that one
+# back within the hour loses nothing; after so many the source ends, two and a half hours after the first
+# (app/db/batch_hosts.py)
 LEAST_REST = timedelta(minutes=10)
 MAX_RESTS = 5
+
+
+def rest_after(rests: int) -> timedelta:
+    """How long a host is left alone at the least that refused a source ``rests`` times."""
+    return LEAST_REST * (1 << max(rests - 1, 0))
 
 
 @dataclass(frozen=True)

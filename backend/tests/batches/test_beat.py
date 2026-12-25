@@ -469,8 +469,9 @@ async def test_a_source_whose_host_rests_goes_on_when_it_may(
         await beat(pool, settings)
         assert (world.item(batch)["rests"], world.jobs()) == (rested, [])
         # the time passes
-        world.rows("UPDATE job SET finished_at = finished_at - interval '11 minutes'")
-        world.rows("UPDATE batch_item SET wait_until = wait_until - interval '11 minutes'")
+        minutes = timedelta(minutes=1 + 10 * 2 ** (rested - 1))
+        world.rows("UPDATE job SET finished_at = finished_at - %s", minutes)
+        world.rows("UPDATE batch_item SET wait_until = wait_until - %s", minutes)
 
     # five times met at rest: enough
     assert (world.states(batch), world.state(batch)) == ([("failed", "host_resting")], "done")

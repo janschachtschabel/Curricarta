@@ -9,7 +9,7 @@ entry at all: whoever takes the entry away holds it first and then empties ``sou
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
 from uuid import UUID
 
@@ -23,7 +23,6 @@ from app.domain.batches import (
     ENDED,
     FILE_TAKEN_OFF,
     ITEM_NEXT,
-    LEAST_REST,
     LOST,
     BatchState,
     ItemState,
@@ -108,7 +107,8 @@ _ONE = f"{_ITEMS} AND i.position = %(position)s"
 # What was reckoned is of the conversion the source stands on: it goes with it
 _MOVE = """
 UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
-    wait_until = CASE WHEN %(rest)s THEN greatest(%(until)s::timestamptz, now() + %(least)s) END,
+    wait_until = CASE WHEN %(rest)s::interval IS NOT NULL
+        THEN greatest(%(until)s::timestamptz, now() + %(rest)s) END,
     rests = coalesce(%(rests)s::integer, rests), changed_at = now(),
     conversion_id = CASE WHEN %(keep)s THEN conversion_id ELSE %(conversion)s END,
     expected_tokens = CASE WHEN %(keep)s THEN expected_tokens END,
@@ -290,13 +290,13 @@ async def move(
     code: str | None = None,
     job_id: UUID | None = None,
     conversion_id: UUID | None = None,
-    rest: bool = False,
+    rest: timedelta | None = None,
     until: datetime | None = None,
     rests: int | None = None,
 ) -> None:
     """The source goes from ``was`` to ``state``, which must follow it: with the job of its new step, where
-    that has one, and the conversion it stands on from "converting" on. With ``rest``
-    it waits ``until`` its host may be asked, LEAST_REST at the least; ``rests`` is their new count."""
+    that has one, and the conversion it stands on from "converting" on. It waits
+    ``until`` its host may be asked, for ``rest`` at the least; ``rests`` is their new count."""
     if state not in ITEM_NEXT[was]:
         raise ValueError(f"no source of a batch goes from {was!r} to {state!r}")
     await connection.execute(
@@ -309,7 +309,6 @@ async def move(
             "code": code,
             "job": job_id,
             "until": until,
-            "least": LEAST_REST,
             "rest": rest,
             "rests": rests,
             "conversion": conversion_id,
