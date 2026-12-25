@@ -10,8 +10,8 @@ import type { ReviewStatus } from "./tree";
 /** What concepts are aligned to. */
 export type AlignmentSystem = "wikidata" | "gnd" | "esco";
 
-/** A source of authority data; the occupations' (KldB) is one no concept is aligned to. */
-export type AuthoritySource = AlignmentSystem | "kldb";
+/** A source of authority data. To two no concept is aligned: the occupations' (KldB), and Wikipedia's introductions. */
+export type AuthoritySource = AlignmentSystem | "kldb" | "wikipedia";
 
 /** Why nobody may start a run now: the code a start is refused with. */
 export type AlignmentClosed = "interpretation_locked" | "authority_not_loaded";

@@ -1004,7 +1004,13 @@ export const messages = {
       "Bestätigte Konzepte lassen sich mit Einträgen aus Normdaten verknüpfen: Inhalte mit Wikidata und der GND, " +
       "Kompetenzen und die Berufe beruflicher Dokumente mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
     means: "Nur bestätigte Verknüpfungen gelten und stehen in Exporten.",
-    systems: { wikidata: "Wikidata", gnd: "GND", esco: "ESCO", kldb: "Klassifikation der Berufe (KldB)" },
+    systems: {
+      wikidata: "Wikidata",
+      gnd: "GND",
+      esco: "ESCO",
+      kldb: "Klassifikation der Berufe (KldB)",
+      wikipedia: "Wikipedia (Einleitungen)",
+    },
     // the dumps loaded, the start of a run and how far it is (AlignmentRun.vue)
     run: {
       heading: "Einträge suchen",

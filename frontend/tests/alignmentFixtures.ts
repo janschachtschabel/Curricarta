@@ -103,6 +103,7 @@ export function runOf(changes: Partial<AlignmentRunState> = {}): AlignmentRunSta
       { source: "gnd", ...LOADED },
       { source: "esco", ...NOT_LOADED },
       { source: "kldb", ...NOT_LOADED },
+      { source: "wikipedia", ...NOT_LOADED },
     ],
     ...changes,
   };
