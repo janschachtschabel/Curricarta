@@ -36,10 +36,10 @@ def concepts(client: TestClient, document: str, header: dict[str, str]) -> Any:
     return client.get(f"/api/v1/documents/{document}/concepts.ttl", headers=header)
 
 
-def interpreted(url: str, owner: UUID) -> tuple[str, UUID]:
-    """A frozen document, its statement decomposed and linked to a confirmed concept, nothing reviewed yet;
-    its id and the link's."""
-    document = UUID(an_import(url, owner))
+def interpreted(url: str, owner: UUID, made: str | None = None) -> tuple[str, UUID]:
+    """A frozen document, an import unless one is ``made``, its statement decomposed and linked to a confirmed
+    concept, nothing reviewed yet; its id and the link's."""
+    document = UUID(made or an_import(url, owner))
     with psycopg.connect(url, autocommit=True) as connection:
         found = connection.execute("SELECT id FROM statement WHERE document_id = %s", (document,)).fetchone()
         assert found is not None

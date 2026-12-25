@@ -146,7 +146,9 @@ def an_editor(client: TestClient, settings: Settings) -> dict[str, str]:
     return {"Authorization": f"Bearer {key.json()['token']}"}
 
 
-def extracted(client: TestClient, settings: Settings, editor: dict[str, str], model: Quoting) -> str:
+def extracted(
+    client: TestClient, settings: Settings, editor: dict[str, str], model: Quoting, sector: str = "school"
+) -> str:
     """The PDF uploaded, converted and extracted, the model standing in; the document's id."""
     uploaded = client.post("/api/v1/sources", headers=editor, files={"file": ("lehrplan.pdf", PDF)})
     assert uploaded.status_code == 201, uploaded.text
@@ -161,7 +163,7 @@ def extracted(client: TestClient, settings: Settings, editor: dict[str, str], mo
     assert (converted["id"], converted["status"], converted["pages"]) == (asked.json()["id"], "done", 2)
 
     # a document of it, its extraction run: X1 to X5
-    of = {"source_id": source, "conversion_id": converted["id"], "sector": "school", "regions": ["DE-NW"]}
+    of = {"source_id": source, "conversion_id": converted["id"], "sector": sector, "regions": ["DE-NW"]}
     started = client.post("/api/v1/documents", headers=editor, json=of)
     assert started.status_code == 202, started.text
     document, extraction = str(started.json()["document"]["id"]), started.json()["job"]["id"]

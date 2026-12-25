@@ -6,7 +6,9 @@ with the real handlers; a model stands in, and for the embedding model one that 
 trigrams, in the child process they run in."""
 
 import re
+from collections.abc import Mapping
 from functools import partial
+from types import MappingProxyType
 from typing import Any
 
 import psycopg
@@ -49,16 +51,17 @@ _WORDING = re.compile(r"^(a\d+) \| .*\nWortlaut: (.*)$", re.M)
 
 class Interpreting(Quoting):
     """Beside the questions of the extraction it answers those of the interpretation: each statement asks to
-    analyse ``OBJECT``, which names the concept ``CONTENT``; a title names none."""
+    analyse each of ``contents``, objects by the concept they name; a title names none."""
 
-    def __init__(self) -> None:
+    def __init__(self, contents: Mapping[str, str] = MappingProxyType({OBJECT: CONTENT})) -> None:
         super().__init__()
+        self.contents = contents
         self.decomposing: list[str] = []  # the wordings asked about
         self.linking = Chooser(self.chosen)
 
-    @staticmethod
-    def chosen(asked: Asked) -> Any:
-        return new_label(asked) | {"newLabel": CONTENT} if asked.text == OBJECT else choice(asked)
+    def chosen(self, asked: Asked) -> Any:
+        content = self.contents.get(asked.text)
+        return choice(asked) if content is None else new_label(asked) | {"newLabel": content}
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> Any:
         prompt = prompt_of(messages)
@@ -66,7 +69,7 @@ class Interpreting(Quoting):
             return self.linking(messages, info)
         if wordings := _WORDING.findall(prompt):
             self.decomposing += [wording for _, wording in wordings]
-            made = [entry(key, "analysieren", OBJECT) for key, _ in wordings]
+            made = [entry(key, "analysieren", named) for key, _ in wordings for named in self.contents]
             return answered({"decompositions": made}, info)
         return super().__call__(messages, info)
 
