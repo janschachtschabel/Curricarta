@@ -6,8 +6,8 @@ introduction,
 
 The text is the article's opening on one line (app/domain/introductions.py, cleaned), up to 5000 signs of it
 and not shortened to an introduction: that is done here alone. So a better rule for it needs the same files
-loaded again (``--again``), and no new extract. The notes templates left in it go here too
-(app/domain/template_notes.py).
+loaded again (``--again``), and no new extract. What templates left in it goes here too
+(app/domain/own_words.py).
 
 The operator makes the extract and pins it in a list of their own (app/authority/pins.py); no version of the
 service pins one, so nobody loads it unasked. An entry is no target of a link: it is looked up by its item
@@ -25,7 +25,7 @@ from app.authority.dump_lines import Count, entry_label, lines
 from app.authority.files import Dump, DumpUnreadable
 from app.db.authority import Entry
 from app.domain.introductions import cleaned, introduction
-from app.domain.template_notes import own_words
+from app.domain.own_words import own_words
 
 log = logging.getLogger(__name__)
 

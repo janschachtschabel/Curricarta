@@ -1,10 +1,10 @@
-"""The notes templates leave in the text of an article (app/domain/template_notes.py), taken out only where
+"""The notes templates leave in the text of an article (app/domain/own_words.py), taken out only where
 it is certain where they end. Every text and every template here is invented."""
 
 import pytest
 
 from app.domain.introductions import introduction
-from app.domain.template_notes import own_words
+from app.domain.own_words import own_words
 
 NOTE = "Vorlage:Infobox Glanz/Wartung/"
 
@@ -32,7 +32,7 @@ NOTE = "Vorlage:Infobox Glanz/Wartung/"
             f"{NOTE}Alte Parameter Der Glimmo G188B war ein Wagen.",
             "Der Glimmo G188B war ein Wagen.",
         ),
-        ("Schein", "Vorlage:QS-GL/Schein Eine Schein ist erfunden.", None),  # the note may be "Schein"
+        ("Schein", "Vorlage:QS-GL/Schein Eine Schein ist erfunden.", "Eine Schein ist erfunden."),
         ("Glimm", "Vorlage:Panorama/Breite Glimm ist ein Berg.", "Glimm ist ein Berg."),
         ("Das Glimmen", f"{NOTE}Bild fehlt Das Glimmen ist ein Film.", "Das Glimmen ist ein Film."),
         (
@@ -48,9 +48,30 @@ NOTE = "Vorlage:Infobox Glanz/Wartung/"
         # the words labels have with a capital
         ("Glimm", f"{NOTE}fehlender GLIM-Code Glimm ist erfunden.", "Glimm ist erfunden."),
         ("Glimm", f"{NOTE}siehe MAX-GLANZ Glimm ist erfunden.", "Glimm ist erfunden."),
-        # with an article it is certain, whatever stands before it
-        ("Glimm", f"{NOTE}Schliff von Karat fehlt Der Glimm ist erfunden.", "Der Glimm ist erfunden."),
-        ("Glimm", f"{NOTE}Bild fehlt Die Flirra Der Glimm ist erfunden.", None),
+        # the words an article opens with, some way before the title and that inflected
+        ("Glimm", f"{NOTE}Bild fehlt Der Große Glimm ist erfunden.", "Der Große Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}Bild fehlt Als Glimm bezeichnet man es.", "Als Glimm bezeichnet man es."),
+        ("Glimm", f"{NOTE}NACHWEIS-GLANZAls Glimm bezeichnet man es.", "Als Glimm bezeichnet man es."),
+        (
+            "Glimm",
+            f"{NOTE}Alte Parameter Unter einem Glimm versteht man es.",
+            "Unter einem Glimm versteht man es.",
+        ),
+        ("Kleiner Glimm", f"{NOTE}BILD1 Der Kleine Glimm ist erfunden.", "Der Kleine Glimm ist erfunden."),
+        (
+            "Glimm",
+            f"{NOTE}Funktion und Titel fehlt{NOTE}Gemeindefreies Gebiet Glimm ist es.",
+            "Glimm ist es.",
+        ),
+        # a label run together, one with a number, and a map's codes behind it
+        ("Glimm", f"{NOTE}KreisOhneFläche Glimm ist erfunden.", "Glimm ist erfunden."),
+        ("Glimm", f"{NOTE}Para 11{NOTE}Para 05 Glimm ist erfunden.", "Glimm ist erfunden."),
+        (
+            "Glimm",
+            f"{NOTE}Nebenbox f0 7357 BW Die Stadt Glimm ist erfunden.",
+            "Die Stadt Glimm ist erfunden.",
+        ),
+        ("Glimm", f"{NOTE}Nebenbox f0 f0 2 Glimm ist erfunden.", "Glimm ist erfunden."),
         # the article hangs at the note
         ("Glimm", f"{NOTE}NACHWEIS-GLANZDer Glimm ist erfunden.", "Der Glimm ist erfunden."),
     ],
@@ -65,22 +86,20 @@ def test_a_text_starts_at_the_article_s_own_first_words(title: str, text: str, o
         f"{NOTE}Bild fehlt Hier steht etwas anderes.",  # no title
         f"{NOTE}Bild fehlt",
         "Vorlage:Glanz Glimm ist erfunden.",  # no end of the template's name
-        f"{NOTE}Bild fehlt Der Große Glimm ist erfunden.",  # it would start at its third word
         f"{NOTE}Bild fehlt Am Glimm liegt ein Ort.",
         f"{NOTE}Bild fehlt Südlich vom Glimm liegt ein Ort.",
         # the text's own first words, which nothing tells from a label's
-        f"{NOTE}Bild fehlt Als Glimm bezeichnet man einen Stein.",
-        f"{NOTE}Alte Parameter Unter Glimm versteht man einen Stein.",
         f"{NOTE}Bild fehlt Er heißt Glimm und ist erfunden.",
         f"{NOTE}Alte Parameter Flirra Glimm (geboren 1900) ist erfunden.",
         f"{NOTE}NACHWEIS-GLANZ Sir Glimm ist erfunden.",
         f"{NOTE}NACHWEIS-GLANZ Flirr-Schimmer Glimm ist erfunden.",
         f"{NOTE}NACHWEIS-GLANZ USS Glimm ist ein Schiff.",
         f"{NOTE}Bild fehlt 1900 Glimm ist erfunden.",
-        f"{NOTE}NACHWEIS-GLANZAls Glimm bezeichnet man einen Stein.",
-        f"{NOTE}Bild fehltAls Glimm bezeichnet man einen Stein.",
         f"{NOTE}NACHWEIS-GLANZ von Glimm ist ein erfundener Name.",
-        "Vorlage:Panorama/ Als Glimm bezeichnet man einen Stein.",
+        "Vorlage:Panorama/ Sir Glimm ist erfunden.",
+        # an article, and nothing of the title near
+        f"{NOTE}Bild fehlt Der Flirr ist erfunden.",
+        f"{NOTE}Zuschnitt Karat Der Glimm ist erfunden.",
         f"{NOTE}CodeGlimm ist erfunden, wie Glimm sagt.",  # its first words hang at the note
         f"{NOTE}Bild fehlt Hier steht etwas. Der Glimm ist erfunden.",
         f"{NOTE}Bild fehlt {'glanz ' * 20}Glimm ist erfunden.",  # so far behind it is no beginning
@@ -88,6 +107,7 @@ def test_a_text_starts_at_the_article_s_own_first_words(title: str, text: str, o
         f"{NOTE}Alt-Glimm ist erfunden.",
         f"{NOTE}Bild von Alt Glimm fehlt Der Glimm ist erfunden.",  # which of the two it is
         f"{NOTE}Bild zu altem Glimm fehlt Der Glimm ist erfunden.",
+        f"{NOTE}Bild zu altem Glimm fehlt Glimm ist erfunden.",
         f"{NOTE}Bild fehlt Hier steht etwas. Dann {NOTE}X Glimm ist erfunden.",
         "Vorlage:Panorama/Der Glimm ist erfunden.",  # no label
         # the title within a note, which another follows
