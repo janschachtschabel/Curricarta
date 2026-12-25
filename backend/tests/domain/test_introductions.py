@@ -95,6 +95,30 @@ def test_control_and_direction_signs_go() -> None:
     assert introduction(persian) == persian
 
 
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ("Glimm [] (alt Glim) ist", "Glimm (alt Glim) ist"), ("Glimm () ist", "Glimm ist"),
+        ("Glimm ( , ) ist", "Glimm ist"), ("Glimm ( ; [ ]) ist", "Glimm ist"),
+        ("Glimm [], ein Ort", "Glimm, ein Ort"),
+        ("Glimm ([] alt Glim) ist", "Glimm (alt Glim) ist"),
+        ("Glimm ([], alt Glim) ist", "Glimm (alt Glim) ist"),
+        ("Glimm (alt Glim []) ist", "Glimm (alt Glim) ist"), ("[] Glimm ist", "Glimm ist"),
+        ("Glimm [] () [] ist", "Glimm ist"),
+        # a name with its brackets, and brackets that hold something
+        ("glimm() ist", "glimm() ist"),
+        ("Glimm (-) ist", "Glimm (-) ist"), ("Glimm [g] ist", "Glimm [g] ist"),
+    ],
+)  # fmt: skip
+def test_brackets_left_empty_go(text: str, left: str) -> None:
+    assert introduction(text) == left
+    assert introduction(left) == left
+
+
+def test_empty_brackets_alone_say_nothing() -> None:
+    assert introduction(" [] ( , )") is None
+
+
 def test_a_text_is_cleaned_and_not_shortened() -> None:
     # as the extract holds it
     long = filled(5000)

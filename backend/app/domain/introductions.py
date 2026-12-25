@@ -16,6 +16,10 @@ _LEFT_OUT: Final = " …"
 # surrogates, which no store takes. Not spaces, which part words, nor the two joiners, which are spelling
 _UNSEEN = regex.compile(r"(?![\s\x1c-\x1f\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]")
 _JOINERS: Final = "\u200c\u200d "
+# Brackets that hold nothing any more, as where the dump took a pronunciation out of them: with the blank
+# before them, or behind another's opening with what parted them from its content. "main()" keeps its own
+_EMPTY = r"(?:\([\s,;:]*\)|\[[\s,;:]*\])"
+_LEFT_EMPTY = re.compile(rf"(?: |\A){_EMPTY}|(?<=[(\[]){_EMPTY}[\s,;:]*")
 _END = re.compile(r"\.[\"“”»«’')\]]*(?= )")  # noqa: RUF001 - the quotation marks texts have
 _WORD = re.compile(r"\w+\Z")
 _NUMERAL = re.compile(r"[IVXLC]+|[0-9]{1,3}")  # "Friedrich III.", "zum 100. Geburtstag"
@@ -41,16 +45,25 @@ def cleaned(text: str) -> str:
     return text if text.strip(_JOINERS) else ""
 
 
+def last_sentence(text: str, most: int | None = None) -> int:
+    """Where the last sentence ends that ends for certain within the first ``most`` signs of ``text``, or at
+    its end; 0 where none does."""
+    whole = f"{text} X"  # one that ends the text is followed by nothing that could deny it
+    for end in reversed([*_END.finditer(whole, 0, (len(text) if most is None else most) + 1)]):
+        if _is_end(whole, end):
+            return end.end()
+    return 0
+
+
 def introduction(text: str) -> str | None:
-    """``text``, ``cleaned``: whole, or up to the last sentence that ends within INTRODUCTION_SIGNS; where
-    none does up to a word, and " …" says so. None where it says nothing. What came out of it goes in and
-    comes out as it is."""
-    text = cleaned(text)
+    """``text``, ``cleaned`` and without empty brackets: whole, or up to the last sentence that ends within
+    INTRODUCTION_SIGNS; where none does up to a word, and " …" says so. None where it says nothing. What came
+    out of it goes in and comes out as it is."""
+    text = _without_empty_brackets(cleaned(text))
     if len(text) <= INTRODUCTION_SIGNS:
         return text or None
-    for end in reversed([*_END.finditer(text, 0, INTRODUCTION_SIGNS + 1)]):
-        if _is_end(text, end):
-            return text[: end.end()]
+    if end := last_sentence(text, INTRODUCTION_SIGNS):
+        return text[:end]
     most = INTRODUCTION_SIGNS - len(_LEFT_OUT)
     head, _, _ = text[: most + 1].rpartition(" ")
     return (head.rstrip(" ,;:–-(") or text[:most]) + _LEFT_OUT  # noqa: RUF001 - a dash
@@ -59,6 +72,12 @@ def introduction(text: str) -> str | None:
 def article_address(title: str) -> str:
     """Where the German Wikipedia has its article ``title``."""
     return _ARTICLES + quote(title.replace(" ", "_"), safe="")
+
+
+def _without_empty_brackets(text: str) -> str:
+    while (left := _LEFT_EMPTY.sub("", text)) != text:  # one may have held another
+        text = left
+    return text.strip()
 
 
 def _is_end(text: str, end: re.Match[str]) -> bool:
