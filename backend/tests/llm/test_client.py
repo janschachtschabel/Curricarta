@@ -21,6 +21,7 @@ from app.llm.client import (
     check_reasoning_effort,
     context_tokens,
     cost_weights,
+    price_of,
 )
 from app.llm.metering import FULL, Spent, Weights
 from app.llm.settings import LLMSettings
@@ -255,6 +256,19 @@ async def test_the_process_s_model_is_closed_with_it() -> None:
 
     assert model.client.is_closed()
     assert lazy() is not model  # asked again, it is built anew
+
+
+def test_a_weight_written_another_way_is_the_same_price() -> None:
+    # else writing a default out would hold every batch released for it
+    named = price_of(llm_settings(openai_model="gpt-6-luna"))
+
+    assert named == "openai|gpt-6-luna|0.1|5"
+    for cached, output in ((0.1, 5), (0.10, 5.0)):
+        written = llm_settings(
+            openai_model="gpt-6-luna", llm_cached_input_weight=cached, llm_output_weight=output
+        )
+        assert price_of(written) == named
+    assert price_of(llm_settings(openai_model="gpt-6-luna", llm_output_weight=100.0)).endswith("|100")
 
 
 def test_the_weights_are_the_settings_else_the_model_s_else_every_token_alike() -> None:

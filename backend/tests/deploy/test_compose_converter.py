@@ -249,4 +249,7 @@ def test_the_api_offers_docling_first_once_the_converter_runs() -> None:
         "environment": {"CONVERSION_ENGINES": "docling,pdfplumber"},
         "depends_on": {"converter": {"condition": "service_healthy"}},
     }
-    assert "CONVERSION_ENGINES" not in COMPOSE["services"]["api"]["environment"]
+    # the worker starts the conversions of the batches (app/batches/beat.py)
+    assert SERVICES["worker"] == {"environment": SERVICES["api"]["environment"]}
+    for name in ("api", "worker"):
+        assert "CONVERSION_ENGINES" not in COMPOSE["services"][name]["environment"]

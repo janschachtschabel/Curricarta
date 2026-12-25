@@ -16,8 +16,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import conversions, deleting
+from app.api import deleting
 from app.pipeline.interpretation import EMBED_KIND, LINK_KIND, RUN_KIND, interpretation_key
+from app.sources import convert_start
 from tests.api.test_deleting_sources import made, path
 from tests.api.test_sources_edit import until_waiting
 from tests.api.test_sources_upload import client, client_for, migrated, owner, rows, store
@@ -79,7 +80,7 @@ def test_a_conversion_asked_first_keeps_the_entry_it_waits_for(
 ) -> None:
     failed_conversion(migrated, made)
     source = made["source"]
-    with held_at(monkeypatch, conversions, "record_audit") as began:
+    with held_at(monkeypatch, convert_start, "record_audit") as began:
         asking, asked = in_thread(lambda: client.post(f"{path(source)}/conversions", headers=owner[1]))
         assert began.wait(10)
         taking, taken = in_thread(lambda: other.delete(path(source), headers=owner[1]))

@@ -50,10 +50,11 @@ LEFT_OUT = {
 # units and findings; the gold standard's samples, drawn of the revision they name; the concepts proposed in
 # it and what N1 read of its statements - no rows of the document but of the interpretation beside it (plan
 # M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py); the vectors
-# of its texts, reckoned anew; its publication, which is that revision's: a draft is nobody else's to read
+# of its texts, reckoned anew; its publication, which is that revision's: a draft is nobody else's to read;
+# the item of a batch that led to it
 NOT_COPIED = {
     "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
-    "concept_link", "occupation_link", "embedding", "publication",
+    "concept_link", "occupation_link", "embedding", "publication", "batch_item",
 }  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"

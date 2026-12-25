@@ -2,6 +2,7 @@
 pods of their own, one job each)."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -13,8 +14,16 @@ from app.conversion.models import ModelFile
 from app.embedding import base as embedding
 from app.jobs import handlers
 from app.jobs.context import JobContext
-from app.jobs.handlers import ModelsMissing, check_models, handlers_for, make_handlers, select_handlers
+from app.jobs.handlers import (
+    ModelsMissing,
+    beat_for,
+    check_models,
+    handlers_for,
+    make_handlers,
+    select_handlers,
+)
 from app.jobs.queue import Job
+from tests.llm.test_client import llm_settings
 from tests.support import make_settings
 
 
@@ -89,6 +98,15 @@ def test_every_kind_a_worker_has_a_handler_for_is_a_kind_the_gauges_name(
     monkeypatch.setattr(embedding, "installed", lambda: True)
 
     assert set(make_handlers(NO_CONTEXT)) <= named
+
+
+def test_only_a_worker_that_extracts_for_batches_beats() -> None:
+    # it would begin jobs that no worker of its image takes, or spend where it was told not to
+    context = cast(JobContext, SimpleNamespace(pool=None, settings=None, llm=llm_settings()))
+
+    assert beat_for(context, make_handlers(NO_CONTEXT)) is not None
+    assert beat_for(context, {"batch.extract"}) is not None
+    assert beat_for(context, {"extract.run", "source.fetch", "batch.reckon"}) is None
 
 
 MODEL = ModelFile("layout/model.safetensors", 3, "0" * 64)

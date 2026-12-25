@@ -14,6 +14,9 @@ export const JOB_FAILURE_CODES = [
   "too_many_redirects",
   "bad_answer",
   "download_throttled",
+  // source.fetch_listed (the same file, and app/sources/polite.py)
+  "robots_forbidden",
+  "host_resting",
   // source.convert (backend app/conversion/job.py, FailureCode in app/db/conversions.py)
   "conversion_gone",
   "unreadable",
@@ -31,6 +34,9 @@ export const JOB_FAILURE_CODES = [
   // extract.run (backend app/pipeline/run.py, asking.py, unit_question.py, side_by_side.py, watch.py)
   "budget_exhausted",
   "run_over_budget",
+  // batch.extract (backend app/pipeline/asking.py, watch.py): the cap of the batch, not the account's budget
+  "batch_cap",
+  "price_changed",
   "model_unanswered",
   "answer_cut",
   "model_not_configured",
@@ -63,7 +69,7 @@ export const JOB_FAILURE_CODES = [
 
 type JobFailureCode = (typeof JOB_FAILURE_CODES)[number];
 
-function isJobFailureCode(code: unknown): code is JobFailureCode {
+export function isJobFailureCode(code: unknown): code is JobFailureCode {
   return (JOB_FAILURE_CODES as readonly unknown[]).includes(code);
 }
 

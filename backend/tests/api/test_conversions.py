@@ -17,7 +17,6 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
-from app.api import conversions
 from app.api.app import create_app
 from app.conversion.job import DOCLING_KIND, KIND, convert_source
 from app.core.ids import new_id
@@ -28,6 +27,7 @@ from app.db.migrate import migrate
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import claim
+from app.sources import convert_start
 from tests.support import make_settings, seed_account, selector_client
 
 pytestmark = pytest.mark.pg
@@ -377,7 +377,7 @@ def test_two_asking_at_once_start_one_conversion(
         await asyncio.sleep(0.3)  # both would have read "none" before either started one
         return found
 
-    monkeypatch.setattr(conversions, "conversion_for", slowly)
+    monkeypatch.setattr(convert_start, "conversion_for", slowly)
     with ThreadPoolExecutor(2) as pool:
         answers = list(
             pool.map(

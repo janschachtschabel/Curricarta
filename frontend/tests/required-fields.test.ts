@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 
 import AssessmentForm from "@/components/AssessmentForm.vue";
+import BatchRelease from "@/components/BatchRelease.vue";
 import PlacementItemForm from "@/components/PlacementItemForm.vue";
 import ExtractionStart from "@/components/ExtractionStart.vue";
 import FormFieldInput from "@/components/FormFieldInput.vue";
@@ -14,6 +15,7 @@ import { router } from "@/router";
 import LoginView from "@/views/LoginView.vue";
 
 import { assessmentsOf } from "./assessmentFixtures";
+import { batchOf } from "./batchFixtures";
 import { ruleOf, rulesOf } from "./ruleFixtures";
 import { form_ } from "./treeFixtures";
 
@@ -27,6 +29,12 @@ describe("a required field", () => {
       "the extraction's sector",
       () => mount(ExtractionStart, { props: { sourceId: "s1", conversionId: "c1", country: null }, global: { plugins: [router] } }),
       "#extraction-sector",
+      null,
+    ],
+    [
+      "the cap of a batch",
+      () => mount(BatchRelease, { props: { batch: batchOf(), busy: false, unknown: false, leastCap: null } }),
+      "#batch-cap",
       null,
     ],
   ])("is said to be required: %s", (_what, render, required, optional) => {

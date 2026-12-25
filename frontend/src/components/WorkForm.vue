@@ -273,7 +273,7 @@ async function onSubmit(): Promise<void> {
   min-height: 24px;
 }
 
-/* The radio beside its name, as .extraction-start__box has it: the rule for every input would stretch it across
+/* The radio beside its name, as .regions__box has it (RegionBoxes.vue): the rule for every input would stretch it across
    the label and push the name to the next line. WCAG 2.5.8: 24px at least. */
 .work-form__choice input[type="radio"] {
   flex: none;

@@ -7,16 +7,17 @@ account that started it, an admin (app/api/jobs.py); another sees the conversion
 account's own upload comes with a conversion already done tells it that the same file was here
 before: the price of converting a file once, whoever brings it.
 
-Asking starts the job of the engine's conversions (app/conversion/job.py) and answers 202, or gives
-back the conversion there - waiting, running or done - with 200; a failed one is asked anew. The
-engines asked of are those CONVERSION_ENGINES offers; where none is named - the page names none -, the
-first of them whose pages the account may spend on: Docling's cost, and an account without pages left
-starts none of its conversions (app/api/limits.py), but pdfplumber's, where it is offered too. A
-conversion is read by the engine named, else the first there in the order offered, then one by an
-engine no longer offered: what was converted before the converter came stays found, and what Docling
-converted stays readable after it went. Asked are only the engines that read the entry's type
-(app/conversion/readers.py): a PDF, a scan by Docling alone, a DOCX and an HTML page by Docling - a
-type none offered reads is refused (not_pdf); the type goes with the job, which holds the file to it.
+Asking (app/sources/convert_start.py) starts the job of the engine's conversions
+(app/conversion/job.py) and answers 202, or gives back the conversion there - waiting, running or
+done - with 200; a failed one is asked anew. The engines asked of are those CONVERSION_ENGINES
+offers; where none is named - the page names none -, the first of them whose pages the account may
+spend on: Docling's cost, and an account without pages left starts none of its conversions, but
+pdfplumber's, where it is offered too. A conversion is read by the engine named, else the first
+there in the order offered, then one by an engine no longer offered: what was converted before the
+converter came stays found, and what Docling converted stays readable after it went. Asked are only
+the engines that read the entry's type (app/conversion/readers.py): a PDF, a scan by Docling alone,
+a DOCX and an HTML page by Docling - a type none offered reads is refused (not_pdf); the type goes
+with the job, which holds the file to it.
 """
 
 from datetime import datetime
@@ -28,27 +29,20 @@ from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import principal, require_account
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
-from app.api.limits import admit_pages, within_limit
+from app.api.limits import too_many
 from app.api.source_content import content_row, refuse_visitor, visitors_may_read
 from app.conversion.base import Block, Cell, EngineName, offered_engines
-from app.conversion.job import BILLABLE, KIND, READS_SCANS, kind_of
-from app.conversion.readers import ENDINGS, READS, readers
 from app.core.auth import Principal
-from app.core.ids import new_id
-from app.core.logging import current_request_id
-from app.db.accounts import record_audit
 from app.db.conversions import (
     ConversionState,
     ConversionStatus,
     blocks_on_page,
     conversion_for,
-    lock_conversion,
-    start_conversion,
     tables_running_onto,
 )
-from app.db.deleting import hold_entry
-from app.jobs.queue import account_lane, enqueue
-from app.usage.ledger import usage_of
+from app.db.rate_limits import RateLimited
+from app.jobs.queue import account_lane
+from app.sources.convert_start import ConversionRefused, begin_conversion
 
 router = APIRouter(prefix="/api/v1", tags=["conversions"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
@@ -105,6 +99,9 @@ CONTENT_REFUSALS: dict[int | str, dict[str, Any]] = {
     404: {"model": ErrorBody, "description": "No such entry for the caller; no_file: it has no file yet"},
 }
 
+# The refusals of the start (app/sources/convert_start.py) by their status; no_entry has no code of its own
+_REFUSED = {"no_file": 404, "not_pdf": 422, "no_pages": 403}
+
 
 @router.post(
     "/sources/{source_id}/conversions",
@@ -138,55 +135,20 @@ async def ask_conversion(
     if named is not None and named not in settings.conversion_engine_list:
         offered = ", ".join(settings.conversion_engine_list)
         raise Refusal(422, "engine_not_offered", f"The service converts with {offered}.")
-    assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     async with request.app.state.pool.connection() as connection, connection.transaction():
-        row = await content_row(connection, who, settings, source_id)
-        if not await hold_entry(connection, source_id):  # taken away meanwhile (app/api/deleting.py)
-            raise HTTPException(404, "No such register entry.")
-        file_id = _file_of(row)
-        mime = row["mime"]
-        reading = readers(settings.conversion_engine_list, mime, row["file_name"])
-        if not reading or (named is not None and named not in reading):
-            raise _not_read([named] if named else settings.conversion_engine_list)
-        engine = named or await _engine_for(connection, reading, who.account_id, file_id)
-        await lock_conversion(connection, file_id, engine)
-        there = await conversion_for(connection, file_id, engine)
-        if there is not None and there.status != "failed":
-            response.status_code = 200
-            return _out(there, who)
-        if engine in BILLABLE:
-            await admit_pages(connection, who.account_id)
-        # one limit for every engine's conversions, named by the first kind
-        await within_limit(
-            connection, who.account_id, KIND, settings.conversions_per_minute, "too_many_conversions"
-        )
-        conversion_id = there.id if there else new_id()
-        job_id = await enqueue(
-            connection,
-            kind_of(engine),
-            account_lane(who.account_id),
-            {"conversion_id": str(conversion_id), "mime": mime},
-        )
-        await start_conversion(
-            connection,
-            conversion_id,
-            source_file_id=file_id,
-            engine=engine,
-            account_id=who.account_id,
-            job_id=job_id,
-        )
-        await record_audit(
-            connection,
-            who.account_id,
-            who.name,
-            "source.convert",
-            f"source:{source_id}",
-            {"conversion": str(conversion_id), "job": str(job_id), "engine": engine},
-            current_request_id(),
-        )
-        started = await conversion_for(connection, file_id, engine)
-    assert started is not None  # noqa: S101 - started in this transaction
-    return _out(started, who)
+        try:
+            begun = await begin_conversion(connection, settings, who, source_id, engine=named)
+        except ConversionRefused as refused:
+            if refused.code == "no_entry":
+                raise HTTPException(404, refused.message) from None
+            raise Refusal(_REFUSED[refused.code], refused.code, refused.message) from None
+        except RateLimited as limited:
+            raise too_many("too_many_conversions", limited) from None
+        state = await conversion_for(connection, begun.source_file_id, begun.engine)
+    assert state is not None  # noqa: S101 - there, or started in this transaction
+    if begun.job_id is None:
+        response.status_code = 200
+    return _out(state, who)
 
 
 @router.get(
@@ -253,44 +215,6 @@ async def read_page(
     return blocks, [
         ContinuedOut(id=table.block_id, page=table.page, cells=list(table.cells)) for table in running
     ]
-
-
-_KINDS = {mime: ending[1:].upper() for mime, ending in ENDINGS.items()}  # PDF, DOCX, HTML
-
-
-def _not_read(engines: list[str]) -> Refusal:
-    kinds = [_KINDS[mime] for mime in ENDINGS if any(mime in READS[engine] for engine in engines)]
-    return Refusal(
-        422, "not_pdf", f"Converted with {' or '.join(engines)} are {', '.join(kinds)} files; this is none."
-    )
-
-
-async def _engine_for(connection: Any, offered: list[str], account_id: UUID, file_id: UUID) -> str:
-    """The engine asked of where none is named, of those ``offered`` that read the file's type: that of a
-    conversion of the file there and not failed - it costs nothing -, else the first offered whose pages
-    the account may spend on, a free one's always, but one that failed on this file for this account's
-    want of pages, or because it reads no scan and the file is one; else the first offered that could
-    read it (and its refusal, no_pages)."""
-    there = {engine: await conversion_for(connection, file_id, engine) for engine in offered}
-    standing = [engine for engine, state in there.items() if state is not None and state.status != "failed"]
-    if standing:
-        return standing[0]
-    left: int | None = None
-    if any(engine in BILLABLE for engine in offered):
-        left = (await usage_of(connection, account_id)).pages_left
-    # asked again, an engine that reads no scan would fail on the scan again; Docling refused one too before
-    # it read scans (3b-1): that says nothing of it now
-    unread = {
-        engine
-        for engine, state in there.items()
-        if state and state.error_code == "needs_ocr" and engine not in READS_SCANS
-    }
-    for engine in offered:
-        failed = there[engine]
-        wanting = failed is not None and failed.error_code == "no_pages" and failed.account_id == account_id
-        if engine not in unread and (engine not in BILLABLE or (left != 0 and not wanting)):
-            return engine
-    return next((engine for engine in offered if engine not in unread), offered[0])
 
 
 async def _conversion(

@@ -255,6 +255,7 @@ CHANGING = {
     "occupation_link": "as a link to a concept: which occupation a specification names (plan M3c F1)",
     "publication": "who reads it beside its owner and the editors: given and taken back once it is frozen"
     " (plan M4v A1)",
+    "batch_item": "the step of a batch of sources that led to it, not its content (plan M4v B2)",
     "embedding": "the vectors of its texts: made anew with each model's version (plan M3b B3)",
 }
 

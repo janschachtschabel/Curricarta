@@ -137,8 +137,8 @@ def test_the_converter_takes_docling_s_conversions_alone_with_its_models_read_on
     }
     assert converter["tmpEmptyDir"] == {"mountPath": "/tmp", "sizeLimit": "1Gi"}  # noqa: S108 - the pod's path
     assert converter["probes"] == VALUES["worker"]["probes"]
-    # the API offers Docling first: its conversions wait for the converter
-    assert VALUES["api"]["env"]["CONVERSION_ENGINES"] == "docling,pdfplumber"
+    # the API and a batch's worker offer Docling first: its conversions wait for the converter
+    assert VALUES["env"]["CONVERSION_ENGINES"] == "docling,pdfplumber"
 
 
 def test_the_interpretation_is_off_until_it_is_switched_on_for_every_part() -> None:

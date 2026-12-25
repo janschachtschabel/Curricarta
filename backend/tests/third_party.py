@@ -56,6 +56,8 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
         "/api/v1/lexicon/review", "/api/v1/lexicon/terms",
+        # what sources are read together, and what for: the editors' work and the payer's money
+        "/api/v1/batches", "/api/v1/batches/{batch_id}?state=waiting",
     ],
     ("403 forbidden", NO_TOKEN): [
         "/api/v1/accounts", "/api/v1/accounts/{account_id}", "/api/v1/accounts/{account_id}/keys",
@@ -66,7 +68,8 @@ ASKED: dict[tuple[str, str], list[str]] = {
 ANSWERS = {asked: answers for answers, each in ASKED.items() for asked in each}
 # parameters that only cut an answer short or say where it goes on, by the routes that have them
 CUTTING = {
-    **dict.fromkeys(("/api/v1/accounts", "/api/v1/sources", "/api/v1/mem/plans", "/api/v1/documents/page"),
+    **dict.fromkeys(("/api/v1/accounts", "/api/v1/sources", "/api/v1/mem/plans", "/api/v1/documents/page",
+                     "/api/v1/batches", "/api/v1/batches/{batch_id}"),
                     frozenset({"limit", "offset"})),
     **dict.fromkeys(("/api/v1/works", "/api/v1/concepts"), frozenset({"limit"})),
     **dict.fromkeys(("/api/v1/concepts/review", "/api/v1/alignments/review"), frozenset({"after", "limit"})),

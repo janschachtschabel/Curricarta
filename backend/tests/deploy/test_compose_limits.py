@@ -13,10 +13,11 @@ import pytest
 from app.exports.mem_export import REQUEST_S
 from tests.deploy.files import COMPOSE, CONVERTER, DEPLOY, HELM, TMP, uploads_at_once_mib
 
-# Every service of both files; the converter file's api only adds to the base file's
+# Every service of both files; the converter file's api and worker only add to the base
+# file's
 SERVICES: dict[str, Any] = {
     **COMPOSE["services"],
-    **{name: service for name, service in CONVERTER["services"].items() if name != "api"},
+    **{name: service for name, service in CONVERTER["services"].items() if name not in ("api", "worker")},
 }
 MEMORY = {
     "postgres": "1g",

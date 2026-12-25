@@ -92,6 +92,15 @@ async def principal_for(connection: psycopg.AsyncConnection, key_hash: bytes) ->
     return Principal(account_id=row[0], name=row[1], roles=frozenset(row[2]))
 
 
+async def principal_of(connection: psycopg.AsyncConnection, account_id: UUID) -> Principal | None:
+    """The active account as it is now, without a key of it: for work begun in its name with no request
+    (app/batches/beat.py). None where it is disabled."""
+    account = await get_account(connection, account_id)
+    if account is None or account.disabled:
+        return None
+    return Principal(account_id=account.id, name=account.name, roles=frozenset(account.roles))
+
+
 async def admin_exists(connection: psycopg.AsyncConnection) -> bool:
     """Whether an admin can sign in: an active account with the role and a key not revoked."""
     return await active_admin_keys(connection) > 0

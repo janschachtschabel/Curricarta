@@ -46,6 +46,7 @@ ein Test schlägt an, wenn sie veraltet.
 | `CONVERSIONS_PER_MINUTE` | Zahl ≥ 1 | 20 | – | Dienst |
 | `MAX_JOBS_IN_FLIGHT` | Zahl ≥ 1, ≤ 1000 | 20 | – | Dienst |
 | `MODEL_STARTS_PER_MINUTE` | Zahl ≥ 1 | 10 | – | Dienst |
+| `BATCH_JOBS_AT_ONCE` | Zahl ≥ 1 | 1 | – | Dienst |
 | `EXPORTS_PER_MINUTE` | Zahl ≥ 1 | 10 | – | Dienst |
 | `EXTRACT_CONCURRENCY` | Zahl ≥ 1, ≤ 16 | 4 | – | Dienst |
 | `EXTRACT_BUDGET_WATCH` | `true` \| `false` | `true` | – | Dienst |
@@ -114,6 +115,54 @@ ein Test schlägt an, wenn sie veraltet.
   für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
   Dienst `embedder`). `EMBEDDING_MODELS` (`moz` oder leer) erst setzen, wenn das Modell geladen ist, und zusammen mit dem
   Einbetter: Er braucht den Wert selbst, und ohne ihn wartet `embed.run`.
+- Was ein Start liest, gilt für API und Worker gemeinsam und steht für beide an einer Stelle (im
+  Helm-Beispiel `env`, in Compose `x-app`): Einen Stapel von Quellen führt ein Worker weiter und beginnt
+  dabei mit seinen Einstellungen, was sonst eine Route der API beginnt. Es sind `CONVERSION_ENGINES`,
+  `CONVERSIONS_PER_MINUTE`, `URL_IMPORTS_PER_MINUTE`, `MAX_JOBS_IN_FLIGHT`, `MODEL_STARTS_PER_MINUTE`,
+  `THIRD_PARTY_MARKDOWN` und `THIRD_PARTY_VERBATIM`. Stünde etwa `CONVERSION_ENGINES` nur bei der API,
+  würden die PDF eines Stapels ohne Docling umgewandelt, seine HTML- und DOCX-Dateien abgelehnt.
+- `BATCH_JOBS_AT_ONCE` ist, wie viele Jobs alle Stapel zusammen zugleich haben dürfen: höchstens die Zahl der
+  Worker weniger einen, damit den übrigen Konten einer bleibt. Mit dem Standard 1 arbeitet ein Stapel seine Quellen
+  einzeln ab; mehr Worker machen ihn erst schneller, wenn auch dieser Wert steigt.
+- **Wie lange ein Stapel dauert**, bestimmt vor allem die Umwandlung. Docling braucht rund 4 s je Seite auf vier
+  Kernen: 50 Lehrpläne mit je 100 Seiten sind 5.000 Seiten, auf einem Konverter also rund fünfeinhalb Stunden. Liest
+  pdfplumber die PDF (ohne `docling` in `CONVERSION_ENGINES`), geht es viel schneller; HTML und DOCX liest nur
+  Docling, und an echten Lehrplänen ist die Dauer nicht gemessen. Der Abruf fällt kaum ins Gewicht: Bei
+  `URL_IMPORTS_PER_MINUTE` 20 sind es für 50 Adressen gut zwei Minuten. Danach wartet der Stapel auf
+  die Freigabe. Die Auslesung kommt erst dann, mit dem Standard ein Dokument nach dem anderen; ihre Dauer hängt am
+  Sprachmodell und ist noch nicht gemessen. Einen großen Stapel deshalb am Abend anlegen und am Morgen freigeben.
+- Stapel führt nur ein Worker weiter, der `batch.extract` nimmt. Mit gesetztem `WORKER_KINDS` brauchen dieselben
+  Pods auch `batch.reckon` (die Schätzung vor der Freigabe, ohne Modell). Die Einstellungen des
+  Modells (`OPENAI_MODEL`, `LLM_…`) und `EXTRACT_CONCURRENCY` gelten für alle diese Worker gleich: Eine Schätzung
+  hält nur für die, mit denen sie gerechnet ist, und Worker mit verschiedenen rechneten einander immer wieder neu.
+- Wechselt unter einem freigegebenen Stapel das Modell, sein Anbieter (`LLM_PROVIDER`) oder ein Gewicht, beginnt der
+  Stapel keine weitere Quelle und wartet auf eine neue Freigabe (`price_changed`): Diesen Preis hat niemand
+  freigegeben. Das gilt auch für eine Quelle, deren Extraktion schon eingereiht ist oder beim Neustart des Workers
+  lief: Ein Worker mit dem neuen Modell fragt für sie nichts mehr an. Sie wartet mit dem Stapel, was gelesen ist,
+  bleibt, und Anfragen des alten Workers ohne Antwort zählen mit ihrer vollen Reservierung als ausgegeben. Den Preis
+  und die Schätzung schreibt der Worker zur Quelle; die Freigabe nimmt beide von dort. Die API braucht die
+  Einstellungen des Modells dafür nicht.
+- **Antwortet das Sprachmodell nicht**, hält der Stapel an (`model_failing`), statt eine Quelle nach der anderen
+  scheitern zu lassen: sofort, wenn der Worker kein Modell hat (`model_not_configured`) oder jeder Versuch einer Quelle
+  ohne Antwort blieb; sonst, wenn drei Quellen in Folge am Modell enden (`handler_error`, `model_refused`,
+  `model_unanswered`). Eine gelesene Quelle oder eine zu lange Antwort (`answer_cut`) unterbricht die Folge, denn da hat das
+  Modell geantwortet; was aus anderen Gründen endet oder übersprungen wird, zählt nicht mit. Die Quellen der Folge
+  warten mit ihrem Dokument, und eine neue Freigabe setzt den Stapel fort, zuerst mit den übrigen Quellen. Vorher Schlüssel,
+  Guthaben und Status des Anbieters prüfen. Hängt der Anbieter, zählt jede Anfrage ohne Antwort mit ihrer vollen
+  Reservierung als ausgegeben: bis zum Anhalten höchstens drei Versuche je Quelle, die gerade ausgelesen wird
+  (`BATCH_JOBS_AT_ONCE`), mit je bis zu `EXTRACT_CONCURRENCY` Anfragen. Sind nach einer neuen Freigabe nur noch schon
+  einmal zurückgestellte Quellen übrig, hält er erst nach drei von ihnen. Scheitern immer dieselben, hilft nur, den
+  Stapel abzubrechen und ohne sie einen neuen anzulegen. Ein Stapel, der mit weniger als drei solchen Quellen
+  zu Ende geht, wird fertig; sie sind gescheitert und lassen sich wieder aufnehmen.
+- Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
+  kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
+  abrechnet, als für sie reserviert war, und dann nur um dieses Mehr der Anfragen, die gerade unterwegs sind: höchstens
+  `BATCH_JOBS_AT_ONCE` × `EXTRACT_CONCURRENCY`. Verliert ein Worker die Lease, können Anfragen seines Versuchs noch
+  unterwegs sein, während der nächste schon fragt: Dann kommen deren Anfragen dazu. Jede zählt mit ihrer vollen
+  Reservierung; was eine verspätete Antwort darüber hinaus kostet, bucht die App nicht.
+- Der Deckel gilt für das, was der Stapel selbst auslesen lässt. Startet jemand die Extraktion eines seiner Dokumente
+  von Hand (`extract.run`), auch während der Stapel angehalten oder abgebrochen ist, zahlt das allein das Kontingent
+  des Kontos: Der Deckel hält es nicht auf, und beim Stapel zählt es nicht mit.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
   der Dienst geht, sagt nur `S3_ENDPOINT_URL`: `AWS_ENDPOINT_URL` und ein `endpoint_url` in
@@ -384,7 +433,22 @@ API (`/openapi.json`). `backend/tests/test_third_party_reading.py` fragt jede le
 Besucher und sucht in Körper und Kopf jeder Antwort nach verborgenem Wortlaut und nach dem, was nur das Konto des
 Eintrags angeht; eine neue Route ohne Eintrag in `backend/tests/third_party.py` lässt ihn scheitern.
 
-**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann das Web-Image. Die
+**Reihenfolge beim Update auf diesen Stand:** nach der Migration zuerst alle Replicas der API, dann die Worker, zuletzt
+das Web-Image. Vier Dinge gehören dazu, damit Stapel von Quellen laufen:
+
+1. **Migration in eine ruhige Zeit legen.** Sie baut einen Index auf dem Kostenbuch (`llm_usage`); bis er steht, warten
+   die Buchungen laufender Auslesungen ([sicherung.md](sicherung.md), „Rollback“).
+2. **`WORKER_KINDS` ergänzen**, wo es gesetzt ist: `source.fetch_listed`, `batch.reckon` und `batch.extract`, wie im
+   Helm-Beispiel, alle drei bei den allgemeinen Workern. Fehlt `batch.extract`, führt niemand Stapel weiter: Es
+   entsteht kein Job, keine Fehlermeldung, und erst nach gut einer Stunde meldet es der Alarm `CurricartaBatchStuck`.
+   Fehlt eine der beiden anderen, wartet ihr Job, und `CurricartaQueueStalled` nennt die Art nach rund 25 Minuten. Ein Worker des vorigen Images kennt diese Arten nicht
+   und startet mit ihnen nicht: die Werte zusammen mit dem Image ändern.
+3. **Einstellungen für API und Worker an eine Stelle legen**, falls einzelne bisher nur bei der API standen: die sieben,
+   die ein Start liest (oben, „Für einen Cluster“).
+4. **Den Zeitgeber von `app.retention` anhalten**, solange noch ein Pod oder der Zeitgeber selbst das vorige Image fährt
+   (im Cluster `suspend: true` am CronJob); warum, steht in [sicherung.md](sicherung.md), „Rollback“.
+
+Die Worker des vorigen Images stören dabei nicht: Sie führen keinen Stapel weiter. Das Web-Image kommt zuletzt, denn die
 neue Oberfläche fragt `/api/v1/documents/page`; eine API des vorigen Images liest `page` als Kennung eines Dokuments und
 antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort noch nicht: Sie gibt Datei und Blöcke eines
 Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den

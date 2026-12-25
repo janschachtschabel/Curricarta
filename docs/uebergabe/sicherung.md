@@ -141,6 +141,23 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   davor läuft daneben weiter, zu löschen ist nichts.
 - **Freigaben (Migration 0050)** stören ein Image davor nicht: Es kennt ihre Tabelle nicht und zeigt ein
   freigegebenes Dokument wieder nur seinem Eigentümer und der Redaktion. Zu löschen ist nichts.
+- **Stapel von Quellen (Migration 0051)** stören ein Image davor nicht: Es kennt ihre Tabellen nicht und führt keinen weiter. Sie
+  stehen, bis wieder ein Worker des neueren Images läuft. Zu löschen ist nichts. Ihre Migration
+  (`0051_batch.sql`) legt auch je einen Index auf das Kostenbuch (`llm_usage`) und auf die Dokumente (`document`) an: Bis beide
+  stehen, warten die Buchungen laufender Auslesungen und jedes Anlegen, Ändern und Löschen eines Dokuments; gelesen wird
+  weiter. Bei einem großen Kostenbuch oder vielen Dokumenten das Update in eine ruhige Zeit legen.
+- **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
+  noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
+  Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
+  er die Notiz zu ihrem Objekt, und die Datei bliebe für immer im Speicher, ohne dass es jemand meldet – auch
+  eine, die ihrer Rechte wegen wegmusste. Verloren geht nichts, was ein Eintrag noch hält. Deshalb beim Rollback
+  und im Rolling Update den Zeitgeber dieses Laufs anhalten, bis nur noch das neuere Image läuft (im Cluster
+  `suspend: true` am CronJob). Lief er doch, oder löschte die ältere API einen Eintrag mit denselben Bytes, nach
+  der Rückkehr zum neueren Image einmal in der Datenbank ausführen:
+  `INSERT INTO storage_garbage (prefix) SELECT f.storage_key FROM source_file f
+  WHERE NOT EXISTS (SELECT FROM source s WHERE s.file_id = f.id) ON CONFLICT DO NOTHING`.
+  Der nächste Lauf nimmt die Objekte dann. Der Befehl schadet auch mehrmals nicht: Der Lauf prüft vor dem
+  Löschen selbst, ob ein Eintrag oder eine wartende Konvertierung die Datei noch hält.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine
@@ -297,8 +314,9 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
 | Exporte unter `exports/<Dokument>/` (Kern und MEM) | mit ihrem Dokument, nie von selbst: Ein festgeschriebenes bleibt, und das Präfix wächst je exportierter Revision und Version des Erbauers (und je Änderung dessen, was der Schlüssel sonst hält, etwa des Rechtestatus) um eine Datei; ältere liest nichts mehr. Ein wiedererzeugbarer Zwischenspeicher: Das Präfix darf jederzeit von Hand geleert werden, ein Export entsteht beim nächsten Abruf neu | Löschen des Dokuments; Lauf; von Hand | – |
 | Register: `source`, `acquisition` | mit dem Eintrag (Eigentümer; Redaktion und Admin bei Einträgen mit Konto); nie ein Eintrag ohne Konto (Saat), nie einer mit Dokumenten, nie neben seinem Abruf oder einer wartenden Konvertierung seiner Datei | `DELETE /api/v1/sources/{id}` | – |
-| Dateien: `source_file`, `conversion`, `document_block` und das Objekt unter `sources/<SHA-256>` | wenn kein Eintrag die Datei mehr hält: die Zeilen in der Anfrage (sonst beim nächsten Lauf), das Objekt beim nächsten Lauf | Löschen des Eintrags; Lauf | – |
+| Dateien: `source_file`, `conversion`, `document_block` und das Objekt unter `sources/<SHA-256>` | wenn kein Eintrag die Datei mehr hält: die Zeilen in der Anfrage (sonst beim nächsten Lauf), das Objekt beim nächsten Lauf. Nahm die Redaktion die Datei von einem Eintrag ohne Konto, bleibt ihre Zeile mit dem Vermerk des Erwerbs (Größe und SHA-256), ohne Objekt | Löschen des Eintrags; `DELETE /api/v1/sources/{id}/file`; Lauf | – |
 | Notizen für den Speicher: `storage_garbage` | sobald der Lauf (oder die Anfrage, die sie schrieb) den Ort geleert hat | Lauf | – |
+| Stapel von Quellen: `batch`, `batch_item`, `batch_job` | bleiben, auch fertige und abgebrochene: Sie sagen, was aus jeder Quelle wurde und welche Jobs der Stapel bezahlt hat. Geht ein Eintrag, seine Konvertierung oder ein Dokument, wird nur der Verweis darauf leer | – | – |
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |
@@ -319,8 +337,8 @@ docker compose -f deploy/docker-compose.yml --profile retention run --rm -T rete
 Nur zählen, ohne etwas zu ändern, geht mit `--dry-run` hinter demselben Befehl (`run --rm -T retention
 python -m app.retention --dry-run`): mit den Fristen des Dienstes `retention`, die nur er liest. Die
 Ausgabe ist eine JSON-Zeile mit Zählwerten: `jobs`, `audit_entries`, `runs` (Läufe, deren Rohantworten
-gingen), `objects` (aus dem Speicher genommen), `refused`, `files` (Dateien ohne Eintrag, deren Zeile
-ging) und `vectors`. Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen
+gingen), `objects` (aus dem Speicher genommen), `refused`, `files` (Dateien ohne Eintrag, die
+gingen) und `vectors`. Der Lauf braucht den Objektspeicher wie der Worker: Ein Dateispeicher, dessen
 Ordner fehlt, lässt ihn mit Exit-Code 1 enden, solange Notizen warten, statt sie zu vergessen.
 
 Erst notiert, dann geleert: Wer eine Zeile nimmt, die ein Objekt nennt, schreibt den Ort in derselben
@@ -336,8 +354,9 @@ Zeilen, er geht den Speicher nicht durch. So bleibt das Objekt eines Uploads ode
 dem Ablegen und dem Schreiben seiner Zeile abbrach. Es kostet nur seine Bytes. Wer solche Objekte
 sucht, vergleicht die Liste des Speichers unter `sources/` mit `storage_key` in `source_file`.
 
-Umgekehrt kann eine Zeile ein Objekt nennen, das fehlt: Ein Upload oder Abruf schaut nach dem Schreiben
-seiner Zeile noch einmal nach dem Objekt und legt es neu ab, falls der Lauf es gerade genommen hat;
+Umgekehrt kann eine Zeile ein Objekt nennen, das fehlt. Gewollt ist das bei einer Datei, die die Redaktion von
+einem Eintrag ohne Konto nahm: Kein Eintrag hält sie mehr, nur der Vermerk des Erwerbs nennt ihre Zeile.
+Ungewollt entsteht es so: Ein Upload oder Abruf schaut nach dem Schreiben seiner Zeile noch einmal nach dem Objekt und legt es neu ab, falls der Lauf es gerade genommen hat;
 scheitert der Speicher genau dabei, antwortet der Upload mit 5xx (der Abruf-Job scheitert), und der
 Eintrag steht ohne Objekt. Sein Download antwortet 404 `file_gone`; ein neuer Upload derselben Bytes heilt
 ihn.

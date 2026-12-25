@@ -65,7 +65,7 @@ async def ended_after_x2(
 
 
 async def reckoned_now(
-    connection: psycopg.AsyncConnection, context: JobContext, document: Document
+    connection: psycopg.AsyncConnection, context: JobContext, document: Document, *, at_once: int = AT_ONCE
 ) -> tuple[int, int, int]:
     """What the rest owes the document now, as the watch reckons it: units, the expected charge and the
     room the reservations asked at once need beside it."""
@@ -85,8 +85,8 @@ async def reckoned_now(
         context.settings.ontology_dir,
     )
     weights = cost_weights(context.llm)
-    room = room_for(requests, weights, at_once=AT_ONCE, units=units)
-    return units, expected_charge(requests, weights, uncached_first=AT_ONCE), room
+    room = room_for(requests, weights, at_once=at_once, units=units)
+    return units, expected_charge(requests, weights, uncached_first=at_once), room
 
 
 async def booked_rest(connection: psycopg.AsyncConnection, document: Document) -> list[tuple[Any, ...]]:

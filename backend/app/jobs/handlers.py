@@ -16,7 +16,7 @@ from pathlib import Path
 from app.conversion.models import MODEL_FILES, MODELS_DIR, ModelFile, differing, missing
 from app.embedding.models import EMBEDDING_FILES
 from app.jobs.context import JobContext
-from app.jobs.worker import Handler
+from app.jobs.worker import Beat, Handler
 
 
 class UnknownJobKind(ValueError):
@@ -27,12 +27,25 @@ class ModelsMissing(RuntimeError):
     """The worker takes Docling's conversions or the embedding, and its models are not in their folder."""
 
 
+def beat_for(context: JobContext, handlers: Collection[str]) -> Beat | None:
+    """The beat of the batches (app/batches/beat.py) for a worker that takes ``handlers``: only for one that
+    reads their sources, so that no worker starts what none of its image takes."""
+    from app.batches.beat import beat
+    from app.pipeline.extraction import BATCH_KIND
+
+    if BATCH_KIND not in handlers or context.llm is None:
+        return None
+    return partial(beat, context.pool, context.settings, context.llm)
+
+
 def make_handlers(context: JobContext) -> dict[str, Handler]:
+    from app.batches import reckon_job
     from app.conversion import job as convert_job
     from app.embedding import base as embedding
     from app.embedding import job as embed_job
     from app.pipeline import alignment, n1_decompose, n1_link, n2_choose, x5_check, x6_repair
     from app.pipeline import run as extract_run
+    from app.pipeline.extraction import BATCH_KIND
     from app.pipeline.interpretation import LINK_KIND, RUN_KIND
     from app.sources import check_job, fetch_job
     from app.sources.mem import catalog as mem_catalog
@@ -40,11 +53,14 @@ def make_handlers(context: JobContext) -> dict[str, Handler]:
 
     handlers: dict[str, Handler] = {
         fetch_job.KIND: partial(fetch_job.fetch_source, context),
+        fetch_job.LISTED_KIND: partial(fetch_job.fetch_listed, context),
         check_job.KIND: partial(check_job.check_sources, context),
         mem_catalog.KIND: partial(mem_catalog.read_catalog, context),
         mem_import.KIND: partial(mem_import.import_document, context),
         convert_job.KIND: partial(convert_job.convert_source, context),
         extract_run.KIND: partial(extract_run.extract_document, context),
+        BATCH_KIND: partial(extract_run.extract_document, context),
+        reckon_job.KIND: partial(reckon_job.reckon_source, context),
         x6_repair.REPAIR_KIND: partial(x6_repair.repair_document, context),
         x5_check.CHECK_KIND: partial(x5_check.check_document, context),
         RUN_KIND: partial(n1_decompose.interpret_document, context),

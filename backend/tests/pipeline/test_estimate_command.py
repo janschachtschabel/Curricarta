@@ -83,7 +83,7 @@ async def test_the_command_prints_what_the_run_is_expected_to_charge(
     assert printed["charged_expected"] == expected_charge(requests, weights, uncached_first=4)
     assert 0 < printed["charged_expected"] <= printed["charged_at_most"]
     # beside it what the units asked at once hold beyond their expectation: two units, each its cap at five
-    assert printed["room"] == room_for(requests, weights, at_once=4, units=2) == 2 * (16_000 - 1_100) * 5
+    assert printed["room"] == room_for(requests, weights, at_once=4, units=2) == 2 * (16_000 - 1_358) * 5
 
 
 async def test_the_command_prints_an_interpretation_in_numbers_alone(setup: Any, database_url: str) -> None:
