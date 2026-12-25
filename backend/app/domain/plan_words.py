@@ -1,23 +1,29 @@
 """What the title of a curriculum says beside its subject (plan M4 A1), as closed lists: the kind of plan, the
 school, the stage, the grades, the course, the Land, the edition. ``parts_of`` takes them off a text; what is
 left of each of its parts is a subject's whole name, or a word no list knows, and then the text names none
-(app/domain/subjects.py). A word is listed here only if a plan for the same subject may bear it or not: "als
-Zweitsprache", "Schwerpunkt", "Handreichung", "in der Schule" are left standing.
+(app/domain/subjects.py). Which of these words tell two plans of one subject apart, app/domain/accounted.py
+says: it takes off only what ``PLAN``, ``DATED``, ``STAGE_WORDS``, ``LAENDER`` and ``GRADES_SAID`` name of
+them. A word is listed here only if a plan for the same subject may bear it or not: "als Zweitsprache",
+"Schwerpunkt", "Handreichung", "in der Schule" are left standing.
 
 A new word: raise ``MAP_RULES`` (app/domain/map_rules.py).
 """
 
 import re
+from collections.abc import Iterable
 from typing import Final
 
 from app.domain.school_forms import FORM_NAMES
 
-_KINDS: Final = (
-    r"(?:gemeinsame[rn]? |schulinterne[rs]? )?(?:lehrplan plus|lehrplanplus"
+PLAN: Final = (  # the plan of a Land itself, by its own name
+    r"(?:lehrplan plus|lehrplanplus"
     r"|(?:kern|fach|rahmen|teilrahmen|kernrahmen)?(?:lehr)?pl(?:an|ans|anes|aene|aenen)"
     r"|bildungspl(?:an|ans|anes|aene|aenen)|(?:kern|fach)?curricul(?:um|ums|a)|rahmenrichtlinien?|richtlinien?"
-    r"|fachanforderungen|curriculare vorgaben|kerninhalte|arbeitspl(?:an|aene)"
-    r"|bildungsstandards und inhaltsfelder)",
+    r"|fachanforderungen)"
+)
+_KINDS: Final = (
+    rf"(?:gemeinsame[rn]? |schulinterne[rs]? )?(?:{PLAN}|curriculare vorgaben|kerninhalte"
+    r"|arbeitspl(?:an|aene)|bildungsstandards und inhaltsfelder)",
     r"unterricht und erziehung|kultusministeriums?",
     r"teil [a-d]",
     r"(?:teil|band|heft)(?: nr\.?)? [0-9]+",
@@ -38,9 +44,15 @@ _SCHOOLS: Final = (
     r"|realschulabschlusses|haupt(?:schul)?- und (?:des )?realschulabschlusses)",
     r"g ?[89]|(?:acht|neun)jaehrige[ns]?|ntg",  # NTG: a branch of the Gymnasium in Bavaria
 )
+_SECONDARY: Final = r"(?:sekundar(?:stufen?|bereichs?)|sek\.?)"
+STAGE_WORDS: Final = {  # each of app/domain/grades.py's that a school's plan is named for, by its own name
+    "primary": r"primar(?:stufe|bereichs?)",
+    "lower_secondary": rf"{_SECONDARY} (?:i|1)",
+    "upper_secondary": rf"{_SECONDARY} (?:ii|2)|(?:gymnasiale[nr]? )?oberstufe",
+}
 _STAGES: Final = (
     r"primar(?:stufe|bereichs?)|grundstufe|schuleingangsphase",
-    r"(?:sekundar(?:stufen?|bereichs?)|sek\.?)(?: (?:ii?|[12])(?:\s*(?:/|\+|und|u\.)\s*(?:ii|2))?)?",
+    rf"{_SECONDARY}(?: (?:ii?|[12])(?:\s*(?:/|\+|und|u\.)\s*(?:ii|2))?)?",
     r"orientierungsstufe|foerderstufe|erprobungsstufe|unterstufe|mittelstufe|(?:gymnasiale[nr]? )?oberstufe",
     r"einfuehrungsphase|qualifikationsphase|hauptphase|kursstufe|eingangsklasse|(?:mainzer )?studienstufe",
 )
@@ -50,6 +62,7 @@ _GRADES: Final = (
     r"(?:[1-9]|1[0-3])\.?(?:\s*(?:-|/|,|und|bis)\s*(?:[1-9]|1[0-3])\.?)*",
     r"[mr] ?(?:[5-9]|10)|[5-9]g(?:(?: bis |\s*-\s*)(?:[5-9]|10)g)?",  # Bavaria's M8; 5G to 9G
 )
+GRADES_SAID: Final = rf"{_GRADES[0]}\s*{_GRADES[1]}|{_GRADES[1]}\s*{_GRADES[0]}"
 _COURSES: Final = (
     r"(?:grund|leistungs)kurse?s?|grund- (?:und|/) ?leistungs(?:kurse?|fach)"
     r"|gk|lk|(?:grund|leistungs|basis|kern|pflicht"
@@ -76,31 +89,54 @@ _TOPIC: Final = (
     )
     + r"(?<!\bgeschichte in )(?<!\bgeschichte im )"
 )
-_LAENDER: Final = (
-    rf"{_TOPIC}(?:land |landes |freistaat |freistaats |freistaates |freie hansestadt |freie und hansestadt )?"
-    r"(?:baden-wuerttemberg|bayern|berlin(?:[/-]brandenburg)?|berlin und brandenburg|brandenburg|bremen"
-    r"|hamburg|hessen|mecklenburg-vorpommern|niedersachsen|nordrhein-westfalen|nrw|rheinland-pfalz|saarland|saarlandes"
-    r"|sachsen-anhalt|sachsen|schleswig-holstein|thueringen)",
-    r"(?:bayerisch|hessisch|niedersaechsisch|saechsisch|saarlaendisch)e[nrs]?"
-    r"|thueringer|berliner|hamburger|bremer",
+LAND_TITLE: Final = (
+    r"(?:land |landes |freistaat |freistaats |freistaates |freie hansestadt |freie und hansestadt )?"
 )
+LAENDER: Final = {  # by ISO 3166-2, each with its adjective
+    "DE-BW": (r"baden-wuerttemberg", None),
+    "DE-BY": (r"bayern", r"bayerische[nrs]?"),
+    "DE-BE": (r"berlin", r"berliner"),
+    "DE-BB": (r"brandenburg", None),
+    "DE-HB": (r"bremen", r"bremer"),
+    "DE-HH": (r"hamburg", r"hamburger"),
+    "DE-HE": (r"hessen", r"hessische[nrs]?"),
+    "DE-MV": (r"mecklenburg-vorpommern", None),
+    "DE-NI": (r"niedersachsen", r"niedersaechsische[nrs]?"),
+    "DE-NW": (r"nordrhein-westfalen|nrw", None),
+    "DE-RP": (r"rheinland-pfalz", None),
+    "DE-SL": (r"saarland|saarlandes", r"saarlaendische[nrs]?"),
+    "DE-ST": (r"sachsen-anhalt", None),
+    "DE-SN": (r"sachsen", r"saechsische[nrs]?"),
+    "DE-SH": (r"schleswig-holstein", None),
+    "DE-TH": (r"thueringen", r"thueringer"),
+}
+_LAENDER: Final = (
+    rf"{_TOPIC}{LAND_TITLE}(?:berlin[/-]brandenburg|berlin und brandenburg"
+    rf"|{'|'.join(name for name, _ in LAENDER.values())})",
+    "|".join(adjective for _, adjective in LAENDER.values() if adjective),
+)
+_DAY: Final = r"[0-9]{1,2}\. ?[0-9]{1,2}\. ?"
+_MONTHS: Final = r"januar|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember"
+DATED: Final = rf"{_MONTHS}|stand|gueltig|in kraft(?: seit)?|ausgabe|fassung"  # beside a year
 _EDITIONS: Final = (
-    r"[0-9]{1,2}\. ?[0-9]{1,2}\. ?(?:19|20)[0-9]{2}",
+    rf"{_DAY}(?:19|20)[0-9]{{2}}",
     r"(?:19|20)[0-9]{2}(?:/(?:[0-9]{4}|[0-9]{2}))?",
     r"(?:(?:[1-9][0-9]?\.|erste|zweite|dritte) )?(?:ueberarbeitete |aktualisierte )?auflage|ausgabe",
-    r"januar|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember",
+    _MONTHS,
     r"(?:(?:ueberarbeitete|gueltige|geaenderte|aktuelle|aktualisierte)[nr]? )?fassung|neufassung"
     r"|vorlaeufige[rn]?|in kraft(?: seit)?"
     r"|(?:entwurfs|erprobungs|anhoerungs)fassung|entwurf|stand|gueltig|aufwachsend|auslaufend",
 )
-# a space of a pattern is any space of the text: folded makes them one
-_NOISE = re.compile(
-    r"(?<![\w-])(?:"
-    + "|".join(
-        (*_EDITIONS, _LANGUAGE, *_FOREIGN, *_KINDS, *_SCHOOLS, *_STAGES, *_COURSES, *_LAENDER, *_GRADES)
-    )
-    + r")(?![\w-])"
-)
+
+
+def words(patterns: Iterable[str]) -> re.Pattern[str]:
+    """Any of the patterns as words of their own. A space of one is any space of a folded text."""
+    return re.compile(rf"(?<![\w-])(?:{'|'.join(patterns)})(?![\w-])")
+
+
+_NOISE = words((
+    *_EDITIONS, _LANGUAGE, *_FOREIGN, *_KINDS, *_SCHOOLS, *_STAGES, *_COURSES, *_LAENDER, *_GRADES
+))  # fmt: skip
 FOREIGN_LANGUAGE = re.compile(r"\bfremdsprache\b")
 _BREAKS = re.compile(r"[()\[\]|,:;]|\.(?=\s|$)|(?:^|\s)-(?=\s|$)")
 _FILLER = (
@@ -110,8 +146,13 @@ _FILLER = (
 _ENDS = re.compile(rf"^(?:{_FILLER}(?![\w-])|[\s/.+-])+|(?:(?<![\w-]){_FILLER}|[\s/.+-])+$")
 
 
-def parts_of(plain: str) -> list[str]:
-    """What is left of each part of the folded text once the words of the lists are off, and the small words
-    at its ends; a word taken from the middle parts it too."""
-    left = (_ENDS.sub("", part) for part in _BREAKS.split(_NOISE.sub("|", plain)))
+def dated(year: str) -> str:
+    """The pattern of a date of the year, or of the year alone."""
+    return rf"(?:{_DAY})?{year}"
+
+
+def parts_of(plain: str, noise: re.Pattern[str] = _NOISE) -> list[str]:
+    """What is left of each part of the folded text once the words of the lists - or ``noise`` - are off, and
+    the small words at its ends; a word taken from the middle parts it too."""
+    left = (_ENDS.sub("", part) for part in _BREAKS.split(noise.sub("|", plain)))
     return [part for part in left if part]

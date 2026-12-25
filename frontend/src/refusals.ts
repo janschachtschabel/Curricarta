@@ -73,9 +73,12 @@ export const REFUSAL_CODES = [
   // documents.py)
   "named",
   "no_work",
+  "work_changed",
+  "metadata_changed",
   "incomplete",
   "no_iri_base",
   "check_owed",
+  "changed_since",
   "has_violations",
   "iri_taken",
   "not_frozen",

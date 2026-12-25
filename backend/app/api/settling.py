@@ -3,6 +3,7 @@ each is from its freeze, what it lacks and what is proposed for that. It changes
 row on by the routes a single document has (…/work, …/facets, …/check, …/freeze, …/publication). Included
 before the documents' routes (app/api/app.py): ``settling`` is no document's id."""
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -51,6 +52,13 @@ class ProposedOut(BaseModel):
     same_work: list[OtherDraftOut]
 
 
+class LookedAtOut(BaseModel):
+    """The statements a person has decided on, of all: said, and in the way of nothing."""
+
+    looked_at: int
+    all: int
+
+
 class ToSettleOut(BaseModel):
     id: UUID
     source_id: UUID
@@ -61,6 +69,11 @@ class ToSettleOut(BaseModel):
     missing: list[Missing]  # what a freeze would refuse it for
     violations: int
     rights_status: str  # its entry's: sent with the publication as it was shown
+    checked_run: UUID | None  # its last check: sent with the freeze, which takes no other
+    check_failed: str | None  # why the check started last failed, where no other has ended well since
+    statements: LookedAtOut
+    later_revision: int | None  # a revision frozen after it: what is published of the IRI is that one's to be
+    withdrawn_at: datetime | None  # when somebody took its publication back
     named: bool  # it carries its IRI already: its work, issuer and edition stand
     revision: int  # of its edition, no token of a change
     work: WorkOut | None
@@ -71,7 +84,7 @@ class ToSettleOut(BaseModel):
     facets: list[FacetsOut]  # one for each of its curricula, each with the token of its change
     # the facts of its curricula that what is known tells differently: to be looked at before it is chosen
     disagrees: list[Fact]
-    proposal: ProposedOut | None  # null where nothing is lacking, or it is named
+    proposal: ProposedOut | None  # null where nothing is lacking, it is named, or none is asked for
 
 
 class SettlingOut(BaseModel):
@@ -93,6 +106,9 @@ async def read_what_is_to_settle(
     region: Annotated[Notation | None, Query(description="DE-NW: one the document names itself")] = None,
     sector: Annotated[Notation | None, Query(description="a notation of cv:EducationSectors")] = None,
     state: Annotated[Listed | None, Query(description="how far it is from its freeze")] = None,
+    proposals: Annotated[
+        bool, Query(description="false: without what is proposed, for who only follows the states")
+    ] = True,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> SettlingOut:
@@ -102,7 +118,7 @@ async def read_what_is_to_settle(
     async with request.app.state.pool.connection() as connection:
         page = await settling_page(
             connection, reader(who, settings), region=region, sector=sector, state=state, limit=limit,
-            offset=offset,
+            offset=offset, proposals=proposals,
         )  # fmt: skip
     return SettlingOut(
         entries=[_row(row, page) for row in page.rows], total=page.total, limit=limit, offset=offset,
@@ -121,7 +137,11 @@ def _row(row: SettlingRow, page: SettlingPage) -> ToSettleOut:
     return ToSettleOut(
         id=told.id, source_id=told.source_id, title=told.title, sector=told.sector, regions=told.regions,
         state=row.state, missing=list(row.missing), violations=standing.violations,
-        rights_status=told.rights_status, named=standing.iri is not None, revision=standing.revision,
+        rights_status=told.rights_status, checked_run=standing.checked_run,
+        check_failed=row.past.check_failed,
+        statements=LookedAtOut(looked_at=row.past.looked_at, all=row.past.statements),
+        later_revision=row.past.later_revision, withdrawn_at=row.past.withdrawn_at,
+        named=standing.iri is not None, revision=standing.revision,
         work=work, issuer=standing.issuer, edition=standing.edition, valid_from=told.valid_from,
         issued=told.issued, facets=[facets_out(facet) for facet in row.facets],
         disagrees=sorted({fact for facet in row.facets for fact in facet.facets.disagrees}),

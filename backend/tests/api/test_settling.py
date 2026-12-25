@@ -124,6 +124,7 @@ def test_a_row_says_what_the_page_sends_back(
 
     row = row_of(client, editor, document)
     [facets] = row.pop("facets")
+    [(checked,)] = rows(url, "SELECT id::text FROM extraction_run WHERE stage_iri LIKE '%%X5'")
 
     assert {name: facets[name] for name in ("revision", "subject", "grades", "disagrees")} == {
         "revision": None, "subject": "physik", "grades": {"grade_from": 5, "grade_to": 10}, "disagrees": [],
@@ -138,6 +139,8 @@ def test_a_row_says_what_the_page_sends_back(
         "regions": ["DE-NW"], "state": "gaps", "missing": ["work", "edition"], "violations": 0,
         "rights_status": "amtlich", "named": False, "revision": 1, "work": None, "issuer": "Amt",
         "edition": None, "disagrees": [], "valid_from": None, "issued": "2019",
+        "checked_run": checked, "check_failed": None, "statements": {"looked_at": 0, "all": 0},
+        "later_revision": None, "withdrawn_at": None,
         "proposal": {
             "work": {"id": None, "title": "Physik, Gymnasium, Klassen 5 bis 10", "region": "DE-NW",
                      "short_title": "physik-gymnasium-5-10"},

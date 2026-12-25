@@ -310,6 +310,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
 | Fach, Jahrgänge, Stufe, Schulform je Spezifikation: `specification_facet` | mit dem Dokument; ein neuer Regelstand ersetzt, was nicht von Hand gesetzt ist | `DELETE /api/v1/documents/{id}` | – |
 | Freigabe eines Dokuments: `publication` | wenn die Redaktion oder das Konto, dem der Eintrag gehört, sie zurücknimmt; sonst bleibt sie, wie das festgeschriebene Dokument | Rücknahme der Freigabe | – |
+| Zeitpunkt der letzten Rücknahme: `publication_withdrawn` | mit dem Dokument; sonst bleibt er, damit die Liste der Redaktion ihn auch nach der Frist des Audit-Logs nennt | – | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
 | Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |

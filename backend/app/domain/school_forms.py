@@ -38,6 +38,15 @@ _FORM_OF: Final = {
     )
 }
 FORM_NAMES: Final = tuple(_FORM_OF)
+# what a form is called where nothing more is said of it: a Fachoberschule is no Berufsfachschule, a
+# Gemeinschaftsschule no Gesamtschule of the same Land. Of the schools of several courses each Land has one
+# kind
+OWN_NAMES: Final = {
+    "grundschule": r"grundschulen?", "hauptschule": r"hauptschulen?", "realschule": r"realschulen?",
+    "mehrere-bildungsgaenge": "|".join(dict(_NAMES)["mehrere-bildungsgaenge"]),
+    "gesamtschule": r"gesamtschulen?", "gymnasium": r"gymnasi(?:um|ums|en)",
+    "foerderschule": r"foerderschulen?|sonderschulen?", "berufliche": r"berufliche[nr]? schulen?",
+}  # fmt: skip
 _NAMED = re.compile(r"\b(?:" + "|".join(FORM_NAMES) + r")\b")
 # "Haupt- und Realschule": the first is a school as well
 _CUT = re.compile(r"\b([a-z]+)-(?=(?:\s*(?:,|/|und|u\.)\s*[a-z]+-)*\s*(?:,|/|und|u\.)\s*[a-z]*schule)")
@@ -49,16 +58,26 @@ _ELSEWHERE = re.compile(
 
 def school_forms_of(text: str) -> tuple[str, ...]:
     """The forms the text names, in the order of ``SCHOOL_FORMS``; none where it leaves them in doubt."""
-    plain = _CUT.sub(r"\1schule ", folded(text))
+    plain = uncut(folded(text))
     if _ELSEWHERE.search(plain) or _OTHER.search(_NAMED.sub(" ", plain)):
         return ()
     found = forms_named(plain)
     return tuple(form for form in SCHOOL_FORMS if form in found)
 
 
+def uncut(plain: str) -> str:
+    """The folded text with "Haupt- und Realschule" as the two schools it names."""
+    return _CUT.sub(r"\1schule ", plain)
+
+
 def forms_named(plain: str) -> frozenset[str]:
     """The forms whose names stand in the folded text, whatever stands beside."""
     return frozenset(_form(name) for name in _NAMED.findall(plain))
+
+
+def names_a_school(plain: str) -> bool:
+    """Whether the folded text names a kind of school, one we know or not."""
+    return _NAMED.search(plain) is not None or _OTHER.search(plain) is not None
 
 
 def _form(name: str) -> str:

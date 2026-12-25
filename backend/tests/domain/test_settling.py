@@ -9,8 +9,9 @@ from uuid import UUID
 import pytest
 
 from app.domain.facets import Facets
-from app.domain.settling import Draft, KnownWork, Proposal, WorkProposal, Works, settled
+from app.domain.settling import Draft, KnownWork, Proposal, WorkProposal, Works
 from app.domain.settling import propose as propose_of
+from app.domain.settling import settled as settled_of
 from app.domain.standing import Missing
 
 ALL: frozenset[Missing] = frozenset({"work", "issuer", "edition"})
@@ -28,7 +29,14 @@ def propose(draft: Draft, facets: Sequence[Facets], works: Iterable[KnownWork]) 
     return propose_of(draft, facets, Works(works))
 
 
-def a_work(number: int, short: str | None, title: str = "Werk", region: str | None = "DE-NW") -> KnownWork:
+def settled(proposals: dict[UUID, Proposal]) -> dict[UUID, Proposal]:
+    """Of drafts of one year."""
+    return settled_of(proposals, dict.fromkeys(proposals, "2019"))
+
+
+def a_work(
+    number: int, short: str | None, title: str = "Lehrplan", region: str | None = "DE-NW"
+) -> KnownWork:
     return KnownWork(UUID(int=number), title, region, short)
 
 

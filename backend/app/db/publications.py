@@ -9,8 +9,9 @@ What may never be published - a draft, an import from MEM-Schule - the database 
 Who may publish at all is the API's to ask (app/api/publication.py).
 
 To take it back is any editor's, and without that role the owner's of its entry, whoever made the document: it
-is their file that is shown. Asked in the statement that takes the row, the entry held as above
-(``NotTheirs``).
+is their file that is shown. That it was taken back, and when, stays noted for the editors' list (table
+publication_withdrawn): the audit log is deleted after its time. Asked in the statement that takes the row,
+the entry held as above (``NotTheirs``).
 """
 
 from typing import Literal
@@ -54,6 +55,9 @@ WITH asked AS MATERIALIZED (
     FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
 ), gone AS (
     DELETE FROM publication p USING asked a WHERE p.document_id = a.id AND a.theirs RETURNING p.document_id
+), noted AS (
+    INSERT INTO publication_withdrawn (document_id) SELECT document_id FROM gone
+    ON CONFLICT (document_id) DO UPDATE SET withdrawn_at = excluded.withdrawn_at
 )
 SELECT a.theirs, a.rights, EXISTS (SELECT FROM gone) FROM asked a
 """  # noqa: S608 - fixed parts

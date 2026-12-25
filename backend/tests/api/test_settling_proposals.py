@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from tests.api.interpreted import editor
 from tests.api.settling import Header, Pile, client, listed, pile, row_of, settle, work_off
@@ -96,21 +97,64 @@ def test_an_issuer_is_taken_of_the_same_file_but_of_no_hidden_document(
 def test_two_drafts_of_one_new_work_name_each_other_whatever_part_is_read(
     client: TestClient, url: str, pile: Pile, editor: Header
 ) -> None:
-    first, second = pile.add("Physik, Teil 1"), pile.add("Physik, Teil 2")
+    first, second = pile.add("Lehrplan Physik"), pile.add("Kernlehrplan Physik")
 
     [alone] = listed(client, editor, state="gaps", limit=1)["entries"]
     other = proposal_of(client, editor, first)
 
     assert alone["id"] == second
     assert (alone["proposal"]["work"], other["work"]) == (NEW, NEW)
-    assert alone["proposal"]["same_work"] == [{"id": first, "title": "Physik, Teil 1"}]
-    assert other["same_work"] == [{"id": second, "title": "Physik, Teil 2"}]
+    assert alone["proposal"]["same_work"] == [{"id": first, "title": "Lehrplan Physik"}]
+    assert other["same_work"] == [{"id": second, "title": "Kernlehrplan Physik"}]
 
     # the work is made for the first: the second is offered it
     settle(client, editor, row_of(client, editor, first))
     offered = proposal_of(client, editor, second)
     assert offered["work"]["id"] == row_of(client, editor, first)["work"]["id"]
     assert offered["same_work"] == []
+
+
+@pytest.mark.parametrize("place", ["title", "named", "field_text", "institution"])
+def test_a_word_the_work_would_not_say_leaves_none_wherever_it_stands(
+    client: TestClient, url: str, pile: Pile, editor: Header, place: str
+) -> None:
+    words: dict[str, Any] = {"title": "Physik Grundkurs", "named": "Physik Grundkurs Gymnasium Klassen 5-10"}
+    document = pile.add(**{place: words[place]} if place in words else {})
+    with psycopg.connect(url, autocommit=True) as connection:
+        if place == "field_text":
+            connection.execute("UPDATE specification SET field_text = 'Physik bilingual'")
+        if place == "institution":
+            said = {"institutionText": "Gymnasium, Abendgymnasium"}
+            connection.execute("UPDATE specification SET applicability = %s", (Jsonb(said),))
+
+    told = proposal_of(client, editor, document)
+
+    assert (told["work"], told["unsure"], told["edition"]) == (None, ["variant"], "2019")
+
+
+@pytest.mark.parametrize(
+    ("held", "offered"),
+    [
+        ({}, True),
+        ({"edition": "2019", "issued": None}, True),
+        ({"edition": "2004"}, False),
+        ({"issued": "2004"}, False),
+        ({"issued": None}, False),
+        ({"valid_from": "2019-08-01", "issued": "2018"}, False),  # of which year nobody says
+        ({"title": "Evangelische Physik"}, False),
+        ({"named": "Physik Leistungskurs Gymnasium Klassen 5-10"}, False),
+    ],
+)
+def test_a_work_is_offered_where_what_it_holds_is_of_the_same_plan(
+    client: TestClient, url: str, pile: Pile, editor: Header, held: dict[str, Any], offered: bool
+) -> None:
+    document, there = pile.add(), a_work(url)
+    pile.add(work_id=there, checked=False, **held)
+
+    said = proposal_of(client, editor, document)
+
+    assert (said["work"] or {}).get("id") == (str(there) if offered else None)
+    assert [work["id"] for work in said["similar_works"]] == ([] if offered else [str(there)])
 
 
 def test_a_draft_copy_is_offered_no_work(

@@ -26,7 +26,7 @@ class Standing:
     revision: int
     issuer: str | None
     edition: str | None
-    checked: bool  # X5 ran on it once
+    checked_run: UUID | None  # the last of X5 that ended done: who checks it again makes another
     owed: bool  # something changed since
     unchecked: int  # wordings X5 has not looked for; none counted once it is frozen
     violations: int
@@ -56,6 +56,6 @@ def state_of(standing: Standing) -> State:
         return "unread"
     if missing_of(standing):
         return "gaps"
-    if standing.owed or standing.unchecked or not standing.checked:
+    if standing.owed or standing.unchecked or standing.checked_run is None:
         return "check_owed"
     return "violations" if standing.violations else "ready"

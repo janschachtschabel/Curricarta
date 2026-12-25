@@ -873,14 +873,19 @@ ungültig.
   einem Land des Regionenvokabulars (422 `invalid_field`). Beide nicht neben einem offenen Job und nicht
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
   Herausgeber und Fassung, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
-  die Antwort ist das Dokument.
-- Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`), nur
+  die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
+  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`), überschreibt nichts, was inzwischen
+  jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
+  `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an.
+- Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`; `checked_run`, freiwillig), nur
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
   Herausgeber oder Fassung, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
   IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), X5 lief nie (eine Kopie:
   vor ihrem Prüfjob), schuldet eine Prüfung oder eine Fundstelle ist ungeprüft (`check_owed`,
-  `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht), Verstöße unter den Befunden ohne
+  `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht), nennt `checked_run` eine andere als die
+  jetzt letzte fertige Prüfung (`changed_since`, `details.checked_run`: jemand hat seit der Anzeige neu
+  geprüft), Verstöße unter den Befunden ohne
   `accept_violations` (`has_violations`, `details.violations`). Dann bekommen Werk
   (`…/work/<land>/<kurztitel>`), Dokument (`…/doc/<land des Werks>/<herausgeber>/<kurztitel des
   Werks>/<fassung>`), Spezifikationen und Varianten (`<dokument>/spec/<schlüssel>`,
@@ -960,9 +965,16 @@ ungültig.
   Freigabe. `iri_base` ist `false`, wo der Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon
   vergeben ist, zeigt erst das Festschreiben (409 `iri_taken`). `proposal` schlägt Werk, Herausgeber und
   Ausgabe vor, soweit sie sicher sind, und ändert nichts: Ein Werk entsteht aus Land, Fach, Schulform und
-  Jahrgängen; `unsure` sagt, warum keines vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten,
+  Jahrgängen, aber nur, wo die Titel von Dokument, Ausgabe und Lehrplan nichts sagen, was dieses Werk nicht
+  sagt (Konfession, zweite Fremdsprache, Leistungskurs, Förderschwerpunkt, „Teil 2“ …: `unsure` `variant`), und
+  wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten,
   `same_work` andere Entwürfe der Liste mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu
-  Fach, Jahrgängen, Stufe oder Schulform widersprechen. Geändert, geprüft, festgeschrieben und freigegeben wird
+  Fach, Jahrgängen, Stufe oder Schulform widersprechen. `proposals=false` lässt die Vorschläge weg, für eine
+  Seite, die nur den Stand verfolgt. `checked_run` geht beim Festschreiben mit, `check_failed` ist der
+  Fehlercode der zuletzt gestarteten Prüfung, wenn sie scheiterte, `statements` zählt, wie viele Aussagen
+  (`all`) schon jemand entschieden hat (`looked_at`), ohne etwas zu sperren; `later_revision` und
+  `withdrawn_at` nennen eine später festgeschriebene Revision und wann die Freigabe zurückgenommen wurde.
+  Geändert, geprüft, festgeschrieben und freigegeben wird
   jede Zeile über die Routen des einzelnen Dokuments.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus

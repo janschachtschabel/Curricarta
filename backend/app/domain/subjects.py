@@ -26,6 +26,9 @@ class Subject:
     name: str
     names: tuple[str, ...] = ()  # what else it is called, whole
     group: str | None = None  # the key of the subject in whose row it stands; None for its own
+    apart: tuple[
+        str, ...
+    ] = ()  # names of one of several subjects taught beside each other, each its own plan
 
 
 SUBJECTS: Final[tuple[Subject, ...]] = (
@@ -69,7 +72,8 @@ SUBJECTS: Final[tuple[Subject, ...]] = (
     Subject("psychologie", "Psychologie"),
     Subject("rechtskunde", "Rechtskunde"),
     Subject("religion", "Religion",
-            ("Religionslehre", "Evangelische Religion", "Evangelische Religionslehre",
+            ("Religionslehre",), apart=
+            ("Evangelische Religion", "Evangelische Religionslehre",
              "Katholische Religion", "Katholische Religionslehre",
              "Evangelische und Katholische Religion", "Evangelische und Katholische Religionslehre",
              "Evangelischer Religionsunterricht", "Katholischer Religionsunterricht")),
@@ -126,26 +130,30 @@ _SIGNS = re.compile(r"\s*/\s*")
 _DASHES = re.compile("[\u2010-\u2015\u2212]")
 
 
-def _plain(text: str) -> str:
+def plain_of(text: str) -> str:
+    """The text as the names of subjects are looked for in it."""
     return _SIGNS.sub("/", _DASHES.sub("-", folded(text)).replace("&", "und"))
 
 
 _BY_NAME: Final = {
-    _plain(name): subject.key for subject in SUBJECTS for name in (subject.name, *subject.names)
+    plain_of(name): subject.key
+    for subject in SUBJECTS
+    for name in (subject.name, *subject.names, *subject.apart)
 }
+_APART: Final = frozenset(plain_of(name) for subject in SUBJECTS for name in subject.apart)
 _NAMED = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(_BY_NAME, key=len, reverse=True))) + r")\b")
 
 
 def subjects_named(text: str) -> frozenset[str]:
     """The subjects whose names stand in the text, as words of their own; of a name within a longer one the
     longer alone."""
-    return frozenset(_BY_NAME[found] for found in _NAMED.findall(_plain(text)))
+    return frozenset(_BY_NAME[found] for found in _NAMED.findall(plain_of(text)))
 
 
 def subject_of(text: str) -> str | None:
     """The key of the one subject the text is for; None for a text with a word beside that no list knows, and
     for one that names a second subject."""
-    plain = _plain(text)
+    plain = plain_of(text)
     if plain in _BY_NAME:
         return _BY_NAME[plain]
     outside = {_BY_NAME.get(part) for part in parts_of(_BRACKETS.sub("|", plain))}
@@ -169,6 +177,11 @@ def _for_a_vocational_school(plain: str) -> bool:
         or _VOCATIONAL_CLASS.search(plain) is not None
         or (not forms and _KOLLEG.search(plain) is not None)
     )
+
+
+def just_the_subject(plain: str, subject: str) -> bool:
+    """Whether the folded text is a name of the subject that stands for all of it."""
+    return _BY_NAME.get(plain) == subject and plain not in _APART
 
 
 def _made_of(subject: str, parts: set[str | None]) -> bool:

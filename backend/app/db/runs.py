@@ -52,9 +52,9 @@ _DONE = """
 # last check ran under an older graph than the builder's now, or one unknown (migration 0036)
 # - parts of a query of documents ``d`` that binds ``run_binds()``: of one here, of many in app/db/standing.py
 LAST_CHECK: Final = """LEFT JOIN LATERAL (
-    SELECT r.started_at, r.graph_version FROM extraction_run r
+    SELECT r.id, r.started_at, r.graph_version FROM extraction_run r
     WHERE r.document_id = d.id AND r.stage_iri = %(x5)s AND r.outcome = 'done'
-    ORDER BY r.started_at DESC LIMIT 1
+    ORDER BY r.started_at DESC, r.id DESC LIMIT 1
 ) last ON true"""
 OWED: Final = """(EXISTS (
         SELECT FROM extraction_run r WHERE r.document_id = d.id AND r.stage_iri = %(x6)s

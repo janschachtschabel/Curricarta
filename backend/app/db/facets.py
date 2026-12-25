@@ -82,7 +82,8 @@ ON CONFLICT (specification_id) DO UPDATE SET rule_version = excluded.rule_versio
 """  # noqa: S608 - fixed parts
 
 # the editors' list asks for the same of thousands of drafts every few seconds: what the rules tell follows
-# from what they are asked alone
+# from what they are asked alone. A list of more curricula than the cache has places, read in one order, would
+# never meet one: over 4,096 of them short of a work, make it larger with them (1.2 s for 5,000 told anew)
 _facets_of = lru_cache(maxsize=4096)(facets_of)
 
 

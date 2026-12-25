@@ -218,7 +218,7 @@ WORKING_STATE: Final = _of({
     "RunJobOut": "error_code kind",
     "StepOut": "error_code kind",
     "StratumOut": "regions sector",
-    "ToSettleOut": "edition issued issuer regions rights_status sector title valid_from",
+    "ToSettleOut": "check_failed edition issued issuer regions rights_status sector title valid_from",
     "TermDecisionOut": "content decided_by maps_to note regions role sector term",
     "TermOut": "functions regions sector term",
     "TermsOut": "labels",

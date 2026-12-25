@@ -5,8 +5,9 @@ A document is frozen under the service's IRI base (IRI_BASE). Refused as app/api
 a frozen document, an open job and a tree X4 has not read, and with 409 and its own code where it is not
 ready:
 ``incomplete`` (details.missing), ``no_iri_base``, ``check_owed`` (details.unchecked),
-``has_violations`` (details.violations; ``accept_violations`` freezes it with them) and ``iri_taken``
-(details.iri). Audited with the violations it was frozen with; the answer is the document.
+``changed_since`` (details.checked_run: another check than the one the body names), ``has_violations``
+(details.violations; ``accept_violations`` freezes it with them) and ``iri_taken`` (details.iri). Audited with
+the violations it was frozen with; the answer is the document.
 
 A frozen document's draft copy is the next revision under its IRI (201, the copy): refused for a draft
 (409 ``not_frozen``), a revision a later one follows (``not_latest``) and beside an open draft of the
@@ -41,7 +42,8 @@ FREEZE_RESPONSES: Responses = {
     409: {
         "model": ErrorBody,
         "description": "frozen, job_open (details.job_id to the owner and the admins), not_extracted,"
-        " incomplete (details.missing), no_iri_base, check_owed (details.unchecked), has_violations"
+        " incomplete (details.missing), no_iri_base, check_owed (details.unchecked),"
+        " changed_since (details.checked_run: the last check now), has_violations"
         " (details.violations), iri_taken (details.iri)",
     },
 }
@@ -50,6 +52,8 @@ FREEZE_RESPONSES: Responses = {
 class FreezeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     accept_violations: StrictBool = False  # freeze it with the violations its findings name: in so many words
+    # the last check it was shown with (``checked_run`` of the editors' list): after another it is not frozen
+    checked_run: UUID | None = None
 
 
 @router.post(
@@ -63,13 +67,16 @@ async def freeze_a_document(
     settings = request.app.state.settings
     base = settings.iri_base
     accept = body is not None and body.accept_violations  # no body: no violations accepted
+    shown = None if body is None else body.checked_run
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
                 await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors freeze a document.")
-                frozen = await freeze(connection, document_id, base, accept_violations=accept)
+                frozen = await freeze(
+                    connection, document_id, base, accept_violations=accept, checked_run=shown
+                )
                 details = {
                     "revision": frozen.revision,
                     "violations": frozen.violations,
@@ -149,6 +156,13 @@ def _refusal(refused: FreezeRefused) -> Refusal:
                 409,
                 "check_owed",
                 "X5 owes the document a check: check it, or go on with an extraction that never came to it.",
+                details=details,
+            )
+        case "changed_since":
+            return Refusal(
+                409,
+                "changed_since",
+                "The document was checked again since: look at it as it is now.",
                 details=details,
             )
         case "has_violations":

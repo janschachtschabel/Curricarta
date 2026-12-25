@@ -4,7 +4,8 @@ its owner and the editors its issuer, edition and title and the edition it super
 the same work under another IRI the caller reads, else 422 ``invalid_field`` (plan M3a B2). Refused as
 app/api/edit_answers.py says, a
 work there is not with 404 ``no_work``, and what the document's IRI is made of once it has one with 409
-``named``. Each audited; the answer is the document.
+``named``. Who says what they saw there (``instead_of``) writes over nothing another set since: 409
+``work_changed`` (details.work), ``metadata_changed`` (details.now). Each audited; the answer is the document.
 """
 
 from typing import Annotated, Any
@@ -20,7 +21,7 @@ from app.api.edit_answers import REFUSED, Responses, answers, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
-from app.db.document_meta import ExistingWork, NewWork, set_metadata, set_work
+from app.db.document_meta import ExistingWork, NewWork, SeenWork, set_metadata, set_work
 from app.db.documents import DocumentError
 
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
@@ -31,7 +32,9 @@ META_RESPONSES: Responses = {
     409: {
         "model": ErrorBody,
         "description": "job_open (details.job_id to the owner and the admins), frozen, named: the"
-        " document's IRI is made of it; not_extracted for the metadata: X4 has not read every package",
+        " document's IRI is made of it; not_extracted for the metadata: X4 has not read every package;"
+        " work_changed (details.work: the one it has now), metadata_changed (details.now): not as the body"
+        " says it was shown, nor what it asks for",
     },
 }
 
@@ -39,6 +42,8 @@ META_RESPONSES: Responses = {
 class ExistingWorkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     work_id: UUID
+    # the work the page shows at the document, null for none: with another there by now, nothing is set
+    instead_of: UUID | None = None
 
 
 class NewWorkIn(BaseModel):
@@ -46,6 +51,14 @@ class NewWorkIn(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
     region: Annotated[str, Field(pattern=r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")]  # ISO 3166: DE, DE-NW
     short_title: Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=200)]  # a slug
+    instead_of: UUID | None = None
+
+
+class SeenMetadataIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = None
+    issuer: str | None = None
+    edition: str | None = None
 
 
 class MetadataIn(BaseModel):
@@ -57,6 +70,8 @@ class MetadataIn(BaseModel):
     issuer: str | None = None
     edition: str | None = None
     supersedes: UUID | None = None
+    # those of the row the page shows: where one is another by now, nothing is set. One left out is not asked
+    instead_of: SeenMetadataIn = SeenMetadataIn()
 
 
 @router.patch(
@@ -74,14 +89,19 @@ async def set_a_work(
     document_id: UUID, body: ExistingWorkIn | NewWorkIn, request: Request, who: Account
 ) -> DocumentOut:
     settings = request.app.state.settings
-    work = ExistingWork(body.work_id) if isinstance(body, ExistingWorkIn) else NewWork(**body.model_dump())
+    work = (
+        ExistingWork(body.work_id)
+        if isinstance(body, ExistingWorkIn)
+        else NewWork(body.title, body.region, body.short_title)
+    )
+    seen = SeenWork(body.instead_of) if "instead_of" in body.model_fields_set else None
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
                 await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors set a document's work.")
-                work_id = await set_work(connection, reader(who, settings), document_id, work)
+                work_id = await set_work(connection, reader(who, settings), document_id, work, seen)
                 if work_id is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 details = {"work": str(work_id), "made": isinstance(work, NewWork)}
@@ -106,12 +126,13 @@ async def set_the_metadata(
     document_id: UUID, body: MetadataIn, request: Request, who: Account
 ) -> DocumentOut:
     settings = request.app.state.settings
-    given: dict[str, Any] = body.model_dump(include=body.model_fields_set)
+    given: dict[str, Any] = body.model_dump(include=body.model_fields_set - {"instead_of"})
+    seen = body.instead_of.model_dump(include=body.instead_of.model_fields_set)
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
                 await editable_document(connection, who, settings, document_id)
-                changed = await set_metadata(connection, reader(who, settings), document_id, given)
+                changed = await set_metadata(connection, reader(who, settings), document_id, given, seen)
                 if changed is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
                 if changed:

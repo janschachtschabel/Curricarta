@@ -47,10 +47,10 @@ class Pile:
         if owner is None:
             owner, self.header = an_account(url, name)
         self.owner = owner
-        self.made = self.entry(owner.bytes[-1:])
+        self.made = self.entry(owner.bytes * 2)
 
     def entry(self, digest: bytes) -> dict[str, UUID]:
-        made = a_conversion(self.url, self.owner, (digest * 32)[:32])
+        made = a_conversion(self.url, self.owner, digest)
         if self.shared:
             with psycopg.connect(self.url, autocommit=True) as connection:
                 connection.execute(

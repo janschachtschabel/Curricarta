@@ -12,19 +12,23 @@ one that is not there. All of it is read of one moment, and nothing is written.
 import asyncio
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import class_row
+from psycopg.rows import class_row, dict_row
 
 from app.db.access import DOCUMENT_EDITABLE
+from app.db.editing import CV
 from app.db.facets import Facet, facets_told, read_together
 from app.db.publications import entry_theirs
+from app.db.runs import stage_iri
 from app.db.source_queries import Reader
 from app.db.standing import standings
-from app.domain.settling import OF_THE_WORK, Draft, KnownWork, Proposal, Works, propose, settled
+from app.domain.settling import OF_THE_WORK, Draft, KnownWork, Proposal, Works, edition_of, propose, settled
 from app.domain.standing import LISTED, Listed, Missing, Standing, missing_of, state_of
+from app.pipeline.extraction import CHECK_KIND, KEY
 
 _SEEN = f"(d.mem_iri IS NULL AND {entry_theirs('s')})"
 _LISTED = f"""{DOCUMENT_EDITABLE} AND {_SEEN} AND d.id NOT IN (SELECT p.document_id FROM publication p)
@@ -35,8 +39,20 @@ SELECT d.id, d.source_id, d.title, d.regions, d.valid_from, d.issued, w.title AS
 FROM document d JOIN source s ON s.id = d.source_id LEFT JOIN work w ON w.id = d.work_id
 WHERE d.id = ANY(%(documents)s) ORDER BY d.created_at DESC, d.id DESC
 """
+# each with what those of its documents say that the reader may see: an edition not set is the year their
+# dates agree on
 _WORKS = f"""
-SELECT w.id, w.title, w.region, w.short_title FROM work w
+SELECT w.id, w.title, w.region, w.short_title,
+    array(SELECT coalesce(d.edition, CASE
+            WHEN coalesce(left(d.valid_from, 4), left(d.issued, 4))
+                = coalesce(left(d.issued, 4), left(d.valid_from, 4))
+            THEN left(coalesce(d.valid_from, d.issued), 4) END)
+        FROM document d JOIN source s ON s.id = d.source_id WHERE d.work_id = w.id AND {_SEEN}) AS editions,
+    array(SELECT said.text FROM document d JOIN source s ON s.id = d.source_id
+        CROSS JOIN LATERAL (SELECT d.title UNION ALL SELECT unnest(ARRAY[p.title, p.field_text])
+            FROM specification p WHERE p.document_id = d.id) said (text)
+        WHERE d.work_id = w.id AND {_SEEN} AND said.text IS NOT NULL) AS titles
+FROM work w
 WHERE w.region = ANY(%(regions)s) AND (
     w.id NOT IN (SELECT d.work_id FROM document d WHERE d.work_id IS NOT NULL)
     OR w.id IN (SELECT d.work_id FROM document d JOIN source s ON s.id = d.source_id WHERE {_SEEN}))
@@ -51,6 +67,27 @@ FROM document asked JOIN source own ON own.id = asked.source_id
 WHERE asked.id = ANY(%(documents)s) AND d.issuer IS NOT NULL AND {_SEEN}
 GROUP BY asked.id
 """  # noqa: S608 - fixed parts
+
+
+# of the rows shown alone: a list of thousands would count every statement of all of them. A check that ended
+# its run of X5 did what it was for, whatever broke behind it
+_PAST = """
+SELECT d.id, p.withdrawn_at, coalesce(s.looked_at, 0) AS looked_at, coalesce(s.statements, 0) AS statements,
+    CASE WHEN j.kind = %(check)s AND j.status = 'failed' AND NOT EXISTS (
+        SELECT FROM extraction_run r WHERE r.document_id = d.id AND r.stage_iri = %(x5)s
+            AND r.outcome = 'done' AND r.job_id = j.id
+    ) THEN coalesce(j.error ->> 'code', j.status) END AS check_failed,
+    CASE WHEN d.frozen_at IS NOT NULL THEN (SELECT max(later.revision) FROM document later
+        WHERE later.iri = d.iri AND later.frozen_at IS NOT NULL AND later.revision > d.revision
+    ) END AS later_revision
+FROM document d LEFT JOIN publication_withdrawn p ON p.document_id = d.id
+    LEFT JOIN LATERAL (SELECT job.id, job.kind, job.status, job.error, job.finished_at FROM job
+        WHERE job.unique_key = %(key)s || d.id ORDER BY job.created_at DESC, job.id DESC LIMIT 1) j ON true
+    LEFT JOIN LATERAL (SELECT count(*) AS statements,
+        count(*) FILTER (WHERE st.review_status_iri <> %(proposed)s) AS looked_at
+        FROM statement st WHERE st.document_id = d.id) s ON true
+WHERE d.id = ANY(%(documents)s)
+"""
 
 
 @dataclass(frozen=True)
@@ -69,13 +106,25 @@ class Told:
 
 
 @dataclass(frozen=True)
+class Past:
+    """What became of a row's checks and publication, and how much of it a person has looked at."""
+
+    check_failed: str | None  # why its last job failed, where that was a check
+    later_revision: int | None  # the last one frozen under its IRI after it
+    withdrawn_at: datetime | None  # when its publication was taken back, the last time
+    looked_at: int  # of its statements those the review has left "proposed" no more
+    statements: int
+
+
+@dataclass(frozen=True)
 class SettlingRow:
     told: Told
     standing: Standing
     state: Listed
     missing: tuple[Missing, ...]
     facets: list[Facet]
-    proposal: Proposal | None  # None: it lacks nothing, or it carries its IRI, and with it all three
+    proposal: Proposal | None  # None: it lacks nothing, carries its IRI, and with it all three, or not asked
+    past: Past
 
 
 @dataclass(frozen=True)
@@ -88,9 +137,10 @@ class SettlingPage:
 
 async def settling_page(
     connection: psycopg.AsyncConnection, reader: Reader, *, region: str | None, sector: str | None,
-    state: Listed | None, limit: int, offset: int,
+    state: Listed | None, limit: int, offset: int, proposals: bool = True,
 ) -> SettlingPage:  # fmt: skip
-    """The documents to settle that fit, the newest first, and how many there are."""
+    """The documents to settle that fit, the newest first, and how many there are; without ``proposals`` as
+    who only looks for a change of their states asks: nothing is reckoned over the whole list then."""
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         found = await standings(connection, _LISTED, reader.binds())
@@ -102,7 +152,7 @@ async def settling_page(
         lacking = {
             each: missing
             for each, standing in found.items()
-            if each in states and standing.iri is None
+            if proposals and each in states and standing.iri is None
             and (missing := missing_of(standing))
         }  # fmt: skip
         fitting = [
@@ -118,31 +168,68 @@ async def settling_page(
         works = await _works(connection, reader, rows, of_a_work)
         short_of_issuer = [each for each, missing in lacking.items() if "issuer" in missing]
         issuers = await _issuers(connection, reader, short_of_issuer)
-    drafts = {
-        row.id: (row, Draft(frozenset(lacking[row.id]), tuple(row.regions), row.title, row.valid_from,
-                            row.issued, tuple(issuers.get(row.id, ()))))
-        for row in rows
-        if row.id in lacking
-    }  # fmt: skip
+        past = await _past(connection, [row.id for row in shown])
+    lacks = {row.id: row for row in rows if row.id in lacking}
 
     def told() -> tuple[dict[UUID, list[Facet]], dict[UUID, Proposal]]:
         facets, there = facets_told(read), Works(works)
-        return facets, settled({
-            each: propose(draft, [facet.facets for facet in facets.get(each, ())], there)
-            for each, (_, draft) in drafts.items()
-        })  # fmt: skip
+        drafts = {
+            each: _draft(row, lacking[each], found[each], facets.get(each, ()), issuers.get(each, ()))
+            for each, row in lacks.items()
+        }
+        return facets, settled(
+            {
+                each: propose(draft, [facet.facets for facet in facets.get(each, ())], there)
+                for each, draft in drafts.items()
+            },
+            {each: edition_of(draft) for each, draft in drafts.items()},
+        )
 
     # beside the event loop: the rules over some thousand drafts take a while
-    facets, proposals = await asyncio.to_thread(told)
+    facets, proposed = await asyncio.to_thread(told)
     return SettlingPage(
         rows=[
             SettlingRow(row, found[row.id], states[row.id], missing_of(found[row.id]), facets[row.id],
-                        proposals.get(row.id))
+                        proposed.get(row.id), past[row.id])
             for row in shown
         ],
         total=len(fitting), works={work.id: work for work in works},
-        titles={each: row.title for each, (row, _) in drafts.items()},
+        titles={each: row.title for each, row in lacks.items()},
     )  # fmt: skip
+
+
+def _draft(
+    row: Told,
+    missing: tuple[Missing, ...],
+    standing: Standing,
+    facets: Sequence[Facet],
+    issuers: Sequence[str],
+) -> Draft:
+    titles = [row.title, *(said for each in facets for said in (each.known.title, each.known.field_text))]
+    schools = [
+        said
+        for each in facets
+        if each.facets.forms_basis != "human"  # a hand has settled which they are
+        for said in (
+            each.known.institution_text, *each.known.institutions,
+            *(entry.school_form for entry in each.known.register),
+        )
+    ]  # fmt: skip
+    return Draft(
+        missing=frozenset(missing), regions=tuple(row.regions), title=row.title, valid_from=row.valid_from,
+        issued=row.issued, issuers=tuple(issuers), edition=standing.edition, work_id=standing.work_id,
+        titles=tuple(said for said in titles if said), schools=tuple(said for said in schools if said),
+    )  # fmt: skip
+
+
+async def _past(connection: psycopg.AsyncConnection, documents: Sequence[UUID]) -> dict[UUID, Past]:
+    async with connection.cursor(row_factory=dict_row) as cursor:
+        await cursor.execute(
+            _PAST,
+            {"documents": list(documents), "key": KEY, "check": CHECK_KIND, "x5": stage_iri("X5"),
+             "proposed": CV + "rev_proposed"},
+        )  # fmt: skip
+        return {row.pop("id"): Past(**row) for row in await cursor.fetchall()}
 
 
 async def _rows(connection: psycopg.AsyncConnection, documents: Collection[UUID]) -> list[Told]:

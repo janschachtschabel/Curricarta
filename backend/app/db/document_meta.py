@@ -20,7 +20,7 @@ which the API asks (app/api/document_meta.py).
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 import psycopg
@@ -55,6 +55,22 @@ WHERE d.id = %(target)s AND own.id = %(document)s AND d.frozen_at IS NOT NULL AN
 """  # noqa: S608 - fixed parts
 
 
+class ChangedSince(Exception):
+    """Another value stands where the caller saw one: ``now`` has them as they are."""
+
+    def __init__(self, code: Literal["work_changed", "metadata_changed"], now: Mapping[str, object]) -> None:
+        super().__init__(code)
+        self.code: Literal["work_changed", "metadata_changed"] = code
+        self.now = dict(now)
+
+
+@dataclass(frozen=True)
+class SeenWork:
+    """The work the caller saw at the document, or that they saw none."""
+
+    work_id: UUID | None
+
+
 class DocumentNamed(Exception):
     """The document has its IRI already: what it is made of stays."""
 
@@ -72,12 +88,18 @@ class NewWork:
 
 
 async def set_work(
-    connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID, work: ExistingWork | NewWork
+    connection: psycopg.AsyncConnection,
+    reader: Reader,
+    document_id: UUID,
+    work: ExistingWork | NewWork,
+    seen: SeenWork | None = None,
 ) -> UUID | None:
     """Set the document's work - one there is, or one made, ``reader``'s; the work's id. None where
     ``reader`` sees no such document. DocumentError ``no_work`` for a work there is not, FieldError for a
     work made of a title the database cannot hold or a country the region vocabulary does not (its IRI
-    is named by it), DocumentNamed, or a refusal of ``guard_document``, and then nothing is changed."""
+    is named by it), DocumentNamed, ChangedSince where the document has another work than ``seen`` and than
+    the one asked for - so a new one asked for twice is made once -, or a refusal of ``guard_document``, and
+    then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)
         if target is None:
@@ -91,6 +113,8 @@ async def set_work(
                 raise FieldError("region", "not_offered")
         await guard_document(connection, document_id)
         await _unnamed(connection, document_id)
+        if seen is not None:
+            await _as_seen(connection, document_id, work, seen)
         if isinstance(work, ExistingWork):
             cursor = await connection.execute("SELECT id FROM work WHERE id = %s", (work.work_id,))
             if await cursor.fetchone() is None:
@@ -114,12 +138,17 @@ async def set_work(
 
 
 async def set_metadata(
-    connection: psycopg.AsyncConnection, reader: Reader, document_id: UUID, given: Mapping[str, object]
+    connection: psycopg.AsyncConnection,
+    reader: Reader,
+    document_id: UUID,
+    given: Mapping[str, object],
+    seen: Mapping[str, object] | None = None,
 ) -> bool | None:
     """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none) and the edition it
     supersedes (``SUPERSEDES``: a document's id, or None) - whether any changed; None where ``reader`` edits
-    no such document. FieldError, DocumentNamed for the issuer or edition of a named document, or a refusal
-    of ``guard``, and then nothing is changed."""
+    no such document. ChangedSince where one of ``seen`` - ``METADATA``'s keys, as the caller saw them - is
+    neither so nor as given now; FieldError, DocumentNamed for the issuer or edition of a named document, or a
+    refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)
         if target is None:
@@ -137,6 +166,10 @@ async def set_metadata(
         found = await cursor.fetchone()
         assert found is not None  # noqa: S101 - the tree's lock holds the document, which target_of found
         current = dict(zip(("title", "issuer", "edition", SUPERSEDES), found[:4], strict=True))
+        if any(
+            current[key] not in (_text(key, was), values.get(key, was)) for key, was in (seen or {}).items()
+        ):
+            raise ChangedSince("metadata_changed", {"now": {key: current[key] for key in seen or {}}})
         changed = {key: value for key, value in values.items() if value != current[key]}
         if not changed:
             return False
@@ -170,6 +203,23 @@ async def _supersedable(
     )
     if await cursor.fetchone() is None:
         raise FieldError(SUPERSEDES, "not_offered")
+
+
+async def _as_seen(
+    connection: psycopg.AsyncConnection, document_id: UUID, work: ExistingWork | NewWork, seen: SeenWork
+) -> None:
+    cursor = await connection.execute(
+        "SELECT w.id, w.title, w.region, w.short_title FROM document d LEFT JOIN work w ON w.id = d.work_id"
+        " WHERE d.id = %s",
+        (document_id,),
+    )
+    found = await cursor.fetchone()
+    assert found is not None  # noqa: S101 - the tree's lock holds the document, which target_of found
+    if found[0] == seen.work_id or (isinstance(work, ExistingWork) and found[0] == work.work_id):
+        return
+    title, region, short_title = found[1:]
+    now = {"id": str(found[0]), "title": title, "region": region, "short_title": short_title}
+    raise ChangedSince("work_changed", {"work": now if found[0] else None})
 
 
 async def _unnamed(connection: psycopg.AsyncConnection, document_id: UUID) -> None:

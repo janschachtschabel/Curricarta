@@ -1474,6 +1474,8 @@ export const messages = {
       "Das Dokument hat schon seine IRI. Werk, Herausgeber und Fassung, aus denen sie besteht, bleiben, " +
       "wie sie sind.",
     no_work: "Dieses Werk gibt es nicht.",
+    work_changed: "Jemand hat inzwischen ein anderes Werk gesetzt. Sieh dir das Dokument noch einmal an.",
+    metadata_changed: "Jemand hat die Angaben inzwischen geändert. Sieh dir das Dokument noch einmal an.",
     incomplete:
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
       "(beide mit mindestens einem lateinischen Buchstaben oder einer Ziffer).",
@@ -1484,6 +1486,9 @@ export const messages = {
       "oder nicht seit die Prüfung erweitert wurde. " +
       "Prüfe es – oder setze die Extraktion fort, wenn sie nie bis zur Prüfung kam –, dann lässt es sich " +
       "festschreiben.",
+    changed_since:
+      "Jemand hat das Dokument inzwischen geändert oder neu geprüft. Sieh es dir noch einmal an, bevor du es " +
+      "festschreibst.",
     has_violations: "Die Befunde nennen Verstöße. Festschreiben geht nur, wenn du sie ausdrücklich annimmst.",
     iri_taken: "Ein anderes Werk oder Dokument hat diese IRI schon.",
     not_frozen: "Das Dokument ist noch nicht festgeschrieben. Ändere es direkt.",

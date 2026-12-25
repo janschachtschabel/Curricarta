@@ -24,7 +24,7 @@ _STANDING = f"""
 SELECT d.id, d.frozen_at IS NOT NULL AS frozen,
     (SELECT j.id FROM job j WHERE j.unique_key = %(key)s || d.id AND {IS_OPEN}) AS job,
     {EXTRACTED} AS extracted, d.work_id, w.iri AS work_iri, w.region, w.short_title, d.iri, d.revision,
-    d.issuer, d.edition, last.started_at IS NOT NULL AS checked, {OWED} AS owed,
+    d.issuer, d.edition, last.id AS checked_run, {OWED} AS owed,
     CASE WHEN d.frozen_at IS NULL THEN (
         SELECT count(*) {UNCHECKED_ROWS} WHERE a.document_id = d.id AND {UNCHECKED}
             AND EXISTS (SELECT FROM anchor_block ab WHERE ab.anchor_id = a.id)) ELSE 0 END AS unchecked,
