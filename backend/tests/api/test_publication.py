@@ -146,8 +146,16 @@ def test_the_statement_itself_leaves_another_account_s_entry(url: str) -> None:
     editor, _ = an_account(url, "Andere", ("redaktion",))
 
     with psycopg.connect(url) as connection:
-        found = connection.execute(_PUBLISH, Reader(editor, sees_all=True).binds() | {"document": upload})
-        assert found.fetchall() == [(False, "unklar", False)]
+        found = connection.execute(
+            _PUBLISH, Reader(editor, sees_all=True).binds() | {"document": upload, "seen": None}
+        )
+        assert found.fetchall() == [(False, True, "unklar", False)]
+        assert connection.execute("SELECT count(*) FROM publication").fetchone() == (0,)
+        connection.execute("UPDATE source SET owner_id = NULL")
+        found = connection.execute(
+            _PUBLISH, Reader(editor, sees_all=True).binds() | {"document": upload, "seen": "amtlich"}
+        )
+        assert found.fetchall() == [(True, False, "unklar", False)]
         assert connection.execute("SELECT count(*) FROM publication").fetchone() == (0,)
 
 
@@ -316,6 +324,83 @@ def test_a_draft_deleted_while_it_is_being_published_is_none(
 
     assert refused(answers[0]) == (404, "no_document"), answers[0].text
     assert (published(url), rows(url, AUDITED)) == ([], [])
+
+
+def test_it_is_published_under_the_rights_the_editor_was_shown_or_not_at_all(
+    client: TestClient, url: str, editor: Header
+) -> None:
+    owner, _ = an_account(url)
+    document = a_frozen(url, owner)
+    with psycopg.connect(url, autocommit=True) as connection:  # the entry's since, not the document's copy
+        connection.execute("UPDATE source SET rights_status = 'amtlich', rights_evidence = 'Amtsblatt'")
+
+    stale = client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": "unklar"})
+    assert refused(stale) == (409, "rights_changed")
+    assert (published(url), rows(url, AUDITED)) == ([], [])
+
+    answer = client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": "amtlich"})
+    assert answer.status_code == 200, answer.text
+    said = {"audience": "accounts", "rights_status": "amtlich"}
+    assert rows(url, AUDITED) == [("document.publish", f"document:{document}", said)]
+    # published already, what the editor was shown is as wrong as before; without it nothing is asked
+    stale = client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": "unklar"})
+    assert refused(stale) == (409, "rights_changed")
+    unasked = client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": None})
+    assert unasked.status_code == 200
+    unknown = client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": "frei"})
+    assert refused(unknown) == (422, "validation_failed")
+
+
+def test_rights_changed_while_it_is_being_published_are_seen(
+    url: str, tmp_path: Path, editor: Header
+) -> None:
+    owner, _ = an_account(url)
+    document = a_frozen(url, owner)
+    answers: list[Any] = []
+
+    def send() -> None:
+        app = create_app(make_settings(database_url=url, storage_dir=tmp_path))
+        with selector_client(app, base_url=PUBLIC) as client:
+            answers.append(
+                client.put(at(document), headers=editor, json=ACCOUNTS | {"rights_status": "unklar"})
+            )
+
+    sending = threading.Thread(target=send)
+    with psycopg.connect(url) as connection:
+        connection.execute("UPDATE source SET rights_status = 'geschuetzt', rights_evidence = 'Impressum'")
+        sending.start()
+        until_waiting(url, 1)
+    sending.join(30)
+
+    assert refused(answers[0]) == (409, "rights_changed"), answers[0].text
+    assert (published(url), rows(url, AUDITED)) == ([], [])
+
+
+@pytest.mark.parametrize("entry_of", ["theirs", "nobody", "another"])
+@pytest.mark.parametrize("who", ["owner", "editor", "stranger", "entry's owner"])
+def test_a_document_says_whether_its_reader_may_take_it_back(
+    client: TestClient, url: str, editor: Header, stranger: Header, who: str, entry_of: str
+) -> None:
+    owner, header = an_account(url)
+    document = a_frozen(url, owner, ownerless=entry_of == "nobody")
+    other, others = an_account(url, "Andere")
+    if entry_of == "another":
+        with psycopg.connect(url, autocommit=True) as connection:
+            connection.execute("UPDATE source SET owner_id = %s", (other,))
+    asking = {"owner": header, "editor": editor, "stranger": stranger, "entry's owner": others}[who]
+    path = f"/api/v1/documents/{document}"
+    unpublished = client.get(path, headers=asking)
+    assert unpublished.json().get("may_withdraw", False) is False  # nothing to take back
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, document)
+
+    told = client.get(path, headers=asking).json()["may_withdraw"]
+    [listed] = client.get("/api/v1/documents/page", headers=asking).json()["entries"]
+    answer = client.delete(at(document), headers=asking)
+
+    # as the route does: no second rule
+    assert told is listed["may_withdraw"] is (answer.status_code == 204) is (published(url) == [])
+    assert told is (who == "editor" or (who, entry_of) == ("owner", "theirs"))
 
 
 def test_a_later_revision_is_not_published_with_the_one_before(

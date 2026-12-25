@@ -20,6 +20,7 @@ from psycopg.rows import dict_row
 
 from app.core.ids import new_id
 from app.db.access import CONTENT_EDITABLE, DOCUMENT_EDITABLE, DOCUMENT_READABLE, WORDING, Level, content_open
+from app.db.publications import WITHDRAWABLE
 from app.db.source_queries import Reader
 from app.db.sources import sector_by_notation
 from app.domain.iris import draft_iri
@@ -36,6 +37,8 @@ _COLUMNS = """
 # to know, while it has one
 TOLD = f"""{_COLUMNS}, {CONTENT_EDITABLE} AS may_edit, {WORDING} AS wording,
     (SELECT p.published_at FROM publication p WHERE p.document_id = d.id) AS published_at,
+    EXISTS (SELECT FROM publication p JOIN source s ON s.id = d.source_id
+        WHERE p.document_id = d.id AND {WITHDRAWABLE}) AS may_withdraw,
     (SELECT u.url FROM source u WHERE u.id = d.source_id AND (u.owner_id IS NULL OR {CONTENT_EDITABLE}))
         AS origin_url
 """  # noqa: S608 - fixed parts
@@ -125,6 +128,7 @@ class Document:
     # as it was read for somebody (``Reader``); read for a job it says nothing, and names nobody who may
     may_edit: bool = False  # and read its entry's content: is told all of it
     published_at: datetime | None = None  # to every account
+    may_withdraw: bool = False  # published, and the reader's to take back (app/db/publications.py)
     wording: Level = "hidden"  # how much of its wording the reader is told
     origin_url: str | None = None  # its entry's address, where the reader may know it
 

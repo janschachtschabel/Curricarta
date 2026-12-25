@@ -91,7 +91,8 @@ ON_THE_PAGE_ALONE = {
         Rules.editable Rules.closed Rules.targets Rules.units Rules.requirement_kinds Assessments.wording
         Assessments.editable Assessments.closed Assessments.choices Assessments.kinds Specifications.wording
         Specifications.editable Specifications.closed Interpretation.wording Interpretation.labels
-        Occupations.wording Occupations.directory Document.own Document.may_edit Concept.labels
+        Occupations.wording Occupations.directory Document.own Document.may_edit Document.may_withdraw
+        Concept.labels
         Target.kind Target.label Decomposition.stale Decomposition.applies Link.stale Link.applies
     """,
     "an import's from MEM-Schule, of which none can be published (migration publication)": "Document.mem",

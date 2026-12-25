@@ -81,6 +81,7 @@ export const REFUSAL_CODES = [
   // publication.py)
   "not_yours_to_edit",
   "private_entry",
+  "rights_changed",
   "mem_not_published",
   // an import from MEM-Schule (backend app/api/mem.py)
   "mem_no_conversion",

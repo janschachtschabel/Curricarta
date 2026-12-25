@@ -1337,6 +1337,8 @@ export const messages = {
       "die Redaktion.",
     private_entry:
       "Die Quelle gehört einem anderen Konto. Freigeben kann nur, wem sie gehört, mit Redaktionsrolle.",
+    rights_changed:
+      "Der Rechtestatus der Quelle hat sich geändert. Lies noch einmal, was andere sehen werden.",
     mem_not_published: "Ein Import aus MEM-Schule lässt sich nicht freigeben.",
     // an import from MEM-Schule
     mem_no_conversion:

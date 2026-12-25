@@ -158,6 +158,7 @@ class DocumentOut(BaseModel):
     revision: int  # of its edition: a draft copy is the next one
     frozen_at: datetime | None
     published_at: datetime | None  # since when every account reads it (PUT …/publication); none: they do not
+    may_withdraw: bool  # it is published, and the caller's to take back (DELETE …/publication)
     copy_of: UUID | None  # the frozen revision a draft copy copies, where the caller reads that too
     # the edition of its work it supersedes (PATCH, plan M3a B2), where the caller reads that too
     supersedes: SupersededOut | None
@@ -584,6 +585,7 @@ async def documents_out(
             revision=document.revision,
             frozen_at=document.frozen_at,
             published_at=document.published_at,
+            may_withdraw=document.may_withdraw,
             copy_of=document.copy_of if document.copy_of in others else None,
             supersedes=superseded(document),
             origin_url=document.origin_url,

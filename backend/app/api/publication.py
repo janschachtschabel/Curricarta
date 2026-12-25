@@ -3,11 +3,13 @@ first by the editors (Redaktion, Admin) alone, the second by them and by the own
 
 Published, it is every account's to read from the next answer on; what they are told of its wording follows
 the rights of its entry, then and later (app/db/access.py). Refused with 409: a draft (``not_frozen``), an
-import from MEM-Schule (``mem_not_published``), and a document of another account's entry (``private_entry``),
-which that account alone publishes, where it is an editor's. To take back is any editor's, and the
-owner's of an entry for their own document of it, editor or not: it shows less. Both may be asked again and
-change nothing then. A later revision is published for itself; the one before stays so until it is taken back.
-Audited as ``document.publish`` and ``document.withdraw`` with the audience and the rights status then.
+import from MEM-Schule (``mem_not_published``), and a document of another account's entry
+(``private_entry``), which that account alone publishes, where it is an editor's; and where the request
+names the rights status the editor was shown, one of an entry that has another by now (``rights_changed``).
+To take back is any editor's, and the owner's of an entry for their own document of it, editor or not: it
+shows less. Both may be asked again and change nothing then. A later revision is published for itself; the
+one before stays so until it is taken back. Audited as ``document.publish`` and ``document.withdraw`` with
+the audience and the rights status then.
 """
 
 from typing import Annotated, Literal, assert_never
@@ -15,7 +17,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
 from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document, reader, visible_document
@@ -24,7 +26,8 @@ from app.api.edit_answers import Responses, audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
-from app.db.publications import NotTheirs, PrivateEntry, Unfit, publish, withdraw
+from app.db.publications import NotTheirs, PrivateEntry, RightsChanged, Unfit, publish, withdraw
+from app.sources.register import RightsStatus
 
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
@@ -40,6 +43,13 @@ def _refused(not_editor: str) -> Responses:
 class PublicationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     audience: Literal["accounts"]  # to whom: every account, no visitor
+    rights_status: Annotated[
+        RightsStatus | None,
+        Field(
+            description="the entry's rights status the editor was shown, by which others read the wording:"
+            " refused where it is another by now; left out, it is not asked"
+        ),
+    ] = None
 
 
 @router.put(
@@ -50,7 +60,8 @@ class PublicationIn(BaseModel):
         409: {
             "model": ErrorBody,
             "description": "not_frozen; mem_not_published: an import from MEM-Schule never is;"
-            " private_entry: its entry is another account's, which alone may publish it",
+            " private_entry: its entry is another account's, which alone may publish it;"
+            " rights_changed: the entry's rights status is no more the one given",
         }
     },
 )
@@ -64,10 +75,16 @@ async def publish_a_document(
             if not who.roles & EDITORS:
                 raise Refusal(403, "not_editor", "Only the editors publish a document.")
             try:
-                rights = await publish(connection, reader(who, settings), document_id)
+                rights = await publish(connection, reader(who, settings), document_id, body.rights_status)
             except PrivateEntry:
                 raise Refusal(
                     409, "private_entry", "The document's entry is another account's: that one publishes it."
+                ) from None
+            except RightsChanged:
+                raise Refusal(
+                    409,
+                    "rights_changed",
+                    "The rights of the document's entry have changed: look at them again.",
                 ) from None
             except Unfit as error:
                 raise _refusal(error) from error

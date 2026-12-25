@@ -67,6 +67,7 @@ describe("the refusals the page says in its own words", () => {
   it.each([
     ["not_yours_to_edit", /nur lesen/],
     ["private_entry", /gehört einem anderen Konto/],
+    ["rights_changed", /Rechtestatus der Quelle hat sich geändert/],
     ["mem_not_published", /MEM-Schule/],
   ])("%s, of a published document or one to publish, is worded", (code, words) => {
     expect(backendCodes()).toContain(code);
