@@ -46,8 +46,9 @@ Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Vol
 ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
 die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.
 
-Wer die **Einleitungen der Wikipedia** geladen hat, sichert ihren Auszug (rund 505 MB, Ordner `wikipedia/<Tag>` im
-Volume `authority`) und die Liste dazu, die der Betrieb außerhalb des Volumes hält, am besten nebeneinander: Der
+Die **Einleitungen der Wikipedia** holt `app.authority.fetch /authority wikipedia` noch einmal, solange Hugging Face den
+festgelegten Auszug anbietet. Wer sie mit `app.authority.intros` selbst hergestellt hat,
+sichert den Auszug (rund 505 MB, Ordner `wikipedia/<Tag>` im Volume `authority`) und die Liste dazu, die der Betrieb außerhalb des Volumes hält, am besten nebeneinander: Der
 Suchabzug eines Tages verschwindet bei Wikimedia nach rund vier Wochen, und ohne ihn entsteht weder der Auszug noch die
 Liste ein zweites Mal. Fehlt eines von beiden, bleibt nur ein neuerer Tag. Befehle: README, „Einleitungen der Wikipedia“.
 

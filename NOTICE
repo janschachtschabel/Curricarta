@@ -64,6 +64,7 @@ installation that has loaded them uses the work of others, under their terms:
   Wikipedia in German, the introductions of its articles, where the operator chose to load them
     Their authors, named in each article's history; Creative Commons Attribution-ShareAlike 4.0
     International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+    https://huggingface.co/datasets/JanSchachtschabel/wikipedia-de-einleitungen, made of
     https://dumps.wikimedia.org/other/cirrus_search_index/ - Curricarta comes with none of them. They are shown
     shortened, with remains of templates and empty brackets taken out, always with the article's title and address,
     the day of the dump and the licence, and are part of no export. Whoever passes them on keeps these, says that

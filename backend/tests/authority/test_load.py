@@ -431,6 +431,25 @@ def test_a_source_without_a_pinned_dump_is_not_told_as_done(
     assert "no dump is pinned" in ended.err
 
 
+def test_an_optional_source_is_loaded_only_where_it_is_named(
+    command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
+) -> None:
+    introductions = articles(tmp_path, "Glimmer")["wikipedia"]
+    dumps = subjects(tmp_path, "Folge") | {"wikipedia": replace(introductions, optional=True)}
+
+    ended = command(dumps)  # as after an update, by those who never asked for it
+
+    assert (ended.code, list(ended.counts)) == (0, ["gnd"])
+    assert outcomes(db) == {"gnd": "loaded"}
+    assert "wikipedia: optional, it was left out" in ended.err
+    assert "wikipedia: no dump is pinned" not in ended.err
+
+    ended = command(dumps, "wikipedia")
+
+    assert (ended.code, list(ended.counts)) == (0, ["wikipedia"])
+    assert outcomes(db) == {"gnd": "loaded", "wikipedia": "loaded"}
+
+
 def test_a_list_of_the_operator_s_own_is_loaded(
     command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path
 ) -> None:

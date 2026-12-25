@@ -9,9 +9,10 @@ and not shortened to an introduction: that is done here alone. So a better rule 
 loaded again (``--again``), and no new extract. What templates left in it goes here too
 (app/domain/own_words.py).
 
-The operator makes the extract and pins it in a list of their own (app/authority/pins.py); no version of the
-service pins one, so nobody loads it unasked. An entry is no target of a link: it is looked up by its item
-alone, to be shown beside a link to that (app/db/authority.py, Searched).
+One day's extract is published and pinned (app/authority/files.py), as an optional source: nobody loads it
+unasked. Of another day the operator makes one and pins it in a list of their own (app/authority/pins.py). An
+entry is no target of a link: it is looked up by its item alone, to be shown beside a link to that
+(app/db/authority.py, Searched).
 """
 
 import json
