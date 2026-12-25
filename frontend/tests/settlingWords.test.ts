@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type * as api from "@/api";
+import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { doubtTexts, facetText, missingText, movedText, titleOf } from "@/settlingWords";
 
-import { facetsOf, gapsOf, proposalOf, rowOf } from "./settlingFixtures";
+import { facetsOf, gapsOf, KNOWN_WORK, proposalOf, rowOf } from "./settlingFixtures";
 
 const APP = join(process.cwd(), "..", "backend", "app");
 const read = (...path: string[]) => readFileSync(join(APP, ...path), "utf8");
@@ -19,7 +20,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const typesFollow: [
   Same<api.SettlingState, keyof typeof messages.settling.groups>,
   Same<api.SettlingMissing, keyof typeof messages.settling.missing>,
-  Same<api.SettlingUnsure, keyof typeof messages.settling.unsure>,
+  Same<api.SettlingUnsure | "similar_draft", keyof typeof messages.settling.unsure>,
   Same<api.SettlingFact, keyof typeof messages.settling.facts>,
   Same<api.SchoolStage, keyof typeof messages.settling.stages>,
 ] = [true, true, true, true, true];
@@ -32,7 +33,7 @@ describe("the words of the editors' list", () => {
     expect(states).toHaveLength(6);
     for (const words of [messages.settling.groups, messages.settling.hints, messages.settling.numbers]) expect(keys(words)).toEqual(states);
     expect(keys(messages.settling.missing)).toEqual(literal(standing, "Missing"));
-    expect(keys(messages.settling.unsure)).toEqual(literal(read("domain", "settling.py"), "Unsure"));
+    expect(keys(messages.settling.unsure).filter((key) => key !== "similar_draft")).toEqual(literal(read("domain", "settling.py"), "Unsure"));
     expect(typesFollow.every(Boolean)).toBe(true);
   });
 
@@ -53,6 +54,20 @@ describe("the words of the editors' list", () => {
     expect(facetText(facetsOf({ subject: null, grades: null, school_forms: [], stages: [] }))).toBe(t("settling.row.noFacets"));
   });
 
+  it("tell the years before the first grade as the form does", () => {
+    const grades = (grade_from: number, grade_to: number) => facetText(facetsOf({ subject: null, school_forms: [], grades: { grade_from, grade_to } }));
+    expect(grades(0, 0)).toBe("Vor Klasse 1");
+    expect(grades(0, 4)).toBe("Vor Klasse 1 bis Klasse 4");
+  });
+
+  it("tell an alike work there is from another curriculum of the list that may be of one", () => {
+    const only = (changes: object) => doubtTexts(gapsOf("a", { proposal: proposalOf({ work: null, unsure: ["similar"], ...changes }) }));
+    const same_work = [{ id: "b", title: "Plan B" }];
+    expect(only({ similar_works: [KNOWN_WORK] })).toEqual([messages.settling.unsure.similar]);
+    expect(only({ same_work })).toEqual([t("settling.unsure.similar_draft"), t("settling.doubts.maybeSame", { titles: isolate("Plan B") })]);
+    expect(doubtTexts(gapsOf("a", { proposal: proposalOf({ same_work }) }))).toEqual([t("settling.doubts.sameWork", { titles: isolate("Plan B") })]);
+  });
+
   it("tell what is missing, and what changed of a row", () => {
     expect(missingText(["work", "edition"])).toBe("Im Lehrplan fehlt noch: das Werk, die Fassung.");
     expect(movedText(["checked", "rights"])).toContain("die Prüfung, der Rechtestatus");
@@ -61,7 +76,7 @@ describe("the words of the editors' list", () => {
   it("tell each doubt of a row", () => {
     expect(doubtTexts(rowOf("a"))).toEqual([]);
     expect(doubtTexts(rowOf("a", { disagrees: ["subject", "grades"] }))[0]).toContain("Fach, Klassen");
-    expect(doubtTexts(gapsOf("a", { proposal: proposalOf({ unsure: ["variant", "similar"] }) }))).toEqual([messages.settling.unsure.variant, messages.settling.unsure.similar]);
+    expect(doubtTexts(gapsOf("a", { proposal: proposalOf({ unsure: ["variant", "similar"], similar_works: [KNOWN_WORK] }) }))).toEqual([messages.settling.unsure.variant, messages.settling.unsure.similar]);
     expect(doubtTexts(rowOf("a", { withdrawn_at: "2026-12-01T10:00:00Z", later_revision: 3 }))).toEqual([
       t("settling.doubts.withdrawn", { date: "01.12.2026" }),
       t("settling.doubts.later", { revision: 3 }),

@@ -1,10 +1,11 @@
 // The editors' passes over the rows they chose (plan M4 A2; SettlingView.vue): one row after the other, each ended
-// before the next begins. A row that is refused stops by itself and the next goes on; without a session, for an account that is no editor any more, or where the
-// connection went and nobody knows how the row stands, the pass ends. A row chosen no more by its turn is left out.
-// Every row the pass touched is chosen no more: what comes next is chosen anew.
+// before the next begins. A row that is refused stops by itself and the next goes on; without a session, for an account
+// that is no editor any more, or where the connection went and nobody knows how the row stands, the pass ends. A row
+// chosen no more by its turn is left out. Every row the pass touched is chosen no more: one that went through goes on
+// anew, one that did not is read first, so that it says what changed, and is to be looked at.
 import { onBeforeUnmount, ref, shallowRef } from "vue";
 
-import { ApiError, type SettlingRow } from "@/api";
+import { ApiError, getToken, type SettlingRow } from "@/api";
 import { t } from "@/i18n/de";
 import { failureNotice } from "@/notice";
 import { fillAndCheck, type CheckEnd } from "@/settlingCheck";
@@ -44,14 +45,22 @@ export interface PassResult {
   why: "signedOut" | "notEditor" | "unknown" | "stopped" | null;
 }
 
+/** How far it came; those frozen and not published are neither done nor as they were. */
+export function resultText({ pass, done, total, stopped }: PassResult): string {
+  const frozen = pass === "freeze" ? stopped.filter(({ end }) => "frozen" in end && end.frozen).length : 0;
+  const words = t(`settling.results.${pass}`, { done, total });
+  return frozen ? `${words} ${t("settling.results.frozenOnly", { count: frozen })}` : words;
+}
+
 /** An error of the page itself: nobody knows how the row stands, and the pass goes no further. */
 function unforeseen(error: unknown): CheckEnd {
   return { end: "unknown", notice: failureNotice(error, t("settling.pass.unforeseen")) };
 }
 
-export function useSettlingPass(list: SettlingList) {
+/** `before`: what a pass came to that an ended sign-in took from the page. */
+export function useSettlingPass(list: SettlingList, before: PassResult | null = null) {
   const running = ref<Running | null>(null);
-  const result = shallowRef<PassResult | null>(null);
+  const result = shallowRef<PassResult | null>(before);
   let busy = false; // from the first moment, before a row is under way
   let gone = false;
   let paused = false;
@@ -89,7 +98,10 @@ export function useSettlingPass(list: SettlingList) {
     list.say(t(`settling.pass.${pass}`, { done: 0, total: rows.length }));
     for (const row of rows) {
       await unpaused();
-      if (gone) return;
+      if (gone) {
+        told.why = getToken() === null ? "signedOut" : "stopped";
+        break;
+      }
       if (running.value?.stopping) {
         told.why = "stopped";
         break;
@@ -98,15 +110,19 @@ export function useSettlingPass(list: SettlingList) {
       running.value = { pass, done: told.done, total: rows.length, now: row, stopping: false };
       told.left -= 1;
       const end = await turn(row).catch(unforeseen);
-      list.choose(row.id, false);
-      if (end.end === "done") told.done += 1;
-      else told.stopped.push({ row, end });
+      if (end.end === "done") {
+        list.choose(row.id, false);
+        told.done += 1;
+      } else told.stopped.push({ row, end });
       running.value = { ...running.value, done: told.done };
-      if (end.end !== "done" && end.end !== "stopped") {
-        told.why = end.end;
+      const over = end.end !== "done" && end.end !== "stopped" ? end.end : null;
+      const signedIn = over !== null || (await seeAgain(row.id));
+      if (end.end !== "done") list.mark(row.id, "exists" in end && end.exists ? { kind: "exists", work: end.exists } : { kind: "stopped" });
+      if (over !== null) {
+        told.why = over;
         break;
       }
-      if (!(await seeAgain(row.id))) {
+      if (!signedIn) {
         told.why = "signedOut";
         break;
       }
@@ -116,7 +132,7 @@ export function useSettlingPass(list: SettlingList) {
     result.value = told;
     if (gone) return;
     list.hold(false);
-    const words = t(`settling.results.${pass}`, { done: told.done, total: told.total });
+    const words = resultText(told);
     if (told.why === "signedOut") list.say(words);
     else await list.read(words);
   }

@@ -1,6 +1,7 @@
 // The editors' list, "Freigabe in Reihe", as its page holds it (plan M4 A2; SettlingView.vue): the rows of each state
 // with their number, read anew on the editor's word and after a pass, and those being checked followed until none is
-// left. What came last holds. What is chosen and written of them is settlingChosen.ts.
+// left. The newest reading of the whole list holds; rows read by themselves are taken one reading after the other,
+// after a whole one under way. What is chosen of them is settlingChosen.ts.
 import { onBeforeUnmount, ref, shallowRef } from "vue";
 
 import { listSettling, MOST_SETTLING, type SettlingPage, type SettlingRow, type SettlingState } from "@/api";
@@ -10,6 +11,7 @@ import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { changedParts, type ChangedPart } from "@/settlingChanges";
 import { useSettlingChosen } from "@/settlingChosen";
+import type { SettlingKept } from "@/settlingKept";
 
 export const STATES: readonly SettlingState[] = ["gaps", "check_owed", "checking", "violations", "ready", "frozen"];
 const POLL_MS = 5000;
@@ -22,7 +24,8 @@ export interface SettlingFilters {
 
 const none = (): Record<SettlingState, number> => ({ gaps: 0, check_owed: 0, checking: 0, violations: 0, ready: 0, frozen: 0 });
 
-export function useSettlingList(filters: () => SettlingFilters) {
+/** `before`: what the page held of its rows when an ended sign-in took it away. */
+export function useSettlingList(filters: () => SettlingFilters, before: SettlingKept | null = null) {
   const rows = shallowRef<SettlingRow[]>([]);
   const totals = ref(none());
   const iriBase = ref(true);
@@ -30,14 +33,21 @@ export function useSettlingList(filters: () => SettlingFilters) {
   const loading = ref(false);
   const failure = ref<Notice | null>(null);
   const status = ref("");
-  const own = useSettlingChosen(rows, iriBase);
+  const own = useSettlingChosen(rows, iriBase, (count) => say(t("settling.movedSaid", { count })), before);
 
+  /** Of the whole readings: the newest holds, and what was asked for before it began is let go. */
   let generation = 0;
+  let whole: Promise<void> | null = null;
+  let turns: Promise<unknown> = Promise.resolve();
+  let underWay = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let left = false;
   let held = false;
   /** What came of the checks followed, until all are done. */
   let came = { ready: 0, violations: 0, other: 0 };
+  /** How far each state is shown, and the rows shown from beyond: the next ones are asked for from there. */
+  let reached = none();
+  let beyond = new Set<string>();
 
   const group = (state: SettlingState): SettlingRow[] => rows.value.filter((row) => row.state === state);
 
@@ -48,7 +58,28 @@ export function useSettlingList(filters: () => SettlingFilters) {
 
   function schedule(): void {
     clearTimeout(timer);
-    if (!left && !held && group("checking").length) timer = setTimeout(() => void follow(), POLL_MS);
+    if (!left && !held && group("checking").length) timer = setTimeout(() => void inTurn(follow), POLL_MS);
+  }
+
+  /** A reading of some rows, after those before it and after a whole one under way: none takes another's place. */
+  function inTurn(reading: () => Promise<void>): Promise<void> {
+    const turn = turns.then(async () => {
+      while (whole) await whole;
+      if (!left) await reading();
+    });
+    turns = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async function shownAsLoading(reading: () => Promise<void>): Promise<void> {
+    underWay += 1;
+    loading.value = true;
+    try {
+      await reading();
+    } finally {
+      underWay -= 1;
+      loading.value = underWay > 0;
+    }
   }
 
   /** What changed of the rows known, before the newer ones take their place. */
@@ -78,11 +109,15 @@ export function useSettlingList(filters: () => SettlingFilters) {
     const next = { ...totals.value };
     rows.value = rows.value.flatMap((before) => {
       if (!asked.includes(before.id)) return [before];
-      next[before.state] -= 1;
       const row = now.get(before.id);
+      if (row?.state !== before.state) {
+        next[before.state] -= 1;
+        if (row) next[row.state] += 1;
+        if (!beyond.has(before.id)) reached[before.state] -= 1;
+        beyond.add(before.id); // where it stands among its new ones is not known
+      }
       if (!row) return [];
-      next[row.state] += 1;
-      return [!proposals && row.state === "gaps" ? { ...row, proposal: before.proposal } : row];
+      return [!proposals && row.state === "gaps" && !row.proposal ? { ...row, proposal: before.proposal } : row];
     });
     totals.value = next;
     iriBase.value = page.iri_base;
@@ -90,32 +125,54 @@ export function useSettlingList(filters: () => SettlingFilters) {
   }
 
   /** Read these rows again, after something was done to them; the error where they do not come. */
-  async function refresh(ids: string[]): Promise<void> {
-    const mine = ++generation;
-    const page = await listSettling({ documents: ids, proposals: true });
-    if (!left && mine === generation) takeSome(ids, page, true);
-    schedule();
+  function refresh(ids: string[]): Promise<void> {
+    return inTurn(async () => {
+      const mine = generation;
+      try {
+        const page = await listSettling({ documents: ids, proposals: true });
+        if (!left && mine === generation) takeSome(ids, page, true);
+      } finally {
+        schedule();
+      }
+    });
+  }
+
+  /** Those of a page that lack something since their check, with what is proposed for it: without, no doubt shows. */
+  async function withProposals(page: SettlingPage): Promise<SettlingPage> {
+    const bare = page.entries.filter((row) => row.state === "gaps").map((row) => row.id);
+    if (!bare.length) return page;
+    const { entries } = await listSettling({ documents: bare, proposals: true });
+    const full = new Map(entries.map((row) => [row.id, row]));
+    return { ...page, entries: page.entries.map((row) => full.get(row.id) ?? row) };
+  }
+
+  /** What came of the checks: each row being checked until now, with how it stands. */
+  function count(checked: [id: string, now: SettlingState | "gone"][]): void {
+    for (const [, now] of checked) if (now !== "checking") came[now === "ready" || now === "violations" ? now : "other"] += 1;
+  }
+
+  /** In words, once, and nothing where none came to its end. */
+  function counted(): string {
+    const words = came.ready + came.violations + came.other ? t("settling.checksDone", came) : "";
+    came = { ready: 0, violations: 0, other: 0 };
+    return words;
   }
 
   async function follow(): Promise<void> {
-    const mine = ++generation;
+    if (held) return;
+    const mine = generation;
     const ids = group("checking").slice(0, MOST_SETTLING).map((row) => row.id);
+    if (!ids.length) return;
     try {
-      const page = await listSettling({ documents: ids, proposals: false });
+      const page = await withProposals(await listSettling({ documents: ids, proposals: false }));
       if (left || mine !== generation) return;
       failure.value = null;
       const states = new Map(page.entries.map((row) => [row.id, row.state]));
-      for (const id of ids) {
-        const state = states.get(id);
-        if (state === "checking") continue;
-        came[state === "ready" || state === "violations" ? state : "other"] += 1;
-      }
+      count(ids.map((id) => [id, states.get(id) ?? "gone"]));
       takeSome(ids, page, false);
       if (group("checking").length) return schedule();
-      const words = t("settling.checksDone", came);
-      came = { ready: 0, violations: 0, other: 0 };
       // what is proposed for the others may be another by now
-      await read(words);
+      await read(counted());
     } catch (error) {
       if (left || mine !== generation) return;
       failure.value = failureNotice(error, t("settling.followFailed"));
@@ -125,61 +182,86 @@ export function useSettlingList(filters: () => SettlingFilters) {
 
   const asOf = (state: SettlingState, limit: number, offset = 0): Promise<SettlingPage> =>
     listSettling({ ...filters(), state, proposals: state === "gaps", limit, offset });
+  const asShown = (state: SettlingState): Promise<SettlingPage> => asOf(state, Math.min(Math.max(reached[state], AT_FIRST), MOST_SETTLING));
 
-  /** The whole list, as many of each state as are shown; `also`: said with what changed. */
-  async function read(also = ""): Promise<void> {
+  /** The first rows of each state: the gaps, whose answer counts all, then those of the states that have any. */
+  async function readStates(): Promise<Map<SettlingState, SettlingPage>> {
+    const gaps = await asShown("gaps");
+    const others = STATES.filter((state) => state !== "gaps" && (gaps.counts === null || gaps.counts[state] > 0));
+    const pages = await Promise.all(others.map(asShown));
+    return new Map([["gaps", gaps], ...others.map((state, at) => [state, pages[at]] as const)]);
+  }
+
+  /**
+   * The whole list, as many of each state as are shown; `also`: said with what changed, `anyway`: where the reading
+   * fails as well, having nothing to do with it.
+   */
+  function read(also = "", anyway = true): Promise<void> {
+    const reading = shownAsLoading(() => readWhole(also, anyway));
+    whole = reading;
+    return reading.finally(() => {
+      if (whole === reading) whole = null;
+    });
+  }
+
+  async function readWhole(also: string, anyway: boolean): Promise<void> {
     const mine = ++generation;
     clearTimeout(timer);
-    loading.value = true;
     try {
-      const pages = await Promise.all(
-        STATES.map((state) => asOf(state, Math.min(Math.max(group(state).length, AT_FIRST), MOST_SETTLING))),
-      );
-      const found = new Map(pages.flatMap((page) => page.entries).map((row) => [row.id, row]));
+      const pages = await readStates();
+      const found = new Map([...pages.values()].flatMap((page) => page.entries).map((row) => [row.id, row]));
       // chosen, and beyond what is shown, or in another state by the time that one was read
       const sought = [...own.chosen.value].filter((id) => !found.has(id)).slice(0, MOST_SETTLING);
-      if (sought.length) {
-        const page = await listSettling({ ...filters(), documents: sought, proposals: true });
-        for (const row of page.entries) found.set(row.id, row);
-      }
+      const more = sought.length ? (await listSettling({ ...filters(), documents: sought, proposals: true })).entries : [];
+      for (const row of more) found.set(row.id, row);
       if (left || mine !== generation) return;
       const now = [...found.values()];
+      count(group("checking").map((row) => [row.id, found.get(row.id)?.state ?? "checking"]));
       const moved = own.letGo(changesOf(now, (row) => row.state === "gaps"));
       const gone = letGone([...own.chosen.value].filter((id) => !found.has(id)));
       rows.value = now;
-      totals.value = Object.fromEntries(STATES.map((state, at) => [state, pages[at].total])) as Record<SettlingState, number>;
-      iriBase.value = pages.every((page) => page.iri_base);
+      totals.value = none();
+      reached = none();
+      for (const [state, page] of pages) {
+        totals.value[state] = page.total;
+        reached[state] = page.entries.length;
+      }
+      beyond = new Set(more.map((row) => row.id));
+      iriBase.value = [...pages.values()].every((page) => page.iri_base);
       loaded.value = true;
       failure.value = null;
-      say(also, moved ? t("settling.movedSaid", { count: moved }) : "", gone ? t("settling.goneSaid", { count: gone }) : "");
+      own.reading.again();
+      say(also, group("checking").length ? "" : counted(), moved ? t("settling.movedSaid", { count: moved }) : "", gone ? t("settling.goneSaid", { count: gone }) : "");
       schedule();
     } catch (error) {
       if (left || mine !== generation) return;
       failure.value = failureNotice(error, t(loaded.value ? "settling.reloadFailed" : "settling.loadFailed"));
-      say(also);
+      if (anyway) say(also);
+      else status.value = ""; // what was said of the last one is not so of this
       if (loaded.value && mayAskAgain(error)) schedule();
-    } finally {
-      if (mine === generation) loading.value = false;
     }
   }
 
   /** The next rows of a state. */
-  async function more(state: SettlingState): Promise<void> {
-    const mine = ++generation;
-    clearTimeout(timer);
-    loading.value = true;
+  function more(state: SettlingState): Promise<void> {
+    return shownAsLoading(() => inTurn(() => readMore(state)));
+  }
+
+  async function readMore(state: SettlingState): Promise<void> {
+    const mine = generation;
     try {
-      const page = await asOf(state, AT_FIRST, group(state).length);
+      const page = await asOf(state, AT_FIRST, reached[state]);
       if (left || mine !== generation) return;
       const known = new Set(rows.value.map((row) => row.id));
       rows.value = [...rows.value, ...page.entries.filter((row) => !known.has(row.id))];
       totals.value = { ...totals.value, [state]: page.total };
+      reached[state] += page.entries.length;
+      for (const row of page.entries) beyond.delete(row.id);
       failure.value = null;
     } catch (error) {
       if (left || mine !== generation) return;
       failure.value = failureNotice(error, t("settling.moreFailed"));
     } finally {
-      if (mine === generation) loading.value = false;
       schedule();
     }
   }
@@ -187,11 +269,13 @@ export function useSettlingList(filters: () => SettlingFilters) {
   /** While a pass runs, or a question about the chosen rows stands, nothing is read in the background. */
   function hold(yes: boolean): void {
     held = yes;
+    own.reading.hold(yes);
     schedule();
   }
 
   onBeforeUnmount(() => {
     left = true;
+    own.reading.leave();
     clearTimeout(timer);
   });
 

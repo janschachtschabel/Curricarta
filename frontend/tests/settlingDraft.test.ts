@@ -35,14 +35,14 @@ describe("what is to be sent for a row", () => {
   });
 
   it.each([
-    ["title", " "],
-    ["region", ""],
-    ["short_title", "Physik 5"],
-  ])("takes a new work for open whose %s the server refuses", (field, value) => {
+    ["title", " ", "work_title"],
+    ["region", "", "region"],
+    ["short_title", "Physik 5", "short_title"],
+  ])("takes a new work for open whose %s the server refuses", (field, value, part) => {
     const row = gapsOf("a", { missing: ["work"] });
     const work = { kind: "new" as const, title: "Physik", region: "DE-NW", short_title: "physik", [field]: value };
 
-    expect(openParts(row, { ...draftOf(row), work })).toEqual(["work"]);
+    expect(openParts(row, { ...draftOf(row), work })).toEqual([part]);
   });
 
   // the name begun for a curriculum that says more than it: another curriculum has just that name, or would
@@ -52,13 +52,13 @@ describe("what is to be sent for a row", () => {
     const open = (changes: object) => openParts(row, { ...draftOf(row), work: { kind: "new", region: "DE-NW", ...begun, ...changes } });
 
     expect(draftOf(row).work).toEqual({ kind: "none" });
-    expect(open({})).toEqual(["work"]);
-    expect(open({ title: " Religion Gymnasium 5-10 ", short_title: "religion-evangelisch" })).toEqual(["work"]);
-    expect(open({ title: "Religion evangelisch" })).toEqual(["work"]);
+    expect(open({})).toEqual(["work_name"]);
+    expect(open({ title: " Religion Gymnasium 5-10 ", short_title: "religion-evangelisch" })).toEqual(["work_name"]);
+    expect(open({ title: "Religion evangelisch" })).toEqual(["work_name"]);
     expect(open({ title: "Religion evangelisch", short_title: "religion-evangelisch" })).toEqual([]);
     // or until the editor says that the name is complete
     expect(open({ complete: true })).toEqual([]);
-    expect(open({ complete: true, title: " " })).toEqual(["work"]);
+    expect(open({ complete: true, title: " " })).toEqual(["work_title"]);
   });
 
   it("does not send that the name was said to be complete", () => {

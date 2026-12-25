@@ -6,11 +6,12 @@
  * its field before anything is sent - the keyboard taken there from the button or from nothing, else the problem said
  * where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the
  * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that
- * field; a document named or frozen meanwhile is said and read again (`changed`), another refusal said.
+ * field; the work there is already in the place of a new one is offered; a document named or frozen meanwhile is said
+ * and read again (`changed`), another refusal said.
  */
-import { ref, useId } from "vue";
+import { nextTick, ref, useId } from "vue";
 
-import type { CurriculumDocument } from "@/api";
+import type { CurriculumDocument, DocumentWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
@@ -40,6 +41,8 @@ const status = ref("");
 const submit = ref<HTMLElement | null>(null);
 // one of the whole form, above the button; a field's problem stands at the field (faults below)
 const failure = ref<Notice | null>(null);
+// the work there is in the place of the new one, to be chosen by the editor
+const existing = ref<DocumentWork | null>(null);
 
 function regionWord(code: string): string {
   return word(messages.sources.countries, code);
@@ -89,6 +92,7 @@ async function onSubmit(): Promise<void> {
   if (missing.length) return faultAt(...missing);
   clear();
   failure.value = null;
+  existing.value = null;
   busy.value = true;
   const work =
     mode.value === "existing"
@@ -108,8 +112,21 @@ async function onSubmit(): Promise<void> {
     failure.value = done.problem;
   } else {
     failure.value = { text: refusalText(done.code) ?? t("documents.page.edition.workFailed"), failed: true };
+    if (done.outcome === "exists") existing.value = done.work;
     if (done.outcome === "closed") emit("changed");
   }
+}
+
+/** The work there is, into the field: nothing is sent until the editor does so. */
+async function takeExisting(): Promise<void> {
+  const work = existing.value;
+  if (!work) return;
+  mode.value = "existing";
+  failure.value = null;
+  existing.value = null;
+  await choose(work);
+  await nextTick();
+  document.getElementById(`${id}-work_id`)?.focus();
 }
 </script>
 
@@ -198,6 +215,10 @@ async function onSubmit(): Promise<void> {
     <p v-if="failure" class="field__error work-form__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
     </p>
+    <div v-if="existing" class="work-form__existing" data-test="work-exists">
+      <p>{{ t("documents.page.edition.workThere") }} <bdi>{{ workWords(existing) }}</bdi></p>
+      <button type="button" class="btn secondary btn-sm" @click="takeExisting">{{ t("documents.page.edition.workTake") }}</button>
+    </div>
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
     <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined">
       {{ t("documents.page.edition.workSave") }}

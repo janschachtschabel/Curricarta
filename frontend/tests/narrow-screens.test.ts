@@ -105,7 +105,7 @@ describe("a curriculum of the editors' list on a narrow screen", () => {
     ["components/SettlingResults.vue", ".settling-results"],
     ["components/SettlingFreeze.vue", ".asked"],
     ["components/SettlingTwice.vue", ".twice"],
-    ["views/SettlingView.vue", ".settling__running"],
+    ["components/SettlingRunning.vue", ".settling-running"],
   ])("breaks its title anywhere: %s", (file, selector) => {
     const body = cssRules(stylesOf(source(file))).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
     expect(body).toMatch(/overflow-wrap:\s*anywhere/);

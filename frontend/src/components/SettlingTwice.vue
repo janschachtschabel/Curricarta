@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Chosen rows that would make the same new work are nearly always one document read twice, and the second could never
- * be frozen (plan M4 A2): asked about before anything goes. For each such work one row is told, or that they are
- * several editions of it; `answer`: the rows left out.
+ * Chosen rows of the same work may be one document read twice, and the second could never be frozen (plan M4 A2): asked
+ * about before anything goes. For each such work one row is told, or, unless issuer and edition are the same, that
+ * they are several editions of it; `answer`: the rows left out.
  */
 import { computed, ref, useId } from "vue";
 
@@ -43,7 +43,10 @@ function answer(): void {
         <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="row.id" />
         <span>{{ t("settling.twice.only", { title: spokenTitle(row) }) }} <span class="field__hint">{{ facts }}</span></span>
       </label>
-      <p v-if="group.oneOnly" class="field__hint">{{ t("settling.twice.same") }}</p>
+      <p v-if="group.oneOnly" class="field__hint">
+        {{ t("settling.twice.same") }}
+        <template v-if="group.others">{{ t("settling.twice.others", { titles: group.others }) }}</template>
+      </p>
       <label v-else>
         <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="ALL" />
         <span>{{ t("settling.twice.both") }}</span>

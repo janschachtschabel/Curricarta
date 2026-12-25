@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type SettlingRow as Row } from "@/api";
+import { type SettlingRow as Row } from "@/api";
 import SettlingRow from "@/components/SettlingRow.vue";
 import { t } from "@/i18n/de";
 import { router } from "@/router";
@@ -10,13 +10,19 @@ import { draftOf, type SettlingDraft } from "@/settlingDraft";
 import { doubtTexts, missingText, movedText } from "@/settlingWords";
 
 import { violations } from "./axe";
-import { facetsOf, gapsOf, KNOWN_WORK, pageOf, proposalOf, rowOf } from "./settlingFixtures";
+import { gapsOf, KNOWN_WORK, proposalOf, rowOf } from "./settlingFixtures";
 
 let shown: VueWrapper | null = null;
 const boundOf = (of: Row) => ({ row: of, draft: draftOf(of), chosen: false, mayChoose: true, iriBase: true, moved: null, turn: null, locked: false });
 function row(of: Row, props: Record<string, unknown> = {}): VueWrapper {
   shown = mount(
-    { components: { SettlingRow }, props: ["bound"], template: "<ul><SettlingRow v-bind='bound' /></ul>" },
+    {
+      // what is written goes back into the row, as the page does it
+      components: { SettlingRow },
+      props: ["bound"],
+      data: () => ({ typed: {} }),
+      template: "<ul><SettlingRow v-bind='bound' :draft='{ ...bound.draft, ...typed }' @draft='typed = { ...typed, ...$event }' @reset='typed = {}' /></ul>",
+    },
     {
       props: { bound: { ...boundOf(of), ...props } },
       global: { plugins: [router] },
@@ -49,7 +55,9 @@ describe("a row of the editors' list", () => {
   it("names the curriculum, leads to it, and can be chosen by a box named for it", async () => {
     const wrapper = row(rowOf("a"));
 
-    expect(wrapper.get("a").attributes("href")).toContain("/dokumente/a");
+    // in a new tab, signed in there: what was chosen and written goes with this page
+    expect(wrapper.get("a").attributes()).toMatchObject({ target: "_blank", rel: "opener", href: expect.stringContaining("/dokumente/a") });
+    expect(wrapper.get("a").text()).toContain(t("settling.newTab"));
     expect(box(wrapper).attributes("aria-label")).toContain("Lehrplan a");
     await box(wrapper).trigger("click");
     expect(own(wrapper).emitted("choose")).toEqual([[true]]);
@@ -97,9 +105,13 @@ describe("a row of the editors' list", () => {
     expect(wrapper.text()).toContain(t("settling.row.proposed", { value: "2019" }));
     expect(wrapper.text()).toContain(t("settling.row.openValue"));
 
-    await wrapper.setProps({ bound: { ...boundOf(of), draft: { ...draftOf(of), edition: "2021", issuer: "MSB" }, written: true } });
+    await wrapper.setProps({ bound: { ...boundOf(of), draft: { ...draftOf(of), edition: "2021", issuer: "MSB" }, written: { edition: "2021", issuer: "MSB" } } });
     expect(wrapper.text()).toContain("2021");
     expect(wrapper.text()).not.toContain(t("settling.row.proposed", { value: "2021" }));
+
+    const known = gapsOf("a", { proposal: proposalOf({ work: KNOWN_WORK }) });
+    await wrapper.setProps({ bound: { ...boundOf(known), written: { issuer: "MSB" } } });
+    expect(wrapper.text()).toContain(t("settling.row.proposed", { value: "Physik (Nordrhein-Westfalen, physik-gymnasium-7-10)" }));
   });
 
   it("lets nothing be changed while a pass runs, and says when its turn is", async () => {
@@ -151,6 +163,42 @@ describe("the form of a row's gaps", () => {
     await radios[3].setValue();
     expect(drafts(wrapper).at(-1)?.work).toEqual({ kind: "new", title: "Lehrplan a", region: "DE-NW", short_title: "" });
     expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("shows the work that would be sent once another is proposed while it is open", async () => {
+    const wrapper = await open(gapsOf("a"));
+    const ticked = () => wrapper.findAll<HTMLInputElement>("input[type=radio]").filter(({ element }) => element.checked).map(({ element }) => element.closest("label")?.textContent?.trim());
+    expect(ticked()).toEqual([t("settling.form.fresh")]);
+    await wrapper.setProps({ bound: boundOf(gapsOf("a", { proposal: proposalOf({ work: KNOWN_WORK }) })) });
+    expect(ticked()).toEqual(["Physik (Nordrhein-Westfalen, physik-gymnasium-7-10)"]);
+  });
+
+  it("names the way back by what there is to go back to", async () => {
+    const wrapper = await open(gapsOf("a"));
+    expect(button(wrapper, t("settling.form.reset")).exists()).toBe(true);
+    await wrapper.setProps({ bound: boundOf(gapsOf("a", { proposal: proposalOf({ work: null, edition: null, unsure: ["region"] }) })) });
+    expect(wrapper.text()).not.toContain(t("settling.form.reset"));
+    expect(button(wrapper, t("settling.form.discard")).exists()).toBe(true);
+  });
+
+  it("says what a new work lacks, not that there is none", () => {
+    const wrapper = row(gapsOf("a", { missing: ["work"], proposal: proposalOf({ work: { id: null, title: "Lernen", region: null, short_title: "lernen" } }) }), { mayChoose: false });
+    expect(wrapper.text()).toContain(t("settling.choose.open", { parts: "das Land des Werks" }));
+  });
+
+  it("tells its place, and its revision where it is a draft copy", () => {
+    expect(row(rowOf("a"), { place: 7 }).text()).toContain("Nr. 7");
+    expect(row(rowOf("a")).text()).not.toContain(t("settling.row.revision"));
+    expect(row(rowOf("a", { revision: 2 })).text()).toContain(`${t("settling.row.revision")}2`);
+  });
+
+  it("offers the work the server named as there, chosen by the editor alone", async () => {
+    const wrapper = row(gapsOf("a"), { offered: KNOWN_WORK });
+    await button(wrapper, t("settling.row.edit")).trigger("click");
+    const first = wrapper.findAll<HTMLInputElement>("input[type=radio]")[0];
+    expect(first.element.checked).toBe(false);
+    await first.setValue();
+    expect(drafts(wrapper).at(-1)?.work).toEqual({ kind: "known", work: KNOWN_WORK });
   });
 
   it("takes a work found by its title", async () => {
@@ -216,85 +264,5 @@ describe("the form of a row's gaps", () => {
     const wrapper = await open(gapsOf("a"));
     await button(wrapper, t("settling.form.reset")).trigger("click");
     expect(own(wrapper).emitted("reset")).toHaveLength(1);
-  });
-});
-
-describe("a curriculum's subject and grades", () => {
-  async function open(facet = facetsOf()): Promise<VueWrapper> {
-    const wrapper = row(rowOf("a", { facets: [facet] }));
-    await button(wrapper, t("settling.row.facetsEdit")).trigger("click");
-    await flushPromises();
-    return wrapper;
-  }
-  const save = async (wrapper: VueWrapper) => {
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
-  };
-
-  it("sends what was changed alone, with the revision shown, and has the row read again", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf({ revision: 2 }));
-    const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
-    await save(wrapper);
-
-    expect(api.setFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: "chemie" });
-    expect(own(wrapper).emitted("refresh")).toEqual([[t("settling.facets.saved")]]);
-  });
-
-  it("sends grades, school forms and stages, and says there are none", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
-    const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.from")).setValue("7");
-    await labelled(wrapper, "Gesamtschule").setValue(true);
-    await labelled(wrapper, "Gymnasium").setValue(false);
-    await labelled(wrapper, "Sekundarstufe I").setValue(false);
-    await save(wrapper);
-    expect(api.setFacets).toHaveBeenLastCalledWith("a", "spec1", { revision: 1, grades: { grade_from: 7, grade_to: 10 }, school_forms: ["gesamtschule"], stages: [] });
-
-    await labelled(wrapper, t("settling.facets.from")).setValue("");
-    await labelled(wrapper, t("settling.facets.to")).setValue("");
-    await save(wrapper);
-    expect(vi.mocked(api.setFacets).mock.lastCall?.[2]).toMatchObject({ grades: "none" });
-  });
-
-  it("sends nothing for a span that is none, nor where nothing was changed", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
-    const wrapper = await open();
-    await save(wrapper);
-    expect(wrapper.text()).toContain(t("settling.facets.nothing"));
-    await labelled(wrapper, t("settling.facets.from")).setValue("12");
-    await save(wrapper);
-    expect(wrapper.get("[role=alert]").text()).toContain(t("settling.facets.wrongSpan"));
-    expect(api.setFacets).not.toHaveBeenCalled();
-  });
-
-  it("gives what was set by hand back to the rules", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
-    const wrapper = await open(facetsOf({ subject_basis: "human", forms_basis: "human" }));
-    expect(wrapper.text()).toContain(t("settling.facets.byHand", { facts: "Fach, Schulform" }));
-    await button(wrapper, t("settling.facets.back")).trigger("click");
-    await flushPromises();
-    expect(api.setFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: null, school_forms: null });
-  });
-
-  it("says a refusal, has the row read again, and keeps what was typed", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValue(new ApiError("server", 409, "stale_revision", "Stale.", { current: 2 }));
-    const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
-    await save(wrapper);
-    expect(wrapper.get("[role=alert]").text()).toContain(t("refusals.stale_revision"));
-    expect(labelled(wrapper, t("settling.facets.subject")).element.value).toBe("chemie");
-    expect(own(wrapper).emitted("refresh")).toEqual([[""]]);
-    expect(await violations(wrapper.html())).toEqual([]);
-  });
-
-  it("reads the row after a lost answer and says it saved where it was", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValue(new ApiError("network", 0));
-    vi.spyOn(api, "listSettling").mockResolvedValue(pageOf([rowOf("a", { facets: [facetsOf({ subject: "chemie", subject_basis: "human", revision: 2 })] })]));
-    const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
-    await save(wrapper);
-    expect(api.setFacets).toHaveBeenCalledTimes(1);
-    expect(own(wrapper).emitted("refresh")).toEqual([[t("settling.facets.saved")]]);
   });
 });

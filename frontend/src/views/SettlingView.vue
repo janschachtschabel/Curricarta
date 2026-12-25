@@ -6,7 +6,7 @@
  * was chosen after its check. Leaving while a pass runs, or with words not sent, is asked about first; nothing begins
  * while the page asks.
  */
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { getToken, type SettlingRow } from "@/api";
@@ -20,16 +20,18 @@ import SettlingFilter from "@/components/SettlingFilter.vue";
 import SettlingFreeze from "@/components/SettlingFreeze.vue";
 import SettlingGroup from "@/components/SettlingGroup.vue";
 import SettlingResults from "@/components/SettlingResults.vue";
+import SettlingRunning from "@/components/SettlingRunning.vue";
 import SettlingTwice from "@/components/SettlingTwice.vue";
 import { filtersFromQuery, queryOf, SECTORS } from "@/curriculumFilters";
 import { focusIsFree } from "@/focusRescue";
 import { messages, t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
+import { session } from "@/session";
 import type { Pass } from "@/settlingChoice";
+import { keepSettling, takeSettling } from "@/settlingKept";
 import { STATES, useSettlingList, type SettlingFilters } from "@/settlingList";
 import { useSettlingPass } from "@/settlingPass";
 import { useSettlingQuestions } from "@/settlingQuestions";
-import { spokenTitle } from "@/settlingWords";
 import { useStrayPress } from "@/strayPress";
 
 const SECTIONS = [
@@ -45,10 +47,17 @@ const heldFilters = (): SettlingFilters => {
 };
 const filters = ref(heldFilters());
 
-const list = useSettlingList(() => filters.value);
+// an ended sign-in takes the page away: the same account finds the result and what it wrote when it is back
+const account = session.value?.id;
+const before = takeSettling(account);
+const list = useSettlingList(() => filters.value, before);
 const { totals, iriBase, loaded, loading, failure, status, written } = list;
-const pass = useSettlingPass(list);
+const pass = useSettlingPass(list, before?.result.value);
 const { running, result } = pass;
+const restored = ref(list.entries.value.size > 0);
+onBeforeUnmount(() => {
+  if (getToken() === null) keepSettling(account, { ...list, result });
+});
 const { question, start, askPublish, confirm, close } = useSettlingQuestions(list, pass);
 const { replaced, stray } = useStrayPress();
 
@@ -56,6 +65,8 @@ const heading = ref<HTMLElement | null>(null);
 const results = ref<InstanceType<typeof SettlingResults> | null>(null);
 const numbers = computed(() => STATES.filter((state) => totals.value[state] > 0));
 const filtered = computed(() => Boolean(filters.value.region || filters.value.sector));
+/** Of all that wait for the pass, shown or not. */
+const totalOf = (kind: Pass): number => (kind === "check" ? totals.value.gaps + totals.value.check_owed : totals.value.ready);
 const countOf = (kind: Pass): number => list.chosenOf(kind).length;
 
 // signed out meanwhile there is nobody to ask, and the way to the sign-in is free
@@ -72,15 +83,21 @@ watch(leaving, (asked) => {
 watch(question, replaced);
 
 // replace, not push: a filter's change is no step the way back has to walk
-watch(filters, (now) => {
-  void router.replace({ query: queryOf({ ...filtersFromQuery({}), ...now, sector: SECTORS.find((one) => one === now.sector) ?? "" }) });
+function addressed(): void {
+  const { region, sector } = filters.value;
+  void router.replace({ query: queryOf({ ...filtersFromQuery({}), region, sector: SECTORS.find((one) => one === sector) ?? "" }) });
+}
+watch(filters, () => {
+  addressed();
   void list.read();
 });
 const ownRoute = route.name;
 watch(
   () => route.query,
   () => {
-    if (route.name !== ownRoute || running.value) return;
+    if (route.name !== ownRoute) return;
+    // the way back goes no filter back while a pass runs: the address says what is shown
+    if (running.value) return addressed();
     const held = heldFilters();
     if (held.region !== filters.value.region || held.sector !== filters.value.sector) filters.value = held;
   },
@@ -108,8 +125,11 @@ function leave(yes: boolean): void {
 
 function chooseAll(kind: Pass): void {
   if (running.value) return;
-  const { chosen, left } = list.chooseAll(kind);
-  list.say(left ? t("settling.choose.added", { count: chosen, left }) : t("settling.choose.count", { count: chosen }));
+  const { chosen, doubted, lacking } = list.chooseAll(kind);
+  const hidden = totalOf(kind) - chosen - doubted - lacking;
+  const left = { doubted, lacking, hidden };
+  const words = (["doubted", "lacking", "hidden"] as const).map((why) => (left[why] > 0 ? t(`settling.choose.${why}`, { count: left[why] }) : ""));
+  list.say(t("settling.choose.count", { count: chosen }), ...words);
 }
 
 function chooseNone(kind: Pass): void {
@@ -120,7 +140,7 @@ function chooseNone(kind: Pass): void {
 
 async function reload(): Promise<void> {
   if (running.value) return;
-  await list.read(t("settling.reloaded"));
+  await list.read(t("settling.reloaded"), false);
   await nextTick();
   if (focusIsFree()) heading.value?.focus();
 }
@@ -149,6 +169,7 @@ onMounted(() => list.read());
     <h1 ref="heading" tabindex="-1">{{ t("settling.heading") }}</h1>
     <p class="settling__lead">{{ t("settling.intro") }}</p>
     <p v-if="loaded && !iriBase" class="page-notice" data-test="no-base"><AppIcon name="warning" /> {{ t("settling.noIriBase") }}</p>
+    <p v-if="restored && written" class="page-notice" data-test="restored"><AppIcon name="document" /> {{ t("settling.restored", { count: written }) }}</p>
     <SettlingFilter v-model="filters" :locked="running !== null" />
     <LoadingState v-if="!loaded && loading" />
     <ErrorState v-else-if="!loaded && failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="reload" />
@@ -157,15 +178,7 @@ onMounted(() => list.read());
         <li v-for="state in numbers" :key="state">{{ t(`settling.numbers.${state}`, { count: totals[state] }) }}</li>
       </ul>
       <button type="button" class="btn secondary btn-sm" data-test="reload" :aria-disabled="running !== null || undefined" @click="reload">{{ t("settling.reload") }}</button>
-      <div v-if="running" class="card settling__running">
-        <label for="settling-progress">{{ t(`settling.pass.${running.pass}`, { done: running.done, total: running.total }) }}</label>
-        <progress id="settling-progress" :value="running.done" :max="running.total" />
-        <p>{{ t("settling.pass.now", { title: spokenTitle(running.now) }) }}</p>
-        <button v-if="running.total > 1" type="button" class="btn secondary" data-test="stop" :aria-disabled="running.stopping || undefined" @click="pass.stop()">
-          <template v-if="running.stopping">{{ t("settling.pass.stopping") }}</template>
-          <template v-else>{{ t("settling.pass.stop") }}</template>
-        </button>
-      </div>
+      <SettlingRunning v-if="running" class="settling__running" :running="running" @stop="pass.stop()" />
       <SettlingResults v-if="result" ref="results" :result="result" @close="hideResults" />
       <EmptyState v-if="!numbers.length && filtered" :title="t('settling.noMatchTitle')" :body="t('settling.noMatchBody')" />
       <EmptyState v-else-if="!numbers.length" :title="t('settling.emptyTitle')" :body="t('settling.emptyBody')" />
@@ -174,7 +187,7 @@ onMounted(() => list.read());
           <h2 :id="`settling-${section.pass}`">{{ messages.settling.sections[section.pass] }}</h2>
           <p v-if="!section.states.some((state) => totals[state])">{{ messages.settling.none[section.pass] }}</p>
           <div v-else class="settling__ways">
-            <p :id="`settling-${section.pass}-count`">{{ t("settling.choose.count", { count: countOf(section.pass) }) }}</p>
+            <p :id="`settling-${section.pass}-count`">{{ t("settling.choose.ofAll", { count: countOf(section.pass), total: totalOf(section.pass) }) }}</p>
             <button type="button" class="btn secondary btn-sm" :data-test="`all-${section.pass}`" :aria-describedby="`settling-${section.pass}-all`" :aria-disabled="running !== null || undefined" @click="chooseAll(section.pass)">
               {{ t("settling.choose.all") }}
             </button>
@@ -227,14 +240,6 @@ onMounted(() => list.read());
   list-style: none;
 }
 
-.settling__running {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-  margin-block: var(--space-2);
-  overflow-wrap: anywhere;
-}
-
 /* In sight from every row of a long list; not where it would take most of a low window, as at 400 %. */
 @media (min-height: 40rem) {
   .settling__running {
@@ -242,15 +247,15 @@ onMounted(() => list.read());
     inset-block-start: var(--space-1);
     z-index: 1;
   }
+
+  /* what the keyboard goes back to comes to stand below it */
+  .settling__running ~ .settling__section :deep(*) {
+    scroll-margin-block-start: 14rem;
+  }
 }
 
-.settling__running p,
 .settling__ways p {
   margin: 0;
-}
-
-.settling__running progress {
-  inline-size: min(100%, 30rem);
 }
 
 .settling__section {

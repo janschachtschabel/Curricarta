@@ -30,6 +30,8 @@ export type MetaOutcome =
   /** Closed to the change meanwhile: read the document again. */
   | { outcome: "closed"; code: string }
   | { outcome: "refused"; code: string }
+  /** A work of its country and short title is there: this one, where the server names it. */
+  | { outcome: "exists"; code: string; work: DocumentWork | null }
   | { outcome: "failed"; problem: Notice };
 
 const CLOSING: ReadonlySet<string> = new Set(["frozen", "named"]);
@@ -67,6 +69,10 @@ function refused(error: unknown, failed: string): MetaOutcome {
   if (code === "invalid_field") {
     const { field, problem } = (error as ApiError).details;
     if (typeof field === "string") return { outcome: "invalid", field, problem: problemText(problem) };
+  }
+  if (code === "work_exists") {
+    const work = (error as ApiError).details.work as DocumentWork | undefined;
+    return { outcome: "exists", code, work: work ? { ...work, iri: work.iri ?? null } : null };
   }
   if (code && CLOSING.has(code)) return { outcome: "closed", code };
   if (code && REFUSED.has(code)) return { outcome: "refused", code };

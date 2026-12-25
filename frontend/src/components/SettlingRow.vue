@@ -7,25 +7,31 @@
  * changed.
  */
 import { computed, nextTick, ref, useId } from "vue";
-import { RouterLink } from "vue-router";
 
-import type { SettlingRow } from "@/api";
+import type { SettlingRow, SettlingWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import SettlingFacets from "@/components/SettlingFacets.vue";
 import SettlingForm from "@/components/SettlingForm.vue";
+import SettlingLink from "@/components/SettlingLink.vue";
 import { workWords } from "@/documentMeta";
 import { messages, t } from "@/i18n/de";
 import { word } from "@/registerWords";
 import type { ChangedPart } from "@/settlingChanges";
 import { passOf } from "@/settlingChoice";
-import { lacks, lacksWork, openParts, type SettlingDraft } from "@/settlingDraft";
+import { lacks, lacksWork, openParts, type SettlingDraft, type SettlingWritten } from "@/settlingDraft";
 import { doubtTexts, facetText, missingText, movedText, spokenTitle, titleOf } from "@/settlingWords";
 
 const props = defineProps<{
   row: SettlingRow;
   draft: SettlingDraft;
-  /** The draft is the editor's, no longer what is proposed. */
-  written?: boolean;
+  /** What of the draft is the editor's, and not as proposed. */
+  written?: SettlingWritten;
+  /** Its number among those of its state. */
+  place?: number;
+  /** What else is to be looked at first (settlingChosen.ts). */
+  notes?: string[];
+  /** A work there is, which the row's new one would double. */
+  offered?: SettlingWork | null;
   chosen: boolean;
   mayChoose: boolean;
   iriBase: boolean;
@@ -37,7 +43,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   choose: [yes: boolean];
-  draft: [draft: SettlingDraft];
+  draft: [changes: SettlingWritten];
   reset: [];
   publish: [];
   /** To be read again; what is to be said with it. */
@@ -50,8 +56,8 @@ const editButton = ref<HTMLElement | null>(null);
 const facetsButton = ref<HTMLElement | null>(null);
 
 const pass = computed(() => passOf(props.row));
-const place = computed(() =>
-  [props.row.regions.map((code) => word(messages.sources.countries, code)).join(", "), word(messages.documents.sectors, props.row.sector)]
+const whereabouts = computed(() =>
+  [props.place ? t("settling.row.place", { place: props.place }) : "", props.row.regions.map((code) => word(messages.sources.countries, code)).join(", "), word(messages.documents.sectors, props.row.sector)]
     .filter(Boolean)
     .join(" · "),
 );
@@ -59,22 +65,22 @@ const place = computed(() =>
 const why = computed(() => {
   if (props.mayChoose || !pass.value) return "";
   if (pass.value === "freeze") return props.iriBase ? "" : t("settling.choose.noBase");
-  const parts = openParts(props.row, props.draft).map((part) => messages.settling.missing[part]);
+  const parts = openParts(props.row, props.draft).map((part) => ({ ...messages.settling.missing, ...messages.settling.open })[part]);
   return parts.length ? t("settling.choose.open", { parts: parts.join(", ") }) : "";
 });
 
-const asSent = (value: string): string => (props.written ? value : t("settling.row.proposed", { value }));
+const asSent = (part: keyof SettlingDraft, value: string): string => (props.written?.[part] !== undefined ? value : t("settling.row.proposed", { value }));
 const workText = computed(() => {
   const { row, draft } = props;
   if (!lacksWork(row)) return row.work ? workWords(row.work) : t("settling.row.noWork");
   if (draft.work.kind === "none") return t("settling.row.openValue");
-  if (draft.work.kind === "known") return asSent(workWords({ ...draft.work.work, id: draft.work.work.id ?? "", iri: null }));
+  if (draft.work.kind === "known") return asSent("work", workWords({ ...draft.work.work, id: draft.work.work.id ?? "", iri: null }));
   return t("settling.row.newWork", { work: workWords({ ...draft.work, id: "", iri: null }) });
 });
 function namedText(part: "issuer" | "edition"): string {
   if (!lacks(props.row, part)) return props.row[part] ?? t("settling.row.openValue");
   const value = props.draft[part].trim();
-  return value ? asSent(value) : t("settling.row.openValue");
+  return value ? asSent(part, value) : t("settling.row.openValue");
 }
 const looked = computed(() => {
   const { looked_at, all } = props.row.statements;
@@ -85,11 +91,12 @@ const facts = computed(() => [
   { name: t("settling.row.issuer"), value: namedText("issuer") },
   { name: t("settling.row.edition"), value: namedText("edition") },
   { name: t("settling.row.facets"), value: props.row.facets.map(facetText).join("; ") || t("settling.row.noFacets") },
+  ...(props.row.revision > 1 ? [{ name: t("settling.row.revision"), value: String(props.row.revision) }] : []),
   { name: t("settling.row.rights"), value: messages.sources.rights[props.row.rights_status] },
   { name: t("settling.row.statements"), value: looked.value },
   ...(props.row.violations ? [{ name: t("settling.row.violations"), value: String(props.row.violations) }] : []),
 ]);
-const doubts = computed(() => doubtTexts(props.row));
+const doubts = computed(() => [...doubtTexts(props.row), ...(props.notes ?? [])]);
 
 /** Held back only where nothing may be chosen: the browser puts back what was held back once the row is drawn anew. */
 function press(event: Event): void {
@@ -129,9 +136,9 @@ function publish(): void {
       />
       <div>
         <h4>
-          <RouterLink :to="{ name: 'document', params: { id: row.id } }"><bdi>{{ titleOf(row) }}</bdi></RouterLink>
+          <SettlingLink :id="row.id">{{ titleOf(row) }}</SettlingLink>
         </h4>
-        <p class="settling-row__place">{{ place }}</p>
+        <p class="settling-row__place">{{ whereabouts }}</p>
       </div>
     </div>
     <p v-if="turn" class="settling-row__turn">
@@ -161,7 +168,7 @@ function publish(): void {
         {{ t("settling.publish.button") }}
       </button>
     </div>
-    <SettlingForm v-if="open === 'form' && row.state === 'gaps' && !locked" :row="row" :draft="draft" @draft="emit('draft', $event)" @reset="emit('reset')" @close="close" />
+    <SettlingForm v-if="open === 'form' && row.state === 'gaps' && !locked" :row="row" :draft="draft" :offered="offered" @draft="emit('draft', $event)" @reset="emit('reset')" @close="close" />
     <div v-if="open === 'facets' && !locked" class="settling-row__facets">
       <p class="field__hint">{{ t("settling.facets.hint") }}</p>
       <SettlingFacets

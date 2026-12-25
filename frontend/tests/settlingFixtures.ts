@@ -70,5 +70,5 @@ export function gapsOf(id: string, changes: Partial<SettlingRow> = {}): Settling
 }
 
 export function pageOf(entries: SettlingRow[], changes: Partial<SettlingPage> = {}): SettlingPage {
-  return { entries, total: entries.length, limit: 50, offset: 0, iri_base: true, ...changes };
+  return { entries, total: entries.length, limit: 50, offset: 0, counts: null, iri_base: true, ...changes };
 }

@@ -8,6 +8,7 @@ import { messages, t } from "@/i18n/de";
 import { passOf } from "@/settlingChoice";
 import type { SettlingList } from "@/settlingList";
 import type { Running } from "@/settlingPass";
+import { noteText } from "@/settlingWords";
 
 const props = defineProps<{ state: SettlingState; list: SettlingList; running: Running | null }>();
 const emit = defineEmits<{ publish: [row: Row]; refresh: [row: Row, said: string] }>();
@@ -36,11 +37,14 @@ function more(): void {
     <p class="settling-group__hint">{{ messages.settling.hints[state] }}</p>
     <ul class="settling-group__rows">
       <SettlingRow
-        v-for="row in rows"
+        v-for="(row, at) in rows"
         :key="row.id"
         :row="row"
+        :place="at + 1"
         :draft="list.draftFor(row)"
-        :written="list.isWritten(row.id)"
+        :written="list.writtenFor(row.id)"
+        :notes="list.notesOf(row).map(noteText)"
+        :offered="list.offers.value.get(row.id)"
         :chosen="chosen.has(row.id)"
         :may-choose="list.mayChoose(row)"
         :iri-base="iriBase"

@@ -7,7 +7,7 @@
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 
-import type { SettlingRow } from "@/api";
+import type { SettlingRow, SettlingWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
 import { shortTitleOk, workWords } from "@/documentMeta";
@@ -15,30 +15,36 @@ import { slugs } from "@/documentRevision";
 import { requiredLabel } from "@/formWords";
 import { messages, t } from "@/i18n/de";
 import { COUNTRIES, MAX_SEARCH_SIGNS } from "@/registerFilters";
-import { hasBeginning, isUnfinished, lacks, lacksWork, newWorkOf, type SettlingDraft, type WorkChoice } from "@/settlingDraft";
+import { hasBeginning, isUnfinished, lacks, lacksWork, newWorkOf, type SettlingDraft, type SettlingWritten, type WorkChoice } from "@/settlingDraft";
 import { useWorkSearch } from "@/workSearch";
 
-const props = defineProps<{ row: SettlingRow; draft: SettlingDraft }>();
-const emit = defineEmits<{ draft: [draft: SettlingDraft]; reset: []; close: [] }>();
+const props = defineProps<{ row: SettlingRow; draft: SettlingDraft; offered?: SettlingWork | null }>();
+const emit = defineEmits<{ draft: [changes: SettlingWritten]; reset: []; close: [] }>();
 
 const id = useId();
 const root = ref<HTMLElement | null>(null);
 
-/** The works there are that may be the row's: the one proposed first. */
+/** The works there are that may be the row's: first the one its new one would double, then the one proposed. */
 const known = computed(() => {
-  const found = [props.row.proposal?.work, ...(props.row.proposal?.similar_works ?? [])].filter((work) => work?.id);
-  return found.filter((work, at) => found.findIndex((one) => one?.id === work?.id) === at).map((work) => ({ ...work!, iri: null }));
+  const { proposal } = props.row;
+  const found = [props.offered, proposal?.work, ...(proposal?.similar_works ?? [])].filter((work): work is SettlingWork => Boolean(work?.id));
+  return found.filter((work, at) => found.findIndex((one) => one.id === work.id) === at);
 });
 
-function modeOf({ work }: SettlingDraft): string {
-  if (work.kind === "known") return known.value.some((one) => one.id === work.work.id) ? `known:${work.work.id}` : "search";
-  return work.kind === "new" ? "new" : "";
-}
-const mode = ref(modeOf(props.draft));
+/** Another there is, to be looked for. */
+const looking = ref(false);
+/** By the draft, which may follow another proposal while the form is open: what is ticked is what is sent. */
+const mode = computed(() => {
+  const { work } = props.draft;
+  if (work.kind === "new") return "new";
+  if (looking.value) return "search";
+  if (work.kind === "none") return "";
+  return known.value.some((one) => one.id === work.work.id) ? `known:${work.work.id}` : "search";
+});
 const search = useWorkSearch();
 const { words, chosen, hits, searching, failure, found } = search;
 
-const setWork = (work: WorkChoice): void => emit("draft", { ...props.draft, work });
+const setWork = (work: WorkChoice): void => emit("draft", { work });
 
 /** A new one begins from the one proposed, else from what the curriculum itself says. */
 function freshWork(): WorkChoice {
@@ -49,14 +55,14 @@ function freshWork(): WorkChoice {
 }
 
 function pick(value: string): void {
-  mode.value = value;
+  looking.value = value === "search";
   const work = known.value.find((one) => `known:${one.id}` === value);
-  if (work) setWork({ kind: "known", work: props.row.proposal?.similar_works.find((one) => one.id === work.id) ?? props.row.proposal!.work! });
+  if (work) setWork({ kind: "known", work });
   else if (value === "new") setWork(freshWork());
   else setWork(chosen.value ? { kind: "known", work: chosen.value } : { kind: "none" });
 }
 watch(chosen, (work) => {
-  if (mode.value === "search") setWork(work ? { kind: "known", work } : { kind: "none" });
+  if (looking.value) setWork(work ? { kind: "known", work } : { kind: "none" });
 });
 
 const fresh = computed(() => (props.draft.work.kind === "new" ? props.draft.work : null));
@@ -96,11 +102,16 @@ const NAMED = [
   { part: "edition", label: t("settling.row.edition"), hint: t("settling.form.editionHint") },
 ] as const;
 
+/** Whether there is a proposal to go back to. */
+const proposed = computed(() => {
+  const { proposal } = props.row;
+  return Boolean(proposal && (proposal.work || proposal.issuer || proposal.edition));
+});
 async function reset(): Promise<void> {
   emit("reset");
   await nextTick();
   left.value = new Set();
-  mode.value = modeOf(props.draft);
+  looking.value = false;
 }
 
 onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, select")?.focus());
@@ -113,7 +124,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
       <p :id="`${id}-work-hint`" class="field__hint">{{ t("settling.form.workHint") }}</p>
       <label v-for="work in known" :key="work.id!">
         <input type="radio" :name="`${id}-work`" :checked="mode === `known:${work.id}`" @change="pick(`known:${work.id}`)" />
-        <bdi>{{ workWords({ ...work, id: work.id! }) }}</bdi>
+        <bdi>{{ workWords({ ...work, id: work.id!, iri: null }) }}</bdi>
       </label>
       <label><input type="radio" :name="`${id}-work`" :checked="mode === 'search'" @change="pick('search')" /> {{ t("settling.form.another") }}</label>
       <label><input type="radio" :name="`${id}-work`" :checked="mode === 'new'" @change="pick('new')" /> {{ t("settling.form.fresh") }}</label>
@@ -161,7 +172,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
     <template v-for="{ part, label, hint } in NAMED" :key="part">
       <div v-if="lacks(row, part)" class="field">
         <label :for="`${id}-${part}`">{{ requiredLabel(label) }}</label>
-        <input :id="`${id}-${part}`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="draft[part]" :aria-invalid="Boolean(problems[part]) || undefined" :aria-describedby="describedBy(part, true)" @input="emit('draft', { ...draft, [part]: valueOf($event) })" @blur="leave(part)" />
+        <input :id="`${id}-${part}`" type="text" maxlength="1000" autocomplete="off" aria-required="true" :value="draft[part]" :aria-invalid="Boolean(problems[part]) || undefined" :aria-describedby="describedBy(part, true)" @input="emit('draft', { [part]: valueOf($event) })" @blur="leave(part)" />
         <p v-if="problems[part]" :id="`${id}-${part}-error`" class="field__error"><AppIcon name="warning" /> {{ problems[part] }}</p>
         <p :id="`${id}-${part}-hint`" class="field__hint">{{ hint }}</p>
       </div>
@@ -169,7 +180,10 @@ onMounted(() => root.value?.querySelector<HTMLElement>("input:checked, input, se
     <p class="field__hint">{{ t("settling.form.kept") }}</p>
     <div class="settling-form__ways">
       <button type="button" class="btn secondary" @click="emit('close')">{{ t("settling.form.close") }}</button>
-      <button type="button" class="btn link" @click="reset">{{ t("settling.form.reset") }}</button>
+      <button type="button" class="btn link" @click="reset">
+        <template v-if="proposed">{{ t("settling.form.reset") }}</template>
+        <template v-else>{{ t("settling.form.discard") }}</template>
+      </button>
     </div>
   </div>
 </template>

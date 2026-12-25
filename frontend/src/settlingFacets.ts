@@ -35,13 +35,26 @@ const same = (one: readonly string[], other: readonly string[]): boolean => one.
 export function facetsToSend(facet: SettlingFacets, draft: FacetsDraft): FacetsGiven | null {
   const before = facetsDraftOf(facet);
   const given: Omit<FacetsGiven, "revision"> = {};
-  if (draft.subject !== before.subject) given.subject = draft.subject || null;
+  if (draft.subject !== before.subject) given.subject = draft.subject || "none";
   if (draft.from !== before.from || draft.to !== before.to) {
     given.grades = draft.from === "" ? "none" : { grade_from: Number(draft.from), grade_to: Number(draft.to) };
   }
   if (!same(draft.forms, before.forms)) given.school_forms = draft.forms;
   if (!same(draft.stages, before.stages)) given.stages = draft.stages;
   return Object.keys(given).length ? { revision: facet.revision, ...given } : null;
+}
+
+/** What the editor changed of `before`, over what another set meanwhile: that alone is sent again. */
+export function carriedOver(draft: FacetsDraft, before: SettlingFacets, now: SettlingFacets): FacetsDraft {
+  const [was, is] = [facetsDraftOf(before), facetsDraftOf(now)];
+  const grades = draft.from !== was.from || draft.to !== was.to ? draft : is;
+  return {
+    subject: draft.subject !== was.subject ? draft.subject : is.subject,
+    from: grades.from,
+    to: grades.to,
+    forms: same(draft.forms, was.forms) ? is.forms : draft.forms,
+    stages: same(draft.stages, was.stages) ? is.stages : draft.stages,
+  };
 }
 
 const BY_HAND = [
@@ -63,7 +76,8 @@ export function givenBack(facet: SettlingFacets): FacetsGiven {
 
 function isGiven(now: SettlingFacets, given: FacetsGiven): boolean {
   const set = byHand(now);
-  if (given.subject !== undefined && (given.subject === null ? set.includes("subject") : now.subject !== given.subject)) return false;
+  const subject = given.subject === "none" ? null : given.subject;
+  if (given.subject !== undefined && (given.subject === null ? set.includes("subject") : now.subject !== subject)) return false;
   if (given.grades !== undefined) {
     if (given.grades === null ? set.includes("grades") : false) return false;
     const wanted = given.grades === "none" ? null : given.grades;

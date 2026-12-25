@@ -11,6 +11,8 @@ export interface TakenIri {
   iri: string;
   id: string | null;
   title: string | null;
+  /** None of its own work's editions has it: another work has the same country and short title. */
+  otherWork: boolean;
 }
 
 /** `frozen`: whether the row was frozen, however it ended. */
@@ -20,9 +22,16 @@ async function takenBy(error: unknown, row: SettlingRow): Promise<TakenIri | und
   if (!(error instanceof ApiError) || error.code !== "iri_taken" || typeof error.details.iri !== "string") return undefined;
   const { iri } = error.details as { iri: string };
   // it says more where it can: not finding the edition is no failure of the row's
-  const editions = row.work ? await listWorkDocuments(row.work.id).catch(() => []) : [];
-  const has = editions.find((one) => one.iri === iri);
-  return { iri, id: has?.id ?? null, title: has?.title ?? null };
+  const editions = row.work ? await listWorkDocuments(row.work.id).catch(() => null) : null;
+  const has = editions?.find((one) => one.iri === iri);
+  return { iri, id: has?.id ?? null, title: has?.title ?? null, otherWork: editions !== null && !has };
+}
+
+/** Another froze it meanwhile: said so, and whether every account has it by now, not as a refusal of this one. */
+async function byAnother({ error }: Stopped, id: string): Promise<FreezeEnd | null> {
+  if (!(error instanceof ApiError) || error.code !== "frozen") return null;
+  const published = await getDocument(id).then(({ published_at }) => published_at !== null, () => false);
+  return { end: "stopped", frozen: false, notice: { text: t(published ? "settling.pass.otherPublished" : "settling.pass.otherFrozen"), failed: true } };
 }
 
 async function freeze({ id }: SettlingRow, checkedRun: string): Promise<void> {
@@ -72,6 +81,8 @@ export async function freezeAndPublish(row: SettlingRow): Promise<FreezeEnd> {
     await freeze(row, row.checked_run);
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
+    const other = await byAnother(error, row.id);
+    if (other) return other;
     const taken = await takenBy(error.error, row);
     return { ...error.why, frozen: false, ...(taken && { taken }) };
   }

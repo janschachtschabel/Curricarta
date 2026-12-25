@@ -17,6 +17,9 @@ export interface SettlingDraft {
   edition: string;
 }
 
+/** What the editor wrote of it; the rest is as proposed. */
+export type SettlingWritten = Partial<SettlingDraft>;
+
 const OF_THE_WORK: ReadonlySet<SettlingMissing> = new Set(["work", "region", "short_title"]);
 
 export function lacksWork({ named, missing }: SettlingRow): boolean {
@@ -51,17 +54,22 @@ export function hasBeginning(row: SettlingRow, work: NewWork): boolean {
   return isUnfinished(row, "title", work.title) || isUnfinished(row, "short_title", work.short_title);
 }
 
-function workIsOpen(row: SettlingRow, work: WorkChoice): boolean {
-  if (work.kind === "known") return work.work.id === null;
-  if (work.kind === "new" && !work.complete && hasBeginning(row, work)) return true;
-  return work.kind === "none" || !work.title.trim() || !work.region || !shortTitleOk(work.short_title);
-}
+/** `work_name`: what tells it from another, where the server only began it. */
+export type OpenPart = "work" | "work_title" | "region" | "short_title" | "work_name" | "issuer" | "edition";
 
-export type OpenPart = "work" | "issuer" | "edition";
+function openOfWork(row: SettlingRow, work: WorkChoice): OpenPart[] {
+  if (work.kind === "none" || (work.kind === "known" && work.work.id === null)) return ["work"];
+  if (work.kind === "known") return [];
+  const open: OpenPart[] = [];
+  if (!work.title.trim()) open.push("work_title");
+  if (!work.region) open.push("region");
+  if (!shortTitleOk(work.short_title)) open.push("short_title");
+  return !open.length && !work.complete && hasBeginning(row, work) ? ["work_name"] : open;
+}
 
 /** What of the row's gaps the draft leaves open. */
 export function openParts(row: SettlingRow, draft: SettlingDraft): OpenPart[] {
-  const open: OpenPart[] = lacksWork(row) && workIsOpen(row, draft.work) ? ["work"] : [];
+  const open = lacksWork(row) ? openOfWork(row, draft.work) : [];
   return [...open, ...(["issuer", "edition"] as const).filter((part) => lacks(row, part) && !slugs(draft[part]))];
 }
 

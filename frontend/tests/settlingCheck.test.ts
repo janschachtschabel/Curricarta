@@ -70,6 +70,24 @@ describe("a row's gaps filled and its check started", () => {
     expect(api.startDocumentCheck).not.toHaveBeenCalled();
   });
 
+  it("says what of the row was sent before it stopped", async () => {
+    expect(await run()).not.toHaveProperty("saved");
+    vi.mocked(api.editDocument).mockRejectedValue(refusal("frozen"));
+    expect(await run()).toMatchObject({ end: "stopped", saved: ["work"] });
+    vi.mocked(api.editDocument).mockResolvedValue(documentOf());
+    vi.mocked(api.startDocumentCheck).mockRejectedValue(refusal("job_open"));
+    expect(await run()).toMatchObject({ end: "stopped", saved: ["work", "issuer", "edition"] });
+  });
+
+  it("stops where the new work is there already, and names it where the server does, but does not take it", async () => {
+    vi.mocked(api.setWork).mockRejectedValue(refusal("work_exists", { work: MADE }));
+    expect(await run()).toMatchObject({ end: "stopped", exists: MADE, notice: { explanation: refusalText("work_exists") } });
+    vi.mocked(api.setWork).mockRejectedValue(refusal("work_exists"));
+    expect(await run()).not.toHaveProperty("exists");
+    expect(api.setWork).toHaveBeenCalledTimes(2);
+    expect(api.startDocumentCheck).not.toHaveBeenCalled();
+  });
+
   // the browser's own repeat of a request that went through
   it("goes on where a refusal shows what was sent is there already", async () => {
     vi.mocked(api.setWork).mockRejectedValue(refusal("work_changed", { work: MADE }));

@@ -101,6 +101,8 @@ export interface SettlingPage {
   total: number;
   limit: number;
   offset: number;
+  /** Of the whole list under its country and sector; null where rows were asked for by id, or without proposals. */
+  counts: Record<SettlingState, number> | null;
   /** Without a base for its IRIs the service freezes nothing. */
   iri_base: boolean;
 }

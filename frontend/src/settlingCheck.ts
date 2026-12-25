@@ -1,12 +1,17 @@
 // The first pass for one row (plan M4 A2): the work, the issuer and the edition it lacks are sent as the draft has
 // them, each with what was shown in its place, and then its check is started. The check goes on by itself.
-import { editDocument, setWork, startDocumentCheck, type DocumentWork, type MetaFields, type NewWork, type SettlingRow } from "@/api";
+import { ApiError, editDocument, setWork, startDocumentCheck, type DocumentWork, type MetaFields, type NewWork, type SettlingRow, type SettlingWork } from "@/api";
 import { t } from "@/i18n/de";
 import { lacks, workToSend, type SettlingDraft } from "@/settlingDraft";
 import { forSure, rowNow, Stopped, type RowEnd } from "@/settlingSteps";
 
-/** `workId`: the work the row has now, for another row of the same new work. */
-export type CheckEnd = RowEnd & { workId?: string };
+/**
+ * `workId`: the work the row has now, for another row of the same new work. `exists`: the work there is already in the
+ * place of the new one, where the server named it; whether the row belongs to it is the editor's to say.
+ * `saved`: what of it was sent before it stopped.
+ */
+export type CheckEnd = RowEnd & { workId?: string; exists?: SettlingWork; saved?: SavedPart[] };
+export type SavedPart = "work" | "issuer" | "edition";
 
 type Work = NewWork | { work_id: string };
 
@@ -72,18 +77,30 @@ async function startCheck(row: SettlingRow): Promise<void> {
   );
 }
 
+function existing({ error }: Stopped): { exists?: SettlingWork } {
+  const work = error instanceof ApiError && error.code === "work_exists" ? (error.details.work as SettlingWork | undefined) : undefined;
+  return work ? { exists: work } : {};
+}
+
 export async function fillAndCheck(row: SettlingRow, draft: SettlingDraft, sameWork?: string): Promise<CheckEnd> {
   let workId: string | undefined;
+  const saved: SavedPart[] = [];
   try {
     const work = workToSend(row, draft);
-    if (work) workId = await sendWork(row, sameWork ? { work_id: sameWork } : work);
+    if (work) {
+      workId = await sendWork(row, sameWork ? { work_id: sameWork } : work);
+      saved.push("work");
+    }
     const named: Named = {};
     for (const part of NAMED) if (lacks(row, part)) named[part] = draft[part].trim();
-    if (Object.keys(named).length) await sendNamed(row, named);
+    if (Object.keys(named).length) {
+      await sendNamed(row, named);
+      saved.push(...NAMED.filter((part) => part in named));
+    }
     await startCheck(row);
     return { end: "done", workId };
   } catch (error) {
-    if (error instanceof Stopped) return { ...error.why, workId };
+    if (error instanceof Stopped) return { ...error.why, ...existing(error), workId, ...(saved.length ? { saved } : {}) };
     throw error;
   }
 }

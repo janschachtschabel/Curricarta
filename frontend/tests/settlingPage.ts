@@ -12,7 +12,7 @@ import { describeViolations, violations } from "./axe";
 import { documentOf } from "./documentFixtures";
 import { pageOf } from "./settlingFixtures";
 
-export const server = { rows: [] as SettlingRow[], iriBase: true };
+export const server = { rows: [] as SettlingRow[], iriBase: true, editions: [] as api.CurriculumDocument[] };
 export const change = (id: string, changes: Partial<SettlingRow>): void => {
   server.rows = server.rows.map((row) => (row.id === id ? { ...row, ...changes } : row));
 };
@@ -29,7 +29,7 @@ export function beginSettling(rows: SettlingRow[]): void {
   vi.spyOn(performance, "now").mockImplementation(() => now);
   setSession({ id: "a2", name: "Redakteurin", roles: ["redaktion"] });
   api.setToken("synthetic");
-  Object.assign(server, { rows, iriBase: true });
+  Object.assign(server, { rows, iriBase: true, editions: [] });
   vi.spyOn(api, "listSettling").mockImplementation(({ state, documents, region, sector, limit = 50, offset = 0 } = {}) => {
     const found = server.rows.filter(
       (row) =>
@@ -38,6 +38,7 @@ export function beginSettling(rows: SettlingRow[]): void {
     );
     return Promise.resolve(pageOf(found.slice(offset, offset + limit), { total: found.length, limit, offset, iri_base: server.iriBase }));
   });
+  vi.spyOn(api, "listWorkDocuments").mockImplementation((work) => Promise.resolve(server.editions.filter((one) => one.work?.id === work)));
   vi.spyOn(api, "freezeDocument").mockImplementation((id) => {
     change(id, { state: "frozen" });
     return Promise.resolve(documentOf({ id }));

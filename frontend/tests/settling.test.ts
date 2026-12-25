@@ -5,7 +5,6 @@ import { defineComponent, h } from "vue";
 import * as api from "@/api";
 import { ApiError, type SettlingRow } from "@/api";
 import type { Pass } from "@/settlingChoice";
-import { draftOf } from "@/settlingDraft";
 import { useSettlingList, type SettlingList } from "@/settlingList";
 import { useSettlingPass, type SettlingPassState } from "@/settlingPass";
 
@@ -44,6 +43,7 @@ beforeEach(() => {
   vi.spyOn(api, "listSettling").mockImplementation(({ state, documents } = {}) =>
     Promise.resolve(pageOf(held.filter((row) => (!state || row.state === state) && (!documents?.length || documents.includes(row.id))))),
   );
+  vi.spyOn(api, "listWorkDocuments").mockResolvedValue([]);
   vi.spyOn(api, "freezeDocument").mockImplementation((id) => {
     change(id, { state: "frozen" });
     return Promise.resolve(documentOf({ id }));
@@ -221,7 +221,7 @@ describe("the first pass", () => {
   const filled = async (...ids: string[]) => {
     held = ids.map((id) => gapsOf(id));
     await open();
-    for (const row of list.group("gaps")) list.setDraft(row, { ...draftOf(row), issuer: "MSB" });
+    for (const row of list.group("gaps")) list.setDraft(row, { issuer: "MSB" });
   };
 
   it("gives a second row of the same new work the one made for the first", async () => {

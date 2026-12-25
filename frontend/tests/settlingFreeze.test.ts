@@ -38,7 +38,7 @@ describe("a row frozen and published", () => {
     expect(api.freezeDocument).not.toHaveBeenCalled();
   });
 
-  it.each(["changed_since", "check_owed", "has_violations", "incomplete", "job_open", "no_iri_base", "frozen"])(
+  it.each(["changed_since", "check_owed", "has_violations", "incomplete", "job_open", "no_iri_base"])(
     "stops at %s, publishes nothing and does not send again",
     async (code) => {
       vi.mocked(api.freezeDocument).mockRejectedValue(refusal(code, { checked_run: "x5-b" }));
@@ -49,14 +49,29 @@ describe("a row frozen and published", () => {
     },
   );
 
+  // two editors at the same rows: the refusal alone read as if nobody had frozen it
+  it("says that another froze it meanwhile, and whether it is published by now", async () => {
+    vi.mocked(api.freezeDocument).mockRejectedValue(refusal("frozen"));
+    vi.mocked(api.getDocument).mockResolvedValue(PUBLISHED);
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", frozen: false, notice: { text: t("settling.pass.otherPublished") } });
+    vi.mocked(api.getDocument).mockResolvedValue(FROZEN);
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", frozen: false, notice: { text: t("settling.pass.otherFrozen") } });
+    vi.mocked(api.getDocument).mockRejectedValue(LOST);
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", frozen: false, notice: { text: t("settling.pass.otherFrozen") } });
+    expect(api.publishDocument).not.toHaveBeenCalled();
+  });
+
   it("leads to the edition that has its IRI, and gives the IRI where it finds none", async () => {
     vi.mocked(api.freezeDocument).mockRejectedValue(refusal("iri_taken", { iri: IRI }));
     vi.mocked(api.listWorkDocuments).mockResolvedValue([documentOf({ id: "z", iri: IRI, title: "Physik 2019" })]);
     expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", taken: { iri: IRI, id: "z", title: "Physik 2019" } });
     expect(api.listWorkDocuments).toHaveBeenCalledWith("w-a");
 
+    // read, and none of its work's: another work has the short title
+    vi.mocked(api.listWorkDocuments).mockResolvedValue([]);
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", taken: { iri: IRI, id: null, otherWork: true } });
     vi.mocked(api.listWorkDocuments).mockRejectedValue(LOST);
-    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", taken: { iri: IRI, id: null } });
+    expect(await freezeAndPublish(ROW)).toMatchObject({ end: "stopped", taken: { iri: IRI, id: null, otherWork: false } });
   });
 
   it("reads the row after a lost answer: frozen with its own check, it goes on", async () => {

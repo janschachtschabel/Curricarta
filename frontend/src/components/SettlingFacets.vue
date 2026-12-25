@@ -11,7 +11,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { messages, t } from "@/i18n/de";
 import type { Notice } from "@/notice";
-import { byHand, facetsDraftOf, facetsToSend, givenBack, saveFacets, spanOk } from "@/settlingFacets";
+import { byHand, carriedOver, facetsDraftOf, facetsToSend, givenBack, saveFacets, spanOk } from "@/settlingFacets";
 
 const props = defineProps<{ documentId: string; facet: SettlingFacets; /** Where the row has more than one. */ number: number | null }>();
 const emit = defineEmits<{ saved: []; stale: [] }>();
@@ -30,11 +30,11 @@ const own = computed(() => byHand(props.facet));
 const FACTS = { ...messages.settling.facts, stages: t("settling.facets.stages") };
 const ownText = computed(() => t("settling.facets.byHand", { facts: own.value.map((fact) => FACTS[fact]).join(", ") }));
 
-// read anew, it is what the row shows; what is typed stays only where the saving failed
+// read anew, it is what the row shows; what was changed stays only where the saving failed
 watch(
-  () => props.facet.revision,
-  () => {
-    if (!problem.value) draft.value = facetsDraftOf(props.facet);
+  () => props.facet,
+  (now, before) => {
+    if (now.revision !== before.revision) draft.value = problem.value ? carriedOver(draft.value, before, now) : facetsDraftOf(now);
   },
 );
 watch(draft, () => (nothing.value = false), { deep: true });

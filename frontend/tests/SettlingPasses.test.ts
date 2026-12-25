@@ -58,6 +58,15 @@ describe("a pass under way", () => {
     expect(wrapper.get("[data-test=results]").text()).toContain(t("settling.results.stayed"));
   });
 
+  it("keeps the address of the list shown when the way back is taken", async () => {
+    const { answer } = await running();
+    await router.push("/freigabe?land=DE-BY");
+    await settle();
+    expect(router.currentRoute.value.query).toEqual({});
+    answer.resolve(documentOf());
+    await settle();
+  });
+
   it("is asked about before the page is left: staying goes on, leaving begins nothing more", async () => {
     const { wrapper, answer } = await running();
     void router.push("/dokumente");

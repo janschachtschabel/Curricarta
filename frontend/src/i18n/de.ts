@@ -1478,6 +1478,7 @@ export const messages = {
       "wie sie sind.",
     no_work: "Dieses Werk gibt es nicht.",
     work_changed: "Jemand hat inzwischen ein anderes Werk gesetzt. Sieh dir das Dokument noch einmal an.",
+    work_exists: "Ein Werk mit diesem Land und Kurztitel gibt es schon. Wähle es aus oder ändere den Kurztitel.",
     metadata_changed: "Jemand hat die Angaben inzwischen geändert. Sieh dir das Dokument noch einmal an.",
     incomplete:
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
@@ -1953,11 +1954,11 @@ export const messages = {
       frozen: "Festgeschrieben, noch nicht freigegeben",
     },
     hints: {
-      gaps: "Ohne Werk, Herausgeber und Fassung lässt sich ein Lehrplan nicht festschreiben. Vorschläge sind schon eingetragen. Sieh sie dir an, bevor du auswählst.",
+      gaps: "Ohne Werk, Herausgeber und Fassung lässt sich ein Lehrplan nicht festschreiben. Gibt es einen Vorschlag, ist er schon eingetragen. Sieh ihn dir an, bevor du auswählst.",
       check_owed: "Diese Lehrpläne wurden seit der letzten Änderung nicht geprüft.",
       checking: "Das läuft von allein. Die Seite sieht alle paar Sekunden nach.",
       violations: "Diese Lehrpläne gehen nicht in Reihe. Öffne jeden einzeln und entscheide dort über seine Befunde.",
-      ready: "Geprüft und ohne Verstöße.",
+      ready: "Geprüft und ohne Verstöße. Warnungen und Hinweise der Prüfung stehen auf der Seite des Lehrplans.",
       frozen: "Diese Lehrpläne gibst du einzeln frei. Sieh vorher nach, warum sie noch nicht freigegeben sind.",
     },
     shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
@@ -1975,8 +1976,12 @@ export const messages = {
       all: "Alle ohne offene Frage auswählen",
       allHint: "Lehrpläne mit einem Hinweis bleiben außen vor. Sieh sie dir an und wähle sie einzeln.",
       nothing: "Auswahl aufheben",
-      count: "{count} {count|Lehrplan|Lehrpläne} ausgewählt",
-      added: "{count} {count|Lehrplan|Lehrpläne} ausgewählt. {left} mit offener Frage {left|bleibt|bleiben} übrig.",
+      count: "{count} {count|Lehrplan|Lehrpläne} ausgewählt.",
+      ofAll: "{count} von {total} {total|Lehrplan|Lehrplänen} ausgewählt",
+      // why others are not, after "choose all"
+      doubted: "{count} mit offener Frage {count|bleibt|bleiben} übrig.",
+      lacking: "{count} {count|Lehrplan fehlt|Lehrplänen fehlt} noch etwas.",
+      hidden: "{count} {count|wird|werden} noch nicht angezeigt.",
       open: "Noch nicht auswählbar. Es fehlt: {parts}.",
       noBase: "Nicht auswählbar, solange die IRI-Basis fehlt.",
       nowFirst: "Wähle zuerst Lehrpläne aus.",
@@ -1985,13 +1990,18 @@ export const messages = {
       check: "{count|Lehrplan|Lehrpläne} ergänzen und prüfen",
       freeze: "{count|Lehrplan|Lehrpläne} festschreiben und freigeben",
     },
-    // by SettlingMissing, and by what a draft leaves open
+    // by SettlingMissing
     missing: {
       work: "das Werk",
       region: "das Land des Werks",
       short_title: "der Kurztitel des Werks",
       issuer: "der Herausgeber",
       edition: "die Fassung",
+    },
+    // what a new work lacks beyond that
+    open: {
+      work_title: "der Titel des Werks",
+      work_name: "im Namen des Werks, was den Lehrplan von anderen unterscheidet",
     },
     missingLine: "Im Lehrplan fehlt noch: {parts}.",
     // by SettlingUnsure: why no work is proposed
@@ -2000,8 +2010,10 @@ export const messages = {
       subject: "Kein Werk vorgeschlagen: Das Fach ist nicht eindeutig.",
       grades: "Kein Werk vorgeschlagen: Die Klassen sind nicht eindeutig.",
       school_forms: "Kein Werk vorgeschlagen: Die Schulform ist nicht eindeutig.",
-      variant: "Es gibt mehrere Lehrpläne mit gleichem Land, Fach und gleichen Klassen. Gib dem Werk einen Namen, der es von den anderen unterscheidet.",
+      variant: "Kein Werk vorgeschlagen: Der Titel sagt mehr als der Name, der sich daraus bilden ließe. Ergänze im Namen, was diesen Lehrplan von anderen unterscheidet.",
       similar: "Es gibt schon ein ähnliches Werk. Sieh nach, ob es dasselbe ist.",
+      // the same, where no work is alike but another curriculum of the list
+      similar_draft: "Kein Werk vorgeschlagen: Ein anderer Lehrplan der Liste könnte zum selben Werk gehören.",
     },
     // what is to be looked at before a row is chosen
     doubts: {
@@ -2011,8 +2023,21 @@ export const messages = {
       withdrawn: "Die Freigabe wurde am {date} zurückgenommen. Kläre vorher, warum.",
       later: "Revision {revision} dieses Lehrplans ist schon festgeschrieben. Diese hier ist älter.",
       sameWork: "Dasselbe Werk ist auch vorgeschlagen für: {titles}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
-      sameWorkMore: "Dasselbe Werk ist auch vorgeschlagen für: {titles} und {count} {count|weiteren Lehrplan|weitere Lehrpläne}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
+      maybeSame: "Vielleicht dasselbe Werk: {titles}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
     },
+    // what the page itself knows of a row (RowNote in settlingChosen.ts)
+    notes: {
+      overtaken: "Für dein Werk gibt es inzwischen einen anderen Vorschlag. Sieh nach, ob dein Werk noch stimmt.",
+      stopped: "Im letzten Durchgang ging es hier nicht weiter. Sieh nach, bevor du ihn wieder auswählst.",
+      aside: "Du hast ihn beiseitegelegt: dasselbe Dokument wie {title}.",
+      taken: "Werk, Herausgeber und Fassung sind dieselben wie bei einem Lehrplan, der schon festgeschrieben ist: {titles}. Ist es dasselbe Dokument, dann lass diesen hier weg. Sonst berichtige die Angaben.",
+      twin: "Werk, Herausgeber und Fassung sind dieselben wie bei: {titles}. Nur einer davon lässt sich festschreiben.",
+      exists: "Dieses Werk gibt es schon: {work}. Gehört der Lehrplan dazu, dann wähle es unter „Angaben ergänzen“. Sonst gib dem neuen Werk einen anderen Kurztitel.",
+    },
+    placed: "{title} (Nr. {place} unter „{group}“)",
+    andOthers: "{titles} und {count} {count|weiterer Lehrplan|weitere Lehrpläne}",
+    newTab: "(öffnet einen neuen Tab)",
+    restored: "Deine Angaben zu {count} {count|Lehrplan|Lehrplänen} von vorhin sind noch da. Sie sind noch nicht gesendet.",
     facts: { subject: "Fach", grades: "Klassen", school_forms: "Schulform" },
     // of a row: what is known, and what is sent
     row: {
@@ -2022,6 +2047,8 @@ export const messages = {
       issuer: "Herausgeber",
       edition: "Fassung",
       openValue: "fehlt noch",
+      place: "Nr. {place}",
+      revision: "Revision",
       proposed: "{value} (Vorschlag)",
       rights: "Rechtestatus",
       statements: "Angesehen",
@@ -2067,11 +2094,13 @@ export const messages = {
       issuerHint: "Wer den Lehrplan herausgibt, zum Beispiel das Ministerium.",
       editionHint: "Zum Beispiel das Jahr, in dem er erschienen ist.",
       // the server began a name that another curriculum may have as well
-      unfinished: "Ergänze, was diesen Lehrplan von den anderen unterscheidet, zum Beispiel die Konfession oder den Kurs.",
+      unfinished: "Ergänze, was diesen Lehrplan von anderen unterscheidet, zum Beispiel die Konfession oder den Kurs.",
       complete: "Der Name ist so vollständig, kein anderer Lehrplan heißt so.",
       signs: "Gib mindestens einen lateinischen Buchstaben oder eine Ziffer ein.",
       close: "Fertig",
       reset: "Zurück zum Vorschlag",
+      // where nothing was proposed
+      discard: "Eingaben verwerfen",
       kept: "Deine Eingaben gelten erst, wenn du den Lehrplan auswählst und prüfen lässt.",
     },
     facets: {
@@ -2082,6 +2111,7 @@ export const messages = {
       to: "Bis Klasse",
       noGrades: "keine Angabe",
       kindergarten: "Vor Klasse 1",
+      fromKindergarten: "Vor Klasse 1 bis Klasse {to}",
       forms: "Schulformen",
       stages: "Bildungsstufen",
       grades: "Klassen {from} bis {to}",
@@ -2091,7 +2121,7 @@ export const messages = {
       save: "Speichern",
       saved: "Fach und Klassen sind gespeichert.",
       saveFailed: "Fach und Klassen wurden nicht gespeichert.",
-      back: "Eigene Angaben verwerfen",
+      back: "Von Hand gesetzte Angaben verwerfen",
       wrongSpan: "„Bis Klasse“ darf nicht unter „Von Klasse“ liegen. Fülle beide aus oder keine.",
       nothing: "Du hast nichts geändert.",
       close: "Schließen",
@@ -2165,20 +2195,25 @@ export const messages = {
     // two chosen rows that would make the same new work
     twice: {
       title: "Zweimal dasselbe Dokument?",
-      message: "Du hast mehrere Lehrpläne ausgewählt, für die dasselbe neue Werk angelegt würde. Meist ist es dann derselbe Lehrplan, zweimal eingelesen. Entscheide für jedes Werk:",
+      message: "Du hast mehrere Lehrpläne ausgewählt, die zum selben Werk gehören. Manchmal ist es derselbe Lehrplan, zweimal eingelesen. Entscheide für jedes Werk:",
       only: "Dasselbe Dokument. Weiter geht nur: {title}",
       both: "Verschiedene Fassungen eines Werks. Alle gehen weiter und gehören zum selben Werk.",
-      facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Steht an Stelle {place} unter „Angaben fehlen“.",
+      facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Nr. {place} unter „{group}“.",
       same: "Als zwei Fassungen gehen sie nicht weiter: Herausgeber und Fassung sind gleich. Sind es doch verschiedene, brich ab und ändere eine der Angaben.",
+      others: "Als andere Fassung dieses Werks geht auf jeden Fall weiter: {titles}.",
       go: "Weiter",
     },
     freeze: {
       title: "{count} {count|Lehrplan|Lehrpläne} festschreiben und freigeben?",
       irrevocable: "Festschreiben lässt sich nicht zurücknehmen. Danach sind Inhalt, Werk, Herausgeber und Fassung nicht mehr zu ändern.",
-      published: "Freigegeben sehen alle Konten {count|diesen Lehrplan|diese Lehrpläne}.",
+      published: "Danach {count|ist er|sind sie} für alle Konten da.",
+      // by the rights of the source; `seen`: documents.page.publication
+      seen: "{count} {count|Lehrplan|Lehrpläne}: {seen}",
+      revision: "{title} (Revision {revision})",
       which: "Ausgewählt:",
       andMore: "und {count} {count|weiterer|weitere}",
       unseen: "{count} davon {count|enthält|enthalten} Aussagen, die noch niemand angesehen hat.",
+      unseenOne: "Er enthält Aussagen, die noch niemand angesehen hat.",
       allSeen: "Alle Aussagen wurden schon angesehen.",
       go: "Festschreiben und freigeben",
     },
@@ -2186,7 +2221,7 @@ export const messages = {
       button: "Freigeben",
       buttonOf: "Freigeben: {title}",
       title: "Diesen Lehrplan freigeben?",
-      message: "Danach sehen ihn alle Konten. Die Freigabe kannst du später zurücknehmen.",
+      message: "Danach ist er für alle Konten da. Die Freigabe kannst du später zurücknehmen.",
       go: "Freigeben",
     },
     pass: {
@@ -2203,6 +2238,8 @@ export const messages = {
       namedFailed: "Herausgeber und Fassung wurden nicht gespeichert.",
       checkFailed: "Die Prüfung wurde nicht gestartet.",
       freezeFailed: "Der Lehrplan wurde nicht festgeschrieben.",
+      otherFrozen: "Jemand anders hat den Lehrplan inzwischen festgeschrieben.",
+      otherPublished: "Jemand anders hat den Lehrplan inzwischen festgeschrieben und freigegeben. Hier ist nichts mehr zu tun.",
       publishFailed: "Der Lehrplan ist festgeschrieben, wurde aber nicht freigegeben.",
     },
     results: {
@@ -2210,13 +2247,17 @@ export const messages = {
       check: "{done} von {total} {total|Lehrplan|Lehrplänen} an die Prüfung gegeben.",
       freeze: "{done} von {total} {total|Lehrplan|Lehrplänen} festgeschrieben und freigegeben.",
       publish: "{done} von {total} {total|Lehrplan|Lehrplänen} freigegeben.",
+      frozenOnly: "{count} {count|ist|sind} festgeschrieben, aber noch nicht freigegeben.",
+      saved: "Schon gespeichert: {parts}.",
       failed: "{count} {count|ging|gingen} nicht weiter:",
       left: "{count} {count|kam|kamen} nicht mehr an die Reihe.",
       stayed: "Was erledigt ist, bleibt erledigt.",
-      signedOut: "Deine Anmeldung gilt nicht mehr. Der Durchgang hat angehalten. Melde dich neu an und lade die Liste.",
+      signedOut: "Deine Anmeldung ist unterwegs abgelaufen, deshalb hat der Durchgang angehalten. Die Liste zeigt, wie es jetzt steht.",
       notEditor: "Dein Konto gehört nicht mehr zur Redaktion. Der Durchgang hat angehalten.",
       lost: "Der Durchgang hat angehalten. Lade die Liste neu und sieh nach, wie es steht.",
       taken: "Diese IRI hat schon:",
+      takenIri: "Vergeben ist schon die IRI:",
+      otherWork: "Ein anderes Werk hat schon dieses Land und diesen Kurztitel. Sieh nach, ob der Lehrplan zu jenem Werk gehört.",
       close: "Ergebnis ausblenden",
     },
     leave: {
@@ -3623,6 +3664,8 @@ export const messages = {
         none: "nicht angegeben",
         noIri: "noch keine; sie entsteht beim Festschreiben",
         saveFailed: "Die Angaben wurden nicht gespeichert.",
+        workThere: "Vorhanden ist:",
+        workTake: "Dieses Werk nehmen",
         workFailed: "Das Werk wurde nicht gesetzt.",
         // the title, issuer and edition (DocumentMetaForm.vue)
         metaHeading: "Titel, Herausgeber und Fassung",

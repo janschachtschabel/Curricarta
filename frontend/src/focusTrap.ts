@@ -1,4 +1,4 @@
-const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button, [href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
 
 /** What can take focus inside `container`, in order: a disabled control cannot. */
 export function focusablesIn(container: HTMLElement | null): HTMLElement[] {

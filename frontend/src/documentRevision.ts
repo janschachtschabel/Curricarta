@@ -1,7 +1,8 @@
 // A document frozen and copied (plan M1 9.10, Paket 9d1 N6, N7; backend app/api/freeze.py): frozen, it is given
 // back with its IRI; its violations are taken only when asked about first, by their count; what is missing for its
 // IRI is named; a check owed is said so the tree can be checked; a document closed meanwhile (frozen, a job) is to
-// be read again, as one checked again since it was shown. Copied, the draft is given back; a draft open already is named where the server names it.
+// be read again, as one checked again since it was shown. Copied, the draft is given back; a draft open already is
+// named where the server names it.
 import { ApiError, copyDocument, freezeDocument, type CurriculumDocument } from "@/api";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";

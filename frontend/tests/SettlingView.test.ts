@@ -37,7 +37,7 @@ describe("the page Freigabe in Reihe", () => {
     vi.mocked(api.listSettling).mockReturnValueOnce(page.promise);
     const wrapper = await openSettling();
     expect(wrapper.text()).toContain(t("states.loading"));
-    page.resolve({ entries: [], total: 0, limit: 50, offset: 0, iri_base: true });
+    page.resolve({ entries: [], total: 0, limit: 50, offset: 0, counts: null, iri_base: true });
     await settle();
     expect(wrapper.text()).toContain(t("settling.emptyTitle"));
     await checkAxe(wrapper.html());
@@ -76,7 +76,7 @@ describe("the page Freigabe in Reihe", () => {
     server.rows.push(rowOf("r3", { disagrees: ["subject"] }));
     const wrapper = await openSettling();
     await press(wrapper, "all-freeze");
-    expect(said(wrapper)).toContain(t("settling.choose.added", { count: 2, left: 1 }));
+    expect(said(wrapper)).toContain(t("settling.choose.doubted", { count: 1 }));
     expect(rowBox(wrapper, "Lehrplan r3").element.checked).toBe(false);
     await press(wrapper, "none-freeze");
     expect(wrapper.findAll("[data-test=choose]:checked")).toHaveLength(0);
@@ -110,7 +110,8 @@ describe("the question before the second pass", () => {
 
     const dialog = wrapper.get("[role=dialog]");
     expect(dialog.text()).toContain(t("settling.freeze.title", { count: 7 }));
-    expect(dialog.findAll("li").map((one) => one.text())).toEqual(["Lehrplan r0", "Lehrplan r1", "Lehrplan r2", "Lehrplan r3", "Lehrplan r4"]);
+    expect(dialog.findAll("li").map((one) => one.text())).toEqual(["Lehrplan r0", "Lehrplan r1", "Lehrplan r2", "Lehrplan r3", "Lehrplan r4", "Lehrplan r5", "Lehrplan r6"]);
+    expect(dialog.get("details").attributes("open")).toBeUndefined();
     expect(dialog.text()).toContain(t("settling.freeze.andMore", { count: 2 }));
     expect(dialog.text()).toContain(t("settling.freeze.irrevocable"));
     expect(dialog.text()).toContain(t("settling.freeze.unseen", { count: 2 }));
@@ -236,7 +237,7 @@ describe("two chosen rows with the same new work", () => {
     const wrapper = await open();
     expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.twice.title"));
     expect(wrapper.get("[data-test=confirm]").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*MSB.*2019.*Stelle 1 unter/);
+    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*MSB.*2019.*Nr\. 1 unter/);
     expect(api.setWork).not.toHaveBeenCalled();
     await checkAxe(wrapper.html());
   });
