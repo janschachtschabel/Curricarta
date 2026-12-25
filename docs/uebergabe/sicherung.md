@@ -189,6 +189,7 @@ docker compose -f deploy/docker-compose.yml up -d --wait postgres
 docker compose -f deploy/docker-compose.yml create minio
 docker run --rm -i -v curricarta_miniodata:/data pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f tar --numeric-owner -xf - -C /data < "$dir/objects.tar"
 docker compose -f deploy/docker-compose.yml exec -T postgres pg_restore -U curricarta --clean --if-exists -d curricarta < "$dir/db.dump"
+docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -c "ANALYZE"
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
@@ -201,6 +202,9 @@ die Rolle `curricarta` sie. Die Datenbank, in die zurückgespielt wird, braucht 
 Version der gesicherten: Der Abzug nennt keine Version, angelegt wird die, die der Server mitbringt, und
 eine ältere als 0.7.0 kennt den Typ der Vektoren (`halfvec`) nicht. Die Rolle selbst legt der Container beim ersten Start mit `db_password`
 an, daher müssen die Geheimnisse aus `deploy/secrets/` dieselben sein wie bei der Sicherung.
+`ANALYZE` erhebt die Statistiken der Tabellen neu, die der Abzug nicht enthält. Ohne sie liest PostgreSQL große
+Tabellen womöglich ganz, bis es sie von selbst nachholt. Am ehesten trifft das den Job `align.choose`: 10.000
+offene Fälle zu lesen dauerte ohne sie 108 s, mit ihnen unter 1 s.
 
 ## Cluster
 
@@ -208,7 +212,8 @@ Im Cluster sichert der Betrieb mit seinen eigenen Mitteln, in derselben Reihenfo
 
 - PostgreSQL mit Point-in-Time-Recovery (Basissicherung und WAL-Archiv) oder dem Verfahren des
   Datenbankdienstes; `pg_restore` mit Erweiterungen braucht dort die Rechte des DBA, und pgvector muss
-  mindestens so neu sein wie in der gesicherten Datenbank.
+  mindestens so neu sein wie in der gesicherten Datenbank. Nach `pg_restore` einmal `ANALYZE` ausführen (oben); eine
+  Basissicherung bringt die Statistiken mit.
 - Den Bucket mit Versionierung (und einer Lebenszeit für alte Versionen), sodass ein Stand zu einem
   Zeitpunkt zurückgeholt werden kann, der zu dem der Datenbank passt: Objekte zum selben oder einem
   späteren Zeitpunkt als die Datenbank, nie zu einem früheren.
@@ -225,7 +230,7 @@ aus derselben Datei, mit eigenen Volumes:
 2. sichert erst die Datenbank, dann die Objekte nach `data/backup/<Zeitstempel>/` (`db.dump`,
    `objects.tar`) und entfernt das Projekt samt Volumes;
 3. startet nur PostgreSQL, legt MinIOs Container und Volume an, ohne MinIO zu starten, spielt erst
-   die Objekte, dann die Datenbank zurück und startet alles;
+   die Objekte, dann die Datenbank zurück, führt `ANALYZE` aus und startet alles;
 4. prüft `/ready` an jeder API-Replica, dass das alte Token sich anmeldet, dass die Datei mit
    demselben SHA-256 zurückkommt und dass `source`, `source_file`, `audit_log` und
    `schema_migration` so viele Zeilen haben wie vor der Sicherung;

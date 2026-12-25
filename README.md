@@ -17,10 +17,16 @@ What works today:
 - **validation** with SHACL, findings stored row by row; an **editor** with review states; **frozen
   revisions** with stable identifiers;
 - **MEM-Schule**: import of a plan from its SPARQL endpoint into a document, export as RDF in the
-  Lehrplan ontology of FWU, the KMK's educational standards included.
+  Lehrplan ontology of FWU, the KMK's educational standards included;
+- **interpretation** (off by default): statements taken apart into what learners do and with what, and
+  linked to concepts, by the language model and a search by words and, computed on the operator's own CPU, by
+  vectors; editors confirm, rename and merge the concepts; export as RDF;
+- **links to authority data** the operator loads: confirmed concepts to Wikidata, the GND and the skills of
+  ESCO, vocational curricula to the occupations of the KldB and of ESCO. Rules propose, the language model
+  chooses among candidates where it is asked to, and only what editors confirmed is exported.
 
-Not there yet: public read access, linking to competence frameworks and norm data, the knowledge map
-across curricula, released images.
+Not there yet: public read access, competence frameworks other than ESCO, the knowledge map across
+curricula, released images.
 
 Good to know:
 
@@ -1348,6 +1354,18 @@ gesetzten Ziele findet und wie viele Konzepte verknüpft sind, sagt über den ga
 `python -m app.quality.alignment_report`, ebenso im Container `worker`. Er liest nur und gibt allein Zählwerte
 und Raten aus.
 
+Ob die Suche in ESCO Vektoren braucht, sagt erst eine Stichprobe, die jemand von Hand verknüpft; wann sie zu ziehen
+ist, steht unter dem Bericht. `python -m app.quality.alignment_report --sample 80` zieht sie: 80 Kompetenzen, zufällig aus
+denen, die in ESCO offen sind (`open`) oder keinen Kandidaten haben (`without`), Berufe nicht. Ausgegeben werden
+als JSON nur ihre Nummern (`concepts`), die Größe beider Gruppen (`frame`) und der Startwert (`seed`), kein
+Wortlaut. Mit `--seed <Startwert>` kommt dieselbe Stichprobe wieder, solange die Gruppen dieselben sind, und eine
+größere beginnt mit der kleineren.
+
+Die Oberfläche öffnet kein Konzept über seine Nummer, und eines ohne Kandidaten steht auch nicht auf der Seite
+„Verknüpfungen prüfen“. Die Redaktion verknüpft die Stichprobe daher über die API:
+`GET /api/v1/concepts/{id}/alignments` nennt Bezeichnung und Revision des Konzepts,
+`GET /api/v1/authority/esco?q=…&kind=skill` sucht den Eintrag, `POST /api/v1/concepts/{id}/alignments` setzt ihn.
+
 Wie lange die Suche nach Konzepten dauert, misst ein weiterer Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
 braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
 Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält oder
@@ -1390,7 +1408,7 @@ Liegen im Volume `curricarta_authority` von Hand kopierte Dateien (ESCO, „Norm
 `sha-<12 Zeichen des Commits>`, nie unter `latest`.
 
 Jeder Dienst hat Grenzen (`tests/deploy/test_compose_limits.py`): Arbeitsspeicher (`mem_limit`: API 768m,
-Worker 1g, Konverter 6g, Einbetter 3g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
+Worker 1g, Konverter 6g, Einbetter 2g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
 der Modelle je 1g, das Laden der Normdaten 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
 (API, Worker und Einbetter 256m, Webserver 192m, Konverter 1g, sonst 64m) und rotierte Logs (`json-file`, 10 MB × 3).
 Das tmpfs zählt zum Arbeitsspeicher des Containers: Die API hält dort die Uploads, die sie gleichzeitig

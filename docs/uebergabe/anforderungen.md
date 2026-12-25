@@ -1,6 +1,6 @@
 # Antworten für das IT-Team
 
-Stand 24.12.2026 (Deutung); was für einen Betrieb noch fehlt, steht am Ende. Diese Seite
+Stand 25.12.2026 (Deutung, Verknüpfung mit Normdaten); was für einen Betrieb noch fehlt, steht am Ende. Diese Seite
 beantwortet die Betriebsvorgaben der Plattform (kurz „T6“) Frage für Frage, in der Variante **ohne B-API**: Der
 Dienst prüft eigene Zugangstokens und ruft das Sprachmodell mit einem eigenen Schlüssel. Was
 noch offen ist, steht am Ende; die Antworten wachsen mit jedem Meilenstein.
@@ -10,7 +10,9 @@ Niveau- und Normdatenschemata an und bildet daraus eine Wissenslandkarte. Ein Im
 API und als Worker, dazu ein Web-Image für die Oberfläche; Daten liegen in PostgreSQL und einem
 S3-Objektspeicher. Seit M3a erfasst die Redaktion neben Knoten und Aussagen Niveaus, Zeiträume und Umfänge,
 die Geltung einer Spezifikation, Regeln, Prüfungen und Verwendungen der Knoten; X5 prüft sie mit, und jedes
-festgeschriebene Dokument geht als RDF nach dem Curriculum-Kern hinaus. Waren vor dem Update auf diesen Stand
+festgeschriebene Dokument geht als RDF nach dem Curriculum-Kern hinaus. Ist die Deutung eingeschaltet (unten),
+verknüpft die Redaktion bestätigte Konzepte mit Wikidata, GND und ESCO und Lehrpläne der beruflichen Bildung mit
+Berufen der KldB; dazu lädt der Betrieb die Normdaten. Waren vor dem Update auf diesen Stand
 schon Dokumente festgeschrieben, läuft nach der Migration einmal `python -m app.db.name_frozen` (README,
 „Betrieb“).
 
@@ -24,7 +26,7 @@ schon Dokumente festgeschrieben, läuft nach der Migration einmal `python -m app
 | Proben in Kubernetes? | Liveness `GET /health`, Readiness `GET /ready` (prüft die Datenbank und den Stand der Migrationen, wartet je bis 2 s auf Verbindung und Abfrage, also `timeoutSeconds` ≥ 5), beide am Port 9000 ([Helm-Beispiel](../../deploy/helm-values.example.yaml)). `HEAD /health` antwortet 405; eine Probe muss GET senden |
 | Header vom Client? | `Authorization: Bearer curricarta_…` für alles außer `GET /api/v1/info` und dem öffentlichen Lesen, das `PUBLIC_ACCESS` freigibt. Optional `X-Request-ID`, `x-client-trace-id` und die B3-Header |
 | Header zurück? | `X-Request-ID` an jeder Antwort; `WWW-Authenticate` bei 401, `Retry-After` bei 429 und 503. Dazu an jeder Antwort `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY` und `Referrer-Policy: no-referrer`; HSTS setzt der Ingress, an dem TLS endet |
-| Content-Types? | `application/json`, jeder JSON-Body bis 1 MiB; `/metrics` im Textformat für Prometheus. Uploads als `multipart/form-data` (`POST /api/v1/sources`, bis `MAX_UPLOAD_MB` und 1 MiB für das Formular; ein Body über seiner Grenze wird mit 413 abgewiesen, bevor er gelesen wird). Dateien gehen als Download hinaus (`GET /api/v1/sources/{id}/file`, nächste Zeile): die Abweichung, die mit T6 abzustimmen ist. Seit M2 gibt `GET /api/v1/documents/{id}/export.ttl` ein festgeschriebenes Dokument aus MEM-Schule als Turtle aus, seit M3a `GET /api/v1/documents/{id}/kern.ttl` jedes festgeschriebene Dokument als RDF nach dem Curriculum-Kern (`text/turtle`) und `GET /api/v1/documents/{id}/concepts.ttl` dessen Zerlegungen und Konzepte, alle als Download |
+| Content-Types? | `application/json`, jeder JSON-Body bis 1 MiB; `/metrics` im Textformat für Prometheus. Uploads als `multipart/form-data` (`POST /api/v1/sources`, bis `MAX_UPLOAD_MB` und 1 MiB für das Formular; ein Body über seiner Grenze wird mit 413 abgewiesen, bevor er gelesen wird). Dateien gehen als Download hinaus (`GET /api/v1/sources/{id}/file`, nächste Zeile): die Abweichung, die mit T6 abzustimmen ist. Seit M2 gibt `GET /api/v1/documents/{id}/export.ttl` ein festgeschriebenes Dokument aus MEM-Schule als Turtle aus, seit M3a `GET /api/v1/documents/{id}/kern.ttl` jedes festgeschriebene Dokument als RDF nach dem Curriculum-Kern (`text/turtle`) und `GET /api/v1/documents/{id}/concepts.ttl` dessen Zerlegungen und Konzepte mit ihren bestätigten Verknüpfungen (Wikidata, GND, ESCO) und Berufen, alle als Download |
 | Datei-Download? | `GET /api/v1/sources/{id}/file` gibt die Datei eines Registereintrags in Stücken von 1 MiB aus, nie zum Anzeigen im Browser: `Content-Type` ist ihr Typ (PDF, DOCX, RTF nach den ersten Bytes; Markdown, HTML, Text, Turtle nach dem Namen, mit dem sie kam), dazu `Content-Disposition: attachment` mit einem ASCII-Namen und dem ganzen Namen als `filename*` (UTF-8), `Content-Length`, `Cache-Control: private, no-store` und `X-Content-Type-Options: nosniff`. Die Datei bekommen ihr Eigentümerkonto, Redaktion und Admin. Die eines Eintrags ohne Eigentümer (Saat, Recherche) bekommen daneben, wen `THIRD_PARTY_MARKDOWN` nennt: `hidden` niemand (403 `file_hidden`), `accounts` jedes Konto, `public` auch Besucher ohne Token, diese aber nur bei `PUBLIC_ACCESS` ≠ `off`. Der Upload eines anderen Kontos ist 404 wie ein Eintrag, den es nicht gibt; ohne Datei 404 `no_file`, fehlt sie im Speicher 404 `file_gone` (im Log mit Schlüssel und Eintrag) |
 | Fehler? | Einheitlich `{"code", "message", "details"}`; Validierungsfehler nennen Feld und Art, nie die Eingabe; keine Stacktraces nach außen. Ausnahme ist die Grenze der Anfragen je Adresse am Rand (50 je Sekunde): Der Webserver in Compose antwortet 429, der Ingress im Helm-Beispiel 503 (429, wo der Controller `limit-req-status-code` setzt), beide mit eigenem Body statt JSON und ohne `Retry-After` |
 | Antwortzeiten? | Lesende Anfragen kurz; alles über 30 s läuft ab M1 als Job (`202` mit Job-ID, Stand über `GET /api/v1/jobs/{id}`): Konvertierung, Extraktion, Prüfung. Ausnahme: der Export eines MEM-Imports prüft in der Anfrage, Warten und Prüfung zusammen unter 60 s (gemessen 4 s für 2.400 Teile), und der Kern-Export baut in der Anfrage, Warten und Bau ebenso unter 60 s (gemessen 5–6 s für ein synthetisches Dokument mit 5.000 Aussagen und je 1.000 Niveaus, Zeiträumen und Umfängen; seine Prüfung X5 als Job 34–38 s, [konfiguration.md](konfiguration.md)). Der Baum eines solchen Dokuments antwortet in 0,4 bis 0,8 s (6,4 MiB JSON). Messung unter Last in M6 |
@@ -141,5 +143,4 @@ Scheitert in einem Versions-Lauf ein Job, wird er mit „Re-run failed jobs“ w
   ablehnen. Getestet ist MinIO. Nimmt T6s Dienst sie nicht an, schalten botocores eigene Variablen
   `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` und `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`
   sie auf „nur wo verlangt" um; der Dienst setzt keinen der beiden Werte selbst (getestet).
-- Arbeitsspeicher und Dauer des Einbetters mit den echten Modellen: nicht gemessen.
 - Gemessene Schwellen der Alarmregeln, Ressourcen-Baseline und Lasttest (M6).

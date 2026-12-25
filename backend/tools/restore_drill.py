@@ -217,6 +217,7 @@ class Drill:
         self.must(_tar(["-i", "-v", f"{OBJECTS}:/data"], "-xf", "-", "-C", "/data"), archive)
         restore = ["pg_restore", "-U", DB_USER, "--clean", "--if-exists", "-d", DB_NAME]
         self.must([*COMPOSE, "exec", "-T", "postgres", *restore], (self.folder / "db.dump").read_bytes())
+        self.must([*COMPOSE, "exec", "-T", "postgres", "psql", "-U", DB_USER, "-d", DB_NAME, "-c", "ANALYZE"])
         self.must([*COMPOSE, "up", "-d"])
         self.ready()
 

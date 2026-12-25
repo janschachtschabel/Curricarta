@@ -58,6 +58,16 @@ def _services(words: list[str]) -> set[str]:
     return named
 
 
+def test_the_restored_tables_are_analysed_before_the_service_starts() -> None:
+    # pg_restore brings no statistics, and without them the first search may read whole tables
+    restore = [shlex.split(line) for line in _blocks()[1]]
+    [restored] = [n for n, words in enumerate(restore) if "pg_restore" in words]
+    [analysed] = [n for n, words in enumerate(restore) if words[-1] == "ANALYZE"]
+    [started] = [n for n, words in enumerate(restore) if words[-2:] == ["up", "-d"]]
+
+    assert restored < analysed < started
+
+
 def test_every_service_and_volume_the_commands_name_is_one_compose_has() -> None:
     project = COMPOSE["name"]
     services: set[str] = set()
