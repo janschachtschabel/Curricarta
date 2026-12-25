@@ -1,8 +1,8 @@
 <script setup lang="ts" generic="Hit extends { id: string }">
 /**
  * Something to choose by its name (plan M3b H1; ConceptPicker, AuthorityPicker): a combobox with a list below it, after
- * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked and submits
- * nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
+ * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked, says what
+ * is to be done where none is, and submits nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
  * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
  * and where the choice was refused (`problem`) what was typed stays. What else may be done with the words (`beside`)
  * stands below the hits, no entry of the list.
@@ -17,6 +17,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { t } from "@/i18n/de";
+import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
 
 const props = withDefaults(defineProps<{
@@ -91,6 +92,22 @@ function take(hit: Hit | undefined): void {
   emit("choose", hit);
 }
 
+/** What an Enter that took nothing is answered with, until the status says something new. */
+const answer = ref("");
+watch([words, () => props.status], () => (answer.value = ""));
+watch(marked, () => (answer.value = ""));
+
+/** Enter takes the hit marked; none marked, it says what is to be done, or asks at once for what was typed. */
+function enter(): void {
+  if (open.value && marked.value >= 0) return take(found.value[marked.value]);
+  if (props.busy) return;
+  const say = (text: string) => (answer.value = sayAnew(answer.value || props.status, text));
+  if (!words.value.trim()) say(t("interpretation.picker.typeFirst"));
+  else if (open.value) say(t("interpretation.picker.markFirst"));
+  else if (props.status) say(props.status);
+  else if (!props.searching) emit("again");
+}
+
 function escape(): void {
   if (!open.value) return emit("cancel");
   closed.value = true;
@@ -125,7 +142,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
         :aria-describedby="described"
         @keydown.down.prevent="move(1)"
         @keydown.up.prevent="move(-1)"
-        @keydown.enter.prevent="take(open ? found[marked] : undefined)"
+        @keydown.enter.prevent="enter"
         @keydown.esc.prevent.stop="escape"
       />
     </div>
@@ -150,7 +167,7 @@ defineExpose({ /** Brings the keyboard to the field. */ focus });
       </li>
     </ul>
     <!-- in the page from the start, so each count is read out -->
-    <p class="search-picker__status" role="status">{{ status }}</p>
+    <p class="search-picker__status" role="status">{{ answer || status }}</p>
     <slot name="beside" />
     <div v-if="failure" class="field__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />

@@ -8,7 +8,7 @@
  * section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that field; a document named or frozen meanwhile is
  * said and read again (`changed`), another refusal said.
  */
-import { computed, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 
 import { findWorks, type CurriculumDocument, type DocumentWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
@@ -39,7 +39,7 @@ const chosen = ref<DocumentWork | null>(null);
 watch(words, () => (chosen.value = null));
 // the answers that did not hold every work of the title
 const cut = new WeakSet<DocumentWork[]>();
-const { hits, searching, failure: searchFailure, ask } = useWordSearch(
+const { hits, searching, failure: searchFailure, ask, rest } = useWordSearch(
   words,
   async (asked) => {
     const { works, truncated } = await findWorks(asked, MOST_FOUND);
@@ -56,6 +56,14 @@ const found = computed(() => {
   if (!count) return t("documents.page.edition.workFoundNone");
   return t(cut.has(hits.value) ? "documents.page.edition.workFoundMost" : "documents.page.edition.workFound", { count });
 });
+/** The work chosen, the field holding its name: set there after what the words' change let go. */
+async function choose(work: DocumentWork): Promise<void> {
+  words.value = work.title;
+  await nextTick();
+  if (words.value !== work.title) return; // typed on meanwhile
+  rest();
+  chosen.value = work;
+}
 const fresh = ref({ title: "", region: "", short_title: "" });
 const busy = ref(false);
 const status = ref("");
@@ -156,7 +164,7 @@ async function onSubmit(): Promise<void> {
         :failure="searchFailure"
         :note="describedBy('work_id')"
         :most="MAX_SEARCH_SIGNS"
-        @choose="chosen = $event"
+        @choose="choose"
         @again="ask()"
       >
         <template #default="{ hit }"><bdi>{{ workWords(hit) }}</bdi></template>

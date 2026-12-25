@@ -1791,6 +1791,9 @@ export const messages = {
       competencyInstead: "Kompetenz suchen, die „{name}“ ersetzt",
       list: "Gefundene Konzepte",
       hint: "Tippe, was du suchst. Mit den Pfeiltasten wählst du aus der Liste, mit der Eingabetaste übernimmst du.",
+      // Enter, with nothing typed and with no hit marked
+      typeFirst: "Tippe zuerst, was du suchst.",
+      markFirst: "Geh mit den Pfeiltasten zu einem Treffer; die Eingabetaste übernimmt ihn.",
       searching: "Es wird gesucht …",
       found: "{count} {count|Konzept|Konzepte} gefunden.",
       foundMost: "Mindestens {count} {count|Konzept|Konzepte} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
@@ -3131,13 +3134,13 @@ export const messages = {
         printedPage: "Seite {page} von {pages} (gedruckt {printed})",
         citedNote: "Mit „Beleg“ markiert: die Blöcke, die die gewählte Zeile nennt.",
         loadFailed: "Die Quelle wurde nicht geladen.",
+        // to who read it when its rights were closed (treeLost.ts)
+        closed: "Die Quelle zeigen wir hier nicht mehr.",
         // choosing a statement's anchor in the source (BlockList.vue, SourcePane.vue)
         pick: "Block {id} als Fundstelle wählen",
         pickLabel: "Als Fundstelle wählen",
         pickNote: "Wähle die Blöcke, in denen die Aussage steht, und übernimm sie als Fundstelle.",
         take: "{count|Gewählten Block|Gewählte Blöcke} als Fundstelle übernehmen ({count})",
-        // to who read it when its rights were closed (treeLost.ts)
-        closed: "Die Quelle zeigen wir hier nicht mehr.",
         notFound: "Seite {page} als „nicht gefunden“ übernehmen",
         // how an anchor taken went (AnchorTaking)
         taken: "Fundstelle übernommen – {anchor}.",

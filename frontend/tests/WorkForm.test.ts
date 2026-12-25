@@ -129,6 +129,38 @@ describe("the form of a document's work", () => {
     expect(wrapper.text()).not.toContain("Gewählt:");
   });
 
+  // Enter did nothing and said nothing, and the field kept the words typed (browser trial, M10)
+  it("answers each Enter in the search, and holds the name of the work chosen", async () => {
+    const wrapper = await form();
+    const field = wrapper.get<HTMLInputElement>("[role=combobox]");
+    const said = () => wrapper.get(".search-picker__status").text();
+
+    await field.trigger("keydown", { key: "Enter" });
+    expect(said()).toBe("Tippe zuerst, was du suchst.");
+    expect(api.findWorks).not.toHaveBeenCalled();
+
+    await field.setValue("Physik");
+    expect(said()).toBe("");
+    await field.trigger("keydown", { key: "Enter" }); // at once, without waiting for the typing to rest
+    await flushPromises();
+    expect(api.findWorks).toHaveBeenCalledExactlyOnceWith("Physik", 20);
+    await field.trigger("keydown", { key: "Enter" });
+    expect(said()).toBe("Geh mit den Pfeiltasten zu einem Treffer; die Eingabetaste übernimmt ihn.");
+
+    await field.trigger("keydown", { key: "ArrowDown" });
+    await field.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(field.element.value).toBe("Kernlehrplan Physik");
+    const chosen = "Gewählt: Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)";
+    expect(said()).toBe(chosen);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.findWorks).toHaveBeenCalledTimes(1); // the name set is no search
+    const held = wrapper.get(".search-picker__status").element.textContent;
+    await field.trigger("keydown", { key: "Enter" });
+    expect(said()).toBe(chosen);
+    expect(wrapper.get(".search-picker__status").element.textContent).not.toBe(held); // said again
+  });
+
   it("sets a work there is", async () => {
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
     const wrapper = await form();

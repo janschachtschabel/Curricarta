@@ -17,6 +17,8 @@ export interface WordSearch<Hit> {
   failure: Ref<Notice | null>;
   /** Asks at once, as after a failure. */
   ask: () => Promise<void>;
+  /** Asks nothing for the words as they are: something chosen gave them. */
+  rest: () => void;
 }
 
 /** `failed` says that a search did not go through; `most`: the signs it takes. */
@@ -58,5 +60,5 @@ export function useWordSearch<Hit>(words: Ref<string>, find: (asked: string) => 
   });
   onUnmounted(drop);
 
-  return { hits, searching, failure, ask };
+  return { hits, searching, failure, ask, rest: drop };
 }
