@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args
@@ -155,6 +156,7 @@ def test_the_reading_path_asks_no_third_party(
     empty = []
     told = dict.fromkeys(ALIGNED, "")
     with selector_client(app, base_url=PUBLIC) as client:
+        until_ready(client)
         for path, query in reading_routes(app):
             base = INTERNAL if path in INTERNAL_PATHS else PUBLIC
             for system in get_args(Searched) if "{system}" in path else [""]:
@@ -174,6 +176,15 @@ def test_the_reading_path_asks_no_third_party(
     assert empty == []  # nor does one that has nothing to tell
     assert told == {}
     assert asked == {}
+
+
+def until_ready(client: Any) -> None:
+    """The pool opens beside the app's start, and /ready gives its first connection 2 s: on a busy server
+    that is not enough, and no route is to blame for it."""
+    ends = time.monotonic() + 30
+    while (answer := client.get(f"{INTERNAL}/ready")).status_code != 200:
+        assert time.monotonic() < ends, answer.text
+        time.sleep(0.2)
 
 
 def reading_routes(app: Any) -> list[tuple[str, list[str]]]:

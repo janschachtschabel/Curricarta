@@ -77,12 +77,17 @@ FROM (
 ) AS f {_ENTRY}
 ORDER BY asked, rank
 """  # noqa: S608 - fixed parts
+# Each id by itself (LATERAL, OFFSET 0), as each key above: joined freely, the whole release was read for
+# twenty of them until the server had counted its rows
 _BY_ID = f"""
-SELECT f.entry_id AS asked, {SHOWN}, 1 AS rank
-FROM (
-    SELECT s.active_release_id AS release_id, i.id AS entry_id
-    FROM authority_source s CROSS JOIN unnest(%(ids)s::text[]) AS i (id) WHERE s.source = %(source)s
-) AS f {_ENTRY}
+SELECT e.id AS asked, {SHOWN}, 1 AS rank
+FROM authority_source s
+    JOIN authority_release r ON r.id = s.active_release_id
+    CROSS JOIN unnest(%(ids)s::text[]) AS i (id)
+    CROSS JOIN LATERAL (
+        SELECT * FROM authority_entry g WHERE g.release_id = r.id AND g.id = i.id OFFSET 0
+    ) AS e
+WHERE s.source = %(source)s
 """  # noqa: S608 - fixed parts
 # The names that begin with %(whole)s, the shortest first: read from the index alone, as there may be a
 # hundred thousand. That has them in the order of the server's locale, which no LIKE is led by: hence a range,
