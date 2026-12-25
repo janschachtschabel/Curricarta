@@ -6,6 +6,7 @@ article's words and their licence, which no download holds. Each step goes throu
 command, each job is worked off by the worker's own step; a model and a transport stand in, and every article
 and item is invented."""
 
+import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,7 @@ def test_the_chain_goes_from_a_dump_of_articles_to_what_a_reader_sees(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     settings = chain_settings.model_copy(update={"interpretation_enabled": True})
     url, model = settings.database_url.get_secret_value(), ByIntroduction()
@@ -101,7 +103,11 @@ def test_the_chain_goes_from_a_dump_of_articles_to_what_a_reader_sees(
         environment.setenv("DATABASE_URL", url)
         loaded(tmp_path, capsys)
 
-    with selector_client(create_app(settings), base_url=PUBLIC) as client:
+    with (
+        kept_logging(),
+        selector_client(create_app(settings), base_url=PUBLIC) as client,
+        caplog.at_level(logging.DEBUG),
+    ):
         editor = an_editor(client, settings)
         reader = {"Authorization": f"Bearer {seed_token(url, 'Lesen', ['nutzer'])}"}
 
@@ -164,6 +170,14 @@ def test_the_chain_goes_from_a_dump_of_articles_to_what_a_reader_sees(
         assert kern.status_code == 200, kern.text
         for text in (told.text, kern.text):
             assert not re.search(r"wikipedia|Flirrriemen|Bauteil", text, re.I)
+
+        # nor does a log hold it: not of the job, nor of a route it was read by
+        by_concept = client.get(f"/api/v1/concepts/{concept['id']}/alignments", headers=editor)
+        assert SAID in by_concept.text
+        assert to_decide(client, editor)[(KNOWN, f"{WIKIDATA}Q900000001")]["introduction"] is not None
+        lines = [f"{line.getMessage()} {line.__dict__}" for line in caplog.records]
+        assert {"app.pipeline", "app.api"} <= {".".join(r.name.split(".")[:2]) for r in caplog.records}
+        assert not [line for line in lines if re.search(r"Flirrriemen|Bauteil|Spielfilm|ist erfunden", line)]
 
 
 def proposed(client: TestClient, editor: Header) -> list[dict[str, Any]]:

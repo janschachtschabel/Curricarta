@@ -87,6 +87,7 @@ def test_a_text_starts_at_the_article_s_own_first_words(title: str, text: str, o
         f"{NOTE}Bild fehlt Glimmerberg ist erfunden.",
         f"{NOTE}Alt-Glimm ist erfunden.",
         f"{NOTE}Bild von Alt Glimm fehlt Der Glimm ist erfunden.",  # which of the two it is
+        f"{NOTE}Bild zu altem Glimm fehlt Der Glimm ist erfunden.",
         f"{NOTE}Bild fehlt Hier steht etwas. Dann {NOTE}X Glimm ist erfunden.",
         "Vorlage:Panorama/Der Glimm ist erfunden.",  # no label
         # the title within a note, which another follows
