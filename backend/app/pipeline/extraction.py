@@ -13,11 +13,12 @@ from app.db.documents import Document
 KIND = "extract.run"
 REPAIR_KIND = "extract.repair"
 CHECK_KIND = "extract.check"
+KEY = f"{KIND}:"  # of a document's jobs, before its id
 
 
 def unique_key(document_id: UUID) -> str:
     """The key of the document's extraction job, an extraction's, a repair's or a check's."""
-    return f"{KIND}:{document_id}"
+    return f"{KEY}{document_id}"
 
 
 def checkable(document: Document, done: Set[str]) -> bool:

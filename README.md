@@ -889,6 +889,19 @@ ungültig.
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
+- Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt die
+  einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
+  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`, `limit`
+  (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `state` sagt, woran ein
+  Festschreiben jetzt scheitert, nach denselben Regeln wie dieses: `checking` (ein Job läuft oder wartet),
+  `gaps` (`missing` nennt, was fehlt), `check_owed`, `violations`, sonst `ready`; `frozen` fehlt nur die
+  Freigabe. `iri_base` ist `false`, wo der Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon
+  vergeben ist, zeigt erst das Festschreiben (409 `iri_taken`). `proposal` schlägt Werk, Herausgeber und
+  Ausgabe vor, soweit sie sicher sind, und ändert nichts: Ein Werk entsteht aus Land, Fach, Schulform und
+  Jahrgängen; `unsure` sagt, warum keines vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten,
+  `same_work` andere Entwürfe der Liste mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu
+  Fach, Jahrgängen, Stufe oder Schulform widersprechen. Geändert, geprüft, festgeschrieben und freigegeben wird
+  jede Zeile über die Routen des einzelnen Dokuments.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes

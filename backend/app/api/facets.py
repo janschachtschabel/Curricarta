@@ -119,7 +119,7 @@ async def set_a_curriculum_s_facets(
             raise stale("facet", await _current(connection, document_id, specification_id)) from error
         except FieldError as error:
             raise await refusal_of(connection, who, document_id, error) from error
-    return _out(facet)
+    return facets_out(facet)
 
 
 def _given(body: FacetsIn) -> dict[str, Any]:
@@ -152,10 +152,10 @@ async def _current(
     connection: psycopg.AsyncConnection, document_id: UUID, specification_id: UUID
 ) -> FacetsOut | None:
     found = await reckoned(connection, document_id)
-    return next((_out(facet) for facet in found if facet.specification_id == specification_id), None)
+    return next((facets_out(facet) for facet in found if facet.specification_id == specification_id), None)
 
 
-def _out(facet: Facet) -> FacetsOut:
+def facets_out(facet: Facet) -> FacetsOut:
     told = facet.facets
     grades = None if told.grades is None else GradesOut(grade_from=told.grades[0], grade_to=told.grades[1])
     return FacetsOut(

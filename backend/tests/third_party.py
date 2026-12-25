@@ -25,6 +25,7 @@ SOURCE = "/api/v1/sources/{source_id}"
 REGISTER = "/api/v1/sources?status&provenance&country&q={title}&candidates=false"
 LIST = "/api/v1/documents/page?q={title}&region&sector"
 PUBLISHED, DRAFTS = (f"/api/v1/documents/page?published={each}" for each in ("true", "false"))
+SETTLING = "/api/v1/documents/settling"
 SEARCH = "/api/v1/concepts?q&concept_class=content"
 NO_TOKEN = "401 unauthorized"  # noqa: S105 - an answer
 # what another account and a visitor are answered, and by which routes: "closed | open", where the rights of
@@ -55,7 +56,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/concepts/review?concept_class=content", "/api/v1/concepts/{concept_id}/alignments",
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
-        "/api/v1/lexicon/review", "/api/v1/lexicon/terms",
+        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING, f"{SETTLING}?region&sector&state=ready",
     ],
     ("403 forbidden", NO_TOKEN): [
         "/api/v1/accounts", "/api/v1/accounts/{account_id}", "/api/v1/accounts/{account_id}/keys",
@@ -66,7 +67,8 @@ ASKED: dict[tuple[str, str], list[str]] = {
 ANSWERS = {asked: answers for answers, each in ASKED.items() for asked in each}
 # parameters that only cut an answer short or say where it goes on, by the routes that have them
 CUTTING = {
-    **dict.fromkeys(("/api/v1/accounts", "/api/v1/sources", "/api/v1/mem/plans", "/api/v1/documents/page"),
+    **dict.fromkeys(("/api/v1/accounts", "/api/v1/sources", "/api/v1/mem/plans", "/api/v1/documents/page",
+                     SETTLING),
                     frozenset({"limit", "offset"})),
     **dict.fromkeys(("/api/v1/works", "/api/v1/concepts"), frozenset({"limit"})),
     **dict.fromkeys(("/api/v1/concepts/review", "/api/v1/alignments/review"), frozenset({"after", "limit"})),

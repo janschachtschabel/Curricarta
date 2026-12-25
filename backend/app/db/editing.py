@@ -29,7 +29,7 @@ from psycopg.rows import dict_row
 from app.db.access import DOCUMENT_EDITABLE
 from app.db.documents import DocumentError
 from app.db.nodes import lock_tree, write_subtree
-from app.db.runs import done_stages
+from app.db.runs import EXTRACTED, run_binds
 from app.db.source_queries import Reader
 from app.domain.l1 import NodeDraft
 from app.jobs.queue import open_job
@@ -234,10 +234,11 @@ async def extracted(connection: psycopg.AsyncConnection, document_id: UUID) -> b
     plan's tree whole (app/sources/mem/import_job.py), or it is a draft copy of a frozen revision, which
     brought what X4 read along (plan M1 9.6)."""
     cursor = await connection.execute(
-        "SELECT copy_of IS NOT NULL FROM document WHERE id = %s", (document_id,)
+        f"SELECT {EXTRACTED} FROM document d WHERE d.id = %(document)s",  # noqa: S608 - fixed parts
+        run_binds() | {"document": document_id},
     )
     found = await cursor.fetchone()
-    return bool(found and found[0]) or bool({"X4", "IM"} & await done_stages(connection, document_id))
+    return bool(found and found[0])
 
 
 async def frozen(connection: psycopg.AsyncConnection, document_id: UUID) -> bool:

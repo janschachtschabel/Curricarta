@@ -21,8 +21,9 @@ What is reckoned of a frozen document and what is stored of it, which the map co
 seed, a confirmed value or new rules, until its row is written again.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Final, Literal
 from uuid import UUID
 
@@ -40,7 +41,8 @@ _BINDS: Final = {
     "during": CV + "trel_during",
 }
 _SPECIFICATIONS = """
-SELECT s.id, s.title, s.field_text, s.applicability, d.sector_iri, coalesce(d.regions[1], w.region) AS region,
+SELECT s.document_id, s.id, s.title, s.field_text, s.applicability, d.sector_iri,
+    coalesce(d.regions[1], w.region) AS region,
     EXISTS (SELECT FROM applicability_context c WHERE c.specification_id = s.id) AS has_contexts,
     array(SELECT c.sector_iri FROM applicability_context c WHERE c.specification_id = s.id
         AND c.review_status_iri = %(confirmed)s AND c.sector_iri IS NOT NULL) AS sectors,
@@ -56,14 +58,14 @@ SELECT s.id, s.title, s.field_text, s.applicability, d.sector_iri, coalesce(d.re
     f.subject_basis, f.grades_basis, f.stages_basis, f.forms_basis
 FROM specification s JOIN document d ON d.id = s.document_id LEFT JOIN work w ON w.id = d.work_id
     LEFT JOIN specification_facet f ON f.specification_id = s.id
-WHERE s.document_id = %(document)s ORDER BY s.key
+WHERE s.document_id = ANY(%(documents)s) ORDER BY s.document_id, s.key
 """
 _REGISTER = """
-SELECT e.subject_key, e.grade_from, e.grade_to, e.school_form
+SELECT d.id AS document_id, e.subject_key, e.grade_from, e.grade_to, e.school_form
 FROM document d JOIN source own ON own.id = d.source_id JOIN source_seed told ON told.source_id = own.id
     JOIN source o ON o.id = own.id OR o.url = own.url OR o.file_id = own.file_id
     JOIN source_seed e ON e.source_id = o.id
-WHERE d.id = %(document)s
+WHERE d.id = ANY(%(documents)s)
 """
 # what a row says beside the state of its rules: a change of it is a new revision
 _SAYS = (
@@ -79,6 +81,10 @@ ON CONFLICT (specification_id) DO UPDATE SET rule_version = excluded.rule_versio
     revision = f.revision + CASE WHEN ({_OLD}) IS DISTINCT FROM ({_NEW}) THEN 1 ELSE 0 END
 """  # noqa: S608 - fixed parts
 
+# the editors' list asks for the same of thousands of drafts every few seconds: what the rules tell follows
+# from what they are asked alone
+_facets_of = lru_cache(maxsize=4096)(facets_of)
+
 
 @dataclass(frozen=True)
 class Facet:
@@ -91,15 +97,39 @@ class Facet:
 
 async def reckoned(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Facet]:
     """What each of the document's specifications is told to be now, by key."""
-    asked = _BINDS | {"document": document_id}
+    return facets_told(await read_together(connection, [document_id]))[document_id]
+
+
+@dataclass(frozen=True)
+class Read:
+    """What the rules are asked with, by the document: rows of the store, nothing reckoned yet."""
+
+    specifications: dict[UUID, list[dict[str, Any]]]
+    register: dict[UUID, list[RegisterRow]]
+
+
+async def read_together(connection: psycopg.AsyncConnection, document_ids: Collection[UUID]) -> Read:
+    """What ``facets_told`` reckons of: apart, so that no connection waits for the rules over many."""
+    found: dict[UUID, list[dict[str, Any]]] = {document_id: [] for document_id in document_ids}
+    register: dict[UUID, list[RegisterRow]] = {document_id: [] for document_id in document_ids}
     async with connection.cursor(row_factory=dict_row) as rows:
-        await rows.execute(_SPECIFICATIONS, asked)
-        found = await rows.fetchall()
-        register: tuple[RegisterRow, ...] = ()
-        if len(found) == 1:
-            await rows.execute(_REGISTER, asked)
-            register = tuple(RegisterRow(**row) for row in await rows.fetchall())
-    return [_facet(row, register) for row in found]
+        await rows.execute(_SPECIFICATIONS, _BINDS | {"documents": list(found)})
+        for row in await rows.fetchall():
+            found[row["document_id"]].append(row)
+        alone = [document_id for document_id, told in found.items() if len(told) == 1]
+        if alone:
+            await rows.execute(_REGISTER, {"documents": alone})
+            for row in await rows.fetchall():
+                register[row.pop("document_id")].append(RegisterRow(**row))
+    return Read(found, register)
+
+
+def facets_told(read: Read) -> dict[UUID, list[Facet]]:
+    """``reckoned`` of each of the documents read."""
+    return {
+        document_id: [_facet(row, tuple(read.register[document_id])) for row in rows]
+        for document_id, rows in read.specifications.items()
+    }
 
 
 async def write_facets(connection: psycopg.AsyncConnection, document_id: UUID) -> None:
@@ -170,7 +200,7 @@ def _facet(row: Mapping[str, Any], register: tuple[RegisterRow, ...]) -> Facet:
         stages=tuple(row["stages"]) if row["stages_basis"] == "human" else None,
         school_forms=tuple(row["school_forms"]) if row["forms_basis"] == "human" else None,
     )
-    return Facet(row["id"], facets_of(known, hand), row["revision"], hand, known)
+    return Facet(row["id"], _facets_of(known, hand), row["revision"], hand, known)
 
 
 def _grades_by_hand(row: Mapping[str, Any]) -> Grades | Literal["none"]:

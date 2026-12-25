@@ -26,9 +26,16 @@ from app.sources.register import RightsStatus
 _UNFIT: dict[str | None, Literal["not_frozen", "mem_import"]] = {
     "not_frozen": "not_frozen", "mem_import": "mem_import",
 }  # fmt: skip
-_PUBLISH = """
+
+
+def entry_theirs(alias: str) -> str:
+    """Whether the entry ``alias`` is one a document of which the reader may publish. Never NULL."""
+    return f"({alias}.owner_id IS NULL OR {alias}.owner_id = %(me)s)"
+
+
+_PUBLISH = f"""
 WITH asked AS MATERIALIZED (
-    SELECT d.id, s.rights_status AS rights, (s.owner_id IS NULL OR s.owner_id = %(me)s) AS theirs,
+    SELECT d.id, s.rights_status AS rights, {entry_theirs("s")} AS theirs,
         (%(seen)s::text IS NULL OR s.rights_status = %(seen)s) AS as_seen
     FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
 ), made AS (
@@ -37,7 +44,7 @@ WITH asked AS MATERIALIZED (
     ON CONFLICT (document_id) DO NOTHING RETURNING document_id
 )
 SELECT a.theirs, a.as_seen, a.rights, EXISTS (SELECT FROM made) FROM asked a
-"""
+"""  # noqa: S608 - fixed parts
 # whose it is to take the publication of a document of the entry ``s`` back: asked by the statement
 # that does, and told of a document to who reads it (app/db/documents.py)
 WITHDRAWABLE = "(%(all)s OR coalesce(s.owner_id = %(me)s, false))"

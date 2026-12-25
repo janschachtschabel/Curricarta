@@ -170,10 +170,14 @@ async def enqueue(
     raise RuntimeError(f"the open job of {unique_key!r} kept ending while a new one was asked")
 
 
+IS_OPEN = "j.status IN ('queued', 'running')"  # of a job ``j``; as the index job_one_open lists them
+
+
 async def open_job(connection: psycopg.AsyncConnection, unique_key: str) -> UUID | None:
     """The job of the key waiting or running, if any."""
     cursor = await connection.execute(
-        "SELECT id FROM job WHERE unique_key = %s AND status IN ('queued', 'running')", (unique_key,)
+        f"SELECT j.id FROM job j WHERE j.unique_key = %s AND {IS_OPEN}",  # noqa: S608 - fixed parts
+        (unique_key,),
     )
     found = await cursor.fetchone()
     return None if found is None else found[0]
@@ -191,7 +195,7 @@ ORDER BY unique_key, created_at DESC, id DESC
 async def open_jobs(connection: psycopg.AsyncConnection, unique_keys: Sequence[str]) -> dict[str, UUID]:
     """The job of each key waiting or running; a key without one is not there."""
     cursor = await connection.execute(
-        "SELECT unique_key, id FROM job WHERE unique_key = ANY(%s) AND status IN ('queued', 'running')",
+        f"SELECT j.unique_key, j.id FROM job j WHERE j.unique_key = ANY(%s) AND {IS_OPEN}",  # noqa: S608 - fixed parts
         (list(unique_keys),),
     )
     return {key: job_id for key, job_id in await cursor.fetchall()}

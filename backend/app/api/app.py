@@ -46,6 +46,7 @@ from app.api import (
     publication,
     review,
     rules,
+    settling,
     source_checks,
     source_register,
     sources,
@@ -178,6 +179,7 @@ def create_app(
     app.include_router(concepts_export.router)
     app.include_router(conversions.router)
     app.include_router(document_page.router)  # before documents: /documents/page is no document's id
+    app.include_router(settling.router)  # as /documents/settling is none
     app.include_router(documents.router)
     app.include_router(document_findings.router)
     app.include_router(document_check.router)
