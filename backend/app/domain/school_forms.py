@@ -1,0 +1,56 @@
+"""Which school forms a text names (plan M4 A1), by the eight kinds the KMK counts schools in. A certificate
+- the register's "MSA" and "ESA" - is no school form. A name that is another form in another country
+("Oberschule", "Mittelschule") is left to the editors, and so is a text that speaks of a way to a form or of
+all but one.
+
+A new spelling: raise ``MAP_RULES`` (app/domain/map_rules.py).
+"""
+
+import re
+from typing import Final
+
+from app.domain.text import folded
+
+# each form with what it is called, as patterns of a folded text
+_NAMES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    ("grundschule", ("grundschulen?",)),
+    ("hauptschule", ("hauptschulen?",)),
+    ("realschule", ("realschulen?",)),
+    # schools of several courses of education under one name
+    ("mehrere-bildungsgaenge", ("realschulen? plus", "regionale[nr]? schulen?", "regelschulen?",
+                                "sekundarschulen?")),
+    ("gesamtschule", ("gesamtschulen?", "gemeinschaftsschulen?", "stadtteilschulen?",
+                      "integrierte[nr]? sekundarschulen?")),
+    ("gymnasium", ("gymnasi(?:um|ums|en)",)),
+    ("foerderschule", ("foerderschulen?", "sonderschulen?", "foerderzentr(?:um|en)")),
+    ("berufliche", ("berufs(?:fach|ober)?schulen?", "berufskollegs?", "fachoberschulen?",
+                    "berufliche[nr]? schulen?", "fachgymnasi(?:um|ums|en)",
+                    "(?:berufliche|technische|[a-z]+wissenschaftliche)[nrs]? gymnasi(?:um|ums|en)")),
+)  # fmt: skip
+SCHOOL_FORMS: Final = tuple(form for form, _ in _NAMES)
+# the longest first: "realschule plus" is no "realschule"
+_FORM_OF: Final = {
+    name: form
+    for form, name in sorted(
+        ((form, name) for form, names in _NAMES for name in names), key=lambda x: -len(x[1])
+    )
+}
+_NAMED = re.compile(r"\b(?:" + "|".join(_FORM_OF) + r")\b")
+# "Haupt- und Realschule": the first is a school as well
+_CUT = re.compile(
+    r"\b(haupt|real|grund|gesamt|foerder|berufs)-(?=(?:\s*(?:,|/|und|u\.)\s*[a-z]+-)*\s*(?:,|/|und|u\.)\s*[a-z]*schule)"
+)
+_ELSEWHERE = re.compile(r"\b(?:ohne|ausser|nicht|uebergang|uebergaenge)\b")
+
+
+def school_forms_of(text: str) -> tuple[str, ...]:
+    """The forms the text names, in the order of ``SCHOOL_FORMS``; none where it leaves them in doubt."""
+    plain = _CUT.sub(r"\1schule ", folded(text))
+    if _ELSEWHERE.search(plain):
+        return ()
+    found = {_form(name) for name in _NAMED.findall(plain)}
+    return tuple(form for form in SCHOOL_FORMS if form in found)
+
+
+def _form(name: str) -> str:
+    return next(form for pattern, form in _FORM_OF.items() if re.fullmatch(pattern, name))

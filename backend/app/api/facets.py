@@ -1,0 +1,164 @@
+"""What a curriculum is counted by on the map, set by hand where the rules fail (plan M4 A1;
+app/db/facets.py): the subject, grades, stages and school forms of a document's specification, by the editors
+(Redaktion, Admin) alone, on a draft and on a frozen document.
+
+What the body names is set by hand from then on, null given back to the rules; what it does not name stays as
+it is. An empty list by hand says that there is none. ``revision`` is the row's as it was read, null where
+there was none (409 ``stale_revision`` with the facts as they stand). It is no part of the document: no check
+falls due, and a draft's copy takes it along. Audited as ``facet.set`` by the facts named, never by their
+values.
+"""
+
+from typing import Annotated, Any
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.deps import require_account
+from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document
+from app.api.edit_answers import Responses, answers, audit, refusal_of, stale
+from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
+from app.api.source_content import EDITORS
+from app.core.auth import Principal
+from app.db.editing import StaleRevision
+from app.db.facets import Facet, reckoned, set_facets
+from app.db.nodes import lock_tree
+from app.domain.facets import Basis, Fact
+from app.domain.grades import FIRST, LAST, STAGES, Stage
+from app.domain.school_forms import SCHOOL_FORMS
+from app.domain.subjects import SUBJECT_KEYS
+from app.vocab.form_values import FieldError
+
+router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
+Account = Annotated[Principal, Depends(require_account)]
+RESPONSES: Responses = {
+    403: {
+        "model": ErrorBody,
+        "description": f"not_editor: the editors alone set it; {NOT_YOURS_TO_EDIT}",
+    },
+    409: {
+        "model": ErrorBody,
+        "description": "stale_revision (details.current: the facts as they stand)",
+    },
+    422: {"model": ErrorBody, "description": "invalid_field (details: field, problem): of no list of ours"},
+}
+Key = Annotated[str, Field(max_length=40)]
+
+
+class GradesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    grade_from: int  # 0 to 13
+    grade_to: int
+
+
+class FacetsIn(BaseModel):
+    """The facts to set by hand; one left out stays, null gives it back to the rules."""
+
+    model_config = ConfigDict(extra="forbid")
+    revision: int | None = Field(ge=1)  # as it was read: null where there was no row
+    subject: Key | None = None
+    grades: GradesIn | None = None
+    stages: list[Key] | None = Field(default=None, max_length=len(STAGES))
+    school_forms: list[Key] | None = Field(default=None, max_length=len(SCHOOL_FORMS))
+
+
+class GradesOut(BaseModel):
+    grade_from: int
+    grade_to: int
+
+
+class FacetsOut(BaseModel):
+    specification_id: UUID
+    revision: int | None  # the token of a change; null without a row
+    subject: str | None  # a key of our list of subjects
+    subject_basis: Basis
+    grades: GradesOut | None
+    grades_basis: Basis
+    stages: list[Stage]
+    stages_basis: Basis
+    school_forms: list[str]
+    forms_basis: Basis
+    disagrees: list[Fact]  # of which what is known says different things
+
+
+@router.put(
+    "/documents/{document_id}/facets/{specification_id}",
+    summary="Set a curriculum's subject, grades, stages or school forms by hand - the editors alone",
+    responses=answers(
+        "no_document: none the caller may read; no_specification: none of the document's", RESPONSES
+    ),
+)
+async def set_a_curriculum_s_facets(
+    document_id: UUID, specification_id: UUID, body: FacetsIn, request: Request, who: Account
+) -> FacetsOut:
+    settings = request.app.state.settings
+    named = body.model_fields_set - {"revision"}
+    async with request.app.state.pool.connection() as connection:
+        try:
+            async with connection.transaction():
+                await editable_document(connection, who, settings, document_id)
+                if not who.roles & EDITORS:
+                    raise Refusal(403, "not_editor", "Only the editors set what a curriculum is counted by.")
+                given = {name: value for name, value in _given(body).items() if name in named}
+                await lock_tree(connection, document_id)
+                found = await set_facets(connection, document_id, specification_id, body.revision, given)
+                if found is None:
+                    raise Refusal(404, "no_specification", "No such specification.")
+                facet, changed = found
+                if changed:
+                    details = {
+                        "specification": str(specification_id),
+                        "revision": facet.revision,
+                        "facts": sorted(named),
+                    }
+                    await audit(connection, who, "facet.set", f"document:{document_id}", details)
+        except StaleRevision as error:
+            raise stale("facet", await _current(connection, document_id, specification_id)) from error
+        except FieldError as error:
+            raise await refusal_of(connection, who, document_id, error) from error
+    return _out(facet)
+
+
+def _given(body: FacetsIn) -> dict[str, Any]:
+    """The body's facts as the store takes them; FieldError for one of no list of ours."""
+    if body.subject is not None and body.subject not in SUBJECT_KEYS:
+        raise FieldError("subject", "not_offered")
+    grades = None if body.grades is None else (body.grades.grade_from, body.grades.grade_to)
+    if grades is not None and not FIRST <= grades[0] <= grades[1] <= LAST:
+        raise FieldError("grades", "not_offered")
+    return {
+        "subject": body.subject,
+        "grades": grades,
+        "stages": _listed("stages", body.stages, STAGES),
+        "school_forms": _listed("school_forms", body.school_forms, SCHOOL_FORMS),
+    }
+
+
+def _listed(field: str, values: list[str] | None, offered: tuple[str, ...]) -> tuple[str, ...] | None:
+    """The values, each once and in the order of the list they are of."""
+    if values is None:
+        return None
+    if not set(values) <= set(offered):
+        raise FieldError(field, "not_offered")
+    return tuple(value for value in offered if value in values)
+
+
+async def _current(
+    connection: psycopg.AsyncConnection, document_id: UUID, specification_id: UUID
+) -> FacetsOut | None:
+    found = await reckoned(connection, document_id)
+    return next((_out(facet) for facet in found if facet.specification_id == specification_id), None)
+
+
+def _out(facet: Facet) -> FacetsOut:
+    told = facet.facets
+    grades = None if told.grades is None else GradesOut(grade_from=told.grades[0], grade_to=told.grades[1])
+    return FacetsOut(
+        specification_id=facet.specification_id, revision=facet.revision,
+        subject=told.subject, subject_basis=told.subject_basis,
+        grades=grades, grades_basis=told.grades_basis,
+        stages=list(told.stages), stages_basis=told.stages_basis,
+        school_forms=list(told.school_forms), forms_basis=told.forms_basis, disagrees=list(told.disagrees),
+    )  # fmt: skip

@@ -852,6 +852,18 @@ ungültig.
   dort nicht mehr an. Unter „Herkunft“ nennt die Seite Herkunft, Rechte, Lizenz und Quelltyp des Eintrags und wie
   seine Datei geholt wurde; unter „Werk und Fassung“ die übrigen Revisionen derselben IRI. Ein Befund an einem
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
+- Fach, Jahrgänge, Stufe, Schulform: Danach zählt die Landkarte einen Lehrplan. Regeln leiten sie ohne Modell je
+  Spezifikation ab, jede Angabe für sich, in dieser Reihenfolge: von Hand, ein bestätigter Wert der zweiten
+  Schicht, der Wortlaut der Spezifikation, das Register. Was im Zweifel steht, bleibt leer. Geschrieben werden
+  sie beim Festschreiben. Greift eine Regel fehl, setzt `PUT
+  /api/v1/documents/{id}/facets/{specification_id}` (nur Redaktion/Admin, sonst 403 `not_editor`; Entwurf wie
+  festgeschriebenes Dokument) die Angabe von Hand: `subject`, `grades` (`grade_from`, `grade_to`), `stages`,
+  `school_forms`. Was der Körper nennt, gilt von Hand, `null` geht an die Regel zurück, der Rest bleibt; die Stufe
+  folgt den Jahrgängen, auch denen von Hand. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt;
+  sonst 409 `stale_revision` mit dem heutigen Stand. Ein Wert, den unsere Listen nicht kennen, ist 422
+  `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit. Je
+  Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
+  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
   /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion

@@ -161,6 +161,8 @@ STRUCTURE: Final = _of({
     "publication": "audience",
     "rule_link": "role",
     "specification": "iri key kind spec_kind title",
+    # values of our own lists, whatever words they were told from: no quotation (plan M4, V5)
+    "specification_facet": "school_forms stages subject_key",
     "statement": """
         iri kind language obligation_iri obligation_scheme origin_iri origin_scheme review_status_iri
         review_status_scheme statement_kind_iri statement_kind_scheme subkind_iri
@@ -238,6 +240,9 @@ WORKING_STATE: Final = _of({
     "occupation_link": "rule_id",
     "placement": "rule_id",
     "specification": "applicability",
+    "specification_facet": """
+        disagrees forms_basis grades_basis stages_basis subject_basis
+    """,  # what it was told from, and that the sources differ: the editors' to settle
     "statement": "layout_markers mem_classes mem_iri mem_properties rule_id",
     "time_span": "rule_id",
     "validation_finding": "details message path rule severity",

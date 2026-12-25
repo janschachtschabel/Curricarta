@@ -11,10 +11,11 @@ Then the work gets its IRI where it has none, the document its own - the work's 
 short title, edition (app/domain/iris.py) - where it has none, its specifications, variants, nodes and
 statements theirs, its rules theirs - numbered on past every number its revisions gave (``document.serials``,
 and what they hold) - (app/domain/naming.py), its assessments and placements by the document's counters
-(app/db/counted_names.py); an IRI another work or document holds, committed before or while
-this one waited, refuses (``iri_taken``). The document is frozen last: after that, the triggers refuse every
-change. A freeze shares the lock python -m app.db.name_frozen holds alone (``NAMING_LOCK``): what one
-revision names by key, the other reads.
+(app/db/counted_names.py), and the map its rows of it (app/db/map_writing.py); an IRI another work or
+document holds, committed before or while this one waited, refuses (``iri_taken``). The
+document is frozen last: after that, the triggers refuse every change; the map's rows are none of its own. A
+freeze shares the lock python -m app.db.name_frozen holds alone (``NAMING_LOCK``): what one revision names by
+key, the other reads.
 """
 
 from collections.abc import Mapping
@@ -30,6 +31,7 @@ from app.db.assessment_rows import name_assessments
 from app.db.counted_names import given_under
 from app.db.documents import DocumentError
 from app.db.editing import CV, DocumentFrozen, JobOpen, NotExtracted, extracted, frozen
+from app.db.map_writing import write_map
 from app.db.nodes import lock_tree
 from app.db.placement_rows import name_placements
 from app.db.runs import done_stages, x5_owed
@@ -179,6 +181,7 @@ async def freeze(
         await name_placements(connection, document_id, iri)  # <document>/placement-<n> (plan M3a K)
         frozen_now = "UPDATE document SET iri = %s, frozen_at = now(), updated_at = now() WHERE id = %s"
         await _give(connection, frozen_now, iri, document_id)
+        await write_map(connection, document_id)
         counts = (len(named.nodes), len(named.statements), len(named.specifications), len(named.variants))
         return Frozen(iri, revision, *counts, violations)
 

@@ -27,6 +27,7 @@ from app.api import (
     document_tree,
     documents,
     exports,
+    facets,
     freeze,
     internal,
     interpretation,
@@ -189,6 +190,7 @@ def create_app(
     app.include_router(assessments.router)
     app.include_router(review.router)
     app.include_router(document_meta.router)
+    app.include_router(facets.router)
     app.include_router(freeze.router)
     app.include_router(publication.router)
     app.include_router(works.router)

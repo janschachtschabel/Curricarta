@@ -1,0 +1,181 @@
+"""What each curriculum of a document is counted by on the map (plan M4 A1; table specification_facet): its
+subject, grades, stages and school forms, by the rules of app/domain/facets.py of what the store holds of it.
+
+``reckoned`` tells them as they are now, of a draft as its freeze would write them: a fact set by hand stays,
+every other is told anew. ``write_facets`` stores just that, with the state of the rules; ``set_facets`` sets
+facts by hand, or gives them back to the rules. A row's ``revision`` counts its changes: written as it was,
+it stays. Both write under the tree's lock, which the caller holds. Neither notes the document as edited:
+these are no part of it, and X5 checks nothing of them.
+
+The words of a specification are read here whatever the rights of its entry: what is told of them is a value
+of our own lists, no quotation (plan M4, V5).
+
+Of the second layer a value counts once it is confirmed: the grade levels at the specification and at its
+confirmed applicability contexts, a span with both its ends that says "during" or nothing; one that is an end
+("until grade 10") makes them no span at all. Where the editors set contexts, what X1 read of the
+applicability stands back, as in the Kern graph (app/exports/kern_scope.py). The register speaks of a
+document as a whole: it is asked where the document stands for one specification alone, of all the seed's
+entries at the address or with the file of the document's own.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any, Final
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.db.editing import CV, StaleRevision
+from app.domain.facets import Facets, Hand, Known, RegisterRow, facets_of
+from app.domain.grades import FIRST, LAST, Grades
+from app.domain.map_rules import MAP_RULES
+
+_BINDS: Final = {
+    "confirmed": CV + "rev_confirmed",
+    "grade_level": CV + "time_gradeLevel",
+    "during": CV + "trel_during",
+}
+_SPECIFICATIONS = """
+SELECT s.id, s.title, s.field_text, s.applicability, d.sector_iri, coalesce(d.regions[1], w.region) AS region,
+    EXISTS (SELECT FROM applicability_context c WHERE c.specification_id = s.id) AS has_contexts,
+    array(SELECT c.sector_iri FROM applicability_context c WHERE c.specification_id = s.id
+        AND c.review_status_iri = %(confirmed)s AND c.sector_iri IS NOT NULL) AS sectors,
+    array(SELECT c.institution_text FROM applicability_context c WHERE c.specification_id = s.id
+        AND c.review_status_iri = %(confirmed)s AND c.institution_text IS NOT NULL) AS institutions,
+    (SELECT coalesce(jsonb_agg(jsonb_build_array(t.span_from, t.span_to,
+            coalesce(t.time_relation_iri, %(during)s) = %(during)s)), '[]')
+        FROM time_span t LEFT JOIN applicability_context c ON c.id = t.applicability_context_id
+        WHERE t.document_id = s.document_id AND coalesce(t.specification_id, c.specification_id) = s.id
+            AND t.review_status_iri = %(confirmed)s AND t.time_kind_iri = %(grade_level)s
+            AND (c.id IS NULL OR c.review_status_iri = %(confirmed)s)) AS spans,
+    f.revision, f.subject_key, f.grade_from, f.grade_to, f.stages, f.school_forms,
+    f.subject_basis, f.grades_basis, f.stages_basis, f.forms_basis
+FROM specification s JOIN document d ON d.id = s.document_id LEFT JOIN work w ON w.id = d.work_id
+    LEFT JOIN specification_facet f ON f.specification_id = s.id
+WHERE s.document_id = %(document)s ORDER BY s.key
+"""
+_REGISTER = """
+SELECT e.subject_key, e.grade_from, e.grade_to, e.school_form
+FROM document d JOIN source own ON own.id = d.source_id JOIN source_seed told ON told.source_id = own.id
+    JOIN source o ON o.id = own.id OR o.url = own.url OR o.file_id = own.file_id
+    JOIN source_seed e ON e.source_id = o.id
+WHERE d.id = %(document)s
+"""
+# what a row says beside the state of its rules: a change of it is a new revision
+_SAYS = (
+    "subject_key, grade_from, grade_to, stages, school_forms, subject_basis, grades_basis, stages_basis,"
+    " forms_basis, disagrees"
+)
+_OLD, _NEW = (", ".join(f"{row}.{name.strip()}" for name in _SAYS.split(",")) for row in ("f", "excluded"))
+_WRITE = f"""
+INSERT INTO specification_facet AS f (specification_id, document_id, rule_version, {_SAYS})
+VALUES (%(id)s, %(document)s, %(rules)s, %(subject)s, %(first)s, %(last)s, %(stages)s, %(forms)s,
+    %(subject_basis)s, %(grades_basis)s, %(stages_basis)s, %(forms_basis)s, %(disagrees)s)
+ON CONFLICT (specification_id) DO UPDATE SET rule_version = excluded.rule_version, ({_SAYS}) = ROW({_NEW}),
+    revision = f.revision + CASE WHEN ({_OLD}) IS DISTINCT FROM ({_NEW}) THEN 1 ELSE 0 END
+"""  # noqa: S608 - fixed parts
+
+
+@dataclass(frozen=True)
+class Facet:
+    specification_id: UUID
+    facets: Facets
+    revision: int | None  # of its row; None without one
+    hand: Hand  # what of it was set by hand
+    known: Known  # what the rules read
+
+
+async def reckoned(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Facet]:
+    """What each of the document's specifications is told to be now, by key."""
+    asked = _BINDS | {"document": document_id}
+    async with connection.cursor(row_factory=dict_row) as rows:
+        await rows.execute(_SPECIFICATIONS, asked)
+        found = await rows.fetchall()
+        register: tuple[RegisterRow, ...] = ()
+        if len(found) == 1:
+            await rows.execute(_REGISTER, asked)
+            register = tuple(RegisterRow(**row) for row in await rows.fetchall())
+    return [_facet(row, register) for row in found]
+
+
+async def write_facets(connection: psycopg.AsyncConnection, document_id: UUID) -> None:
+    """Store what ``reckoned`` tells."""
+    for facet in await reckoned(connection, document_id):
+        await _write(connection, document_id, facet)
+
+
+async def set_facets(
+    connection: psycopg.AsyncConnection,
+    document_id: UUID,
+    specification_id: UUID,
+    revision: int | None,
+    given: Mapping[str, Any],
+) -> tuple[Facet, bool] | None:
+    """Set the facts ``given`` - ``Hand``'s, None to give one back to the rules - of the document's
+    specification, read at ``revision`` (None: without a row): the facet after, and whether that changed what
+    is set by hand; None where the document has no such specification. StaleRevision where the row stands at
+    another, and then nothing is changed."""
+    facet = await _one(connection, document_id, specification_id)
+    if facet is None:
+        return None
+    if facet.revision != revision:
+        raise StaleRevision(facet.revision or 0)
+    hand = replace(facet.hand, **given)
+    if hand == facet.hand:
+        return facet, False
+    await _write(connection, document_id, replace(facet, facets=facets_of(facet.known, hand)))
+    after = await _one(connection, document_id, specification_id)
+    assert after is not None  # noqa: S101 - its row was written now
+    return after, True
+
+
+async def _one(
+    connection: psycopg.AsyncConnection, document_id: UUID, specification_id: UUID
+) -> Facet | None:
+    found = await reckoned(connection, document_id)
+    return next((facet for facet in found if facet.specification_id == specification_id), None)
+
+
+async def _write(connection: psycopg.AsyncConnection, document_id: UUID, facet: Facet) -> None:
+    told = facet.facets
+    first, last = told.grades or (None, None)
+    await connection.execute(
+        _WRITE,
+        {
+            "id": facet.specification_id, "document": document_id, "rules": MAP_RULES,
+            "subject": told.subject, "first": first, "last": last, "stages": list(told.stages),
+            "forms": list(told.school_forms), "subject_basis": told.subject_basis,
+            "grades_basis": told.grades_basis, "stages_basis": told.stages_basis,
+            "forms_basis": told.forms_basis, "disagrees": list(told.disagrees),
+        },
+    )  # fmt: skip
+
+
+def _facet(row: Mapping[str, Any], register: tuple[RegisterRow, ...]) -> Facet:
+    read: Mapping[str, Any] = {} if row["has_contexts"] else row["applicability"]
+    known = Known(
+        sector=row["sector_iri"], region=row["region"], field_text=row["field_text"], title=row["title"],
+        time_text=read.get("timeText"), institution_text=read.get("institutionText"),
+        read_sector=read.get("sector"), sectors=tuple(row["sectors"]), grade_spans=_spans(row["spans"]),
+        institutions=tuple(row["institutions"]), register=register,
+    )  # fmt: skip
+    hand = Hand(
+        subject=row["subject_key"] if row["subject_basis"] == "human" else None,
+        grades=(row["grade_from"], row["grade_to"]) if row["grades_basis"] == "human" else None,
+        stages=tuple(row["stages"]) if row["stages_basis"] == "human" else None,
+        school_forms=tuple(row["school_forms"]) if row["forms_basis"] == "human" else None,
+    )
+    return Facet(row["id"], facets_of(known, hand), row["revision"], hand, known)
+
+
+def _spans(confirmed: list[list[Any]]) -> tuple[Grades, ...]:
+    """The confirmed grade levels as spans; none where one of them is no span of grades."""
+    spans = []
+    for first, last, during in confirmed:
+        if not during or first is None or last is None or not (first == int(first) and last == int(last)):
+            return ()
+        if not FIRST <= first <= last <= LAST:
+            return ()
+        spans.append((int(first), int(last)))
+    return tuple(spans)

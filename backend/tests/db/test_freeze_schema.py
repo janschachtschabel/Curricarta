@@ -255,6 +255,8 @@ CHANGING = {
     "occupation_link": "as a link to a concept: which occupation a specification names (plan M3c F1)",
     "publication": "who reads it beside its owner and the editors: given and taken back once it is frozen"
     " (plan M4v A1)",
+    "specification_facet": "what it is counted by on the map: told anew with new rules, and set by hand at"
+    " any time (plan M4 A1)",
     "embedding": "the vectors of its texts: made anew with each model's version (plan M3b B3)",
 }
 

@@ -162,6 +162,7 @@ def requests(rows: dict[str, UUID]) -> dict[tuple[str, str], dict[str, Any]]:
         ("POST", f"{DOCUMENT}/draft-copy"): {},
         ("PUT", f"{DOCUMENT}/publication"): {"json": {"audience": "accounts"}},
         ("DELETE", f"{DOCUMENT}/publication"): {},
+        ("PUT", f"{DOCUMENT}/facets/{{specification_id}}"): {"json": {"revision": None, "subject": "physik"}},
         ("POST", f"{DOCUMENT}/review"): {
             "json": {"status": "confirmed", "items": [{"kind": "node", "id": node, "revision": 1}]}
         },
