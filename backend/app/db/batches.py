@@ -18,7 +18,6 @@ from psycopg.rows import dict_row
 
 from app.db.access import DOCUMENT_READABLE
 from app.db.runs import stage_iri
-from app.db.source_fetches import fetch_state, host_of
 from app.domain.batches import (
     BATCH_NEXT,
     ENDED,
@@ -31,7 +30,6 @@ from app.domain.batches import (
     Seen,
 )
 from app.jobs.queue import request_cancel
-from app.sources.fetch_job import LISTED_KIND
 
 # The beat of one instance at a time, whichever worker it runs in; the two-key form, apart from the one-key
 # locks as the files' (app/db/deleting.py)
@@ -62,7 +60,8 @@ _ELSEWHERE = f"""(i.state = 'converting' AND c.status = 'done' AND EXISTS (
     ))"""
 _ITEMS = f"""
 SELECT i.position, i.source_id, i.state, i.rests, s.url, s.file_id IS NOT NULL AS has_file,
-    j.status AS job, j.error->>'code' AS job_code,
+    j.status AS job, j.error->>'code' AS job_code, i.job_id IS NULL AS follows,
+    j.progress->'params'->>'host' AS refused_by,
     c.status AS conversion, c.error_code AS conversion_code, {_FITS} AS conversion_fits,
     k.status AS conversion_job, k.error->>'code' AS conversion_job_code,
     i.expected_tokens IS NOT NULL AS reckoned, i.document_id IS NOT NULL AS has_document,
@@ -92,16 +91,25 @@ _FOLLOWED = f"""{_ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN
 ORDER BY i.position LIMIT %(limit)s
 """
 _STARTABLE = f"""{_ITEMS} AND i.state = 'waiting' AND i.source_id IS NOT NULL
-    AND (i.wait_until IS NULL OR i.wait_until <= now())
-ORDER BY i.position LIMIT %(limit)s
+    AND (s.file_id IS NOT NULL OR i.wait_until IS NULL OR i.wait_until <= now())
+    AND (s.file_id IS NOT NULL) = %(file)s
 """
+# Whom the host refused before goes first: it is asked for one source, and the others learn of its answer
+_IN_TURN = "ORDER BY i.rests DESC, i.position LIMIT %(limit)s"
+# Those whose conversion is there or under way: they need no job
+_CONVERTED = f"""{_STARTABLE} AND EXISTS (
+    SELECT FROM conversion t WHERE t.source_file_id = s.file_id AND t.engine = ANY(%(engines)s) AND (
+        t.status = 'done'
+        OR t.status = 'pending' AND EXISTS (SELECT FROM job o WHERE o.id = t.job_id AND o.status IN {_OPEN})
+    )
+)
+"""  # noqa: S608 - fixed parts
 _ONE = f"{_ITEMS} AND i.position = %(position)s"
 # What was reckoned is of the conversion the source stands on: it goes with it
 _MOVE = """
 UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
-    wait_until = CASE WHEN %(rested)s > 0 AND %(state)s = 'waiting'
-        THEN greatest(%(until)s::timestamptz, now() + %(least)s) END,
-    rests = rests + %(rested)s, changed_at = now(),
+    wait_until = CASE WHEN %(rest)s THEN greatest(%(until)s::timestamptz, now() + %(least)s) END,
+    rests = coalesce(%(rests)s::integer, rests), changed_at = now(),
     conversion_id = CASE WHEN %(keep)s THEN conversion_id ELSE %(conversion)s END,
     expected_tokens = CASE WHEN %(keep)s THEN expected_tokens END,
     unfavourable_tokens = CASE WHEN %(keep)s THEN unfavourable_tokens END,
@@ -109,17 +117,12 @@ UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
     reckoned_at = CASE WHEN %(keep)s THEN reckoned_at END
 WHERE batch_id = %(batch)s AND position = %(position)s AND state = %(was)s
 """
+# A source whose file is there waits for no host
 _SETTLED = """
-SELECT count(*) FILTER (WHERE state <> ALL(%(ended)s)), count(*) FILTER (WHERE state = 'prepared'),
-    count(*) FILTER (WHERE state <> ALL(%(ended)s) AND state <> 'prepared'
-        AND NOT (state = 'waiting' AND coalesce(wait_until > now(), false)))
-FROM batch_item WHERE batch_id = %(batch)s
-"""
-# A fetch of the host, whoever asked for it, ended at its rest a moment ago (index job_ended)
-_MET_AT_REST = """
-SELECT max(finished_at) + %(least)s FROM job
-WHERE status = 'failed' AND finished_at > now() - %(least)s AND kind = %(kind)s
-    AND progress->>'code' = 'host_resting' AND progress->'params'->>'host' = %(host)s
+SELECT count(*) FILTER (WHERE i.state <> ALL(%(ended)s)), count(*) FILTER (WHERE i.state = 'prepared'),
+    count(*) FILTER (WHERE i.state <> ALL(%(ended)s) AND i.state <> 'prepared'
+        AND NOT (i.state = 'waiting' AND s.file_id IS NULL AND coalesce(i.wait_until > now(), false)))
+FROM batch_item i LEFT JOIN source s ON s.id = i.source_id WHERE i.batch_id = %(batch)s
 """
 _OPEN_JOBS_OF = f"""
 SELECT j.id FROM batch_item i JOIN job j ON j.id = i.job_id
@@ -161,7 +164,8 @@ class Item:
     position: int
     source_id: UUID | None
     url: str | None  # its entry's
-    rests: int
+    rests: int  # refusals by a host that served nobody between them
+    refused_by: str | None  # the host its fetch met at rest: its entry's, or one a redirect led to
     seen: Seen
 
 
@@ -194,9 +198,20 @@ async def followed(
     return await _items(connection, _FOLLOWED, batch, after=after, limit=limit)
 
 
-async def startable(connection: psycopg.AsyncConnection, batch: Batch, *, limit: int) -> list[Item]:
-    """The first sources that wait for nothing but their start."""
-    return await _items(connection, _STARTABLE, batch, limit=limit)
+async def startable(
+    connection: psycopg.AsyncConnection, batch: Batch, *, file: bool, limit: int
+) -> list[Item]:
+    """The first sources that wait for nothing but their start: those whose ``file`` is there, or those whose
+    is not and whose host may be asked."""
+    return await _items(connection, _STARTABLE + _IN_TURN, batch, file=file, limit=limit)
+
+
+async def converted(
+    connection: psycopg.AsyncConnection, batch: Batch, engines: Sequence[str], *, limit: int
+) -> list[Item]:
+    """The first waiting sources whose conversion by one of ``engines`` is there or under way."""
+    values = {"file": True, "engines": list(engines), "limit": limit}
+    return await _items(connection, _CONVERTED + _IN_TURN, batch, **values)
 
 
 async def item_at(connection: psycopg.AsyncConnection, batch: Batch, position: int) -> Item | None:
@@ -222,7 +237,14 @@ async def _items(connection: psycopg.AsyncConnection, query: str, batch: Batch, 
         },
     )
     return [
-        Item(row["position"], row["source_id"], row["url"], row["rests"], _seen(row, cancelled))
+        Item(
+            row["position"],
+            row["source_id"],
+            row["url"],
+            row["rests"],
+            row["refused_by"],
+            _seen(row, cancelled),
+        )
         for row in await cursor.fetchall()
     ]
 
@@ -236,6 +258,7 @@ def _seen(row: Mapping[str, Any], cancelled: bool) -> Seen:
         has_file=row["has_file"],
         job="open" if row["job"] in ("queued", "running") else row["job"],
         job_code=row["job_code"],
+        follows=row["follows"],
         conversion=conversion,
         conversion_code=code,
         conversion_fits=row["conversion_fits"],
@@ -267,12 +290,13 @@ async def move(
     code: str | None = None,
     job_id: UUID | None = None,
     conversion_id: UUID | None = None,
-    rested_until: datetime | None = None,
-    rested: bool = False,
+    rest: bool = False,
+    until: datetime | None = None,
+    rests: int | None = None,
 ) -> None:
     """The source goes from ``was`` to ``state``, which must follow it: with the job of its new step, where
-    that has one, and the conversion it stands on from "converting" on. One that ``rested`` waits until its
-    host may be asked, LEAST_REST at the least."""
+    that has one, and the conversion it stands on from "converting" on. With ``rest``
+    it waits ``until`` its host may be asked, LEAST_REST at the least; ``rests`` is their new count."""
     if state not in ITEM_NEXT[was]:
         raise ValueError(f"no source of a batch goes from {was!r} to {state!r}")
     await connection.execute(
@@ -284,24 +308,14 @@ async def move(
             "state": state,
             "code": code,
             "job": job_id,
-            "until": rested_until,
+            "until": until,
             "least": LEAST_REST,
-            "rested": int(rested),
+            "rest": rest,
+            "rests": rests,
             "conversion": conversion_id,
             "keep": state not in ("waiting", "converting") and code != FILE_TAKEN_OFF,
         },
     )
-
-
-async def rests_until(connection: psycopg.AsyncConnection, source_id: UUID, url: str) -> datetime | None:
-    """From when on the source's host may be asked: where it said so, or a fetch from it was met by its rest
-    less than LEAST_REST ago - the batch's own patience with a host that names no time. None: now."""
-    cursor = await connection.execute(
-        _MET_AT_REST, {"least": LEAST_REST, "kind": LISTED_KIND, "host": host_of(url)}
-    )
-    found = await cursor.fetchone()
-    named = (await fetch_state(connection, source_id, url)).rests_until
-    return max((time for time in (named, found and found[0]) if time), default=None)
 
 
 async def note_start(connection: psycopg.AsyncConnection, batch: Batch) -> None:

@@ -114,6 +114,16 @@ class World:
             job_id,
         )
 
+    def fetched(self, source_id: UUID, *, code: str | None = None) -> None:
+        """A fetch of the entry by somebody else, over now: with its file, or with what the host said."""
+        self.rows("INSERT INTO job_lane (lane) VALUES ('hand') ON CONFLICT DO NOTHING")
+        [job] = self.rows(
+            "INSERT INTO job (id, kind, lane, payload)"
+            " VALUES (gen_random_uuid(), 'source.fetch_listed', 'hand', %s) RETURNING id",
+            Jsonb({"source_id": str(source_id)}),
+        )
+        self.end(job["id"], "failed" if code else "done", code=code)
+
     def converted(self, conversion_id: UUID, *, code: str | None = None) -> None:
         """The conversion done - or failed with ``code`` -, and its job with it."""
         status = "failed" if code else "done"

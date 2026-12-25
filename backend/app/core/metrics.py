@@ -120,6 +120,11 @@ AUTHORITY_LAST_LOAD_FAILED = Gauge(
 BATCH_ITEMS = Gauge(
     "curricarta_batch_items", "Sources of the batches neither done nor cancelled, by state", ["state"]
 )
+# The worker's own, like its jobs': the latest over the workers says when a beat last came through
+BEAT_AT = Gauge(
+    "curricarta_beat_timestamp_seconds",
+    "When a beat of the batches last came through in this process (unix seconds); 0: none has",
+)
 # The process's connection pool, as psycopg_pool counts it at the scrape
 DB_POOL_SIZE = Gauge("curricarta_db_pool_size", "Connections the pool holds, in use or free")
 DB_POOL_AVAILABLE = Gauge("curricarta_db_pool_available", "Connections of the pool free to be taken")

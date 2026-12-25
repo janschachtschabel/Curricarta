@@ -197,6 +197,29 @@ async def test_a_cancel_leaves_another_s_conversion_alone(
     assert [job["cancel_requested"] for job in world.jobs()] == [False]
 
 
+@pytest.mark.parametrize("by_hand", [False, True], ids=["another batch", "by hand"])
+async def test_a_conversion_followed_and_cancelled_is_begun_anew(
+    pool: AsyncConnectionPool, settings: Settings, world: World, by_hand: bool
+) -> None:
+    source = world.entry(file=True)
+    first = world.batch(source)
+    await beat(pool, settings)
+    second = world.batch(source)
+    await beat(pool, settings)
+
+    if by_hand:
+        world.end(world.item(first)["job_id"], "cancelled")
+    else:
+        await cancel(pool, first)
+    await beat(pool, settings)
+
+    # the batch cancelled is over; whoever else needs the conversion goes on with the one begun anew
+    assert world.states(first) == [("converting", None) if by_hand else ("skipped", "cancelled")]
+    assert world.states(second) == [("converting", None)]
+    [job] = world.jobs()
+    assert world.item(second)["job_id"] == job["id"]
+
+
 async def test_a_batch_done_is_not_cancelled(pool: AsyncConnectionPool, world: World) -> None:
     batch = world.batch(state="done")
 

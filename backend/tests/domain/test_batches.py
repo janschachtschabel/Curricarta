@@ -39,6 +39,18 @@ SEEN = {
         replace(CONVERTING, conversion="failed", conversion_code="needs_ocr", job="failed"),
         Step("failed", "needs_ocr"),
     ),
+    "cancelled by its own": (
+        replace(CONVERTING, conversion="failed", conversion_code="cancelled", job="cancelled"),
+        Step("failed", "cancelled"),
+    ),
+    "cancelled by another": (
+        replace(CONVERTING, conversion="failed", conversion_code="cancelled", job=None, follows=True),
+        Step("waiting"),
+    ),
+    "followed and failed": (
+        replace(CONVERTING, conversion="failed", conversion_code="needs_ocr", job=None, follows=True),
+        Step("failed", "needs_ocr"),
+    ),
     "converted": (CONVERTED, None),
     "read before": (replace(CONVERTED, document_elsewhere=True), Step("skipped", "has_document")),
     "file taken off": (

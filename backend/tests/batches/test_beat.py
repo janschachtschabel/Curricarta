@@ -3,12 +3,14 @@ is refused, taken away or cut off in between. The jobs are ended by hand here; w
 test_beat_beside_workers.py, and what is deleted or cancelled meanwhile is in test_beat_meanwhile.py."""
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import psycopg
 import pytest
+from prometheus_client import REGISTRY
 from psycopg_pool import AsyncConnectionPool
 
 from app.batches import beat as beat_module
@@ -242,6 +244,143 @@ async def test_the_limits_of_a_minute_are_the_account_s(
     assert [state for state, _ in world.states(batch)].count("waiting") == 4
 
 
+async def test_a_limit_of_fetches_holds_up_no_conversion_however_many_wait(
+    pool: AsyncConnectionPool, world: World, database_url: str
+) -> None:
+    limited = make_settings(database_url=database_url, batch_jobs_at_once=50, url_imports_per_minute=1)
+    batch = world.batch(*(world.entry() for _ in range(25)), world.entry(file=True))
+
+    await beat(pool, limited)
+
+    assert world.states(batch)[25] == ("converting", None)
+    assert sorted(job["kind"] for job in world.jobs()) == ["source.convert", "source.fetch_listed"]
+
+
+async def test_a_step_without_a_job_waits_for_no_place(
+    pool: AsyncConnectionPool, world: World, database_url: str
+) -> None:
+    narrow = make_settings(database_url=database_url)
+    there, failed = world.entry(file=True), world.entry(file=True)
+    first = world.batch(there, failed)
+    for position, code in ((1, None), (2, "timed_out")):
+        await beat(pool, narrow)
+        world.converted(world.item(first, position)["conversion_id"], code=code)
+    world.batch(world.entry())
+    await beat(pool, narrow)
+    assert len(world.jobs()) == 1  # the only place is taken
+
+    later = world.batch(there, failed)
+    await beat(pool, narrow)
+
+    # the conversion done is taken; the failed one, to be begun anew, waits for the place
+    assert world.states(later) == [("converting", None), ("waiting", None)]
+    assert len(world.jobs()) == 1
+
+
+async def test_a_conversion_gone_as_it_is_taken_starts_none_without_a_place(
+    pool: AsyncConnectionPool, world: World, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # it was there as the page was read, and failed before the source was taken on
+    batch = world.batch(world.entry(), world.entry(file=True))
+    narrow = make_settings(database_url=database_url)
+    await beat(pool, narrow)
+
+    async def read_before(connection: Any, of: Batch, _: Any, *, limit: int) -> Any:
+        return await batches.startable(connection, of, file=True, limit=limit)
+
+    monkeypatch.setattr(beat_module, "converted", read_before)
+    await beat(pool, narrow)
+
+    assert world.states(batch) == [("fetching", None), ("waiting", None)]
+    assert len(world.jobs()) == 1
+
+
+async def test_a_beat_moves_few_sources_in_a_transaction_and_all_in_the_end(
+    pool: AsyncConnectionPool, settings: Settings, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = [world.entry(file=position >= 60) for position in range(180)]
+    batch = world.batch(*sources)
+    world.rows("UPDATE batch_item SET state = 'fetching'")
+    moved = []
+    look_after = beat_module._look_after
+
+    async def counted(*args: Any, **values: Any) -> Any:
+        found = await look_after(*args, **values)
+        moved.append(found[0])
+        return found
+
+    monkeypatch.setattr(beat_module, "_look_after", counted)
+    async with pool.connection() as other, other.transaction():
+        # those in front are held by somebody else: they take no place of those behind
+        await other.execute("SELECT FROM source WHERE file_id IS NULL FOR UPDATE")
+        await beat(pool, make_settings(database_url=world.url, conversions_per_minute=1))
+
+    assert max(moved) <= 50
+    states = [state for state, _ in world.states(batch)]
+    assert states[:60] == ["fetching"] * 60
+    assert states[60:] == ["converting"] + ["waiting"] * 119
+
+
+async def test_a_beat_says_in_one_line_what_it_did(
+    pool: AsyncConnectionPool, world: World, database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    limited = make_settings(database_url=database_url, batch_jobs_at_once=50, url_imports_per_minute=1)
+    world.batch(*(world.entry() for _ in range(6)))
+
+    with caplog.at_level("INFO", "app.batches.beat"):
+        await beat(pool, limited)
+        [line] = [record.getMessage() for record in caplog.records]
+        assert "1 source(s) went on, 1 job(s) started" in line and "RateLimited: 1" in line
+        caplog.clear()
+        world.rows("UPDATE batch SET state = 'done'")
+        await beat(pool, limited)
+        assert not caplog.records  # nothing to say
+
+
+async def test_the_unforeseen_is_logged_with_its_step_and_place(
+    pool: AsyncConnectionPool,
+    settings: Settings,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    world.batch(world.entry())
+
+    async def breaks(*_: Any, **__: Any) -> UUID:
+        raise RuntimeError("Physik")
+
+    monkeypatch.setattr(beat_module, "begin_fetch", breaks)
+    await beat(pool, settings)
+
+    [warning] = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert "from waiting" in warning and "RuntimeError at test_beat.py:" in warning
+    assert "Physik" not in caplog.text
+
+
+async def test_the_time_of_the_last_beat_moves_only_when_one_came_through(
+    pool: AsyncConnectionPool, settings: Settings, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def last() -> float:
+        return REGISTRY.get_sample_value("curricarta_beat_timestamp_seconds") or 0.0
+
+    started = time.time()
+    await beat(pool, settings)
+    came_through = last()
+    assert started <= came_through <= time.time()
+
+    async with pool.connection() as connection, connection.transaction():
+        assert await batches.take_beat(connection)  # another's, which may be stuck
+        await beat(pool, settings)
+
+    async def away(*_: Any) -> None:
+        raise psycopg.OperationalError("invented")
+
+    monkeypatch.setattr(beat_module, "next_batch", away)
+    with pytest.raises(psycopg.OperationalError):
+        await beat(pool, settings)
+    assert last() == came_through
+
+
 async def test_a_batch_takes_no_more_room_than_it_is_given(
     pool: AsyncConnectionPool, world: World, database_url: str
 ) -> None:
@@ -282,8 +421,8 @@ async def test_a_host_that_rests_holds_no_other_source(
     waits = world.rows(
         "SELECT rests, wait_until - now() AS wait FROM batch_item WHERE code IS NOT NULL ORDER BY position"
     )
-    # the host named no time: ten minutes at the least, and it counts
-    assert [row["rests"] for row in waits] == [1, 1]
+    # the host named no time: ten minutes at the least; it counts for the one that was refused
+    assert [row["rests"] for row in waits] == [1, 0]
     assert timedelta(minutes=9) < waits[0]["wait"] <= timedelta(minutes=10)
     assert timedelta(minutes=9) < waits[1]["wait"] <= timedelta(minutes=10)
 

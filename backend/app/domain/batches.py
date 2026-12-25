@@ -26,7 +26,8 @@ BATCH_NEXT: Final[Mapping[BatchState, frozenset[BatchState]]] = {
     "done": frozenset({"preparing"}),
     "cancelled": frozenset(),
 }
-# Back to "waiting" goes a source whose host rests, and one whose entry holds another file than was converted
+# Back to "waiting" goes a source whose host rests, one whose entry holds another file than was converted, and
+# one whose conversion somebody else asked for and cancelled
 ITEM_NEXT: Final[Mapping[ItemState, frozenset[ItemState]]] = {
     "waiting": frozenset({"waiting", "fetching", "converting", "failed", "skipped"}),
     "fetching": frozenset({"waiting", "failed", "skipped"}),
@@ -46,7 +47,8 @@ HOST_RESTING = "host_resting"  # the fetch's own (app/sources/fetch_job.py)
 LOST = "lost"  # its entry is gone, or its job without a trace of what it made
 UNEXPECTED = "unexpected"
 # A host at rest is asked again after it said, but after this long at the least: one that names no time is
-# held off by the gate for a moment alone. Met at rest so many times, the source ends
+# held off by the gate for a moment alone. Refused so many times by a host that served nobody meanwhile, the
+# source ends (app/db/batch_hosts.py)
 LEAST_REST = timedelta(minutes=10)
 MAX_RESTS = 5
 
@@ -62,6 +64,7 @@ class Seen:
     # the open step's job: "open" while it waits or runs, how it ended, None where there is none (any more)
     job: Literal["open"] | JobEnd | None = None
     job_code: str | None = None
+    follows: bool = False  # the step has no job of the batch's: someone else asked for the conversion
     # the conversion the source stands on, and whether it is that of the file its entry holds now
     conversion: Literal["pending", "done", "failed"] | None = None
     conversion_code: str | None = None
@@ -124,6 +127,8 @@ def _of_its_file(seen: Seen) -> Step | None:
     if seen.conversion is None or not seen.conversion_fits:
         return Step("waiting")
     if seen.state == "converting":
+        if seen.conversion == "failed" and seen.follows and seen.conversion_code == CANCELLED:
+            return Step("waiting")  # cancelled by whoever asked for it: begun anew in the batch's name
         if seen.conversion == "failed":
             return Step("failed", seen.conversion_code or LOST)
         if seen.conversion == "done" and seen.document_elsewhere:
