@@ -29,7 +29,7 @@ from app.exports.occupations_rdf import BERUF, KLDB_SOURCE
 from app.pipeline.shacl_child import validate_graph
 from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_concept, merge
-from tests.db.occupation_rows import BASE, FALTER, a_link
+from tests.db.occupation_rows import BASE, FALTER, a_link, specification
 from tests.db.test_decompositions import CONFIRMED, REJECTED, sync
 from tests.db.test_editing import document
 from tests.db.test_freeze import DOC
@@ -386,6 +386,34 @@ async def test_words_the_document_has_no_more_are_no_label(
     # in either text
     says(sync, "Plan Lichttechnik", "Glimmerfalterin")
     assert await told() == (label, code)
+
+
+async def test_an_occupation_named_in_two_ways_has_one_label(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any
+) -> None:
+    # the first of the specifications, by their keys, that says it: not the one linked first
+    other = await specification(connection, document.id, "Glimmerfalter", key="zz")
+    none = await specification(connection, document.id, "Lichttechnik", key="aa")
+    await interpreted(connection, sync, document)
+    says(sync, "Plan Glimmerfalterin")
+    sync.execute("ALTER TABLE specification DISABLE TRIGGER USER")
+    sync.execute(
+        "UPDATE specification SET title = 'Plan', field_text = 'Glimmerfalter' WHERE id = %s", (other,)
+    )
+    sync.execute("UPDATE specification SET title = 'Plan' WHERE id = %s", (none,))
+    sync.execute("ALTER TABLE specification ENABLE TRIGGER USER")
+    [(first,)] = sync.execute("SELECT id FROM specification WHERE key = 'lp'").fetchall()
+    for of, mention in ((other, "Glimmerfalter"), (first, "Glimmerfalterin"), (none, None)):
+        link = await a_link(connection, document.id, of)
+        sync.execute("UPDATE occupation_link SET mention_text = %s WHERE id = %s", (mention, link))
+        await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
+
+    graph = concepts_graph(await read_concepts(connection, document.id))
+
+    assert len(list(graph.subject_objects(CUR.occupation))) == 3
+    assert list(graph.objects(None, BERUF.kldbCode)) == [Literal(FALTER.code)]
+    [occupation] = graph.subjects(RDF.type, CUR.Occupation)
+    assert list(graph.objects(occupation, RDFS.label)) == [Literal("Glimmerfalterin")]
 
 
 async def test_an_occupation_nobody_confirmed_is_counted_alone(

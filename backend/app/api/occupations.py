@@ -38,6 +38,7 @@ from app.api.document_access import readable_document
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.interpretation_rows import READ_RESPONSES
+from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.db.alignment_review import UnknownTarget
 from app.db.alignments import AlignmentRow, alignments_of
@@ -70,7 +71,7 @@ class OccupationOut(BaseModel):
     """As the directory's release ``version`` had it when the occupation was first named."""
 
     id: UUID
-    name: str
+    name: str | None  # to the editors alone (plan M3c, section 9): others have the document's words
     code: str
     version: str
 
@@ -141,6 +142,7 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
         await readable_document(connection, who, request.app.state.settings, document_id)
         links = await occupations_of(connection, document_id)
         aligned = await alignments_of(connection, {link.occupation_id for link in links})
+        named = bool(who.roles & EDITORS)
         release = await active_release(connection, "kldb")
         return DocumentOccupationsOut(
             directory=None if release is None else release.version,
@@ -150,7 +152,7 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
                     title=each.title,
                     field_text=each.field_text,
                     links=[
-                        _link(link, each.texts, aligned[link.occupation_id])
+                        _link(link, each.texts, aligned[link.occupation_id], named=named)
                         for link in links
                         if link.specification_id == each.id
                     ],
@@ -283,13 +285,19 @@ async def find_names(
     return [FoundNameOut(code=each.code, name=each.name, version=found.version) for each in found.names]
 
 
-def _link(row: OccupationLink, texts: tuple[str, ...], aligned: list[AlignmentRow]) -> OccupationLinkOut:
+def _link(
+    row: OccupationLink, texts: tuple[str, ...], aligned: list[AlignmentRow], *, named: bool
+) -> OccupationLinkOut:
+    """``named``: with the directory's name for the occupation."""
     words = row.mention_text
     return OccupationLinkOut(
         id=row.id,
         revision=row.revision,
         occupation=OccupationOut(
-            id=row.occupation_id, name=row.name, code=row.kldb_code, version=row.kldb_version
+            id=row.occupation_id,
+            name=row.name if named else None,
+            code=row.kldb_code,
+            version=row.kldb_version,
         ),
         mention_text=words if words and still_said(words, texts) else None,
         origin=row.origin,

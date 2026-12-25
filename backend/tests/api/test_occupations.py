@@ -89,7 +89,8 @@ def test_who_reads_the_document_sees_its_occupation(
 
     assert told.status_code == 200, told.text
     [link] = rows(url, "SELECT occupation_id FROM occupation_link")
-    occupation = {"id": str(link[0]), "name": FALTER.name, "code": FALTER.code, "version": "2020"}
+    # not as the directory calls it: that is for the editors
+    occupation = {"id": str(link[0]), "name": None, "code": FALTER.code, "version": "2020"}
     assert told.json() == {
         "directory": "2020",
         "specifications": [{
@@ -106,6 +107,26 @@ def test_who_reads_the_document_sees_its_occupation(
     review(interpreting, trained, editor, "rejected")
     [of] = interpreting.get(trained.at, headers=made.header).json()["specifications"]
     assert [each["review_status"] for each in of["links"]] == [CV + "rev_rejected"]
+
+
+def test_the_directory_s_names_are_told_to_editors_alone(
+    interpreting: TestClient, url: str, made: Interpreted, trained: Trained, editor: Header, admin: Header
+) -> None:
+    def told(header: Header) -> list[tuple[str | None, str, str]]:
+        [of] = interpreting.get(trained.at, headers=header).json()["specifications"]
+        named = [(link["occupation"], link["review_status"]) for link in of["links"]]
+        return [(each["name"], each["code"], status.rpartition("_")[2]) for each, status in named]
+
+    chosen = choice(trained.specification, KNICKER, (trained.link, 1))
+    assert interpreting.put(trained.at, headers=editor, json=chosen).status_code == 200
+
+    # of a proposal, and of one chosen, which the document does not name
+    codes = [(FALTER.code, "proposed"), (KNICKER.code, "confirmed")]
+    assert told(made.header) == [(None, *each) for each in codes]
+    answer = interpreting.get(trained.at, headers=made.header).text
+    assert KNICKER.name not in answer
+    for header in (editor, admin):
+        assert told(header) == [(FALTER.name, *codes[0]), (KNICKER.name, *codes[1])]
 
 
 def test_words_the_document_has_no_more_are_not_told_as_its_own(

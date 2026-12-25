@@ -7,7 +7,7 @@ calls it is not read on: no name of the Bundesagentur's is in an export.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 import psycopg
@@ -30,7 +30,9 @@ class StatedOccupation:
     specification: str
     iri: str
     code: str
-    label: str | None  # the specification's words for it; none where it does not say it (any more)
+    # the document's words for it, one of them where its specifications say it differently: the first by their
+    # keys; none where none says it (any more)
+    label: str | None
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,7 @@ async def read_occupations(
     cursor = await connection.execute(_SPECIFICATIONS, (document_id,))
     specifications = {row: (iri, texts) for row, iri, *texts in await cursor.fetchall()}
     links = await occupations_of(connection, document_id)
-    stated, iris = [], {}
+    stated, iris, labels = [], {}, {}
     for link in links:
         if link.review_status != CONFIRMED or link.iri is None:
             continue
@@ -57,7 +59,9 @@ async def read_occupations(
         iris[link.occupation_id] = link.iri
         specification, texts = specifications[link.specification_id]
         words = link.mention_text
-        label = words if words and still_said(words, filter(None, texts)) else None
-        stated.append(StatedOccupation(specification, link.iri, link.kldb_code, label))
+        if link.iri not in labels and words and still_said(words, filter(None, texts)):
+            labels[link.iri] = words
+        stated.append(StatedOccupation(specification, link.iri, link.kldb_code, None))
     unreviewed = sum(link.review_status == PROPOSED for link in links)
-    return ExportedOccupations(tuple(stated), unreviewed), iris
+    named = tuple(replace(each, label=labels.get(each.iri)) for each in stated)
+    return ExportedOccupations(named, unreviewed), iris
