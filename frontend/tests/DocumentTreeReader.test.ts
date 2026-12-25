@@ -170,6 +170,7 @@ describe("a published curriculum's tree, for who only reads it", () => {
     expect(wrapper.find(".source").exists()).toBe(false);
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
     expect(wrapper.text()).not.toContain(t("conversionPage.hiddenTitle"));
+    expect(wrapper.get("[data-test=tree-status]").text()).toBe(""); // it was never there to be missed
     expect(wrapper.text()).not.toContain(t("documents.tree.jump.toSource"));
   });
 
