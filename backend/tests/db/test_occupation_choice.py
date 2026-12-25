@@ -236,10 +236,16 @@ async def test_names_are_found_by_every_word_typed(connection: psycopg.AsyncConn
         assert (await found(written))[0] == "Glimmerfalter/in", written
     for written in (
         "Kaufmann und Kauffrau für Glimmerhandel",
-        "Kaufmann/-frau für den Glimmerhandel (d)",
+        "Kaufmann/-frau für Glimmerhandel (d)",
+        "Kaufmann ODER Kauffrau, Glimmerhandel",
+        "Glimmerhandel und Kauffrau",
+        "Glimmerhandel bzw. Kauffrau",
     ):
         assert await found(written) == [field.name], written
-    # short words alone are looked for; beside a longer one they are none
+    # a short word narrows as any other, and is looked for alone
+    assert await found("Glimmerfalter Nac") == ["Glimmerfalter/in - Nachtlicht"]
+    assert await found("Glimmerfalter IT") == []
+    assert set(await found("k")) == {KNICKER.name, field.name}
     assert await found("fal") == ["Glimmerfalter/in", "Glimmerfalter/in - Nachtlicht"]
     # signs are no pattern, and one name is enough where no more are asked for
     assert await found("%") == await found("_") == await found("\\") == []

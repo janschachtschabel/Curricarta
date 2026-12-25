@@ -18,6 +18,7 @@ from app.db.authority import Source
 from app.db.authority_search import LIKENED, NAMES, NO_JIT, SHOWN, Found, found_by, worded
 from app.domain.occupation import OccupationName, occupation_keys, said_words, search_words
 
+_JOINING: Final = frozenset({"und", "oder", "bzw"})
 ALIKE: Final = 1_000  # occupations whose place by words is asked for: more than any group of ISCO has
 _SIGNS = re.compile(r"[%_\\]")  # what a pattern of LIKE reads as no letter
 
@@ -72,16 +73,16 @@ async def directory_names(connection: psycopg.AsyncConnection, texts: Collection
 
 async def names_like(connection: psycopg.AsyncConnection, words: str, *, limit: int) -> Directory:
     """The names of the KldB that have every one of the words, as a part and in any of its forms - of many
-    words the first LIKENED -, those most like them first. A name typed for men and women is one word; one
-    too short to search by ("und", "(m/w/d)") counts only where there is no longer one."""
+    words the first LIKENED -, those most like them first. A name typed for men and women is one word; what
+    joins words and a single letter ("(m/w/d)") count only where there is nothing else."""
     said = said_words(words)
-    wanted = [_parts(word) for word in said if search_words(word)] or [_parts(word) for word in said]
-    del wanted[LIKENED:]
+    wanted = [word for word in said if len(word) > 1 and word.casefold() not in _JOINING] or said
+    wanted = wanted[:LIKENED]
     if not wanted:
         return Directory((), "")
     match = " AND ".join(f"l.label ILIKE ANY(%(word{n})s)" for n in range(len(wanted)))
     query = _LIKE.format(names=NAMES.format(match=f"l.source IN ('esco', 'kldb') AND {match}"))
-    values = {f"word{n}": parts for n, parts in enumerate(wanted)}
+    values = {f"word{n}": _parts(word) for n, word in enumerate(wanted)}
     async with connection.transaction():
         await connection.execute(NO_JIT)
         cursor = await connection.execute(

@@ -90,10 +90,11 @@ export function useOccupationDecisions(documentId: () => string, load: () => Pro
     const look = async () => {
       const now = await linksNow(at);
       // by the code: the server keeps all the forms of a name as one occupation, under the first it was given
-      const made = now.find(
-        ({ id, revision, occupation, review_status }) =>
-          occupation.code === code && review_status === statusIri("confirmed") && revision > (before.get(id) ?? 0),
-      );
+      const confirmed = now.filter(({ occupation, review_status }) => occupation.code === code && review_status === statusIri("confirmed"));
+      // one confirmed before keeps its revision: that the link to replace went tells it then
+      const made =
+        confirmed.find(({ id, revision }) => revision > (before.get(id) ?? 0)) ??
+        (replaces === null ? undefined : confirmed.find(({ id }) => id !== replaces));
       const gone = now.every(({ id, review_status }) => id !== replaces || id === made?.id || review_status === statusIri("rejected"));
       return made && gone ? seen(made) : null;
     };

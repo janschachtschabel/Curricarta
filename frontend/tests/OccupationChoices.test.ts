@@ -171,6 +171,7 @@ describe("a choice whose answer was lost", () => {
   it.each([
     ["another added it and the one to replace still stands", OTHER, "90002", {}, { review_status: CONFIRMED }],
     ["what is there of the code was there before", ONE_MORE, "", { review_status: CONFIRMED, occupation: { id: "o", code: "90002", name: "Andere Benennung", version: "2026" } }, null],
+    ["the one to replace, of the same code, stands as it was", OTHER, "", { review_status: CONFIRMED, occupation: { id: "o", code: "90002", name: "Andere Benennung", version: "2026" } }, null],
     ["another of its code is only proposed", ONE_MORE, "90002", {}, {}],
     ["another occupation was confirmed", ONE_MORE, "90009", {}, { review_status: CONFIRMED }],
   ])("is not taken for saved where %s", async (_, search, code, changes, added) => {
@@ -188,6 +189,27 @@ describe("a choice whose answer was lost", () => {
 
     expect(wrapper.get("[role=alert]").text()).toContain(t("states.offline"));
     expect(said(wrapper)).toBe("");
+  });
+
+  it.each([
+    ["saved, the one to replace being rejected", true],
+    ["not saved, the one to replace still standing", false],
+  ])("of an occupation confirmed there already is told as %s", async (_, saved) => {
+    const there = occupationLinkOf("l2", "Mustermechaniker/in", { review_status: CONFIRMED });
+    there.occupation.code = "90002";
+    const held = serveOccupations([trainedOf("p1", [occupationLinkOf("l1", "Musterberuf"), there])]);
+    const wrapper = await open();
+    // the server rejects the one, and the other keeps its revision
+    vi.mocked(api.setOccupation).mockImplementationOnce(() => {
+      if (saved) Object.assign(held.specifications[0].links[0], { revision: 2, review_status: REJECTED });
+      return Promise.reject(LOST());
+    });
+    await press(links(wrapper)[0], OTHER);
+    await pick(wrapper, "Mechaniker");
+
+    expect(wrapper.find("[role=alert]").exists()).toBe(!saved);
+    expect(said(wrapper).includes("Mustermechaniker/in")).toBe(saved);
+    if (saved) expect(document.activeElement).toBe(links(wrapper)[1].element);
   });
 
   it("looked for again and found ends as one saved at once", async () => {
