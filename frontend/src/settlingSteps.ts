@@ -7,12 +7,12 @@ import { answerLost } from "@/answerLost";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 
-/** How a row ended; `signedOut` and `unknown` end the pass as well. */
+/** How a row ended; `signedOut`, `notEditor` and `unknown` end the pass as well. */
 export type RowEnd =
   | { end: "done" }
   | { end: "stopped"; notice: Notice }
   | { end: "unknown"; notice: Notice }
-  | { end: "signedOut"; notice: Notice };
+  | { end: "signedOut" | "notEditor"; notice: Notice };
 export type RowStop = Exclude<RowEnd, { end: "done" }>;
 
 /** What a reading shows of a request without an answer: made, not made, or neither, the row being another by now. */
@@ -31,9 +31,11 @@ export class Stopped extends Error {
 }
 
 const isSignedOut = (error: unknown): boolean => error instanceof ApiError && error.kind === "unauthorized";
+const isNoEditor = (error: unknown): boolean => error instanceof ApiError && error.code === "not_editor";
 
 function stoppedBy(error: unknown, failed: string): Stopped {
-  return new Stopped({ end: isSignedOut(error) ? "signedOut" : "stopped", notice: failureNotice(error, failed) }, error);
+  const end = isSignedOut(error) ? "signedOut" : isNoEditor(error) ? "notEditor" : "stopped";
+  return new Stopped({ end, notice: failureNotice(error, failed) }, error);
 }
 
 /**
@@ -58,7 +60,7 @@ export async function forSure<T>(
       try {
         stands = await read();
       } catch (unread) {
-        if (isSignedOut(unread)) throw stoppedBy(unread, failed);
+        if (isSignedOut(unread) || isNoEditor(unread)) throw stoppedBy(unread, failed);
         throw new Stopped({ end: "unknown", notice: failureNotice(unread, t("settling.pass.unknown")) }, error);
       }
       if (typeof stands === "object") return stands.made;

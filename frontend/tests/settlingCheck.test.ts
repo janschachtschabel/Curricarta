@@ -73,6 +73,12 @@ describe("a row's gaps filled and its check started", () => {
     expect(api.startDocumentCheck).toHaveBeenCalledTimes(1);
   });
 
+  it("stops where somebody made a work of another title under that short title", async () => {
+    vi.mocked(api.setWork).mockRejectedValue(refusal("work_changed", { work: { ...MADE, title: "Etwas anderes" } }));
+    expect(await run()).toMatchObject({ end: "stopped" });
+    expect(api.startDocumentCheck).not.toHaveBeenCalled();
+  });
+
   it("stops where one of issuer and edition is another", async () => {
     vi.mocked(api.editDocument).mockRejectedValue(refusal("metadata_changed", { now: { issuer: "MSB", edition: "2020" } }));
 

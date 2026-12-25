@@ -13,7 +13,8 @@ type Work = NewWork | { work_id: string };
 /** Whether the work a document has is the one sent. */
 function isSent(has: Partial<DocumentWork> | null | undefined, sent: Work): boolean {
   if (!has) return false;
-  return "work_id" in sent ? has.id === sent.work_id : has.region === sent.region && has.short_title === sent.short_title;
+  if ("work_id" in sent) return has.id === sent.work_id;
+  return has.region === sent.region && has.short_title === sent.short_title && has.title?.trim() === sent.title.trim();
 }
 
 async function sendWork({ id, work: shown }: SettlingRow, sent: Work): Promise<string | undefined> {

@@ -43,7 +43,8 @@ function answer(): void {
         <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="row.id" />
         <span>{{ t("settling.twice.only", { title: spokenTitle(row) }) }} <span class="field__hint">{{ facts }}</span></span>
       </label>
-      <label>
+      <p v-if="group.oneOnly" class="field__hint">{{ t("settling.twice.same") }}</p>
+      <label v-else>
         <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="ALL" />
         <span>{{ t("settling.twice.both") }}</span>
       </label>

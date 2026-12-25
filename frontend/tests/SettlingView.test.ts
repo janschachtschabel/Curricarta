@@ -200,8 +200,8 @@ describe("the question before the second pass", () => {
 
 describe("two chosen rows with the same new work", () => {
   const filled = { missing: ["work"] as api.SettlingMissing[] };
-  const open = async () => {
-    server.rows = [gapsOf("a", filled), gapsOf("b", filled)];
+  const open = async (edition = "2020") => {
+    server.rows = [gapsOf("a", { ...filled, issuer: "MSB", edition: "2019" }), gapsOf("b", { ...filled, issuer: "msb ", edition })];
     const wrapper = await openSettling();
     await choose(wrapper, "Lehrplan a", "Lehrplan b");
     await press(wrapper, "start-check");
@@ -212,7 +212,7 @@ describe("two chosen rows with the same new work", () => {
     const wrapper = await open();
     expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.twice.title"));
     expect(wrapper.get("[data-test=confirm]").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*fehlt noch.*Stelle 1 unter/);
+    expect(wrapper.get("[role=dialog] label").text()).toMatch(/Lehrplan a.*MSB.*2019.*Stelle 1 unter/);
     expect(api.setWork).not.toHaveBeenCalled();
     await checkAxe(wrapper.html());
   });
@@ -231,6 +231,14 @@ describe("two chosen rows with the same new work", () => {
     await press(wrapper, "confirm");
     await settle();
     expect(vi.mocked(api.setWork).mock.calls.map(([id, work]) => [id, "work_id" in work])).toEqual([["a", false], ["b", true]]);
+  });
+
+  // the second could never be frozen: the first would have its IRI
+  it("cannot both go on with the same issuer and edition, and that is said", async () => {
+    const wrapper = await open("2019");
+    expect(wrapper.findAll("[role=dialog] input[type=radio]")).toHaveLength(2);
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.twice.same"));
+    await checkAxe(wrapper.html());
   });
 
   it("stay as they are on no", async () => {

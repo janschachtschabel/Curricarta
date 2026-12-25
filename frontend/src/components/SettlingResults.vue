@@ -26,6 +26,7 @@ const isWarning = ({ stopped, why }: PassResult): boolean => stopped.length > 0 
     <h2 id="settling-results" ref="heading" tabindex="-1">{{ t("settling.results.heading") }}</h2>
     <p><AppIcon v-if="isWarning(result)" name="warning" /> {{ t(`settling.results.${result.pass}`, { done: result.done, total: result.total }) }}</p>
     <p v-if="result.why === 'signedOut'">{{ t("settling.results.signedOut") }}</p>
+    <p v-else-if="result.why === 'notEditor'">{{ t("settling.results.notEditor") }}</p>
     <p v-else-if="result.why === 'unknown'">{{ t("settling.results.lost") }}</p>
     <template v-if="result.stopped.length">
       <p>{{ t("settling.results.failed", { count: result.stopped.length }) }}</p>

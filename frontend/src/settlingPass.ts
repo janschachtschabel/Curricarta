@@ -1,5 +1,5 @@
 // The editors' passes over the rows they chose (plan M4 A2; SettlingView.vue): one row after the other, each ended
-// before the next begins. A row that is refused stops by itself and the next goes on; without a session, or where the
+// before the next begins. A row that is refused stops by itself and the next goes on; without a session, for an account that is no editor any more, or where the
 // connection went and nobody knows how the row stands, the pass ends. A row chosen no more by its turn is left out.
 // Every row the pass touched is chosen no more: what comes next is chosen anew.
 import { onBeforeUnmount, ref, shallowRef } from "vue";
@@ -41,7 +41,7 @@ export interface PassResult {
   /** Never begun: the pass ended before, or they were chosen no more. */
   left: number;
   /** Why it ended before its last row. */
-  why: "signedOut" | "unknown" | "stopped" | null;
+  why: "signedOut" | "notEditor" | "unknown" | "stopped" | null;
 }
 
 /** An error of the page itself: nobody knows how the row stands, and the pass goes no further. */
@@ -102,7 +102,7 @@ export function useSettlingPass(list: SettlingList) {
       if (end.end === "done") told.done += 1;
       else told.stopped.push({ row, end });
       running.value = { ...running.value, done: told.done };
-      if (end.end === "signedOut" || end.end === "unknown") {
+      if (end.end !== "done" && end.end !== "stopped") {
         told.why = end.end;
         break;
       }

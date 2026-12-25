@@ -18,6 +18,8 @@ export interface SameWork {
   title: string;
   /** Each with what is told apart by: two readings of one document mostly have the same title. */
   rows: { row: SettlingRow; facts: string }[];
+  /** Two of them have the same issuer and edition as well: they would get one IRI, and only one can be frozen. */
+  oneOnly: boolean;
 }
 
 export type Question =
@@ -40,15 +42,20 @@ export function useSettlingQuestions(list: SettlingList, pass: SettlingPassState
 
   function sameWorks(rows: SettlingRow[]): SameWork[] {
     const groups = new Map<string, SameWork>();
+    const editions = new Set<string>();
     for (const row of rows) {
       const draft = list.draftFor(row);
       const key = newWorkKey(row, draft);
       const work = workToSend(row, draft);
       if (key === null || !work || !("title" in work)) continue;
-      const group = groups.get(key) ?? { key, title: work.title, rows: [] };
+      const group = groups.get(key) ?? { key, title: work.title, rows: [], oneOnly: false };
       const { looked_at: looked, all } = row.statements;
       const place = list.group(row.state).findIndex((one) => one.id === row.id) + 1;
-      const named = (part: "issuer" | "edition") => isolate((lacks(row, part) ? draft[part] : row[part]) || t("settling.row.openValue"));
+      const value = (part: "issuer" | "edition") => ((lacks(row, part) ? draft[part] : row[part]) ?? "").trim();
+      const named = (part: "issuer" | "edition") => isolate(value(part) || t("settling.row.openValue"));
+      const edition = JSON.stringify([key, value("issuer").toLowerCase(), value("edition").toLowerCase()]);
+      if (editions.has(edition)) group.oneOnly = true;
+      editions.add(edition);
       group.rows.push({ row, facts: t("settling.twice.facts", { issuer: named("issuer"), edition: named("edition"), looked, all, place }) });
       groups.set(key, group);
     }

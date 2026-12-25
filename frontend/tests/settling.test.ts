@@ -131,6 +131,14 @@ describe("a pass over the chosen rows", () => {
     expect(pass.result.value).toMatchObject({ done: 0, left: 1, why: "signedOut" });
   });
 
+  it("ends where the account is no editor any more", async () => {
+    await open();
+    vi.mocked(api.freezeDocument).mockRejectedValue(new ApiError("forbidden", 403, "not_editor"));
+    await start("freeze", "r1", "r2");
+    expect(frozenIds()).toEqual(["r1"]);
+    expect(pass.result.value).toMatchObject({ done: 0, left: 1, why: "notEditor" });
+  });
+
   it("ends where the connection went and nobody knows how the row stands", async () => {
     await open();
     vi.mocked(api.freezeDocument).mockRejectedValue(new ApiError("network", 0));

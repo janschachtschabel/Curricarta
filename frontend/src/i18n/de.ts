@@ -2010,8 +2010,8 @@ export const messages = {
       check_cancelled: "Die letzte Prüfung wurde abgebrochen.",
       withdrawn: "Die Freigabe wurde am {date} zurückgenommen. Kläre vorher, warum.",
       later: "Revision {revision} dieses Lehrplans ist schon festgeschrieben. Diese hier ist älter.",
-      sameWork: "Dasselbe Werk ist auch vorgeschlagen für: {titles}.",
-      sameWorkMore: "Dasselbe Werk ist auch vorgeschlagen für: {titles} und {count} {count|weiteren Lehrplan|weitere Lehrpläne}.",
+      sameWork: "Dasselbe Werk ist auch vorgeschlagen für: {titles}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
+      sameWorkMore: "Dasselbe Werk ist auch vorgeschlagen für: {titles} und {count} {count|weiteren Lehrplan|weitere Lehrpläne}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
     },
     facts: { subject: "Fach", grades: "Klassen", school_forms: "Schulform" },
     // of a row: what is known, and what is sent
@@ -2168,6 +2168,7 @@ export const messages = {
       only: "Dasselbe Dokument. Weiter geht nur: {title}",
       both: "Verschiedene Fassungen eines Werks. Alle gehen weiter und gehören zum selben Werk.",
       facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Steht an Stelle {place} unter „Angaben fehlen“.",
+      same: "Als zwei Fassungen gehen sie nicht weiter: Herausgeber und Fassung sind gleich. Sind es doch verschiedene, brich ab und ändere eine der Angaben.",
       go: "Weiter",
     },
     freeze: {
@@ -2212,6 +2213,7 @@ export const messages = {
       left: "{count} {count|kam|kamen} nicht mehr an die Reihe.",
       stayed: "Was erledigt ist, bleibt erledigt.",
       signedOut: "Deine Anmeldung gilt nicht mehr. Der Durchgang hat angehalten. Melde dich neu an und lade die Liste.",
+      notEditor: "Dein Konto gehört nicht mehr zur Redaktion. Der Durchgang hat angehalten.",
       lost: "Der Durchgang hat angehalten. Lade die Liste neu und sieh nach, wie es steht.",
       taken: "Diese IRI hat schon:",
       close: "Ergebnis ausblenden",
