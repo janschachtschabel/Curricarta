@@ -30,6 +30,11 @@ function wordingOf(statement: TreeStatement): string {
   return text(statement.fields.verbatim) ?? t("documents.withheld.short");
 }
 
+/** Whether a row's wording is not told: then what names it is none of its own words. */
+export function isWithheld(row: Row): boolean {
+  return row.kind === "statement" && text(row.statement.fields.verbatim) === null;
+}
+
 /** What a row is named by: a node's code and title ("ohne Titel" where it has none), a statement's wording. */
 export function rowText(row: Row): string {
   if (row.kind === "statement") return wordingOf(row.statement);

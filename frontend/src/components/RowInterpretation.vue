@@ -36,6 +36,7 @@ import { rowName } from "@/rowHeading";
 import { linkIn, openItems, readRow, rowActs, type RowReading } from "@/rowInterpretation";
 import { useSectionReading } from "@/sectionReading";
 import { INTERPRETATION_ID } from "@/treeJumps";
+import { isWithheld } from "@/treeRowWords";
 
 const props = defineProps<{
   row: Row;
@@ -89,6 +90,8 @@ const acts = rowActs(toRef(props, "documentId"), {
   },
 });
 
+/** The row by its own words, in quotation marks; what stands in place of words withheld is no quotation. */
+const named = computed(() => (isWithheld(props.row) ? rowName(props.row) : quoted(rowName(props.row))));
 const stored = computed(() => (props.row.kind === "node" ? props.row.node : props.row.statement));
 const holder = computed(() => ({ kind: props.row.kind, id: stored.value.id }));
 /** Whether a concept may be linked to the row itself: not to one rejected, nor to a node without a title. */
@@ -135,7 +138,7 @@ watch(
     <!-- tabindex -1: where the way through the document arrives, and the keyboard goes once what it rested on went -->
     <h3 :id="INTERPRETATION_ID" ref="heading" tabindex="-1" :aria-describedby="rowId">{{ t("interpretation.row.heading") }}</h3>
     <p v-if="place" class="row-interpretation__note" data-test="row-interpretation-place">{{ place }}</p>
-    <p :id="rowId" class="row-interpretation__row" data-test="row-interpretation-row">{{ quoted(rowName(row)) }}</p>
+    <p :id="rowId" class="row-interpretation__row" data-test="row-interpretation-row">{{ named }}</p>
     <template v-if="!shown">
       <!-- no retry: none changes whose content it is -->
       <p v-if="hidden">{{ t("refusals.file_hidden") }}</p>

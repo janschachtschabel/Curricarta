@@ -4,7 +4,7 @@
  * statement's own words and by the labels of the lists, what the back check found, said to an editor, its review and
  * its concepts (ConceptLinks). One read from another wording says that it is outdated and what brings a new one, and may be turned down; one
  * that applies no more, or was rejected, takes no concept. Who only reads the document (`reader`) changes nothing of it,
- * and is told that its wording is withheld where it is.
+ * is told that its wording is withheld where it is, and nothing of the back check, a hint to who works on it.
  */
 import { computed } from "vue";
 
@@ -28,7 +28,7 @@ const props = defineProps<{
   reader?: boolean;
 }>();
 
-const shown = computed(() => props.decompositions.map((one) => ({ one, notes: checkWords(one.checks), ...standing(one) })));
+const shown = computed(() => props.decompositions.map((one) => ({ one, notes: props.reader ? [] : checkWords(one.checks), ...standing(one) })));
 
 /** What is said of one that is not simply current, and what may be done with it and with its concepts. */
 function standing(one: Decomposition): { said: string[]; mode: "edit" | "reset" | "read" } {

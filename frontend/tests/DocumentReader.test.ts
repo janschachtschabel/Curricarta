@@ -127,7 +127,11 @@ describe("a published curriculum's page, for who only reads it", () => {
     const wrapper = await open(read({ wording: "hidden", sector: "vocational" }));
 
     expect(wrapper.findAll("[data-test=withheld]")).toHaveLength(1);
-    for (const at of [".scope", ".rules", ".assessments", ".occupation"]) expect(wrapper.get(at).text(), at).toContain(WITHHELD);
+    // an occupation is told by its code, and by what else is told of it: no wording stands there
+    const trained = wrapper.get("[data-test=occupation]");
+    expect(trained.get(".trained__name").text()).toBe(t("occupations.release", { code: "90001", version: "2026" }));
+    expect(trained.text().match(/90001/g)).toHaveLength(1);
+    for (const at of [".scope", ".rules", ".assessments"]) expect(wrapper.get(at).text(), at).toContain(WITHHELD);
     expect(wrapper.get(".scope").text()).not.toContain(t("documents.page.scope.emptyContext"));
     expect(wrapper.get(".rules").text()).not.toContain(t("documents.page.rules.unnamed", { kind: "Aussage" }));
     expect(wrapper.get(".assessments").text()).not.toContain(t("documents.page.assessments.unnamed"));
