@@ -691,6 +691,222 @@ describe("another concept", () => {
   });
 });
 
+describe("a concept proposed by its label", () => {
+  const CONFIRMED = CV + "rev_confirmed";
+  const REJECTED = CV + "rev_rejected";
+  const HOLDER = { kind: "decomposition", id: "z1" };
+  const byHand = { origin: CV + "orig_human", review_status: CONFIRMED, confidence: null };
+  const spannung = (changes: Partial<ConceptLink> = {}) => linkOf("l1", conceptOf("k1", "Spannung"), changes);
+  const withLinks = (...links: ConceptLink[]) => readOf({ decompositions: [decompositionOf("z1", { links })] });
+  /** A concept as it is read by itself. */
+  const conceptRead = (id: string, label: string, changes: Partial<api.Concept> = {}): api.Concept => ({
+    ...conceptOf(id, label, { state: "confirmed" }),
+    revision: 1, definition: null, granularity: null, origin: CV + "orig_human", iri: null, document_id: null, operator_iri: null,
+    content: null, names: [], broader: [], merged_into: null, alignments: [], labels: {}, ...changes,
+  });
+  const refused = (code: string, details = {}) => new ApiError("server", 409, code, undefined, details);
+
+  /** Opens the picker by the button named `opener`, searches `label`, finds nothing, and proposes it. */
+  async function propose(wrapper: VueWrapper, opener: string, label = "Strom"): Promise<void> {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(api, "findConcepts").mockImplementation(() => Promise.resolve([]));
+    await button(wrapper, opener)[0]?.trigger("click");
+    await wrapper.get("[role=combobox]").setValue(label);
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await again(wrapper, label);
+  }
+  async function again(wrapper: VueWrapper, label = "Strom"): Promise<void> {
+    const own = button(wrapper, t("interpretation.picker.propose", { label: isolate(label) }))[0];
+    own?.element.focus();
+    await own?.trigger("click");
+    await flushPromises();
+  }
+  const typed = (wrapper: VueWrapper) => wrapper.get<HTMLInputElement>("[role=combobox]").element.value;
+
+  it("is linked at once, said to be a proposal still, the keyboard at the new link", async () => {
+    reading(withLinks(spannung()), withLinks(spannung(), linkOf("l2", conceptOf("k2", "Strom", { qualifier: "Gewässer" }), byHand)));
+    const sent = vi.spyOn(api, "proposeConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"), "Strom (Gewässer)");
+
+    expect(sent.mock.calls).toEqual([["d1", HOLDER, "Strom (Gewässer)", null]]);
+    expect(status(wrapper)).toBe(
+      `${t("interpretation.concepts.linked", { name: isolate("Strom (Gewässer)") })} ${t("interpretation.concepts.asProposal")}`,
+    );
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
+    expect(document.activeElement?.textContent).toContain("Strom (Gewässer)");
+  });
+
+  it("is said by the name of the concept there was, in place of the one replaced", async () => {
+    const strom = linkOf("l2", conceptOf("k2", "Elektrischer Strom", { state: "confirmed" }), byHand);
+    reading(withLinks(spannung()), withLinks(spannung({ review_status: REJECTED, revision: 2 }), strom));
+    const sent = vi.spyOn(api, "proposeConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.other"));
+
+    expect(sent.mock.calls).toEqual([["d1", HOLDER, "Strom", { id: "l1", revision: 1 }]]);
+    const [name, was] = [isolate("Elektrischer Strom"), isolate("Spannung")];
+    expect(status(wrapper)).toBe(`${t("interpretation.concepts.linkedInstead", { name, was })} ${t("interpretation.concepts.asConfirmed")}`);
+  });
+
+  it("names no concept in the other's place where the label was that one's own", async () => {
+    reading(withLinks(spannung()), withLinks(spannung({ ...byHand, revision: 2 })));
+    vi.spyOn(api, "proposeConcept").mockResolvedValue({ id: "l1" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.other"), "spannung");
+
+    expect(status(wrapper)).toContain(t("interpretation.concepts.linked", { name: isolate("Spannung") }));
+  });
+
+  it("is said without a name where the row could not be read again", async () => {
+    vi.spyOn(api, "getStatementInterpretation").mockResolvedValueOnce(readOf()).mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "proposeConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(status(wrapper)).toBe(t("interpretation.concepts.linkedUnread", { label: isolate("Strom") }));
+  });
+
+  it("keeps the words where several concepts have the name", async () => {
+    reading(readOf(), withLinks(spannung(), linkOf("l2", conceptOf("k7", "Strom", { qualifier: "Elektrik", state: "confirmed" }), byHand)));
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(refused("label_taken", { concepts: ["k7", "k8", "k9", "k10"] }));
+    vi.spyOn(api, "getConcept").mockImplementation((id) =>
+      id === "k9"
+        ? Promise.reject(new ApiError("server", 404, "no_concept"))
+        : Promise.resolve(
+            id === "k7"
+              ? conceptRead(id, "Strom", { qualifier: "Elektrik", broader: [conceptOf("k0", "Physik")] })
+              : conceptRead(id, "Fluss", { state: id === "k8" ? "proposed" : "merged", document_id: "d1" }),
+          ),
+    );
+    const linked = vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(typed(wrapper)).toBe("Strom");
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("label_taken"));
+    const options = wrapper.findAll("[role=option]");
+    expect(options.map((one) => one.get("bdi").text())).toEqual(["Strom (Elektrik)", "Fluss"]);
+    expect(options[0]?.text()).toContain("gehört zu: Physik");
+    expect(options[1]?.text()).toContain(t("interpretation.picker.proposal"));
+    // the search found none of them: they are chosen all the same
+    await options[0]?.trigger("click");
+    await flushPromises();
+    expect(linked).toHaveBeenCalledWith("d1", HOLDER, "k7", null);
+    expect(wrapper.find("[role=combobox]").exists()).toBe(false);
+  });
+
+  it("is not known to be linked where the answer was lost, and is tried again without harm", async () => {
+    const read = reading(readOf(), withLinks(spannung(), linkOf("l2", conceptOf("k2", "Strom"), byHand)));
+    const sent = vi.spyOn(api, "proposeConcept").mockRejectedValueOnce(new ApiError("network", 0)).mockResolvedValue({ id: "l2" });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown"));
+    expect(wrapper.text()).not.toContain(t("interpretation.concepts.linkFailed"));
+    expect(typed(wrapper)).toBe("Strom");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await again(wrapper);
+    expect(sent).toHaveBeenCalledTimes(2);
+    expect(status(wrapper)).toContain(t("interpretation.concepts.linked", { name: isolate("Strom") }));
+  });
+
+  it("reads again where the link to replace was changed, as by a try whose answer was lost", async () => {
+    const strom = linkOf("l2", conceptOf("k2", "Strom"), byHand);
+    const read = reading(readOf(), withLinks(spannung({ review_status: REJECTED, revision: 2 }), strom));
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(refused("stale_revision", { stale: [{ kind: "concept_link", id: "l1", current: 2 }] }));
+    const linked = vi.spyOn(api, "linkConcept");
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.other"));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(linked).not.toHaveBeenCalled();
+    expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.row.changed"));
+    expect(typed(wrapper)).toBe("Strom");
+    expect(wrapper.findAll(".concept-links__item")).toHaveLength(2);
+  });
+
+  it("names a concept turned down here before: its link is taken up again, as the one chosen from the list", async () => {
+    const strom = (changes: Partial<ConceptLink>) => linkOf("l2", conceptOf("k2", "Strom"), { revision: 7, ...changes });
+    reading(withLinks(spannung(), strom({ review_status: REJECTED })), withLinks(spannung({ review_status: REJECTED }), strom({ ...byHand, revision: 8 })));
+    // not changed meanwhile: it stands as shown, and is in the way
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(refused("stale_revision", { stale: [{ kind: "concept_link", id: "l2", current: 7 }] }));
+    const linked = vi.spyOn(api, "linkConcept").mockResolvedValue({ id: "l2" });
+    const reviewed = vi.spyOn(api, "reviewInterpretation").mockResolvedValue({ revisions: [] });
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.other"));
+
+    expect(linked.mock.calls).toEqual([["d1", HOLDER, "k2", { id: "l2", revision: 7 }]]);
+    expect(reviewed.mock.calls).toEqual([["d1", "rejected", [{ kind: "concept_link", id: "l1", revision: 1 }]]]);
+    expect(status(wrapper)).toBe(t("interpretation.concepts.chosenInstead", { name: isolate("Strom"), was: isolate("Spannung") }));
+  });
+
+  it("is not known either where the answer was lost on that way", async () => {
+    reading(withLinks(spannung(), linkOf("l2", conceptOf("k2", "Strom"), { revision: 7, review_status: REJECTED })));
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(refused("stale_revision", { stale: [{ kind: "concept_link", id: "l2", current: 7 }] }));
+    vi.spyOn(api, "linkConcept").mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(wrapper.get("[role=alert]").text()).toBe(t("interpretation.concepts.linkUnknown"));
+  });
+
+  it.each([
+    ["a label the editors rejected", refused("concept_decided", { concept_id: "k2", state: "rejected" }), () => t("interpretation.concepts.labelRejected")],
+    ["signs that are no label", refused("invalid_field", { field: "label", problem: "required" }), () => t("interpretation.concepts.noLabel")],
+    ["a label too long", refused("invalid_field", { field: "label", problem: "too_long" }), () => t("documents.tree.problems.too_long")],
+  ])("says what is wrong with %s, beside what was typed", async (_, error, words) => {
+    reading(readOf());
+    vi.spyOn(api, "proposeConcept").mockRejectedValue(error);
+    const wrapper = await open();
+
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    expect(wrapper.get("[role=alert]").text()).toBe(`${t("interpretation.concepts.linkFailed")} ${words()}`);
+    expect(typed(wrapper)).toBe("Strom");
+  });
+
+  it("is sent once however often it is asked for", async () => {
+    reading(readOf());
+    const sent = vi.spyOn(api, "proposeConcept").mockReturnValue(deferred<{ id: string }>().promise);
+    const wrapper = await open();
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    // past the picker's own guard
+    wrapper.getComponent(ConceptPicker).vm.$emit("propose", "Strom");
+    await flushPromises();
+
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("that is not known to be linked after another row was chosen is told with the row's name", async () => {
+    reading(readOf());
+    const answer = deferred<{ id: string }>();
+    vi.spyOn(api, "proposeConcept").mockReturnValue(answer.promise);
+    const wrapper = await open();
+    await propose(wrapper, t("interpretation.concepts.add"));
+
+    wrapper.unmount();
+    shown = null;
+    answer.reject(new ApiError("network", 0));
+    await flushPromises();
+
+    expect(late.mock.calls.map(([words]) => words)).toEqual([expect.stringContaining(t("interpretation.concepts.linkUnknown"))]);
+    expect(late.mock.calls[0]?.[0]).toContain("Aussage s1");
+  });
+});
+
 describe("a link to a concept the editors rejected", () => {
   const dismissed = (id: string) => linkOf(id, conceptOf("k9", "Strom", { state: "rejected" }));
 
@@ -869,6 +1085,8 @@ describe("the interpretation on a narrow screen", () => {
   it("lets its texts break anywhere and its marks wrap rather than widen the page", () => {
     expect(rule("ConceptLinks.vue", ".concept-links__item")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule("SearchPicker.vue", ".search-picker__list li")).toMatch(/overflow-wrap:\s*anywhere/);
+    // a button's label keeps to one line else, and this one holds what was typed
+    expect(rule("ConceptPicker.vue", ".concept-picker__propose")).toMatch(/white-space:\s*normal;\s*overflow-wrap:\s*anywhere/);
     expect(rule("StatementDecompositions.vue", ".decompositions__item")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule("InterpretationMarks.vue", ".marks")).toMatch(/flex-wrap:\s*wrap/);
     // the shared pill keeps to one line; a sentence in it has to wrap

@@ -1619,6 +1619,21 @@ export const messages = {
       // the new one linked, the old one not turned down
       halfDone: "„{name}“ ist zugeordnet, aber „{was}“ wurde nicht verworfen. Verwirf es selbst.",
       linkFailed: "Das Konzept wurde nicht zugeordnet.",
+      // linked by a label typed (rowInterpretation.ts): to the concept there was, or to a new proposal
+      linked: "„{name}“ ist zugeordnet.",
+      linkedInstead: "„{name}“ steht jetzt statt „{was}“.",
+      asProposal: "Das Konzept ist ein Vorschlag aus diesem Dokument; die Redaktion prüft ihn noch.",
+      asConfirmed: "Das Konzept gab es schon, und es ist bestätigt.",
+      // the row not read again
+      linkedUnread: "Für „{label}“ ist jetzt ein Konzept zugeordnet. Du siehst es, sobald die Deutung neu geladen ist.",
+      // no answer came (conceptByLabel.ts)
+      linkUnknown:
+        "Es kam keine Antwort. Ob das Konzept zugeordnet wurde, ist deshalb nicht bekannt. Versuch es noch einmal: " +
+        "Doppelt zugeordnet wird dabei nichts.",
+      labelRejected:
+        "Die Redaktion hat einen Vorschlag mit dieser Bezeichnung verworfen. Wähle ein anderes Konzept. Meinst du etwas " +
+        "anderes, setze einen anderen Zusatz in Klammern dahinter, etwa „Folge (Mathematik)“.",
+      noLabel: "Eine Bezeichnung braucht mindestens einen Buchstaben oder eine Ziffer.",
     },
     picker: {
       content: "Inhalt suchen",
@@ -1633,6 +1648,12 @@ export const messages = {
       proposal: "Vorschlag aus diesem Dokument, noch nicht bestätigt",
       broader: "gehört zu: {label}",
       saving: "Das Konzept wird zugeordnet …",
+      propose: "„{label}“ als neues Konzept vorschlagen",
+      // those a label typed may mean, in place of what the search found
+      named: "{count} {count|Konzept steht|Konzepte stehen} für diese Bezeichnung zur Wahl.",
+      noCompetency:
+        "Eine neue Kompetenz kannst du nicht selbst vorschlagen: Sie entsteht aus Operator und Inhalt, wenn die " +
+        "Deutung das nächste Mal Konzepte zuordnet.",
       cancel: "Abbrechen",
     },
   },

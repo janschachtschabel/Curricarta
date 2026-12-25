@@ -4,7 +4,8 @@
  * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked and submits
  * nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
  * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
- * and where the choice was refused (`problem`) what was typed stays.
+ * and where the choice was refused (`problem`) what was typed stays. What else may be done with the words (`beside`)
+ * stands below the hits, no entry of the list.
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 
@@ -29,7 +30,7 @@ const props = defineProps<{
   problem?: Notice | null;
 }>();
 const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
-defineSlots<{ default: (scope: { hit: Hit }) => unknown }>();
+defineSlots<{ default: (scope: { hit: Hit }) => unknown; beside?: () => unknown }>();
 const words = defineModel<string>({ required: true });
 
 const id = useId();
@@ -70,7 +71,9 @@ function escape(): void {
   marked.value = -1;
 }
 
-onMounted(() => input.value?.focus());
+const focus = () => input.value?.focus();
+onMounted(focus);
+defineExpose({ /** Brings the keyboard to the field. */ focus });
 </script>
 
 <template>
@@ -113,6 +116,7 @@ onMounted(() => input.value?.focus());
     </ul>
     <!-- in the page from the start, so each count is read out -->
     <p class="search-picker__status" role="status">{{ status }}</p>
+    <slot name="beside" />
     <div v-if="failure" class="field__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
       <button type="button" class="btn btn-sm secondary" @click="input?.focus(), emit('again')">{{ t("states.retry") }}</button>

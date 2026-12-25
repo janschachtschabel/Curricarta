@@ -7,6 +7,7 @@ import {
   getNodeInterpretation,
   getStatementInterpretation,
   linkConcept,
+  proposeConcept,
   reviewInterpretation,
   startInterpretation,
 } from "@/api";
@@ -54,6 +55,27 @@ describe("the interpretation's requests", () => {
         "PUT",
         "/api/v1/documents/d1/interpretation/links",
         { holder: { kind: "decomposition", id: "z1" }, concept_id: "k2", replaces: { id: "l1", revision: 1 } },
+      ],
+    ]);
+  });
+
+  it("link a passage to what a label names, in place of a link or of none", async () => {
+    const asked = answering({ id: "l9" });
+
+    await proposeConcept("d/1", { kind: "node", id: "a" }, "Strom (Gewässer)", null);
+    const linked = await proposeConcept("d1", { kind: "statement", id: "s1" }, "Strom", { id: "l1", revision: 2 });
+
+    expect(linked).toEqual({ id: "l9" });
+    expect(asked.mock.calls.map(([path, init]) => [init?.method, path, JSON.parse(init?.body ?? "null")])).toEqual([
+      [
+        "POST",
+        "/api/v1/documents/d%2F1/interpretation/concepts",
+        { holder: { kind: "node", id: "a" }, label: "Strom (Gewässer)", replaces: null },
+      ],
+      [
+        "POST",
+        "/api/v1/documents/d1/interpretation/concepts",
+        { holder: { kind: "statement", id: "s1" }, label: "Strom", replaces: { id: "l1", revision: 2 } },
       ],
     ]);
   });

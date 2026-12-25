@@ -31,7 +31,7 @@ import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
 import { statusOf } from "@/reviewStatus";
 import { rowName } from "@/rowHeading";
-import { openItems, readRow, rowActs, type RowReading } from "@/rowInterpretation";
+import { linkIn, openItems, readRow, rowActs, type RowReading } from "@/rowInterpretation";
 import { useSectionReading } from "@/sectionReading";
 import { INTERPRETATION_ID } from "@/treeJumps";
 
@@ -64,6 +64,7 @@ const acts = rowActs(toRef(props, "documentId"), {
     status.value = sayAnew(status.value, words);
     acted.value += 1;
   },
+  linked: (id) => linkIn(shown.value, id),
   settle: async (goOn = false) => {
     await nextTick();
     if (!focusIsFree()) return false;
