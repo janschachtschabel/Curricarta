@@ -145,5 +145,6 @@ def test_a_row_says_what_the_page_sends_back(
             "work": {"id": None, "title": "Physik, Gymnasium, Klassen 5 bis 10", "region": "DE-NW",
                      "short_title": "physik-gymnasium-5-10"},
             "issuer": None, "edition": "2019", "unsure": [], "similar_works": [], "same_work": [],
+            "unfinished_work": None,
         },
     }  # fmt: skip

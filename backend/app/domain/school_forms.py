@@ -50,6 +50,7 @@ OWN_NAMES: Final = {
 _NAMED = re.compile(r"\b(?:" + "|".join(FORM_NAMES) + r")\b")
 # "Haupt- und Realschule": the first is a school as well
 _CUT = re.compile(r"\b([a-z]+)-(?=(?:\s*(?:,|/|und|u\.)\s*[a-z]+-)*\s*(?:,|/|und|u\.)\s*[a-z]*schule)")
+_PLUS = re.compile(r"(?<=\brealschule)\+(?!\w)|(?<=\brealschulen)\+(?!\w)")  # the sign alone, between no two
 _OTHER = re.compile(r"\b[a-z]+(?:schulen?|gymnasi(?:um|ums|en))\b")  # a school of a name we do not know
 _ELSEWHERE = re.compile(
     r"\b(?:ohne|ausser|nicht|uebergang|uebergaenge|uebertritt|wechsel|vorbereitung|kooperation|zusammenarbeit)\b"
@@ -59,15 +60,21 @@ _ELSEWHERE = re.compile(
 def school_forms_of(text: str) -> tuple[str, ...]:
     """The forms the text names, in the order of ``SCHOOL_FORMS``; none where it leaves them in doubt."""
     plain = uncut(folded(text))
-    if _ELSEWHERE.search(plain) or _OTHER.search(_NAMED.sub(" ", plain)):
+    if on_the_way(plain) or _OTHER.search(_NAMED.sub(" ", plain)):
         return ()
     found = forms_named(plain)
     return tuple(form for form in SCHOOL_FORMS if form in found)
 
 
+def on_the_way(plain: str) -> bool:
+    """Whether the folded text speaks of a way to a school or a stage, or of all but one."""
+    return _ELSEWHERE.search(plain) is not None
+
+
 def uncut(plain: str) -> str:
-    """The folded text with "Haupt- und Realschule" as the two schools it names."""
-    return _CUT.sub(r"\1schule ", plain)
+    """The folded text with "Haupt- und Realschule" as the two schools it names, and "Realschule+" as the
+    Realschule plus it is."""
+    return _PLUS.sub(" plus", _CUT.sub(r"\1schule ", plain))
 
 
 def forms_named(plain: str) -> frozenset[str]:

@@ -44,15 +44,17 @@ _SCHOOLS: Final = (
     r"|realschulabschlusses|haupt(?:schul)?- und (?:des )?realschulabschlusses)",
     r"g ?[89]|(?:acht|neun)jaehrige[ns]?|ntg",  # NTG: a branch of the Gymnasium in Bavaria
 )
-_SECONDARY: Final = r"(?:sekundar(?:stufen?|bereichs?)|sek\.?)"
+SECONDARY: Final = r"(?:sekundar(?:stufen?|bereichs?)|sek\.?)"
 STAGE_WORDS: Final = {  # each of app/domain/grades.py's that a school's plan is named for, by its own name
     "primary": r"primar(?:stufe|bereichs?)",
-    "lower_secondary": rf"{_SECONDARY} (?:i|1)",
-    "upper_secondary": rf"{_SECONDARY} (?:ii|2)|(?:gymnasiale[nr]? )?oberstufe",
+    "lower_secondary": rf"{SECONDARY} (?:i|1)",
+    "upper_secondary": rf"{SECONDARY} (?:ii|2)|(?:gymnasiale[nr]? )?oberstufe",
 }
+_AND: Final = r"\s*(?:/|\+|-|und|u\.|sowie|bzw\.?)\s*"
+BOTH_SECONDARY: Final = rf"{SECONDARY} (?:i{_AND}ii|ii{_AND}i|1{_AND}2)"
 _STAGES: Final = (
     r"primar(?:stufe|bereichs?)|grundstufe|schuleingangsphase",
-    rf"{_SECONDARY}(?: (?:ii?|[12])(?:\s*(?:/|\+|und|u\.)\s*(?:ii|2))?)?",
+    rf"{SECONDARY}(?: (?:ii?|[12])(?:\s*(?:/|\+|und|u\.)\s*(?:ii|2))?)?",
     r"orientierungsstufe|foerderstufe|erprobungsstufe|unterstufe|mittelstufe|(?:gymnasiale[nr]? )?oberstufe",
     r"einfuehrungsphase|qualifikationsphase|hauptphase|kursstufe|eingangsklasse|(?:mainzer )?studienstufe",
 )

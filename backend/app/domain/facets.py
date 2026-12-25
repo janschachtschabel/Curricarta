@@ -15,9 +15,11 @@ Grades of the first four years are none where the words speak of an upper level,
 certificate: there the counting begins anew.
 
 The stages follow the grades, those set by hand too, and stand on their basis - on a value where the grades
-are set by hand, so that ``human`` says of the stages alone that they were set themselves; of another sector
-than school they are the sector's, on the word of the document's entry (``register``). A subject and grades by
-rule are for school alone: a degree in physics is no school subject.
+are set by hand, so that ``human`` says of the stages alone that they were set themselves. Where no grades are
+known they are those the words say (app/domain/stage_words.py), and of a Grundschule alone the first; nothing
+where the grades are in doubt. Words that say another stage than the grades are a doubt about these. Of
+another sector than school the stages are the sector's, on the word of the document's entry (``register``). A
+subject and grades by rule are for school alone: a degree in physics is no school subject.
 
 A change of these rules: raise ``MAP_RULES`` (app/domain/map_rules.py).
 """
@@ -29,8 +31,19 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Final, Literal
 
-from app.domain.grades import FIRST, SCHOOL_SECTOR, Grades, Stage, grades_of, joined, stages_of
+from app.domain.grades import (
+    FIRST,
+    SCHOOL_SECTOR,
+    Grades,
+    Stage,
+    grades_in_doubt,
+    grades_of,
+    joined,
+    of_germany,
+    stages_of,
+)
 from app.domain.school_forms import SCHOOL_FORMS, school_forms_of
+from app.domain.stage_words import stages_said
 from app.domain.subjects import SEED_KEYS, SUBJECT_KEYS, group_of, meet, subject_of, subjects_named
 from app.domain.text import folded
 
@@ -120,12 +133,21 @@ def facets_of(known: Known, hand: Hand) -> Facets:
     elif not told:
         forms_basis = "none"
     stages = () if sector is None else stages_of(sector, known.region, span, told or ())
-    stages_basis: Basis = "none"
+    stages_basis: Basis = _by_rule(grades_basis) if school else sector_basis
     if hand.stages is not None:
         stages, stages_basis = hand.stages, "human"
-    elif stages:
-        of_grades: Basis = "value" if grades_basis == "human" else grades_basis
-        stages_basis = of_grades if school else sector_basis
+    elif school and of_germany(known.region):
+        in_words = stages_said([text for text in (*texts, known.time_text) if text], told or ())
+        if stages:
+            # the year an upper level begins with is of either stage
+            other = bool(in_words) and not set(in_words or ()) & set(stages) and span != (10, 10)
+            grades_differ = grades_differ or (other and hand.grades is None)
+        elif not _in_doubt(known, texts):
+            stages, stages_basis = in_words or (), "wording"
+            if in_words is None and told == ("grundschule",):
+                stages, stages_basis = ("primary",), _by_rule(forms_basis)
+    if not stages and hand.stages is None:
+        stages_basis = "none"
     differ: dict[Fact, bool] = {
         "subject": subject_differs,
         "grades": grades_differ,
@@ -135,6 +157,16 @@ def facets_of(known: Known, hand: Hand) -> Facets:
         subject, span, stages, told or (), subject_basis, grades_basis, stages_basis, forms_basis,
         tuple(fact for fact, differs in differ.items() if differs),
     )  # fmt: skip
+
+
+def _by_rule(basis: Basis) -> Basis:
+    """What a fact that follows from another stands on: it was not set by hand itself."""
+    return "value" if basis == "human" else basis
+
+
+def _in_doubt(known: Known, texts: Sequence[str]) -> bool:
+    """Whether grades are spoken of that are no span: the stage may be told of a part of it."""
+    return known.open_grades or any(grades_in_doubt(text) for text in (*texts, known.time_text) if text)
 
 
 def _by_hand[T](said: T | NoneByHand | None) -> tuple[T | None, Basis, bool]:

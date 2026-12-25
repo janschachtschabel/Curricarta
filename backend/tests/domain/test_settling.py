@@ -54,7 +54,7 @@ def test_a_new_work_is_proposed_of_the_land_the_subject_and_the_stage() -> None:
         ({"grades": (8, 8)}, "Physik, Gymnasium, Klasse 8", "physik-gymnasium-8"),
         ({"school_forms": ()}, "Physik, Klassen 5 bis 10", "physik-5-10"),
         ({"grades": None, "stages": ("lower_secondary", "upper_secondary")},
-         "Physik, Gymnasium, Sekundarstufe I und Sekundarstufe II", "physik-gymnasium-sek-1-sek-2"),
+         "Physik, Gymnasium, Sekundarstufe I und Sekundarstufe II", "physik-gymnasium-sek-i-sek-ii"),
         ({"school_forms": ("realschule", "gesamtschule")},
          "Physik, Realschule/Gesamtschule, Klassen 5 bis 10", "physik-realschule-gesamtschule-5-10"),
         ({"subject": "franzoesisch"}, "Französisch, Gymnasium, Klassen 5 bis 10",
@@ -115,7 +115,7 @@ def test_a_work_that_is_there_is_proposed_by_land_and_short_title() -> None:
         [a_work(1, None, "Kernlehrplan Physik")],
         [a_work(1, "physik-gymnasium-5-9")],  # perhaps the edition before
         [a_work(1, "physik-5-10")],  # of a form nobody named
-        [a_work(1, "physik-gymnasium-sek-1")],
+        [a_work(1, "physik-gymnasium-sek-i")],
         [a_work(1, "physik-gymnasium-5-10"), a_work(2, "physik-gymnasium-5-10")],  # two: which?
         [a_work(1, "physik-gymnasium-5-10"), a_work(2, "lp-physik")],
     ],
