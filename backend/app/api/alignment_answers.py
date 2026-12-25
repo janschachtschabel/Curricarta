@@ -55,7 +55,8 @@ class IntroductionOut(BaseModel):
     which is what the entry's own source says.
 
     ``text`` is not the article's as it stands: it is shortened, and remains of templates and empty brackets
-    are taken out. Where it ends with a whole sentence nothing in it shows that; whoever passes it on says so."""
+    are taken out. Where it ends with a whole sentence nothing in it shows that; whoever passes it on
+    says so."""
 
     title: str
     text: str
