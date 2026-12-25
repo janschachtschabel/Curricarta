@@ -8,16 +8,17 @@ from typing import Any
 
 import pytest
 
-from app.api import limits, source_content
+from app.api import document_access, source_content
 from app.batches import beat
 from app.batches.beat import SHARED_SETTINGS
 from app.core.settings import Settings
+from app.pipeline import start
 from app.sources import convert_start, fetch_start
 from app.usage import admission
 from tests.deploy.files import COMPOSE, CONVERTER, HELM, ROOT
 
 # The sources of a start: the beat, what it calls, and what that asks of the settings
-STARTS = (beat, convert_start, fetch_start, source_content, limits, admission)
+STARTS = (beat, convert_start, fetch_start, start, document_access, source_content, admission)
 # Read by a start, yet not shared:
 OWN = {
     "batch_jobs_at_once",  # the beat's alone: no route reads it

@@ -30,6 +30,8 @@ A document imported from MEM-Schule (app/api/mem.py) holds its plan's tree: it i
 repaired (409 ``not_extractable``), as a draft copy is not.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -51,24 +53,30 @@ from app.api.document_access import (
 )
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.jobs import JobOut, job_out
-from app.api.limits import admit_beside
+from app.api.limits import admit_beside, start_refusals
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.db.accounts import record_audit
 from app.db.documents import (
     Document,
     DocumentError,
-    create_document,
-    documents_made_of,
     documents_of,
 )
-from app.db.editing import frozen
 from app.db.nodes import lock_tree
 from app.db.runs import RunState, done_stages, runs_of
-from app.jobs.queue import JobStatus, OpenJob, account_lane, enqueue, last_jobs, open_job, open_jobs
+from app.jobs.queue import JobStatus, OpenJob, account_lane, last_jobs
 from app.jobs.state import job_state
-from app.pipeline.extraction import KIND, REPAIR_KIND, unique_key
+from app.pipeline.extraction import REPAIR_KIND, unique_key
 from app.pipeline.interpretation import open_interpretation
+from app.pipeline.start import (
+    BeingExtracted,
+    ExtractionRefused,
+    begin_document,
+    begin_extraction,
+    enqueue_on,
+    extractable,
+    follow_open,
+)
 from app.pipeline.units import UnitState, document_units
 from app.pipeline.x6_units import repairable_units
 from app.vocab.lookup import notations_by_iri
@@ -83,7 +91,7 @@ START_REFUSALS: dict[int | str, dict[str, object]] = {
     403: {"model": ErrorBody, "description": "no_budget: no tokens left"},
     429: {"model": ErrorBody, "description": "too_many_jobs, too_many_starts: wait and try again"},
 }
-# a frozen document, a draft copy or an import from MEM-Schule is extracted no more (_extractable)
+# a frozen document, a draft copy or an import from MEM-Schule is extracted no more (app/pipeline/start.py)
 NOT_EXTRACTED_AGAIN = (
     "frozen: the document is frozen, its draft copy takes changes; "
     "not_extractable: a draft copy holds what the extraction read, an import its plan's tree"
@@ -199,43 +207,21 @@ async def make_document(
     body: DocumentRequest, request: Request, response: Response, who: Account
 ) -> StartedOut:
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
-    owner, settings = who.account_id, request.app.state.settings
+    settings = request.app.state.settings
     async with request.app.state.pool.connection() as connection:
         try:
             async with connection.transaction():
-                try:
-                    document = await create_document(
+                with _refusals():
+                    document, job_id = await begin_document(
                         connection,
-                        reader(who, settings),
-                        third_party_content=settings.third_party_markdown != "hidden",
+                        settings,
+                        who,
                         source_id=body.source_id,
                         conversion_id=body.conversion_id,
                         sector=body.sector,
                         regions=body.regions,
                     )
-                except DocumentError as refused:
-                    raise _refusal(refused) from None
-                await admit_beside(
-                    connection,
-                    owner,
-                    settings,
-                    lambda: _being_extracted(connection, owner, body.source_id, body.conversion_id),
-                )
-                job_id = await _enqueue(connection, owner, document.id, KIND)
-                await record_audit(
-                    connection,
-                    owner,
-                    who.name,
-                    "document.create",
-                    f"document:{document.id}",
-                    {
-                        "source": str(body.source_id),
-                        "conversion": str(body.conversion_id),
-                        "job": str(job_id),
-                    },
-                    current_request_id(),
-                )
-        except _BeingExtracted as found:  # rolled back, the document asked and its admission with it
+        except BeingExtracted as found:  # rolled back, the document asked and its admission with it
             response.status_code = 200
             document, job_id = found.document, found.job_id
         [out] = await _outs(connection, [document], who)
@@ -268,24 +254,8 @@ async def start_extraction(document_id: UUID, request: Request, response: Respon
             async with connection.transaction():
                 settings = request.app.state.settings
                 document = await editable_document(connection, who, settings, document_id)
-                if document.owner_id != who.account_id:
-                    raise Refusal(403, "not_owner", "Only the document's owner starts its extraction.")
-                key = unique_key(document.id)
-                await lock_tree(connection, document.id)  # an edit's look and write see no job begun between
-                await _open(connection, key)  # following the one waiting or running reads no content
-                await _extractable(connection, document)
-                await readable_content(connection, who, settings, document)
-                await admit_beside(connection, who.account_id, settings, lambda: _open(connection, key))
-                job_id = await _enqueue(connection, who.account_id, document.id, KIND)
-                await record_audit(
-                    connection,
-                    who.account_id,
-                    who.name,
-                    "extraction.start",
-                    f"document:{document.id}",
-                    {"job": str(job_id)},
-                    current_request_id(),
-                )
+                with _refusals():
+                    job_id = await begin_extraction(connection, settings, who, document)
         except OpenJob as open_one:  # rolled back, the admission with it
             response.status_code = 200
             job_id = open_one.job_id
@@ -322,10 +292,10 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
                 document = await editable_document(connection, who, settings, document_id)
                 if document.owner_id != who.account_id:
                     raise Refusal(403, "not_owner", "Only the document's owner starts its repair.")
-                key = unique_key(document.id)
                 await lock_tree(connection, document.id)  # as the extraction's start
-                await _open(connection, key)
-                await _extractable(connection, document)
+                await follow_open(connection, document)
+                with _refusals():
+                    await extractable(connection, document)
                 await readable_content(connection, who, settings, document)
                 if "X5" not in await done_stages(connection, document.id):
                     raise Refusal(409, "not_checked", "The document's extraction has not come to its check.")
@@ -338,8 +308,10 @@ async def start_repair(document_id: UUID, request: Request, response: Response, 
                         "The document is being interpreted: repair it once that has ended.",
                         details={"job_id": str(step.job_id)},  # its owner's
                     )
-                await admit_beside(connection, who.account_id, settings, lambda: _open(connection, key))
-                job_id = await _enqueue(connection, who.account_id, document.id, REPAIR_KIND)
+                await admit_beside(
+                    connection, who.account_id, settings, lambda: follow_open(connection, document)
+                )
+                job_id = await enqueue_on(connection, document, REPAIR_KIND)
                 await record_audit(
                     connection,
                     who.account_id,
@@ -423,67 +395,25 @@ async def read_units(document_id: UUID, request: Request, who: Account) -> list[
     ]
 
 
+@contextmanager
+def _refusals() -> Iterator[None]:
+    """What a start refuses (app/pipeline/start.py), as the routes answer it."""
+    with start_refusals():
+        try:
+            yield
+        except DocumentError as refused:
+            raise _refusal(refused) from None
+        except ExtractionRefused as refused:
+            status = 403 if refused.code == "not_owner" else 409
+            raise Refusal(status, refused.code, refused.message) from None
+
+
 def _refusal(refused: DocumentError) -> Refusal:
     if refused.code == "unknown_sector":
         return Refusal(422, "unknown_sector", "No such education sector.")
     if refused.code == "unknown_region":
         return Refusal(422, "unknown_region", "No such region.")
     return Refusal(404, "no_conversion", "No finished conversion of this entry the account may read.")
-
-
-class _BeingExtracted(Exception):
-    """The caller's document of the conversion asked whose extraction waits or runs."""
-
-    def __init__(self, document: Document, job_id: UUID) -> None:
-        super().__init__(f"document {document.id} is being extracted")
-        self.document = document
-        self.job_id = job_id
-
-
-async def _extractable(connection: psycopg.AsyncConnection, document: Document) -> None:
-    """Neither a frozen document - read under the tree's lock, which a freeze takes - nor a draft copy,
-    which holds what the extraction read of the frozen one, nor an import, which holds its MEM plan's
-    tree (app/api/mem.py), is extracted or repaired (plan M1 9.6, M2 E1)."""
-    if await frozen(connection, document.id):
-        raise Refusal(409, "frozen", "The document is frozen: its draft copy takes changes.")
-    if document.copy_of is not None:
-        raise Refusal(
-            409, "not_extractable", "A draft copy holds what the extraction read: edit and check it."
-        )
-    if document.mem_iri is not None:
-        raise Refusal(
-            409, "not_extractable", "An imported document holds its plan's tree: edit and check it."
-        )
-
-
-async def _open(connection: psycopg.AsyncConnection, key: str) -> None:
-    if (open_id := await open_job(connection, key)) is not None:
-        raise OpenJob(open_id)
-
-
-async def _being_extracted(
-    connection: psycopg.AsyncConnection, owner: UUID, source_id: UUID, conversion_id: UUID
-) -> None:
-    # an import from MEM-Schule is no extraction, whatever its job (app/api/mem.py)
-    made = [
-        document
-        for document in await documents_made_of(connection, owner, source_id, conversion_id)
-        if document.mem_iri is None
-    ]
-    found = await open_jobs(connection, [unique_key(document.id) for document in made])
-    for document in made:
-        if (job_id := found.get(unique_key(document.id))) is not None:
-            raise _BeingExtracted(document, job_id)
-
-
-async def _enqueue(connection: psycopg.AsyncConnection, owner: UUID, document_id: UUID, kind: str) -> UUID:
-    return await enqueue(
-        connection,
-        kind,
-        account_lane(owner),
-        {"document_id": str(document_id)},
-        unique_key=unique_key(document_id),
-    )
 
 
 async def _job(connection: psycopg.AsyncConnection, job_id: UUID, who: Principal) -> JobOut:

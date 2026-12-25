@@ -1197,7 +1197,8 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `MAX_JOBS_IN_FLIGHT` (Standard 20) dürfen warten oder laufen, sonst 429 `too_many_jobs` mit
   `Retry-After: 60`. Höchstens `MODEL_STARTS_PER_MINUTE` (Standard 10) Starts je Minute, sonst 429
   `too_many_starts`.
-- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
+- Modelljobs sind `extract.run`, `batch.extract` (dieselbe Extraktion für eine Quelle eines Stapels),
+  `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
   Endet ein Versuch eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.

@@ -1,7 +1,8 @@
 """An account's limits as the API answers them: per minute for an action (app/db/rate_limits.py),
 and for a model job's start, its budget and its jobs in flight too (app/usage/admission.py)."""
 
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from uuid import UUID
 
 import psycopg
@@ -9,7 +10,8 @@ import psycopg
 from app.api.errors import Refusal
 from app.core.settings import Settings
 from app.db.rate_limits import RateLimited, take
-from app.usage.admission import MODEL_JOB_KINDS, NoBudget, TooManyJobs, admit_model_job
+from app.usage import admission
+from app.usage.admission import MODEL_JOB_KINDS, Look, NoBudget, TooManyJobs, admit_model_job
 
 TOO_MANY = "Too many of these for now; try again later."
 
@@ -29,23 +31,12 @@ def too_many(code: str, limited: RateLimited) -> Refusal:
     return Refusal(429, code, TOO_MANY, {"Retry-After": str(limited.retry_after_s)})
 
 
-async def admit_model_start(
-    connection: psycopg.AsyncConnection,
-    account_id: UUID,
-    settings: Settings,
-    *,
-    kinds: Collection[str] = MODEL_JOB_KINDS,
-) -> None:
-    """Admit a model job's start in the transaction that enqueues it, or answer 403 no_budget,
-    429 too_many_jobs or 429 too_many_starts, each with when to try again where it passes."""
+@contextmanager
+def start_refusals() -> Iterator[None]:
+    """What the admission of a model job refuses, as the API answers it: 403 no_budget, 429 too_many_jobs or
+    429 too_many_starts, each with when to try again where it passes."""
     try:
-        await admit_model_job(
-            connection,
-            account_id,
-            kinds=kinds,
-            max_in_flight=settings.max_jobs_in_flight,
-            starts_per_minute=settings.model_starts_per_minute,
-        )
+        yield
     except NoBudget:
         raise Refusal(403, "no_budget", "This account has no tokens left for the language model.") from None
     except TooManyJobs as refused:
@@ -54,18 +45,34 @@ async def admit_model_start(
         raise Refusal(429, "too_many_starts", TOO_MANY, {"Retry-After": str(limited.retry_after_s)}) from None
 
 
-async def admit_beside(
+async def admit_model_start(
     connection: psycopg.AsyncConnection,
     account_id: UUID,
     settings: Settings,
-    look: Callable[[], Awaitable[None]],
+    *,
+    kinds: Collection[str] = MODEL_JOB_KINDS,
 ) -> None:
-    """Admit the start as a model job, then ``look`` for one waiting or running it would stand beside -
-    under the admission's lock, so one started in another request is seen; where the admission
-    refuses too, so following one waiting or running asks for nothing (``look`` raises)."""
-    try:
-        await admit_model_start(connection, account_id, settings)
-    except Refusal:
-        await look()
-        raise
-    await look()
+    """Admit a model job's start in the transaction that enqueues it, or answer as ``start_refusals``."""
+    with start_refusals():
+        await admit_model_job(
+            connection,
+            account_id,
+            kinds=kinds,
+            max_in_flight=settings.max_jobs_in_flight,
+            starts_per_minute=settings.model_starts_per_minute,
+        )
+
+
+async def admit_beside(
+    connection: psycopg.AsyncConnection, account_id: UUID, settings: Settings, look: Look
+) -> None:
+    """``admission.admit_beside`` with the settings' limits, answered as ``start_refusals``."""
+    with start_refusals():
+        await admission.admit_beside(
+            connection,
+            account_id,
+            look,
+            kinds=MODEL_JOB_KINDS,
+            max_in_flight=settings.max_jobs_in_flight,
+            starts_per_minute=settings.model_starts_per_minute,
+        )

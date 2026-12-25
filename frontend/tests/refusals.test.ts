@@ -8,7 +8,7 @@ import { REFUSAL_CODES, refusalText } from "@/refusals";
 const APP = join(process.cwd(), "..", "backend", "app");
 const API = join(APP, "api");
 // what a route and the beat of the batches start alike: refused by a code the route passes on
-const STARTS = ["sources/convert_start.py", "sources/fetch_start.py"];
+const STARTS = ["sources/convert_start.py", "sources/fetch_start.py", "pipeline/start.py"];
 
 /**
  * The codes the backend answers with: the table of app/api/errors.py and its own
