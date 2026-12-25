@@ -1114,10 +1114,10 @@ export const messages = {
     },
     // the beginning of Wikipedia's article about an entry, cited (ArticleIntroduction.vue, PickerIntroductions.vue)
     introduction: {
-      // the article's name follows, a link, and then where and when it is from
-      excerpt: "Auszug aus dem Artikel",
-      // unseen before the article's name: the entry's own link may have the same
-      article: "Wikipedia-Artikel",
+      // the link follows, and then where and when the article is from
+      excerpt: "Auszug aus dem",
+      // in the link before the article's name: the entry's own link may have the same
+      article: "Artikel",
       of: "der Wikipedia, Stand {day}.",
       authors: "Autorinnen und Autoren",
       ofArticle: "des Artikels {title}",

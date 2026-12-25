@@ -40,13 +40,13 @@ describe("the introduction of an article", () => {
 
     expect(wrapper.get("blockquote").text()).toBe("Spannung (Erfindung) ist ein erfundenes Wort.");
     const source = plain(wrapper.get("figcaption").text());
-    expect(source).toContain("Auszug aus dem Artikel Wikipedia-Artikel „Spannung (Erfindung)“");
+    expect(source).toContain("Auszug aus dem Artikel „Spannung (Erfindung)“");
     expect(source).toContain("der Wikipedia, Stand 14.12.2026.");
     expect(source).toContain("Lizenz: CC BY-SA 4.0");
     const article = "https://de.wikipedia.org/wiki/Spannung_(Erfindung)";
     expect(wrapper.findAll("a").map((link) => [plain(link.text()), link.attributes("href")])).toEqual([
       // told from the entry's own link, which has the same name
-      ["Wikipedia-Artikel „Spannung (Erfindung)“ (neuer Tab)", article],
+      ["Artikel „Spannung (Erfindung)“ (neuer Tab)", article],
       ["Autorinnen und Autoren des Artikels „Spannung (Erfindung)“ (neuer Tab)", `${article}?action=history`],
       ["CC BY-SA 4.0 (neuer Tab)", "https://creativecommons.org/licenses/by-sa/4.0/deed.de"],
     ]);
