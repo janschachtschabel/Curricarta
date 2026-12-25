@@ -13,6 +13,8 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TextIO
 
+import psycopg
+
 from app.core.tracing import trace_id
 
 TEXT_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(request_id)s | %(message)s"
@@ -76,6 +78,19 @@ class _QuietFilter(logging.Filter):
         return not any(record.name == name or record.name.startswith(f"{name}.") for name in QUIET_LOGGERS)
 
 
+class _DriverFilter(logging.Filter):
+    """Names a database error in a line of psycopg's own by class and state: its words may quote a row, and
+    psycopg logs those of an error it lets go as a pipeline ends (app/db/nodes.py writes trees in one)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == "psycopg" and isinstance(record.args, tuple):
+            record.args = tuple(
+                f"{type(each).__name__} {each.sqlstate}" if isinstance(each, psycopg.Error) else each
+                for each in record.args
+            )
+        return True
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per event; a traceback stays inside its line.
 
@@ -115,8 +130,9 @@ def configure_logging(level: str, format_: str, *, stream: TextIO) -> None:
     root.addHandler(handler)
     # On every root handler, a library's own one too (the openai SDK's basicConfig)
     for each in root.handlers:
-        if not any(isinstance(existing, _QuietFilter) for existing in each.filters):
-            each.addFilter(_QuietFilter())
+        for kind in (_QuietFilter, _DriverFilter):
+            if not any(isinstance(existing, kind) for existing in each.filters):
+                each.addFilter(kind())
     root.setLevel(level)
     # A Python warning wrote its own line to stderr, outside the format a JSON collector reads
     logging.captureWarnings(True)
