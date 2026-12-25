@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A document's facts on its page (DocumentView.vue): what sector and Länder it is for, the ways to its entry in the
+ * A document's facts on its page (DocumentView.vue): what sector and Länder it is for, who issued it as which edition, the ways to its entry in the
  * register - none where the account does not see that (`sourceHidden`) - and to the original, and when it was made.
  */
 import { computed } from "vue";
@@ -27,6 +27,10 @@ const original = computed(() => props.document.wording === "full" && isWebAddres
       <dd>{{ word(messages.documents.sectors, document.sector) }}</dd>
       <dt>{{ t("documents.page.facts.regions") }}</dt>
       <dd>{{ regions || t("documents.page.noRegions") }}</dd>
+      <dt>{{ t("documents.page.edition.issuer") }}</dt>
+      <dd><bdi>{{ document.issuer || t("documents.page.edition.none") }}</bdi></dd>
+      <dt>{{ t("documents.page.edition.edition") }}</dt>
+      <dd><bdi>{{ document.edition || t("documents.page.edition.none") }}</bdi></dd>
       <dt>{{ t("documents.page.facts.source") }}</dt>
       <dd>
         <span v-if="sourceHidden" data-test="document-source">{{ t("documents.page.sourceHidden") }}</span>

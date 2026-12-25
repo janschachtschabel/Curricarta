@@ -88,8 +88,8 @@ const draftOpen = computed(() => fieldsOpen.value || valuesOpen.value || placeme
 
 const editing = computed(() => !!props.row && (props.tree.editable || refused.value === props.row.key));
 const reason = computed(() => {
-  if (props.tree.editable) return null;
-  return props.tree.closed && !props.reader ? t(`documents.tree.closed.${props.tree.closed}`) : t("documents.tree.closed.noRole");
+  if (props.tree.editable || props.reader) return null;
+  return props.tree.closed ? t(`documents.tree.closed.${props.tree.closed}`) : t("documents.tree.closed.noRole");
 });
 
 const heading = computed(() => panelHeading(props.row, props.creating));
@@ -289,7 +289,8 @@ defineExpose({ addAnchor, focus: toHeading });
       <RowInterpretation :key="row.key" :row="row" :document-id="documentId" :editable="tree.editable" :reader="reader"
         :on-late="(words) => (status = sayAnew(status, words))" @gone="gone" @lost="emit('lost')" />
     </template>
-    <p v-else>{{ t("documents.tree.detail.none") }}</p>
+    <p v-else-if="source">{{ t("documents.tree.detail.none") }}</p>
+    <p v-else>{{ t("documents.tree.detail.noneNoSource") }}</p>
     <InterpretationNext v-if="!row && !creating && !reader" :document-id="documentId" :kind="wayKind(documentId)" :after="null" />
     <!-- always in the page, so the first word is read out -->
     <p class="row-panel__status" role="status">{{ status }}</p>

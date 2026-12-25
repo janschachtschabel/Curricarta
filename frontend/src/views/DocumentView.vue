@@ -9,10 +9,10 @@
  * as a step of the interpretation, which proposes it, has ended.
  * No repair is offered while a job of the document waits or runs: one followed under the extraction, or one just
  * started and not yet read with the document. Which revision it is stands at
- * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy); where it comes from
- * (DocumentSource) and its work and edition (DocumentEdition) beside its facts, the sections that edit it below
- * (DocumentEditors: its applicability, rules and assessments, a draft there asked about before the page goes);
- * an editor freezes it below its findings (DocumentFreeze, plan M1 9.10, Paket 9d1).
+ * the top (RevisionNotice: frozen, with the draft copy for an editor; or a draft copy) for who works on it; where it
+ * comes from (DocumentSource) beside its facts, the sections that edit it below (DocumentEditors: its applicability,
+ * rules and assessments, a draft there asked about before the page goes). What is about the curriculum stands first:
+ * its work, IRI and revision (DocumentEdition) below, and an editor freezes it there (DocumentFreeze, plan M1 9.10).
  * A document newly frozen - by the freeze, or a reading that finds it so under a form - is said: the keyboard, where
  * nothing holds it, goes to the notice, which names itself; held elsewhere, it stays and a region says it.
  *
@@ -212,7 +212,7 @@ watch(
     />
     <template v-else-if="document_ && told">
       <PartialState :notice="failure" retry @retry="load()" />
-      <RevisionNotice ref="notice" :key="document_.id" :document="document_" :copied="copied" @changed="load()" />
+      <RevisionNotice v-if="told.working || document_.own" ref="notice" :key="document_.id" :document="document_" :copied="copied" @changed="load()" />
       <WithheldNote v-if="told.content" class="document__withheld" :document="document_" />
       <!-- its entry closed to its owner: no retry changes whose content it is -->
       <EmptyState v-else :level="2" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
@@ -225,9 +225,8 @@ watch(
       />
       <!-- an import: the plan it was made of, its attribution and licence -->
       <DocumentMemOrigin v-if="document_.mem" class="document__section" :origin="document_.mem" />
-      <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
       <DocumentEditors v-if="told.content" :key="document_.id" :document-id="document_.id" :sector="document_.sector" :refresh="unitsRead"
-        :frozen="document_.frozen_at !== null" @drafts="drafts = $event" />
+        :frozen="document_.frozen_at !== null" :reader="!document_.may_edit" @drafts="drafts = $event" />
       <!-- keyed: what a start of the document before gave back late stays with that one -->
       <DocumentExtraction
         v-if="told.working"
@@ -262,7 +261,8 @@ watch(
       <DocumentInterpretation v-if="told.working" :key="document_.id" class="document__section" :document="document_" :refresh="unitsRead"
         @ended="interpreted++" />
       <DocumentOccupation v-if="told.content && document_.sector === 'vocational'" :key="document_.id" class="document__section"
-        :document-id="document_.id" :refresh="unitsRead + interpreted" />
+        :document-id="document_.id" :refresh="unitsRead + interpreted" :frozen="document_.frozen_at !== null" />
+      <DocumentEdition :key="document_.id" class="document__section" :document="document_" @changed="load()" />
       <DocumentFreeze v-if="told.working" :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="stands" @changed="load()" />
       <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" />

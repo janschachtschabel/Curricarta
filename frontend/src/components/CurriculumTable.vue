@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * The curricula an account may read, as a table (plan M4v A5; DocumentsView): each by its title, the way to its page,
- * with its Land, edition and how it stands - frozen when, or a draft; to its owner and the editors, whether it is
- * published too, as for anybody else every one shown is. How many of all there are it shows stands below, with the way
+ * with its Land, sector and edition. How it stands - frozen when, or a draft, and whether it is published - is said
+ * where one of them is the reader's to change; among those another's is said to be published, no more. How many of all there are it shows stands below, with the way
  * to the next page. Drawn as the register is (SourceTable): scrolled where it is too wide, stacked on a narrow screen.
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { CurriculumDocument } from "@/api";
@@ -35,8 +35,9 @@ function regionsOf(one: CurriculumDocument): string {
   return one.regions.map((code) => word(messages.sources.countries, code)).join(", ") || t("curricula.none");
 }
 
-/** Whether it is said that it is published: to who could have it otherwise. */
-const isTold = (one: CurriculumDocument) => one.own || one.may_edit;
+/** Whether it could stand otherwise by what the reader does. */
+const isTheirs = (one: CurriculumDocument) => one.own || one.may_edit;
+const states = computed(() => props.entries.some(isTheirs));
 </script>
 
 <template>
@@ -50,8 +51,9 @@ const isTold = (one: CurriculumDocument) => one.own || one.may_edit;
           <tr role="row">
             <th role="columnheader" scope="col">{{ t("curricula.columns.title") }}</th>
             <th role="columnheader" scope="col">{{ t("curricula.columns.region") }}</th>
+            <th role="columnheader" scope="col">{{ t("documents.page.facts.sector") }}</th>
             <th role="columnheader" scope="col">{{ t("curricula.columns.edition") }}</th>
-            <th role="columnheader" scope="col">{{ t("curricula.columns.state") }}</th>
+            <th v-if="states" role="columnheader" scope="col">{{ t("curricula.columns.state") }}</th>
           </tr>
         </thead>
         <tbody ref="body" role="rowgroup">
@@ -61,10 +63,13 @@ const isTold = (one: CurriculumDocument) => one.own || one.may_edit;
               <RouterLink class="curricula__title" :to="{ name: 'document', params: { id: one.id } }" @click="$emit('leave', one.id)"><bdi>{{ nameOf(one) }}</bdi></RouterLink>
             </td>
             <td role="cell" :data-label="t('curricula.columns.region')">{{ regionsOf(one) }}</td>
+            <td role="cell" :data-label="t('documents.page.facts.sector')">{{ word(messages.documents.sectors, one.sector) }}</td>
             <td role="cell" :data-label="t('curricula.columns.edition')"><bdi>{{ one.edition || t("curricula.none") }}</bdi></td>
-            <td role="cell" :data-label="t('curricula.columns.state')">
-              {{ one.frozen_at ? t("curricula.frozen", { date: day(one.frozen_at) }) : t("curricula.draft") }}
-              <span v-if="isTold(one)" class="status-badge" :class="one.published_at ? 'success' : 'neutral'" data-test="published">
+            <td v-if="states" role="cell" :data-label="t('curricula.columns.state')">
+              <template v-if="isTheirs(one)">
+                {{ one.frozen_at ? t("curricula.frozen", { date: day(one.frozen_at) }) : t("curricula.draft") }}
+              </template>
+              <span class="status-badge" :class="one.published_at ? 'success' : 'neutral'" data-test="published">
                 {{ one.published_at ? t("curricula.published") : t("curricula.unpublished") }}
               </span>
             </td>

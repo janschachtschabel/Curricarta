@@ -7,6 +7,7 @@ import DocumentOccupation from "@/components/DocumentOccupation.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
 import { messages, t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
+import { router } from "@/router";
 import DocumentView from "@/views/DocumentView.vue";
 
 import { alignmentOf } from "./alignmentFixtures";
@@ -22,7 +23,7 @@ describe("the page of a document", () => {
   it.each(Object.keys(messages.documents.sectors) as api.Sector[])("shows the occupation in vocational documents alone: %s", async (sector) => {
     vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(documentOf({ sector })));
     vi.spyOn(api, "getRuns").mockImplementation(() => Promise.resolve([]));
-    const shown = shallowMount(DocumentView, { props: { id: "d1" } });
+    const shown = shallowMount(DocumentView, { props: { id: "d1" }, global: { plugins: [router] } });
     await flushPromises();
 
     expect(shown.findComponent(DocumentOccupation).exists()).toBe(sector === "vocational");

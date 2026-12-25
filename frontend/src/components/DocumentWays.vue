@@ -26,7 +26,6 @@ const sections = computed(() => {
     { id: "document-facts", label: t("documents.page.facts.heading") },
     { id: "document-source", label: t("documents.page.source.heading") },
     ...when(mem, "document-mem", t("mem.origin.heading")),
-    { id: "document-edition", label: t("documents.page.edition.heading") },
     ...when(content, "document-scope", t("documents.page.scope.heading")),
     ...when(content, "document-assessments", t("documents.page.assessments.heading")),
     ...when(working, "document-extraction", mem ? t("mem.job.heading") : t("documents.page.extraction")),
@@ -34,6 +33,7 @@ const sections = computed(() => {
     ...when(working, "document-findings", t("documents.findings.heading")),
     ...when(working, "document-interpretation", t("interpretation.heading")),
     ...when(content && shown.sector === "vocational", "document-occupation", t("occupations.heading")),
+    { id: "document-edition", label: t("documents.page.edition.heading") },
     // as DocumentFreeze offers itself
     ...when(isEditor() && shown.frozen_at === null, "document-freeze", t("documents.page.freeze.heading")),
     ...when(publication, "document-publication", t("documents.page.publication.heading")),
@@ -48,7 +48,8 @@ const sections = computed(() => {
   <div class="document-ways">
     <p v-if="toldOf(document).content">
       <RouterLink class="btn primary" data-test="open-tree" :to="{ name: 'documentTree', params: { id: document.id } }">
-        {{ t("documents.page.treeLink") }}
+        <template v-if="document.may_edit">{{ t("documents.page.treeLink") }}</template>
+        <template v-else>{{ t("documents.page.treeLinkRead") }}</template>
       </RouterLink>
     </p>
     <nav data-test="document-sections" :aria-label="t('documents.page.sections')">

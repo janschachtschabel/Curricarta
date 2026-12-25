@@ -18,7 +18,7 @@ import { conceptOf, decompositionOf, linkOf } from "./interpretationFixtures";
 import { CV, form_, node_, statement_, tree_ } from "./treeFixtures";
 
 const ORIGINAL = "https://example.org/lehrplan.pdf";
-const WITHHELD = "Wortlaut nicht freigegeben";
+const WITHHELD = "Wortlaut hier nicht gezeigt";
 let shown: VueWrapper | null = null;
 let asked: string[] = [];
 
@@ -124,6 +124,11 @@ describe("a published curriculum's tree, for who only reads it", () => {
     const rows = wrapper.findAll("[role=treeitem]").map((row) => row.text());
     expect(rows[0]).toContain("Optik");
     expect(rows[1]).toContain(WITHHELD);
+    // the outline of a curriculum, in no word of the app
+    expect(wrapper.get("h1").text()).toBe("Lesen: Lehrplan Physik");
+    expect(wrapper.get("#document-tree-rows").text()).toBe("Gliederung und Aussagen");
+    expect(rows[1]).toContain("Noch nicht geprüft");
+    expect(wrapper.text()).not.toContain("Bearbeiten dürfen");
     // explained once, at the top, with the way to the original
     expect(wrapper.findAll("[data-test=withheld]")).toHaveLength(1);
     const original = wrapper.get("[data-test=withheld] a");

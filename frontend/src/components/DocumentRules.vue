@@ -32,7 +32,7 @@ import { anchorWords, kindWord, linkWords, ruleName, valueWords } from "@/ruleWo
 import { readIn, useSectionReading } from "@/sectionReading";
 
 // `frozen`: the page knows the document frozen
-const props = defineProps<{ documentId: string; refresh?: number; frozen?: boolean }>();
+const props = defineProps<{ documentId: string; refresh?: number; frozen?: boolean; reader?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -61,7 +61,8 @@ const rules = computed(() =>
 const withheld = computed(() => read.value !== null && read.value.wording !== "full");
 const readOnly = computed(() => {
   const found = read.value;
-  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
+  // hidden: the failed reading says it; who only reads is told nothing of editing
+  if (!found || found.editable || hidden.value || props.reader) return null;
   return found.closed ? t(`documents.page.rules.closed.${found.closed}`) : t("documents.page.rules.readOnly");
 });
 

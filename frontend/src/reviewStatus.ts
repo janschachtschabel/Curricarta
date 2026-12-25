@@ -1,8 +1,9 @@
 // The review statuses of nodes and statements (cv:ReviewStatuses, backend ontology/ontologie/cur-vokabular.ttl):
 // proposed until an editor confirms or rejects a row; the tree shows them in words and as a tone.
 import type { ReviewStatus } from "@/api";
-import { messages } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { word } from "@/registerWords";
+import { isEditor } from "@/session";
 
 export const CV = "https://w3id.org/wlo/curriculum/vocab#";
 
@@ -27,7 +28,16 @@ export function statusOf(iri: string): ReviewStatus | null {
   return REVIEW_STATUSES.find((status) => statusIri(status) === iri) ?? null;
 }
 
-/** The status in words; one the vocabulary does not hold as it is. */
+/** The status as who judges is offered it, and told once it is set. */
+export function judgedWord(status: ReviewStatus): string {
+  return messages.documents.tree.statuses[status];
+}
+
+/**
+ * The status in words, as a row is read; one the vocabulary does not hold as it is. "Vorgeschlagen" is the editors' word, who judge a
+ * proposal: to anybody else it read as if the curriculum were one, and a row is said not to be checked yet.
+ */
 export function statusWord(iri: string): string {
+  if (iri === statusIri("proposed") && !isEditor()) return t("documents.tree.unchecked");
   return word(messages.documents.tree.statuses, statusOf(iri) ?? iri);
 }

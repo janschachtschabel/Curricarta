@@ -19,7 +19,7 @@ import { detail } from "./registerEntries";
 import { ruleOf, rulesOf } from "./ruleFixtures";
 import { SCOPE_FORM, specificationOf, specificationsOf } from "./scopeFixtures";
 
-const WITHHELD = "Wortlaut nicht freigegeben";
+const WITHHELD = "Wortlaut hier nicht gezeigt";
 const ORIGINAL = "https://example.org/lehrplan.pdf";
 let shown: VueWrapper | null = null;
 let asked: string[] = [];
@@ -165,10 +165,52 @@ describe("a published curriculum's page, for who only reads it", () => {
     expect(wrapper.findAll("a").map((one) => one.attributes("href"))).not.toContain("/quellen/s1");
   });
 
-  it("gives no reason for withheld wording it cannot know", async () => {
+  // "freigegeben" means one thing: that the curriculum may be read (browser trial, the words)
+  it("says of withheld wording where the original is, and no reason it cannot know", async () => {
     const wrapper = await open(read({ wording: "quote" }));
 
-    expect(wrapper.get("[data-test=withheld]").text()).toContain("Der Wortlaut dieses Lehrplans ist nicht freigegeben. Du siehst Gliederung und Angaben.");
+    const note = wrapper.get("[data-test=withheld]").text();
+    expect(note).toContain("Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben; den Text findest du im Original.");
+    expect(note).not.toContain("freigegeben");
+    shown?.unmount();
+
+    const nowhere = await open(read({ wording: "quote", origin_url: null }));
+    expect(nowhere.get("[data-test=withheld]").text()).toBe("Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben.");
+  });
+
+  it("puts what is about the curriculum first, its revision and IRI after it", async () => {
+    const wrapper = await open(read({ issuer: "Ministerium", edition: "2024", sector: "vocational" }));
+
+    const order = sections(wrapper);
+    expect(order[0]).toBe("document-facts");
+    for (const id of ["document-scope", "document-rules", "document-assessments", "document-occupation"]) {
+      expect(order.indexOf(id), id).toBeLessThan(order.indexOf("document-edition"));
+    }
+    const facts = wrapper.get("[aria-labelledby=document-facts]").text();
+    for (const words of ["Ministerium", "2024"]) expect(facts).toContain(words);
+    // the notice of the revision is for who goes on editing
+    expect(wrapper.find(".revision-notice").exists()).toBe(false);
+    expect(wrapper.get("[aria-labelledby=document-edition]").text()).toContain("03.11.2026");
+    expect(wrapper.get("[data-test=open-tree]").text()).toBe("Lehrplan lesen");
+  });
+
+  it("tells who only reads nothing of editing, nor that the extraction will bring what a frozen document lacks", async () => {
+    vi.spyOn(api, "getSpecifications").mockResolvedValue(specificationsOf({ editable: false, closed: "frozen", specifications: [] }));
+    vi.spyOn(api, "getAssessments").mockResolvedValue(assessmentsOf({ editable: false, closed: "frozen", assessments: [] }));
+    serveOccupations([]);
+    const words = (await open(read({ sector: "vocational" }))).text();
+
+    for (const no of ["Extraktion", "festgeschrieben: ", "nur zu lesen", "Spezifikation", "noch ke", "Noch ke"]) expect(words, no).not.toContain(no);
+    for (const said of [
+      "Keine Angaben zur Geltung",
+      "Zu diesem Lehrplan sind keine Regeln erfasst.",
+      "Zu diesem Lehrplan sind keine Prüfungen erfasst.",
+      "Zu diesem Lehrplan ist kein Beruf erfasst.",
+    ]) expect(words).toContain(said);
+  });
+
+  it("promises no wording of the rules", async () => {
+    expect((await open(read({ wording: "hidden" }))).get(".rules").text()).not.toContain("im Wortlaut");
   });
 
   it("points who finds no document to the curricula", async () => {
@@ -176,7 +218,8 @@ describe("a published curriculum's page, for who only reads it", () => {
     shown = mount(DocumentView, { props: { id: "d1" }, global: { plugins: [router] }, attachTo: document.body });
     await flushPromises();
 
-    expect(shown.text()).toContain("„Lehrpläne“");
+    expect(shown.text()).toContain("Dieser Lehrplan ist nicht zu sehen");
+    expect(shown.text()).toContain("Es gibt ihn nicht mehr, oder er ist für dein Konto nicht freigegeben. Welche du lesen kannst, steht unter „Lehrpläne“.");
     expect(shown.findAll("a").map((one) => one.attributes("href"))).toContain("/dokumente");
   });
 });

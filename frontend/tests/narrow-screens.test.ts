@@ -48,7 +48,7 @@ describe("a table of prose on a narrow screen", () => {
   it.each([
     ["components/DocumentFindings.vue", 2],
     ["components/SourceTable.vue", 4],
-    ["components/CurriculumTable.vue", 3],
+    ["components/CurriculumTable.vue", 4],
   ])("names the cells a stacked row labels by their column: %s", (file, count) => {
     expect(source(file).match(/:data-label="t\(/g)).toHaveLength(count);
   });

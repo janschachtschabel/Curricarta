@@ -80,7 +80,7 @@ describe("a row's detail", () => {
       ["Knotentyp", "Inhaltsbereich"],
       ["Code", "1 (aus der Position vergeben)"],
       ["Herkunft", "vom Modell"],
-      ["Prüfstand", "Vorgeschlagen"],
+      ["Prüfstand", "Noch nicht geprüft"],
       ["Revision", "1"],
       ["IRI", "https://example.org/kk/doc/de-nw/msb/klp/2019/1"],
     ]);
@@ -109,7 +109,7 @@ describe("a row's detail", () => {
       ["Art der Aussage", CV + "kind_gone"],
       ["Adressaten", "nicht angegeben"],
       ["Herkunft", CV + "orig_gone"],
-      ["Prüfstand", "Vorgeschlagen"],
+      ["Prüfstand", "Noch nicht geprüft"],
       ["Revision", "1"],
     ]);
   });

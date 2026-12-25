@@ -119,7 +119,6 @@ export const messages = {
     none: "nicht angegeben",
     frozen: "festgeschrieben am {date}",
     draft: "Entwurf",
-    // to the owner and the editors alone
     published: "freigegeben",
     unpublished: "nicht freigegeben",
     shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
@@ -437,6 +436,10 @@ export const messages = {
   // "conversion": the guards read "conversion.status" in a template as a key of the group.
   conversions: {
     heading: "Umwandlung in Blöcke",
+    // of an entry whose file is not the reader's: what is published of it stands below on the same page
+    hidden:
+      "Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen " +
+      "unter „Dokumente“.",
     intro:
       "Die Umwandlung liest die Datei in Blöcke: Absätze, Überschriften, Tabellen, bei PDFs auch Kopf- und " +
       "Fußzeilen, " +
@@ -1516,6 +1519,9 @@ export const messages = {
     loadFailed: "Der Beruf wurde nicht geladen.",
     noneTitle: "Noch kein Beruf",
     noneBody: "Das Dokument hat noch keine Spezifikation, zu der ein Beruf gehört. Die Extraktion legt sie an.",
+    // of a frozen document: nothing is extracted any more
+    frozenNoneTitle: "Kein Beruf",
+    frozenNoneBody: "Zu diesem Lehrplan ist kein Beruf erfasst.",
     noLink: "Noch kein Beruf zugeordnet.",
     // to who is no editor, of one the document does not say in its own words: its code follows
     unnamed: "Im Dokument nicht wörtlich genannt",
@@ -2106,8 +2112,10 @@ export const messages = {
     // (WithheldNote.vue), and in short wherever it would stand
     withheld: {
       // no reason: the rights of the source, or the administration - the page cannot tell which
-      note: "Der Wortlaut dieses Lehrplans ist nicht freigegeben. Du siehst Gliederung und Angaben.",
-      short: "Wortlaut nicht freigegeben",
+      note: "Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben.",
+      // where the original has an address, the link beside it
+      noteOriginal: "Den Wortlaut zeigen wir hier nicht. Du siehst Gliederung und Angaben; den Text findest du im Original.",
+      short: "Wortlaut hier nicht gezeigt",
       original: "Zum Original",
     },
     // by the notations of cv:EducationSectors (tests/documentWords.test.ts)
@@ -2427,8 +2435,9 @@ export const messages = {
     },
     page: {
       loadFailed: "Das Dokument wurde nicht geladen.",
-      notFoundTitle: "Dieses Dokument gibt es nicht",
-      notFoundBody: "Oder dein Konto sieht es nicht, etwa weil es nicht mehr freigegeben ist. Alle, die du lesen kannst, stehen unter „Lehrpläne“.",
+      notFoundTitle: "Dieser Lehrplan ist nicht zu sehen",
+      notFoundBody:
+        "Es gibt ihn nicht mehr, oder er ist für dein Konto nicht freigegeben. Welche du lesen kannst, steht unter „Lehrpläne“.",
       toCurricula: "Zu den Lehrplänen",
       // under the heading: the way back, the first action, the page's sections (DocumentView.vue)
       back: "Zurück zum Eintrag",
@@ -2452,6 +2461,7 @@ export const messages = {
       // in its place where the account does not see the entry (DocumentSource.vue says why)
       sourceHidden: "Für dein Konto nicht sichtbar",
       treeLink: "Baum öffnen",
+      treeLinkRead: "Lehrplan lesen",
       noRegions: "keine angegeben",
       extraction: "Extraktion",
       jobLabel: "Extraktion",
@@ -2547,6 +2557,9 @@ export const messages = {
         loadFailed: "Die Spezifikationen wurden nicht geladen.",
         noneTitle: "Noch keine Spezifikation",
         noneBody: "Die Extraktion legt sie an, sobald sie das Dokumentprofil gelesen hat.",
+        // of a frozen document: nothing is extracted any more
+        frozenNoneTitle: "Keine Angaben zur Geltung",
+        frozenNoneBody: "Zu diesem Lehrplan ist nicht erfasst, wo und für wen er gilt.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Geltung ist nur zu lesen.",
           job_open: "Zu diesem Dokument läuft gerade ein Auftrag: Die Geltung ist bis zu seinem Ende nur zu lesen.",
@@ -2619,12 +2632,12 @@ export const messages = {
         heading: "Regeln",
         intro:
           "Was das Dokument zur Auswahl, zu Voraussetzungen, zum Abschluss, zur Anrechnung und zum Verlauf vorgibt – " +
-          "im Wortlaut, mit den Werten daraus und dem, wofür die Regel gilt.",
+          "mit den Werten daraus und dem, wofür die Regel gilt.",
         loading: "Die Regeln werden geladen …",
         loadFailed: "Die Regeln wurden nicht geladen.",
         noneTitle: "Keine Regeln",
         noneBody: "Die Extraktion hat in diesem Dokument keine Regel gelesen. Du kannst eine anlegen.",
-        noneBodyReadOnly: "Die Extraktion hat in diesem Dokument keine Regel gelesen.",
+        noneBodyReadOnly: "Zu diesem Lehrplan sind keine Regeln erfasst.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Regeln sind nur zu lesen.",
           job_open: "Zu diesem Dokument läuft gerade ein Auftrag: Die Regeln sind bis zu seinem Ende nur zu lesen.",
@@ -2753,8 +2766,8 @@ export const messages = {
           "wie lange sie dauern, wie sie gewichtet und benotet sind und was sie prüfen.",
         loading: "Die Prüfungen werden geladen …",
         loadFailed: "Die Prüfungen wurden nicht geladen.",
-        noneTitle: "Noch keine Prüfung",
-        noneBody: "Das Dokument nennt noch keine Prüfung.",
+        noneTitle: "Keine Prüfungen",
+        noneBody: "Zu diesem Lehrplan sind keine Prüfungen erfasst.",
         noneBodyEditable: "Lege eine Prüfung an, wenn das Dokument eine vorsieht.",
         closed: {
           frozen: "Das Dokument ist festgeschrieben: Die Prüfungen sind nur zu lesen.",
@@ -2883,6 +2896,7 @@ export const messages = {
         heading: "Werk und Fassung",
         iri: "IRI",
         revision: "Revision",
+        frozen: "Festgeschrieben am",
         none: "nicht angegeben",
         noIri: "noch keine; sie entsteht beim Festschreiben",
         saveFailed: "Die Angaben wurden nicht gespeichert.",
@@ -3044,8 +3058,11 @@ export const messages = {
     tree: {
       loadFailed: "Der Baum des Dokuments wurde nicht geladen.",
       heading: "Baum: {title}",
+      // to who only reads it
+      headingRead: "Lesen: {title}",
       back: "Zum Dokument",
       treeHeading: "Knoten und Aussagen",
+      treeHeadingRead: "Gliederung und Aussagen",
       // ways between the row chosen, its panel and the source on a long page (DocumentTreeView.vue)
       jump: {
         toPanel: "Zur Auswahl",
@@ -3057,6 +3074,8 @@ export const messages = {
       detail: {
         heading: "Auswahl",
         none: "Wähle im Baum eine Zeile: Hier stehen dann ihre Felder und Fundstellen, darunter ihre Stelle in der Quelle.",
+        // where the page shows no source
+        noneNoSource: "Wähle im Baum eine Zeile: Hier stehen dann ihre Felder und Fundstellen.",
         node: "Knoten {name}",
         statement: "Aussage",
       },
@@ -3475,6 +3494,8 @@ export const messages = {
       },
       // cv:ReviewStatuses by notation without its "rev_" (reviewStatus.ts)
       statuses: { proposed: "Vorgeschlagen", confirmed: "Bestätigt", rejected: "Verworfen" },
+      // the first of them to who does not judge (reviewStatus.ts)
+      unchecked: "Noch nicht geprüft",
       filter: {
         label: "Nach Prüfstand filtern",
         option: "{label}: {nodes} {nodes|Knoten|Knoten}, {statements} {statements|Aussage|Aussagen}",

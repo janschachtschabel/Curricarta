@@ -67,7 +67,10 @@ describe("the page of curricula", () => {
     expect(rows(wrapper)).toHaveLength(2);
     const first = rows(wrapper)[0];
     expect(first.get("a").attributes("href")).toBe("/dokumente/d1");
-    for (const words of ["Lehrplan Physik", "Nordrhein-Westfalen", "2024", "03.11.2026"]) expect(first.text()).toContain(words);
+    for (const words of ["Lehrplan Physik", "Nordrhein-Westfalen", "Schulbildung", "2024"]) expect(first.text()).toContain(words);
+    // to who only reads, how it stands says the same in every row
+    expect(first.text()).not.toContain("festgeschrieben");
+    expect(wrapper.findAll("th").map((one) => one.text())).toEqual(["Titel", "Land", "Bildungsbereich", "Ausgabe"]);
     expect(rows(wrapper)[1].text()).toContain("Bund");
     expect(rows(wrapper)[1].text()).toContain(t("curricula.none"));
     expect(wrapper.text()).toContain(t("curricula.shown", { shown: 2, total: 3 }));
@@ -111,7 +114,9 @@ describe("the page of curricula", () => {
     const wrapper = await open();
 
     const badges = rows(wrapper).map((row) => (row.find("[data-test=published]").exists() ? row.get("[data-test=published]").text() : null));
-    expect(badges).toEqual([null, t("curricula.published"), t("curricula.unpublished"), t("curricula.published")]);
+    // among one's own, another's is said to be published: that is why it is there
+    expect(badges).toEqual(["published", "published", "unpublished", "published"].map((one) => t(`curricula.${one}`)));
+    expect(rows(wrapper)[0].text()).not.toContain("festgeschrieben");
     expect(rows(wrapper)[2].text()).toContain(t("curricula.draft"));
   });
 

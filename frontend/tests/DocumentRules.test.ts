@@ -42,7 +42,7 @@ describe("a document's rules on its page", () => {
 
     expect(wrapper.get("h2").text()).toBe(t("documents.page.rules.heading"));
     const [selection, prerequisite] = wrapper.findAll("[data-test=rule]");
-    expect(selection.get("h3").text()).toBe("Auswahlregel Vorgeschlagen");
+    expect(selection.get("h3").text()).toBe("Auswahlregel Noch nicht geprüft");
     for (const said of ["Zwei aus vier Wahlmodulen.", "Anzahl: 2 bis 2", "Umfang: mindestens 10 ECTS-Leistungspunkt", "Modul A, Modul B", "Seite 3"]) {
       expect(selection.text()).toContain(said);
     }

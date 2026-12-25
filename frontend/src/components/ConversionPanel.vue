@@ -210,7 +210,7 @@ onUnmounted(() => following?.stop());
     <h2 id="source-conversion" ref="heading" tabindex="-1">{{ t("conversions.heading") }}</h2>
     <p v-if="!readable" class="conversion__note">{{ t("refusals.not_pdf") }}</p>
     <LoadingState v-else-if="loading && !conversion" />
-    <p v-else-if="hidden" class="conversion__note">{{ t("refusals.file_hidden") }}</p>
+    <p v-else-if="hidden" class="conversion__note">{{ t("conversions.hidden") }}</p>
     <ErrorState
       v-else-if="failure"
       :message="failure.text"

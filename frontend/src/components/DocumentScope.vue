@@ -36,7 +36,7 @@ import { specificationRow, type Holder } from "@/valueHolder";
 
 // `refresh`: bumped by the page as the extraction moves on, which may write the specifications (X1); `frozen`: the
 // page knows the document frozen
-const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean }>();
+const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean; reader?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -70,7 +70,8 @@ const formMissing = computed(() => {
 const withheld = computed(() => scope.value !== null && scope.value.wording !== "full");
 const readOnly = computed(() => {
   const found = scope.value;
-  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
+  // hidden: the failed reading says it; who only reads is told nothing of editing
+  if (!found || found.editable || hidden.value || props.reader) return null;
   return found.closed ? t(`documents.page.scope.closed.${found.closed}`) : t("documents.page.scope.readOnly");
 });
 
@@ -163,6 +164,12 @@ watch(() => props.refresh, reload);
       />
       <LoadingState v-else :label="t('documents.page.scope.loading')" />
     </template>
+    <EmptyState
+      v-else-if="!specifications.length && scope.closed === 'frozen'"
+      :level="3"
+      :title="t('documents.page.scope.frozenNoneTitle')"
+      :body="t('documents.page.scope.frozenNoneBody')"
+    />
     <EmptyState
       v-else-if="!specifications.length"
       :level="3"

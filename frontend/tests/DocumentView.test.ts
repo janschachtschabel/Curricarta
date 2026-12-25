@@ -435,7 +435,6 @@ describe("a document's page", () => {
     expect(headings).toEqual([
       "document-facts",
       "document-source",
-      "document-edition",
       "document-scope",
       "document-rules",
       "document-assessments",
@@ -443,6 +442,8 @@ describe("a document's page", () => {
       "document-units",
       "document-findings",
       "document-interpretation",
+      // after what is about the curriculum
+      "document-edition",
       "document-runs",
     ]);
     expect(wrapper.get("section[aria-labelledby=document-units]").text()).toContain("Kompetenzen");

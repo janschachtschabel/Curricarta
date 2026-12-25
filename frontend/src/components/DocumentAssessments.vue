@@ -38,7 +38,7 @@ import { isEditor } from "@/session";
 
 // `refresh`: bumped by the page as the extraction moves on, which may write the outline the assessments hang at;
 // `frozen`: the page knows the document frozen
-const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean }>();
+const props = defineProps<{ documentId: string; sector: string; refresh?: number; frozen?: boolean; reader?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -88,7 +88,8 @@ const formMissing = computed(() => {
 });
 const readOnly = computed(() => {
   const found = listed.value;
-  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
+  // hidden: the failed reading says it; who only reads is told nothing of editing
+  if (!found || found.editable || hidden.value || props.reader) return null;
   return found.closed ? t(`documents.page.assessments.closed.${found.closed}`) : t("documents.page.assessments.readOnly");
 });
 const dropMessage = computed(() => {

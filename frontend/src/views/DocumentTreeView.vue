@@ -65,7 +65,7 @@ const { leaving, answer } = useLeaveGuard(draftOpen, {
 
 const heading = computed(() =>
   document_.value
-    ? t("documents.tree.heading", { title: document_.value.title || t("documents.untitled") })
+    ? t(document_.value.may_edit ? "documents.tree.heading" : "documents.tree.headingRead", { title: document_.value.title || t("documents.untitled") })
     : t("app.titles.documentTree"),
 );
 
@@ -77,6 +77,7 @@ const { note: jumpNote, arrived, toPanel, toRow, toSource } = useTreeJumps({
 });
 
 const reader = computed(() => document_.value !== null && !document_.value.may_edit);
+const rowsHeading = computed(() => t(reader.value ? "documents.tree.treeHeadingRead" : "documents.tree.treeHeading"));
 /** The document whose blocks were refused to a reader. */
 const refusedOf = ref<string | null>(null);
 const hasSource = computed(() => tree.value?.wording === "full" && !(reader.value && refusedOf.value === props.id));
@@ -191,7 +192,7 @@ watch([heading, () => route.fullPath], ([name]) => {
       <div class="document-tree__panes">
         <section class="document-tree__tree" aria-labelledby="document-tree-rows">
           <!-- tabindex -1: where the keyboard goes after a reading again -->
-          <h2 id="document-tree-rows" ref="treeHeading" tabindex="-1">{{ t("documents.tree.treeHeading") }}</h2>
+          <h2 id="document-tree-rows" ref="treeHeading" tabindex="-1">{{ rowsHeading }}</h2>
           <!-- keyed by the document: a check of the one before is not followed here -->
           <TreeTools :key="id" :tree="tree" :document-id="id" @create-top="createAtTop" @changed="load()" />
           <TreeView ref="treeView" v-model:selected="selected" :rows="rows" :form="form" :counts="tree.counts" />

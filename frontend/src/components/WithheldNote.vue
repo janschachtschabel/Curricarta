@@ -7,13 +7,15 @@
 import type { CurriculumDocument } from "@/api";
 import OriginalLink from "@/components/OriginalLink.vue";
 import { t } from "@/i18n/de";
+import { isWebAddress } from "@/readableAddress";
 
 defineProps<{ document: Pick<CurriculumDocument, "wording" | "origin_url"> }>();
 </script>
 
 <template>
   <p v-if="document.wording !== 'full'" class="withheld-note" data-test="withheld">
-    {{ t("documents.withheld.note") }}
+    <template v-if="isWebAddress(document.origin_url)">{{ t("documents.withheld.noteOriginal") }}</template>
+    <template v-else>{{ t("documents.withheld.note") }}</template>
     <OriginalLink :address="document.origin_url" />
   </p>
 </template>
