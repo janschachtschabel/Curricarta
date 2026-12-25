@@ -111,6 +111,48 @@ def test_the_list_is_read_out_of_a_job_s_log(tmp_path: Path) -> None:
     assert HELM["authorityIntros"]["command"][2] == "app.authority.intros"
 
 
+def test_every_text_that_names_the_licence_says_what_was_changed() -> None:
+    told = "gekürzt; Vermerke von Vorlagen und leere Klammern sind entfernt"
+    handed_over = (ROOT / "docs/uebergabe/anforderungen.md").read_text(encoding="utf-8")
+    notice = " ".join((ROOT / "NOTICE").read_text(encoding="utf-8").split())
+
+    assert told in " ".join(SECTION.split()) and told in handed_over
+    assert "shortened, with notes of templates and empty brackets taken out" in notice
+
+
+def test_a_new_shell_does_not_pack_the_whole_folder() -> None:
+    # step 4 may come days after step 2: the day is set in the same block, and what was packed is read again
+    packed = block("tar -c")
+    assert packed.startswith("day=") and packed.rstrip().endswith('tar -tf "wikipedia-$day.tar"')
+
+
+@pytest.mark.parametrize("asked", ["", "rm"], ids=["shown", "deleted"])
+def test_the_extracts_older_than_the_one_loaded_are_shown_and_then_deleted(
+    asked: str, tmp_path: Path
+) -> None:
+    folder = tmp_path / "wikipedia"
+    for name in ("20261101", "20261220", "20261221", "20261110.new", "notes"):
+        (folder / name).mkdir(parents=True)
+        (folder / name / "part").write_text("x", encoding="utf-8")
+    [call] = calls(block("rm -r"))
+    [script] = [word for word in call if "rm -r" in word]
+    assert call[:3] == ["authority-intros", "sh", "-c"] and call[-1] == "$day"
+    script = script.replace(MOUNT, tmp_path.as_posix())
+
+    def ended(day: str) -> str:
+        said = subprocess.run(  # noqa: S603 - as above
+            [bash(), "-c", script, day, *([asked] if asked else [])], capture_output=True, timeout=60
+        )
+        return said.stdout.decode()
+
+    # without a day nothing is older
+    assert ended("") == ""
+    assert ended("20261220").split()[1::2] == ["20261101"]
+    left = {path.name for path in folder.iterdir()}
+    kept = {"20261220", "20261221", "20261110.new", "notes"}
+    assert left == (kept if asked else kept | {"20261101"})
+
+
 @pytest.mark.pg
 def test_the_introductions_are_taken_off_again_and_nothing_else(
     command: Callable[..., Ended], db: psycopg.Connection, tmp_path: Path

@@ -52,7 +52,10 @@ class TargetOut(BaseModel):
 class IntroductionOut(BaseModel):
     """What the German Wikipedia's article about an item says first. It is cited: in no answer the text stands
     without its article, the day of the dump it was taken from and its licence, and never as a description,
-    which is what the entry's own source says."""
+    which is what the entry's own source says.
+
+    ``text`` is not the article's as it stands: it is shortened, and notes of templates and empty brackets are
+    taken out. Where it ends with a whole sentence nothing in it shows that; whoever passes it on says so."""
 
     title: str
     text: str

@@ -65,8 +65,9 @@ installation that has loaded them uses the work of others, under their terms:
     Their authors, named in each article's history; Creative Commons Attribution-ShareAlike 4.0
     International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
     https://dumps.wikimedia.org/other/cirrus_search_index/ - Curricarta comes with none of them. They are shown
-    shortened, always with the article's title and address, the day of the dump and the licence, and are part of
-    no export. Whoever passes them on keeps these, and passes a changed version on under the same licence.
+    shortened, with notes of templates and empty brackets taken out, always with the article's title and address,
+    the day of the dump and the licence, and are part of no export. Whoever passes them on keeps these, says that
+    they were changed, and passes a changed version on under the same licence.
 
 Fonts are bundled at build time from npm packages under the SIL Open Font License 1.1; the build writes
 their licences to dist/licenses.txt.

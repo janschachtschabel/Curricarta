@@ -514,7 +514,7 @@ ungültig.
 - Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
   eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge und je
   Verknüpfung, ob der geladene Abzug den Eintrag nicht mehr kennt (`target_gone`, für andere `null`). Hat der Betrieb die Einleitungen der Wikipedia geladen, steht
-  bei Wikidata-Einträgen der Anfang des Artikels dabei, immer mit Titel, Adresse, Stand und Lizenz: hier und bei
+  bei Wikidata-Einträgen der Anfang des Artikels dabei, immer mit Titel, Adresse, Stand und Lizenz und immer gekürzt, auch wo nichts im Text es zeigt: hier und bei
   `GET /api/v1/concepts/{id}/alignments` unter `introductions` je Verknüpfung, in der Prüfliste und der Suche als `introduction`, sonst `null`. Kein Export enthält ihn. Alles Weitere dürfen
   nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
   Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
@@ -1754,7 +1754,10 @@ oben berühren die Quelle nicht, und kein Alarm meldet, dass sie fehlt.
 lang. Einen nehmen, dessen Ordner `index_name=dewiki_content` die Datei `_SUCCESS` enthält, und dort die Teile
 `…-00000.json.bz2` bis zum letzten zählen (am 20.12.2026 waren es 20).
 
-**2. Auszug holen.** 12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 505 MB. Gemessen am
+**2. Auszug holen.** Vorher das API-Image bauen (`docker compose -f deploy/docker-compose.yml build api`) und die Migration laufen
+lassen (`run --rm migrate`): Ein älteres Image kennt den Befehl nicht und endet mit 1, was die Schleife fünfmal wiederholt.
+
+12 GB laufen durch und werden nicht aufgehoben; im Volume bleiben rund 505 MB. Gemessen am
 25.12.2026 mit dem Abzug vom 20.12.2026: 1 h 25 min an einem Hausanschluss, rund eine Stunde Rechenzeit eines Kerns, 82 MB
 Spitze, 2,78 von 3,17 Mio. Artikeln mit Einleitung. Der Befehl braucht keinen Zugang zur Datenbank. Unter Git Bash vorher
 `export MSYS_NO_PATHCONV=1`:
@@ -1772,7 +1775,8 @@ if [ "$code" -eq 0 ]; then mv "wikipedia-$day.new" "wikipedia-$day.json"; else e
 
 - Exit-Code 0: Alle Teile sind da, und `wikipedia-<Tag>.json` ist die Liste für `--pins`. 1: Netz, Server oder ein beschädigter
   Teil; derselbe Aufruf macht hinter den fertigen Teilen weiter, darum die Schleife. 2: falscher Aufruf. 3: Noch
-  ein Versuch hilft nicht (Abzug unfertig oder verschwunden, anderer Aufbau, Platte voll); das Log sagt, was es war.
+  ein Versuch hilft nicht (Abzug unfertig oder verschwunden, anderer Aufbau, Platte voll); das Log sagt, was es war. 137: Die Speichergrenze (512 MB) hat den Befehl beendet;
+  Grenze in der Compose-Datei anheben, derselbe Aufruf macht weiter.
 - Das Log nennt am Ende die Zahl der Teile: Sie muss die aus Schritt 1 sein.
 - Die Liste gehört nie in das Volume, denn sie bestimmt, was das Laden für echt hält. Windows PowerShell 5.1 schreibt mit `>`
   UTF-16, das `--pins` ablehnt: dort Git Bash nehmen.
@@ -1794,27 +1798,50 @@ Gemessen am 25.12.2026 mit dem Abzug vom 20.12.2026: gut 6 Minuten, 347 MB Spitz
 und ein Laden auf einem neuen Rechner braucht beide.
 
 ```bash
+day=20261220   # der geholte Tag
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros tar -c -C /authority "wikipedia/$day" > "wikipedia-$day.tar"
+tar -tf "wikipedia-$day.tar"
 ```
+
+Die letzte Zeile muss jeden Teil zweimal nennen (`.json` und `.jsonl.gz`) und ohne Fehler enden, sonst ist das Archiv
+abgebrochen. Unter Git Bash gilt auch hier und unten `export MSYS_NO_PATHCONV=1`.
 
 Zurück in ein leeres Volume:
 
 ```bash
+day=20261220
 docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros tar -x -C /authority < "wikipedia-$day.tar"
 ```
 
 **Neuer Stand:** dasselbe mit einem neueren Tag; `CurricartaAuthorityStale` erinnert nach 400 Tagen. Er ändert, was
-angezeigt wird, und lässt keinen Fall noch einmal fragen.
+angezeigt wird, und lässt keinen Fall noch einmal fragen. Der alte Auszug bleibt im Volume, je Tag rund 505 MB. Dieser Befehl
+zeigt, welche älter sind als der geladene Tag; stimmt die Liste, denselben Befehl noch einmal mit `rm` dahinter, dann
+löscht er sie. Vorher aufheben, was noch gebraucht wird (Schritt 4):
 
-**Wieder entfernen**, während kein Laden läuft. Die Verknüpfungen bleiben, nur die Texte verschwinden, sofort und ohne Neustart:
+```bash
+day=20261220   # der geladene Tag: Er und neuere bleiben
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-intros sh -c 'cd /authority/wikipedia && for one in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do if [ "$one" -lt "$0" ]; then du -sh "$one"; if [ "$1" = rm ]; then rm -r "$one"; fi; fi; done' "$day"
+```
+
+Im Cluster dieselbe Zeile ab `sh -c` hinter `kubectl exec <Pod> --`, in einem Hilfs-Pod, der den Claim beschreibbar einhängt
+(`deploy/helm-values.example.yaml`, „helper pod“).
+
+**Wieder entfernen**, während kein Laden läuft. Die Verknüpfungen bleiben, nur die Texte verschwinden, ohne Neustart. Es ist
+eine Transaktion über 2,8 Mio. Zeilen: Sie dauert, und bis zu ihrem Ende bleiben die Texte zu sehen.
 
 ```bash
 docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -c "DELETE FROM authority_source WHERE source = 'wikipedia'; DELETE FROM authority_entry WHERE release_id IN (SELECT id FROM authority_release WHERE source = 'wikipedia'); DELETE FROM authority_release WHERE source = 'wikipedia'"
 ```
 
-Den Platz verwendet PostgreSQL danach selbst wieder; der Auszug im Volume wird eigens gelöscht (Ordner `wikipedia`).
+Im Cluster dieselbe Zeile ab `psql` hinter `kubectl exec <PostgreSQL-Pod> --`; bei einer Datenbank außerhalb die Anweisungen
+hinter `-c` mit deren eigenem `psql`, in einem Aufruf. `wikipedia` dann aus beiden
+Befehlen von `authorityLoad` nehmen.
+
+Den Platz verwendet PostgreSQL danach selbst wieder; die Auszüge im Volume löscht der Befehl unter „Neuer Stand“ mit
+`day=99999999`.
 
 **Lizenz.** Die Texte stehen unter CC BY-SA 4.0. Oberfläche und API nennen zu jedem den Artikel mit Adresse, den Stand und die
 Lizenz und zeigen höchstens die ersten 600 Zeichen; kein Export enthält sie. Wer sie über eine öffentliche Instanz zeigt oder
-aus der API weitergibt, gibt fremde Texte weiter: Diese Angaben bleiben dabei stehen, eine Kürzung bleibt erkennbar, und eine
-Bearbeitung steht unter derselben Lizenz. Ob das für die eigene Instanz genügt, klärt der Betreiber.
+aus der API weitergibt, gibt fremde Texte weiter: Diese Angaben bleiben dabei stehen, und eine
+Bearbeitung steht unter derselben Lizenz. Dazu gehört der Hinweis auf die Änderungen, denn dem Text selbst sieht man sie meist nicht
+an: Er ist gekürzt; Vermerke von Vorlagen und leere Klammern sind entfernt. Ein „ …“ steht nur, wo die Kürzung mitten im Satz endet. Ob das für die eigene Instanz genügt, klärt der Betreiber.
