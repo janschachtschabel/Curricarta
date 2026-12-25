@@ -9,6 +9,7 @@ concepts apart: an indefinite article ("Eine Welt" is not "Welt") and, unlike a 
 """
 
 import re
+import unicodedata
 from typing import Final
 from uuid import UUID
 
@@ -24,10 +25,12 @@ _SHARP_S = re.compile("[ß\N{LATIN CAPITAL LETTER SHARP S}]")
 _STAND_IN = "\N{LATIN LETTER WYNN}"
 # Signs that show nothing: controls but those that part words, and what Unicode has drawn invisibly -
 # direction signs, zero width spaces, fillers. The joiners within a word stay where the script joins its
-# letters by them, as Persian and Hindi do; in Latin letters they are a matter of setting
+# letters by them, as Persian and Hindi do; in Latin letters they are a matter of setting. The soft hyphen
+# goes last: at a line's end it says that a word was parted
+_SOFT_HYPHEN = "\N{SOFT HYPHEN}"
 _UNSEEN = regex.compile(
     r"(?<=[\p{L}\p{M}])(?<!\p{Latin})[\u200C\u200D](?=[\p{L}\p{M}])(*SKIP)(*FAIL)"
-    r"|(?!\s)\p{Cc}|[\x1C-\x1F\p{Default_Ignorable_Code_Point}\u2800\uFFF9-\uFFFB]"
+    r"|(?!\s)\p{Cc}|(?!\u00AD)[\x1C-\x1F\p{Default_Ignorable_Code_Point}\u2800\uFFF9-\uFFFB]"
 )
 # What a name closes with to be told from others: "Folge (Mathematik)". After a space: "Schüler(innen)" has a
 # part of the word in parentheses, not a qualifier. It may hold pairs of its own, one deep
@@ -52,18 +55,21 @@ def label_key(label: str) -> str:
 def shown_label(label: str) -> str:
     """``label`` as it is seen, on one line and without the signs that show nothing: what a person typed or
     copied. Empty where nothing is seen."""
-    return " ".join(_UNSEEN.sub("", unbroken(label)).split())
+    seen = unbroken(_UNSEEN.sub("", unicodedata.normalize("NFC", label))).replace(_SOFT_HYPHEN, "")
+    return " ".join(unicodedata.normalize("NFC", seen).split())
 
 
 def parted_label(label: str) -> tuple[str, str]:
-    """A shown label without the qualifier it closes with, and that; whole, and none, where either would hold
-    no letter or digit."""
+    """A shown label without the qualifier it closes with, and that; whole, and none, where the word would
+    have no key, or the qualifier no letter or digit."""
     if (closing := CLOSING.search(label)) is None:
         return label, ""
     word, qualifier = label[: closing.start()], closing.group(1).strip()
-    if not all(any(sign.isalnum() for sign in part) for part in (word, qualifier)):
+    try:
+        label_key(word)
+    except ValueError:
         return label, ""
-    return word, qualifier
+    return (word, qualifier) if any(sign.isalnum() for sign in qualifier) else (label, "")
 
 
 def competency_label(content: str, lemma: str) -> str:

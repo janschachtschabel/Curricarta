@@ -427,3 +427,13 @@ def test_another_document_s_passage_or_link_is_none_here(
         assert of(made.decomposition, replaces=replaces) == (404, "no_link", {})
     assert rows(url, "SELECT count(*) FROM concept") == [(1,)]
     assert rows(url, "SELECT revision, review_status_iri FROM concept_link") == [(1, CV + "rev_proposed")]
+
+
+@pytest.mark.parametrize("label", ["die - (X)", "der .. (Bau)"])
+def test_an_article_and_signs_before_a_parenthesis_are_no_label_of_their_own(
+    client: TestClient, url: str, made: Interpreted, label: str
+) -> None:
+    first, again = proposed(client, made, label), proposed(client, made, label)
+
+    assert (first.status_code, again.status_code, again.json()) == (200, 200, first.json())
+    assert rows(url, "SELECT pref_label, qualifier FROM concept") == [(label, "")]

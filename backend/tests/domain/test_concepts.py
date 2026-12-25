@@ -104,6 +104,12 @@ def test_a_base_without_its_slash_is_refused() -> None:
         ("Strom\N{SOFT HYPHEN}stärke\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}", "Stromstärke"),
         ("Strom\N{HANGUL FILLER}\N{BRAILLE PATTERN BLANK}", "Strom"),
         ("\N{HANGUL FILLER}", ""),
+        # what they parted is one again
+        ("Gewu\N{ZERO WIDTH SPACE}\N{COMBINING DIAERESIS}hl", "Gewühl"),
+        ("Gewu\N{SOFT HYPHEN}\N{COMBINING DIAERESIS}hl", "Gewühl"),
+        ("Strom-\N{ZERO WIDTH SPACE}\nstärke", "Stromstärke"),
+        ("Strom\N{SOFT HYPHEN}\nstärke", "Stromstärke"),
+        ("Au\N{COMBINING DIAERESIS}\N{ZERO WIDTH NON-JOINER}lage", "Aülage"),
         ("Auf\N{ZERO WIDTH NON-JOINER}lage", "Auflage"),  # a matter of setting, in this script
         ("می\N{ZERO WIDTH NON-JOINER}خواهم", "می\N{ZERO WIDTH NON-JOINER}خواهم"),
         ("क्\N{ZERO WIDTH JOINER}ष", "क्\N{ZERO WIDTH JOINER}ष"),
@@ -124,6 +130,9 @@ def test_a_label_is_kept_as_it_is_seen(typed: str, kept: str) -> None:
         ("Strom ( … )", ("Strom ( … )", "")),
         ("(Gewässer)", ("(Gewässer)", "")),
         ("… (Gewässer)", ("… (Gewässer)", "")),
+        ("die - (X)", ("die - (X)", "")),  # an article and signs: no key of its own
+        ("der … (Gewässer)", ("der … (Gewässer)", "")),
+        ("der (Artikel)", ("der", "Artikel")),
         ("Schüler(innen)", ("Schüler(innen)", "")),
         ("Strom (Gewässer) messen", ("Strom (Gewässer) messen", "")),
     ],
