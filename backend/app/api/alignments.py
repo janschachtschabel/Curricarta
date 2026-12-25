@@ -38,7 +38,7 @@ from app.core.settings import Settings
 from app.db.alignment_lookup import count_due
 from app.db.alignment_open import any_open, count_open
 from app.db.alignment_proposals import review_counts
-from app.db.authority import KINDS, Kind, Release, Source, active_release
+from app.db.authority import KINDS, Release, Searched, SearchedKind, Source, active_release
 from app.db.authority_search import entries_like
 from app.db.candidates import SEARCHED_SIGNS
 from app.db.decompose_notes import Asker
@@ -211,7 +211,7 @@ async def read_counts(request: Request, who: Account) -> list[CountsOut]:
     responses=NOT_EDITOR | INVALID,
 )
 async def find_entries(
-    system: Source,
+    system: Searched,
     request: Request,
     who: Account,
     q: Annotated[
@@ -224,9 +224,12 @@ async def find_entries(
         ),
         AfterValidator(storable),
     ],
-    kind: Annotated[Kind | None, Query(description="Those of this kind only, one the source has")] = None,
+    kind: Annotated[
+        SearchedKind | None, Query(description="Those of this kind only, one the source has")
+    ] = None,
 ) -> list[EntryOut]:
-    """None where the source is not loaded: the run's status says which are."""
+    """None where the source is not loaded: the run's status says which are. That names Wikipedia's
+    introductions too, which are no entries to look up."""
     editors_only(who)
     if kind is not None and kind not in KINDS[system]:
         details = {"field": "kind", "problem": "not_offered"}

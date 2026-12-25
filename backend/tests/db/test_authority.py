@@ -335,3 +335,20 @@ async def test_an_entry_no_key_names_stays_with_its_other_names(connection: psyc
 
     assert await rows(connection, "SELECT label FROM authority_entry") == [("!!!",)]
     assert await rows(connection, "SELECT label, role FROM authority_label") == [("Ausrufezeichen", "alt")]
+
+
+async def test_articles_are_loaded_without_labels(
+    connection: psycopg.AsyncConnection, caplog: pytest.LogCaptureFixture
+) -> None:
+    # they are read by their item alone, never searched
+    article = entry("Q900000001", "Glimmern", kind="article", description="Glimmern ist erfunden.")
+
+    with caplog.at_level(logging.INFO, "app.db.authority"):
+        made = await replaced(connection, article, source="wikipedia")
+
+    assert await active_release(connection, "wikipedia") == made
+    assert await rows(connection, "SELECT id, kind, label, description FROM authority_entry") == [
+        ("Q900000001", "article", "Glimmern", "Glimmern ist erfunden.")
+    ]
+    assert await counts(connection) == [("1", 1, 0, 0)]
+    assert "1 entries, 0 labels, 0 labels left out" in caplog.text

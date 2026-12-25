@@ -1,0 +1,101 @@
+"""What Wikipedia says of an entry, as it is kept and shown (plan M3d B1): shortened, on one line, without
+signs nobody sees, and the address of the article it is of. Every text here is invented."""
+
+import pytest
+
+from app.domain.introductions import INTRODUCTION_SIGNS, article_address, introduction
+
+SHORT = "Glimmern ist ein erfundenes Leuchten."
+
+
+def filled(signs: int) -> str:
+    """Words without a sentence's end, ``signs`` long."""
+    return ("glimmer " * signs)[: signs - 1] + "x"
+
+
+def test_a_short_text_stays_as_it_is_on_one_line() -> None:
+    assert introduction(f"  {SHORT}\n\tEs\u00a0 ist selten. ") == f"{SHORT} Es ist selten."
+    exact = filled(INTRODUCTION_SIGNS)
+    assert introduction(exact) == exact
+
+
+def test_an_introduction_ends_at_a_sentence_within_the_limit() -> None:
+    first = filled(300) + "."
+    second = "Das " + filled(200) + "."
+
+    assert introduction(f"{first} {second} Danach {filled(300)}.") == f"{first} {second}"
+    # its last sign may be the limit's
+    whole = filled(INTRODUCTION_SIGNS - 1) + "."
+    assert introduction(f"{whole} Danach mehr.") == whole
+    assert introduction(f"{filled(INTRODUCTION_SIGNS)}. Danach mehr.") != f"{filled(INTRODUCTION_SIGNS)}."
+
+
+@pytest.mark.parametrize("end", ["!", "?", ".“", ".)", ".«"])
+def test_a_sentence_ends_with_what_closes_it(end: str) -> None:
+    opened = "(" if end == ".)" else ""
+    first = f"{opened}{filled(100)}{end}"
+
+    assert introduction(f"{first} Danach {filled(700)}") == first
+
+
+@pytest.mark.parametrize(
+    "dotted",
+    ["z. B. Lampen", "am 3. Oktober", "im 19. Jahrhundert", "von Dr. Glimmer", "und/oder (Glimmer. Und",
+     "der sog. Glanz", "bzw. Lampen", "an J. Glimmer", "etwa 3.5 Meter", "das Glim. glimmt"],
+)  # fmt: skip
+def test_a_dot_that_ends_no_sentence_is_passed_by(dotted: str) -> None:
+    assert introduction(f"{SHORT} Es leuchtet {dotted} {filled(700)}") == SHORT
+
+
+def test_a_year_ends_a_sentence() -> None:
+    first = "Erfunden wurde es im Jahr 1990."
+
+    assert introduction(f"{first} Danach {filled(700)}") == first
+
+
+def test_without_a_sentence_it_ends_at_a_word_and_says_so() -> None:
+    cut = introduction(filled(5000))
+
+    assert cut is not None
+    assert cut.endswith("glimmer …")
+    assert INTRODUCTION_SIGNS - 10 < len(cut) <= INTRODUCTION_SIGNS
+    # a comma before what is left out says nothing
+    assert introduction(f"{'a' * 500}, {'b' * 200}") == f"{'a' * 500} …"
+    # one word alone is cut within it
+    assert introduction("a" * 700) == "a" * (INTRODUCTION_SIGNS - 2) + " …"
+
+
+def test_what_is_shortened_is_not_shortened_again() -> None:
+    # the extract holds it shortened, and the load asks once more
+    for text in (filled(5000), f"{SHORT} Es {filled(700)}", "a" * 700, f"{'a' * 598} {'b' * 200}"):
+        once = introduction(text)
+
+        assert once is not None
+        assert len(once) <= INTRODUCTION_SIGNS
+        assert introduction(once) == once
+
+
+def test_control_and_direction_signs_go() -> None:
+    signs = "\x00\x07\x9f\u200b\u200e\u200f\u202a\u202e\u2066\u2069\u061c\ufeff\ud800"
+
+    assert introduction(f"Glim{signs}mern {signs} ist\x85selten\u2028.") == "Glimmern ist selten ."
+    # what joins letters is spelling, in Persian among others
+    persian = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+    assert introduction(persian) == persian
+
+
+@pytest.mark.parametrize("text", ["", " \n\t ", "\u200e\x00 \u202c"])
+def test_a_text_that_says_nothing_is_none(text: str) -> None:
+    assert introduction(text) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "path"),
+    [
+        ("C#", "C%23"), ("Was ist Was?", "Was_ist_Was%3F"), ("100 %", "100_%25"),
+        ("Größe", "Gr%C3%B6%C3%9Fe"), ("Folge (Mathematik)", "Folge_%28Mathematik%29"),
+        ("A/B & C+D", "A%2FB_%26_C%2BD"), ('"><b>', "%22%3E%3Cb%3E"),
+    ],
+)  # fmt: skip
+def test_an_address_takes_every_title(title: str, path: str) -> None:
+    assert article_address(title) == f"https://de.wikipedia.org/wiki/{path}"

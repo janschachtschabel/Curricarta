@@ -19,7 +19,7 @@ from psycopg.conninfo import conninfo_to_dict
 from app.api.app import create_app
 from app.api.internal import INTERNAL_PATHS
 from app.core.storage import FileSystemStorage
-from app.db.authority import Source
+from app.db.authority import Searched
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED
 from app.db.occupations import review_occupation
@@ -156,7 +156,7 @@ def test_the_reading_path_asks_no_third_party(
     with selector_client(app, base_url=PUBLIC) as client:
         for path, query in reading_routes(app):
             base = INTERNAL if path in INTERNAL_PATHS else PUBLIC
-            for system in get_args(Source) if "{system}" in path else [""]:
+            for system in get_args(Searched) if "{system}" in path else [""]:
                 given = values | {"system": system}
                 answer = client.get(
                     base + path.format_map(given), headers=admin, params={name: given[name] for name in query}
@@ -239,9 +239,10 @@ def vocational(url: str, owner: UUID) -> str:
 
 
 def aligned(url: str, link: UUID) -> UUID:
-    """A release of each source beside the KldB with an entry for "Strom", and the concept ``link`` leads to
-    aligned to one item for certain and to another as a proposal; its id."""
+    """A release of each source beside the KldB with an entry for "Strom", the introduction of one,
+    and the concept ``link`` leads to aligned to one item for certain and to another as a proposal; its id."""
     load(url, "wikidata", entry(ITEMS[0], "Strom (Physik)"), entry(ITEMS[1], "Strom (Technik)"))
+    load(url, "wikipedia", entry(ITEMS[0], "Strom (Physik)", kind="article", description="Erfunden."))
     load(url, "gnd", entry("900000001", "Strom"))
     load(url, "esco", entry(iri(1), "Strom messen", kind="skill"), of_esco(2, "Stromfalter"))
     with psycopg.connect(url, autocommit=True) as connection:

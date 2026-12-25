@@ -1,7 +1,7 @@
-"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [--pins <file.json>]``: the dumps
-of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list, by size
-and SHA-256; every source of the list where none is named. Run by the operator, with the net and without the
-database or any setting: app/authority/load.py has it the other way round.
+"""``python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia] [--pins <file.json>]``:
+the dumps of authority data (app/authority/files.py) fetched into ``<folder>`` and checked against their list,
+by size and SHA-256; every source of the list where none is named. Run by the operator, with the net and
+without the database or any setting: app/authority/load.py has it the other way round.
 
 It asks the net only for a file that is not as pinned: run again, or after the files were copied into the
 folder by hand, it checks, offline. A file without an address (ESCO's) is never fetched: the log names it, to

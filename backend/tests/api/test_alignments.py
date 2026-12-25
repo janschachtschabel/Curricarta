@@ -447,7 +447,7 @@ def test_the_releases_and_what_there_is_to_do_are_told(
     assert (told["enabled"], told["closed"]) == (True, None)
     assert [(each["source"], each["version"], each["released_on"]) for each in told["sources"]] == [
         ("wikidata", "2026-12-01", "2026-12-01"), ("gnd", None, None), ("esco", "9", "2026-12-01"),
-        ("kldb", None, None),
+        ("kldb", None, None), ("wikipedia", None, None),
     ]  # fmt: skip
     assert told["sources"][0]["loaded_at"] and told["sources"][1]["loaded_at"] is None
     # nothing is due in a system that is not loaded; the job passes it by. The model is asked beside a
@@ -474,6 +474,24 @@ def test_a_run_is_followed_without_counting(
     asking.join(30)
 
     assert [answer.json()["job"]["status"] for answer in told] == ["queued"]
+
+
+def test_the_editors_search_does_not_take_wikipedia(
+    interpreting: TestClient, url: str, editor: dict[str, str]
+) -> None:
+    # loaded, and still nothing to look up or to link to
+    load(url, "wikipedia", entry(FIRST, "Folge", kind="article", description="Erfunden."))
+
+    refused = interpreting.get("/api/v1/authority/wikipedia", headers=editor, params={"q": "Folge"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    params = {"q": "Folge", "kind": "article"}
+    refused = interpreting.get("/api/v1/authority/wikidata", headers=editor, params=params)
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    # nor does it let a run start
+    told = interpreting.get(RUN, headers=editor).json()
+    assert (told["closed"], told["sources"][-1]["version"]) == ("authority_not_loaded", "2026-12-01")
+    refused = interpreting.post(RUN, headers=editor, json={"model": False})
+    assert (refused.status_code, refused.json()["code"]) == (409, "authority_not_loaded")
 
 
 def test_the_entries_of_every_source_are_looked_up(

@@ -332,7 +332,10 @@ def test_a_call_amiss_fetches_nothing_and_says_how(
 
     assert fetch.main(arguments, dumps=PINNED, transport=httpx2.MockTransport(net)) == 2
     assert net.asked == []
-    assert "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb]" in caplog.text
+    assert (
+        "usage: python -m app.authority.fetch <folder> [wikidata] [gnd] [esco] [kldb] [wikipedia]"
+        in caplog.text
+    )
 
 
 @pytest.mark.parametrize("status", [404, 410])

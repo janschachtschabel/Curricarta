@@ -14,7 +14,7 @@ from typing import Final
 
 import psycopg
 
-from app.db.authority import Source
+from app.db.authority import Searched
 from app.db.authority_search import LIKENED, NAMES, NO_JIT, SHOWN, Found, found_by, worded
 from app.domain.occupation import OccupationName, occupation_keys, said_words, search_words
 
@@ -125,7 +125,7 @@ def _parts(word: str) -> list[str]:
 
 
 async def _having(
-    connection: psycopg.AsyncConnection, source: Source, texts: Collection[str]
+    connection: psycopg.AsyncConnection, source: Searched, texts: Collection[str]
 ) -> list[tuple[str, str, str]]:
     """The names in the source with a word of the texts as a part, each with its entry and release."""
     parts = sorted({f"%{word}%" for text in texts for word in search_words(text)})

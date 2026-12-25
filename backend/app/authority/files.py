@@ -1,7 +1,8 @@
 """The dumps of authority data (plan M3c B1): which files make a release of Wikidata, GND, ESCO and KldB, each
-by its size and SHA-256. They lie in one folder - in the development tree /data/authority/, which git and the
-images leave out -, put there by ``python -m app.authority.fetch`` or copied by hand; app/authority/load.py
-reads them from it.
+by its size and SHA-256. Wikipedia's introductions have none here: who wants them makes and pins the extract
+themselves (app/authority/wikipedia.py). They lie in one folder - in the development tree /data/authority/,
+which git and the images leave out -, put there by ``python -m app.authority.fetch`` or copied by hand;
+app/authority/load.py reads them from it.
 
 A new version of a source is a commit that changes its entry here.
 """

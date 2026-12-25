@@ -1,6 +1,7 @@
 """Small dumps in the form of their sources, built of invented entries (plan M3c B2)."""
 
 import gzip
+import json
 from collections.abc import Iterable, Sequence
 from datetime import date
 from pathlib import Path
@@ -98,3 +99,17 @@ def gnd(folder: Path, subjects: str, places: str | None = None) -> Dump:
     for name, text in ((SUBJECTS, subjects), (PLACES, places)):
         (folder / name).write_bytes(gzip.compress((head + text).encode()))
     return dump("gnd", PLACES, SUBJECTS)
+
+
+def extract(item: object, title: object, text: object) -> bytes:
+    """An article's line in the extract of Wikipedia's search dump."""
+    return json.dumps({"id": item, "title": title, "text": text}, ensure_ascii=False).encode() + b"\n"
+
+
+def wikipedia(folder: Path, *parts: Sequence[bytes]) -> Dump:
+    """The extract, a file for each of ``parts``, of lines as they stand in it (``extract``)."""
+    names = [f"wikipedia/part-{number:05}.jsonl.gz" for number in range(len(parts))]
+    (folder / "wikipedia").mkdir(exist_ok=True)
+    for name, lines in zip(names, parts, strict=True):
+        (folder / name).write_bytes(gzip.compress(b"".join(lines)))
+    return dump("wikipedia", *names)
