@@ -13,8 +13,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import conversions, deleting
+from app.api import deleting
 from app.core.storage import FileSystemStorage
+from app.sources import convert_start
 from tests.api.test_deleting_beside import failed_conversion, held_at, in_thread, other
 from tests.api.test_deleting_sources import DIGEST, KEY, made, path, stored, swept
 from tests.api.test_sources_edit import until_waiting
@@ -372,7 +373,7 @@ def test_a_conversion_asked_first_keeps_the_file(
 ) -> None:
     failed_conversion(migrated, listed)
     source = listed["source"]
-    with held_at(monkeypatch, conversions, "record_audit") as began:
+    with held_at(monkeypatch, convert_start, "record_audit") as began:
         asking, asked = in_thread(lambda: client.post(f"{path(source)}/conversions", headers=editor[1]))
         assert began.wait(10)
         taking, taken = in_thread(lambda: take(other, source, editor))

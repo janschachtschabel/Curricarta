@@ -1,6 +1,5 @@
 """An account's limits as the API answers them: per minute for an action (app/db/rate_limits.py),
-for a model job's start, its budget and its jobs in flight too (app/usage/admission.py), and for a
-conversion by an engine that costs, its pages."""
+and for a model job's start, its budget and its jobs in flight too (app/usage/admission.py)."""
 
 from collections.abc import Awaitable, Callable, Collection
 from uuid import UUID
@@ -11,7 +10,6 @@ from app.api.errors import Refusal
 from app.core.settings import Settings
 from app.db.rate_limits import RateLimited, take
 from app.usage.admission import MODEL_JOB_KINDS, NoBudget, TooManyJobs, admit_model_job
-from app.usage.ledger import usage_of
 
 TOO_MANY = "Too many of these for now; try again later."
 
@@ -23,8 +21,12 @@ async def within_limit(
     try:
         await take(connection, account_id, action, per_minute=per_minute)
     except RateLimited as limited:
-        retry = {"Retry-After": str(limited.retry_after_s)}
-        raise Refusal(429, code, TOO_MANY, retry) from None
+        raise too_many(code, limited) from None
+
+
+def too_many(code: str, limited: RateLimited) -> Refusal:
+    """429 ``code`` with when to try again."""
+    return Refusal(429, code, TOO_MANY, {"Retry-After": str(limited.retry_after_s)})
 
 
 async def admit_model_start(
@@ -67,11 +69,3 @@ async def admit_beside(
         await look()
         raise
     await look()
-
-
-async def admit_pages(connection: psycopg.AsyncConnection, account_id: UUID) -> None:
-    """Admit a conversion whose pages cost, or answer 403 no_pages: the account spent the pages it may.
-    They are booked when it is done (app/db/conversions.py); the job holds the file to the pages left
-    as it starts (app/conversion/job.py). An account without a quota may spend none."""
-    if (await usage_of(connection, account_id)).pages_left == 0:
-        raise Refusal(403, "no_pages", "This account has no pages left for the converter.")
