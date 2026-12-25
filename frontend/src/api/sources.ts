@@ -182,6 +182,22 @@ export function getSource(id: string): Promise<SourceDetail> {
   return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`);
 }
 
+/** What an editor changes of the terms of use; a field left out stays, null empties it. */
+export interface SourceChange {
+  rights_status?: RightsStatus;
+  rights_evidence?: string | null;
+  license?: string | null;
+}
+
+/**
+ * Changes the entry and gives it back as it then stands. The terms of use are the editors' (403 else): 422
+ * `evidence_missing` for a status without evidence, or a new one without evidence of its own, `license_missing` for an
+ * open licence without its name.
+ */
+export function updateSource(id: string, change: SourceChange): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });
+}
+
 /**
  * Starts the check of every candidate's address (admins). A check that waits or runs already
  * answers 409 `check_running`, its job in the error's `details.job_id`.

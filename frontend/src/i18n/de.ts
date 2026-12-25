@@ -321,6 +321,35 @@ export const messages = {
       address: "Adresse",
       file: "Datei",
     },
+    // the rights status with its evidence and licence, set by an editor (SourceRights.vue)
+    rights: {
+      heading: "Rechtestatus ändern",
+      status: "Rechtestatus",
+      seen: "Das sehen andere von einem freigegebenen Lehrplan aus dieser Quelle:",
+      publishedNone: "Aus dieser Quelle ist noch kein Lehrplan freigegeben.",
+      publishedSome:
+        "Aus dieser Quelle {count|ist|sind} {count} {count|Lehrplan|Lehrpläne} freigegeben. Für {count|ihn|sie} gilt " +
+        "ein neuer Status, sobald du ihn speicherst.",
+      publishedUnknown:
+        "Ob aus dieser Quelle schon Lehrpläne freigegeben sind, wurde nicht geladen. Für sie gilt ein neuer Status, " +
+        "sobald du ihn speicherst.",
+      evidenceHint:
+        "Worauf sich der Status stützt, mit Fundstelle. Jeder neue Status außer „ungeklärt“ braucht seinen eigenen Beleg.",
+      evidenceMissing: "Gib an, worauf sich dieser Status stützt.",
+      licenseHint: "So, wie die Quelle sie nennt. Bei „offen lizenziert“ ist sie nötig.",
+      licenseMissing: "Nenne die Lizenz: „offen lizenziert“ geht nicht ohne sie.",
+      save: "Rechtestatus speichern",
+      saved: "Der Rechtestatus ist gespeichert.",
+      unchanged: "Nichts geändert.",
+      // asked once more before a status that opens the wording is saved; how many are published follows
+      opensTitle: "Wortlaut für andere öffnen?",
+      opens:
+        "Andere können dann den Wortlaut lesen: den der freigegebenen Lehrpläne und den vollständigen Text der " +
+        "Quelldatei, falls die Administration ihn nicht sperrt.",
+      saveFailed: "Der Rechtestatus wurde nicht gespeichert.",
+      // the answer did not come, nor the entry read again
+      saveUnknown: "Ob der Rechtestatus gespeichert ist, ist nicht bekannt. Lade die Seite neu und sieh nach.",
+    },
     // How the entry's file came into the register, each time it came (Acquisition)
     acquisitions: {
       heading: "Erwerb der Datei",
@@ -2922,13 +2951,12 @@ export const messages = {
         unpublishedOwn: "Der Lehrplan ist nicht freigegeben: Nur du und die Redaktion sehen ihn.",
         unpublished: "Der Lehrplan ist nicht freigegeben: Nur die Redaktion sieht ihn, und das Konto, dem er gehört.",
         published: "Freigegeben am {date}: Jedes Konto kann den Lehrplan lesen.",
-        // what others see, by the rights of the source; the service may hold the wording back all the same
-        seenOutline:
-          "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung und Angaben, nicht den Wortlaut. Wird der " +
-          "Status geändert, gilt das auch für diese Freigabe.",
+        // what others see, by the rights of the source (publicationWords.ts); the service may hold the wording back all
+        // the same
+        seenOutline: "Beim Rechtestatus „{rights}“ sehen andere Gliederung und Angaben, nicht den Wortlaut.",
         seenWhole:
-          "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung, Angaben und Wortlaut. Den Wortlaut kann " +
-          "die Administration für alle sperren. Wird der Status geändert, gilt das auch für diese Freigabe.",
+          "Beim Rechtestatus „{rights}“ sehen andere Gliederung, Angaben und Wortlaut. Den Wortlaut kann die " +
+          "Administration für alle sperren.",
         // each row but one rejected, whatever its review status
         seenContent: "Auch was noch nicht geprüft ist, sehen andere; nur Verworfenes nicht.",
         // with open rights: the blocks of the whole file, were they extracted or not
@@ -2937,7 +2965,9 @@ export const messages = {
           "Auch den vollständigen Text der Datei, die du selbst eingebracht hast, können andere lesen, falls die " +
           "Administration ihn nicht sperrt.",
         seenInterpretation: "Von der Deutung sehen andere nur, was bestätigt ist.",
+        rightsFollow: "Der Rechtestatus steht an der Quelle. Wird er dort geändert, gilt das auch für diese Freigabe.",
         toSource: "Zur Quelle",
+        toRights: "Rechtestatus ändern",
         byEditors: "Freigeben kann ihn die Redaktion.",
         withdrawnByEditors: "Zurücknehmen kann die Freigabe nur die Redaktion.",
         publish: "Für alle Konten freigeben",

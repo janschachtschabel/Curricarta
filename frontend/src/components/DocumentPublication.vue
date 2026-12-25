@@ -14,18 +14,18 @@
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 
-import { ApiError, getSource, publishDocument, withdrawDocument, type CurriculumDocument, type RightsStatus } from "@/api";
+import { ApiError, getSource, publishDocument, withdrawDocument, type CurriculumDocument } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { toldOf } from "@/documentReading";
 import { focusIsFree } from "@/focusRescue";
-import { LOCALE, messages, t } from "@/i18n/de";
+import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
+import { isAnothers, seenBy } from "@/publicationWords";
 import { refusalText } from "@/refusals";
-import { word } from "@/registerWords";
 import { useSectionReading } from "@/sectionReading";
 import { isEditor } from "@/session";
 
@@ -33,10 +33,6 @@ const props = defineProps<{ document: CurriculumDocument }>();
 const emit = defineEmits<{ changed: [document: CurriculumDocument] }>();
 
 const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
-/** The rights that let others read the wording (backend app/db/access.py). */
-const OPEN: ReadonlySet<RightsStatus> = new Set(["amtlich", "offen_lizenziert"]);
-/** What an account brought in is that account's; the register's own entries are nobody's. */
-const BROUGHT: ReadonlySet<string> = new Set(["upload", "url"]);
 
 const offered = computed(() => toldOf(props.document).publication);
 const published = computed(() => props.document.published_at);
@@ -55,21 +51,13 @@ const { shown: source, failure, load, retry } = useSectionReading(
   t("documents.page.source.failed"),
   heading,
 );
-const isAnothers = computed(() => source.value !== null && !source.value.mine && BROUGHT.has(source.value.provenance));
+const anothers = computed(() => source.value !== null && isAnothers(source.value));
 /** What others see of it, a sentence each. */
-const seen = computed(() => {
-  const entry = source.value;
-  if (!entry) return [];
-  const open = OPEN.has(entry.rights_status);
-  const rights = word(messages.sources.rights, entry.rights_status);
-  const file = entry.mine && BROUGHT.has(entry.provenance) ? "seenOwnFile" : "seenFile";
-  return [
-    t(`documents.page.publication.${open ? "seenWhole" : "seenOutline"}`, { rights }),
-    t("documents.page.publication.seenContent"),
-    t("documents.page.publication.seenInterpretation"),
-    ...(open ? [t(`documents.page.publication.${file}`)] : []),
-  ];
-});
+const seen = computed(() =>
+  source.value ? [...seenBy(source.value, source.value.rights_status), t("documents.page.publication.rightsFollow")] : [],
+);
+/** To the entry: for an editor to the form that sets its rights status (SourceRights.vue). */
+const way = computed(() => ({ name: "source", params: { id: props.document.source_id }, hash: isEditor() ? "#source-rights" : "" }));
 const standing = computed(() => {
   if (published.value) return t("documents.page.publication.published", { date: dateFormat.format(new Date(published.value)) });
   return t(props.document.own ? "documents.page.publication.unpublishedOwn" : "documents.page.publication.unpublished");
@@ -181,12 +169,15 @@ onMounted(() => {
         @retry="retry()"
       />
       <LoadingState v-else-if="!source" quiet :label="t('documents.page.publication.loading')" />
-      <p v-else-if="!published && isAnothers">{{ t("refusals.private_entry") }}</p>
+      <p v-else-if="!published && anothers">{{ t("refusals.private_entry") }}</p>
       <template v-else>
         <ul :id="`${id}-seen`" class="publication__seen" data-test="seen">
           <li v-for="words in seen" :key="words">{{ words }}</li>
         </ul>
-        <RouterLink :to="{ name: 'source', params: { id: document.source_id } }">{{ t("documents.page.publication.toSource") }}</RouterLink>
+        <RouterLink :to="way">
+          <template v-if="isEditor()">{{ t("documents.page.publication.toRights") }}</template>
+          <template v-else>{{ t("documents.page.publication.toSource") }}</template>
+        </RouterLink>
       </template>
     </template>
     <p v-if="published && !document.may_withdraw && !isEditor()">{{ t("documents.page.publication.withdrawnByEditors") }}</p>
@@ -205,7 +196,7 @@ onMounted(() => {
       {{ t("documents.page.publication.withdraw") }}
     </button>
     <button
-      v-else-if="!published && isEditor() && source && !isAnothers"
+      v-else-if="!published && isEditor() && source && !anothers"
       type="button"
       class="btn primary"
       data-test="publish"

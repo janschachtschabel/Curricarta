@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError } from "@/api";
+import SourceRights from "@/components/SourceRights.vue";
 import { messages, t } from "@/i18n/de";
 import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
@@ -70,6 +71,31 @@ describe("a register entry's page", () => {
     const wrapper = await open();
 
     expect(described(wrapper, "source-facts", t("entryPage.facts.country"))).toBe(name);
+  });
+
+  it("lets the editors change the rights status, nobody else, and shows it changed", async () => {
+    vi.spyOn(api, "getSource").mockResolvedValue(detail());
+    setSession({ id: "0190-a", name: "Konto", roles: ["nutzer"] });
+    expect((await open()).find("#source-rights").exists()).toBe(false);
+    shown?.unmount();
+
+    setSession({ id: "0190-a", name: "Konto", roles: ["redaktion"] });
+    const wrapper = await open();
+    wrapper.getComponent(SourceRights).vm.$emit("changed", detail({ rights_status: "geschuetzt" }));
+    await flushPromises();
+    expect(described(wrapper, "source-facts", t("entryPage.facts.rights"))).toBe(t("sources.rights.geschuetzt"));
+  });
+
+  it("takes who comes by the document's link to the rights status once it shows", async () => {
+    vi.spyOn(api, "getSource").mockResolvedValue(detail());
+    setSession({ id: "0190-a", name: "Konto", roles: ["redaktion"] });
+    api.setToken("t");
+    await router.push({ name: "source", params: { id: "s1" }, hash: "#source-rights" });
+    const wrapper = await open();
+
+    expect(document.activeElement).toBe(wrapper.get("#source-rights").element);
+    await router.push("/");
+    api.clearToken();
   });
 
   it("shows on what terms it may be used, and the evidence for it, where the register has them", async () => {

@@ -59,14 +59,17 @@ describe("publishing a frozen curriculum", () => {
     const wrapper = await section();
 
     const words = wrapper.text();
-    expect(words).toContain("Der Rechtestatus der Quelle ist „ungeklärt“: Andere sehen Gliederung und Angaben, nicht den Wortlaut.");
+    expect(words).toContain("Beim Rechtestatus „ungeklärt“ sehen andere Gliederung und Angaben, nicht den Wortlaut.");
     expect(points(wrapper).slice(1)).toEqual([
       "Auch was noch nicht geprüft ist, sehen andere; nur Verworfenes nicht.",
       "Von der Deutung sehen andere nur, was bestätigt ist.",
+      "Der Rechtestatus steht an der Quelle. Wird er dort geändert, gilt das auch für diese Freigabe.",
     ]);
     // the button says no more than its name: who comes to it by keyboard hears them too
     expect(publish(wrapper).attributes("aria-describedby")).toBe(wrapper.get("[data-test=seen]").attributes("id"));
-    expect(wrapper.get("a").attributes("href")).toBe("/quellen/s1");
+    // to the form that sets the rights status, there for the editors
+    expect(wrapper.get("a").attributes("href")).toBe("/quellen/s1#source-rights");
+    expect(wrapper.get("a").text()).toBe(t("documents.page.publication.toRights"));
     // said ahead of the button
     const button = publish(wrapper).element;
     expect(wrapper.get("[data-test=seen]").element.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -93,7 +96,7 @@ describe("publishing a frozen curriculum", () => {
 
     const said = points(await section());
 
-    expect(said).toHaveLength(4);
+    expect(said).toHaveLength(5);
     expect(said[3]).toBe(`${words} können andere lesen, falls die Administration ihn nicht sperrt.`);
   });
 
@@ -260,6 +263,7 @@ describe("publishing a frozen curriculum", () => {
     as("nutzer");
     const wrapper = await section({ ...PUBLISHED, own: true });
     expect(withdraw(wrapper).exists()).toBe(true);
+    expect(wrapper.get("a").attributes("href")).toBe("/quellen/s1"); // the rights are not theirs to set
     await wrapper.setProps({ document: documentOf({ ...FROZEN, own: true }) });
 
     expect([publish(wrapper).exists(), withdraw(wrapper).exists()]).toEqual([false, false]);
