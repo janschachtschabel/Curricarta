@@ -72,7 +72,9 @@ ENTRY, FILE, RECEIVED = "Eintrag-erfunden", "Datei-erfunden.pdf", "Empfangen-erf
 DETOUR = "https://example.org/umweg-erfunden"
 DIGEST = "01" * 32  # tests/api/test_documents.py, ``a_conversion``
 # columns no route reads, and a row whose passage is told to who edits alone (app/exports/kern_rows.py)
-NO_ROUTE_READS = {"conversion.markdown", "frame_part.content.unbekannt"}
+# (a marker's count is told, never the marker: plan M4 A3)
+MARKER = "document_measure.key"
+NO_ROUTE_READS = {"conversion.markdown", "frame_part.content.unbekannt", MARKER}
 THE_EDITORS = {"anchor of rule"}
 INTERPRETATION = {"decomposition", "concept_link", "occupation_link"}
 # confirmed, but of a decomposition that is not told, of a title or a wording before, or to a proposed concept
@@ -128,8 +130,9 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
             connection.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         connection.execute("UPDATE document SET rights_status = 'amtlich' WHERE id = %s", (whole.document,))
         _a_table(connection, whole)
-        marks = [mark for column in sorted(WORDING) if column.islower()
+        marks = [mark for column in sorted(WORDING - {MARKER}) if column.islower()
                  for mark in _marked(connection, whole, column)]  # fmt: skip
+        marks.append(_a_counted_marker(connection, whole.document))
         for table in FROZEN:
             connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
         _the_entry(connection, whole, private=private)
@@ -146,6 +149,17 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
         "provenance": "upload", "system": "wikidata", "page": "1", "q": "Strom", "kind": "unreviewed",
         "title": "Ganz", "batch_id": batch,
     }, tuple(marks), private)  # fmt: skip
+
+
+def _a_counted_marker(connection: psycopg.Connection, document: UUID) -> Mark:
+    """A marker the map counts of the document, its key a mark."""
+    mark = Mark(MARKER, "marker", None, _text(MARKER, "marker"))
+    connection.execute(
+        "INSERT INTO document_measure (document_id, measure, key, value, rule_version)"
+        " VALUES (%s, 'marker', %s, 1, 1)",
+        (document, mark.text),
+    )
+    return mark
 
 
 def _the_entry(connection: psycopg.Connection, whole: Whole, *, private: bool) -> None:

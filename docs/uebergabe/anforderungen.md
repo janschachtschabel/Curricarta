@@ -13,8 +13,8 @@ die Geltung einer Spezifikation, Regeln, Prüfungen und Verwendungen der Knoten;
 festgeschriebene Dokument geht als RDF nach dem Curriculum-Kern hinaus. Ist die Deutung eingeschaltet (unten),
 verknüpft die Redaktion bestätigte Konzepte mit Wikidata, GND und ESCO und Lehrpläne der beruflichen Bildung mit
 Berufen der KldB; dazu lädt der Betrieb die Normdaten. Waren vor dem Update auf diesen Stand
-schon Dokumente festgeschrieben, läuft nach der Migration einmal `python -m app.db.name_frozen` (README,
-„Betrieb“).
+schon Dokumente festgeschrieben, läuft nach der Migration einmal `python -m app.db.name_frozen` und danach
+einmal `python -m app.db.map_rules`, das sie für die Landkarte zählt (README, „Betrieb“).
 
 ## 1. API und Endpunkte
 

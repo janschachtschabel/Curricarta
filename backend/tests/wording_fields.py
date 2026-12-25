@@ -47,6 +47,7 @@ WORDING: Final = _of({
     "conversion": "markdown",
     "decomposition": "action_text condition_text development_qualifier object_text quality_criterion",
     "document_block": "cells text",
+    "document_measure": "key",  # of a marker, as the document writes it (plan M4 A3)
     "frame_part": "content",
     "occupation_link": "mention_text",
     "specification": "field_text",
@@ -147,6 +148,7 @@ STRUCTURE: Final = _of({
         competence_dimension_iri dimension_iri dimension_scheme kind level_iri level_to_iri origin_iri
         origin_scheme relation_iri relation_scheme review_status_iri review_status_scheme
     """,
+    "document_measure": "measure",
     "node": """
         code extraction_depth_iri extraction_depth_scheme function_iri function_scheme iri kind
         node_type_iri obligation_iri obligation_scheme origin_iri origin_scheme original_title

@@ -369,6 +369,13 @@ ein Test schlägt an, wenn sie veraltet.
   erst, wenn keine Replica des vorigen Images mehr läuft. Hat eine solche nach der Migration noch
   festgeschrieben, den Lauf wiederholen (gefahrlos: ein zweiter Lauf ändert nur, was fehlt); bis dahin
   verweigert die festgeschriebene Benennung des Kern-Graphen solche Dokumente.
+- Die Landkarte zählt Dokumente, wie sie beim Festschreiben gezählt wurden. Nach der Migration 0055 und nach jedem
+  Update, das den Regelstand hebt, einmal
+  `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.map_rules` (im Cluster als
+  einmaliger Job mit dem Image der API): zählt neu, was fehlt oder nach älteren Regeln gezählt ist – erst, wenn
+  keine Replica des vorigen Images mehr läuft. Von Hand Gesetztes bleibt; bis zum Lauf behält jedes Dokument seinen
+  Platz. Exit-Code 1 heißt, dass ein Dokument scheiterte (seine ID steht im Log, die übrigen sind geschrieben)
+  oder der Lauf selbst; ein weiterer Lauf ist gefahrlos.
 - `THIRD_PARTY_MARKDOWN=public` gibt die Dateien der Einträge ohne Eigentümer (Saat, Recherche:
   Texte Dritter) jedem Besucher ohne Token aus, sobald `PUBLIC_ACCESS` nicht `off` ist. Nur setzen, wo
   die Rechte an diesen Texten eine öffentliche Weitergabe erlauben; der Standard `hidden` gibt sie nur
