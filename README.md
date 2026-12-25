@@ -264,9 +264,13 @@ ungültig.
     Preis; der neue Vorschlag steht in `details`), `figures_pending`, `figures_missing`, `host_rests` (`details.rests_until`),
     `nothing_to_read` (nichts ist mehr zu bezahlen; sind alle offenen Quellen inzwischen ausgelesen, endet der Stapel
     ohne Freigabe von selbst als `done`), 422 `cap_too_low` (`details.least_tokens`).
+    Ein freigegebener Stapel hält an (`held`, `held_code`) bei `cap_reached`, `no_budget`, `price_changed` und
+    `model_failing` (das Sprachmodell fehlt, oder die Quellen enden der Reihe nach an ihm); weiter geht es mit einer
+    neuen Freigabe.
   - **Wieder aufnehmen:** `POST /api/v1/batches/{id}/retry` (ebenfalls nur, wer zahlt) nimmt gescheiterte Quellen vom
     letzten fertigen Schritt an wieder auf und verlangt eine neue Freigabe; 409 `not_ready`, `still_reading` (eine Quelle wird
-    gerade ausgelesen), `nothing_to_retry` und, wenn der Stapel schon fertig war, `too_many_batches`.
+    gerade ausgelesen), `nothing_to_retry` und, wenn der Stapel schon fertig war, `too_many_batches`. Wurde das Dokument
+    einer angefangenen Quelle gelöscht, endet sie als `lost`; erst ein Wiederaufnehmen liest sie neu.
   - **Abbrechen:** `POST /api/v1/batches/{id}/cancel` (auch Admin), wiederholbar; 409 `batch_done`. Dateien,
     Umwandlungen und Dokumente bleiben. Audit `batch.create`, `batch.release` (mit Deckel, Schätzung und Preis),
     `batch.retry`, `batch.cancel`.

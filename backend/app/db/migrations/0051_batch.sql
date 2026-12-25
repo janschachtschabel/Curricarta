@@ -10,7 +10,7 @@ CREATE TABLE batch (
     request_digest bytea NOT NULL CHECK (octet_length(request_digest) = 32),  -- SHA-256 of what it asked for
     state text NOT NULL DEFAULT 'preparing'
         CHECK (state IN ('preparing', 'ready', 'running', 'held', 'done', 'cancelled')),
-    held_code text CHECK (held_code IN ('cap_reached', 'no_budget', 'price_changed')),
+    held_code text CHECK (held_code IN ('cap_reached', 'no_budget', 'price_changed', 'model_failing')),
     cap_tokens bigint CHECK (cap_tokens > 0),  -- set by the release, weighed tokens; none: nothing may be spent
     released_for text,  -- the provider, the model and its weights as released: batch_item.price of its sources
     released_by uuid REFERENCES account (id) ON DELETE SET NULL,
@@ -32,6 +32,9 @@ CREATE TABLE batch_item (
         'waiting', 'fetching', 'converting', 'reckoning', 'prepared', 'extracting', 'done', 'failed', 'skipped'
     )),
     code text CHECK (length(code) <= 60),  -- why it failed, was skipped or waits
+    begun boolean NOT NULL DEFAULT false,  -- a document was made for it: without one, somebody deleted that
+    -- it ended by the model: one of those in a row, or put back to wait with its batch (app/db/batch_by_model.py)
+    by_model text CHECK (by_model IN ('counted', 'put_back')),
     wait_until timestamptz,  -- its host rests until then
     rests integer NOT NULL DEFAULT 0,  -- how often it did
     conversion_id uuid REFERENCES conversion (id) ON DELETE SET NULL,

@@ -41,6 +41,7 @@ WHERE i.batch_id = %s AND i.state <> ALL(%s) AND j.status IN {_OPEN} ORDER BY i.
 # Back to the last step that was finished; without its entry and without a document there is none
 _RETRY = """
 UPDATE batch_item i SET rests = 0, code = NULL, wait_until = NULL, job_id = NULL, changed_at = now(),
+    begun = i.document_id IS NOT NULL,
     state = CASE WHEN i.document_id IS NOT NULL THEN 'prepared' WHEN x.converted THEN 'converting'
         ELSE 'waiting' END,
     conversion_id = CASE WHEN i.document_id IS NOT NULL OR x.converted THEN i.conversion_id END,

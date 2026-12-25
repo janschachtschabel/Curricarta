@@ -225,7 +225,7 @@ WORKING_STATE: Final = _of({
     "anchor": "section_path table_cell",
     "applicability_context": "rule_id",
     "assessment": "rule_id",
-    "batch_item": "code price reckoned_for regions sector state",
+    "batch_item": "by_model code price reckoned_for regions sector state",
     "concept_link": "rule_id text_hash",
     "conversion": "engine engine_version error_code findings status",
     "decomposition": "text_hash",

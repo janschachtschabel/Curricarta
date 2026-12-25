@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import httpx2
 import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
@@ -20,7 +21,7 @@ from pydantic_ai.usage import RequestUsage
 from app.core.ids import new_id
 from app.jobs.handlers import beat_for, make_handlers
 from app.jobs.worker import Worker
-from app.llm.client import price_of
+from app.llm.client import build_model, price_of
 from tests.db.document_of import an_owner, converted_source
 from tests.llm.test_client import llm_settings
 from tests.pipeline.test_run import Model, context_of, rows, setup
@@ -76,16 +77,26 @@ class Running:
     """Two workers with their beats, until the batch is in one of ``states``."""
 
     def __init__(
-        self, pool: AsyncConnectionPool, tmp_path: Path, model: Slow, url: str, *, watch: bool = True
+        self,
+        pool: AsyncConnectionPool,
+        tmp_path: Path,
+        model: Slow | None,
+        url: str,
+        *,
+        watch: bool = True,
+        provider: httpx2.MockTransport | None = None,
+        at_once: int = 2,
     ) -> None:
         settings = make_settings(
             database_url=url,
-            batch_jobs_at_once=2,
+            batch_jobs_at_once=at_once,
             extract_concurrency=UNITS_AT_ONCE,
             max_jobs_in_flight=5,
             extract_budget_watch=watch,
         )
         context = replace(context_of(pool, tmp_path, model, url), settings=settings)
+        if provider is not None:  # the service's own model, its requests answered here
+            context = replace(context, model=lambda: build_model(llm_settings(), transport=provider))
         handlers = {kind: handler for kind, handler in make_handlers(context).items() if kind in KINDS}
         beat = beat_for(context, handlers)
         assert beat is not None
@@ -127,6 +138,32 @@ async def release(connection: psycopg.AsyncConnection, batch: UUID, cap: int) ->
 async def charged(connection: psycopg.AsyncConnection) -> int:
     [(tokens,)] = await rows(connection, "SELECT coalesce(sum(charged_tokens), 0) FROM llm_usage")
     return int(tokens)
+
+
+async def test_a_provider_that_hangs_is_paid_for_one_source_alone(
+    setup: Any, tmp_path: Path, database_url: str
+) -> None:
+    pool, connection = setup
+    batch, _ = await a_batch(connection, 4)
+
+    def hangs(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("no answer", request=request)
+
+    async with Running(pool, tmp_path, None, database_url, provider=httpx2.MockTransport(hangs), at_once=1):
+        await until(connection, "ready")
+        await release(connection, batch, 10_000_000)
+        for _ in range(600):
+            await connection.execute("UPDATE job SET run_after = now() WHERE status = 'queued'")  # no wait
+            [(state, held)] = await rows(connection, "SELECT state, held_code FROM batch")
+            if state != "running":
+                break
+            await asyncio.sleep(0.05)
+
+    assert (state, held) == ("held", "model_failing")
+    states = await rows(connection, "SELECT state, code FROM batch_item ORDER BY position")
+    assert states == [("prepared", None)] * 4
+    # each attempt asked once, and each request was booked as it was reserved
+    assert await rows(connection, "SELECT sum(unanswered_requests), count(*) FROM llm_usage") == [(3, 3)]
 
 
 def honest(held: int) -> RequestUsage:

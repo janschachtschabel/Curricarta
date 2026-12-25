@@ -6,9 +6,10 @@ from datetime import datetime
 
 import psycopg
 
-from app.batches.spend import Take, hold_after
+from app.batches.spend import Take, note_end
 from app.core.auth import Principal
 from app.core.settings import Settings
+from app.db.batch_by_model import never_answered
 from app.db.batch_hosts import given_up, rests_until, served_meanwhile
 from app.db.batch_state import Batch
 from app.db.batches import Item, converted, item_at, move, startable
@@ -83,11 +84,12 @@ async def go_on(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -
     if step.code == HOST_RESTING and step.state == "waiting":
         await _refused(connection, batch, item)
     else:
+        hangs = await never_answered(connection, batch, item.position) if step.state == "failed" else False
         into = item.read_into if step.code == HAS_DOCUMENT else None
         await move(
             connection, batch, item.position, item.seen.state, step.state, code=step.code, document_id=into
         )
-        await hold_after(connection, batch, step.code)
+        await note_end(connection, batch, item, step, hangs=hangs)
     return True
 
 

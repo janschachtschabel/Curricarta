@@ -47,6 +47,7 @@ SELECT i.position, i.source_id, i.document_id, i.conversion_id, i.sector, i.regi
     c.status AS conversion, c.error_code AS conversion_code, {_FITS} AS conversion_fits,
     k.status AS conversion_job, k.error->>'code' AS conversion_job_code,
     i.expected_tokens IS NOT NULL AS reckoned, i.document_id IS NOT NULL AS has_document,
+    i.begun AND i.document_id IS NULL AS document_gone,
     EXISTS {_READ.format("i.document_id")} AS document_read,
     EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id AND o.status IN {_OPEN})
         AS document_busy,
@@ -64,7 +65,7 @@ WHERE i.batch_id = %(batch)s AND i.state <> ALL(%(ended)s)
 _FOLLOWED = f"""{ITEMS} AND i.position > %(after)s AND coalesce(j.status NOT IN {_OPEN}, true) AND CASE
     WHEN %(cancelled)s OR (i.source_id IS NULL AND i.document_id IS NULL) THEN true
     WHEN i.state = 'waiting' THEN false
-    WHEN i.state = 'prepared' AND i.document_id IS NULL THEN NOT {_FITS}
+    WHEN i.state = 'prepared' AND i.document_id IS NULL THEN i.begun OR NOT {_FITS}
     WHEN i.state = 'prepared' THEN EXISTS {_READ.format("i.document_id")}
     WHEN i.state = 'converting' AND {_FITS} AND c.status = 'done' THEN {READ_INTO} IS NOT NULL
     WHEN i.state = 'converting' AND {_FITS} AND c.status = 'pending'
@@ -94,7 +95,7 @@ UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
     wait_until = CASE WHEN %(rest)s::interval IS NOT NULL
         THEN greatest(%(until)s::timestamptz, now() + %(rest)s) END,
     rests = coalesce(%(rests)s::integer, rests), changed_at = now(),
-    document_id = coalesce(%(document)s, document_id),
+    document_id = coalesce(%(document)s, document_id), begun = begun OR %(state)s = 'extracting',
     conversion_id = CASE WHEN %(keep)s THEN conversion_id ELSE %(conversion)s END,
     expected_tokens = CASE WHEN %(figures)s THEN expected_tokens END,
     unfavourable_tokens = CASE WHEN %(figures)s THEN unfavourable_tokens END,
@@ -213,6 +214,7 @@ def _seen(row: Mapping[str, Any], cancelled: bool) -> Seen:
         in_windows=row["code"] == READS_IN_WINDOWS,
         document_elsewhere=row["read_into"] is not None,
         has_document=row["has_document"],
+        document_gone=row["document_gone"],
         document_read=row["document_read"],
         document_busy=row["document_busy"],
     )

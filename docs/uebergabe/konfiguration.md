@@ -142,6 +142,16 @@ ein Test schlägt an, wenn sie veraltet.
   bleibt, und Anfragen des alten Workers ohne Antwort zählen mit ihrer vollen Reservierung als ausgegeben. Den Preis
   und die Schätzung schreibt der Worker zur Quelle; die Freigabe nimmt beide von dort. Die API braucht die
   Einstellungen des Modells dafür nicht.
+- **Antwortet das Sprachmodell nicht**, hält der Stapel an (`model_failing`), statt eine Quelle nach der anderen
+  scheitern zu lassen: sofort, wenn der Worker kein Modell hat (`model_not_configured`) oder jeder Versuch einer Quelle
+  ohne Antwort blieb; sonst, wenn drei Quellen in Folge am Modell enden (`handler_error`, `model_refused`,
+  `model_unanswered`). Eine gelesene Quelle oder eine zu lange Antwort (`answer_cut`) unterbricht die Folge, denn da hat das
+  Modell geantwortet; was aus anderen Gründen endet oder übersprungen wird, zählt nicht mit. Die Quellen der Folge
+  warten mit ihrem Dokument, und eine neue Freigabe setzt den Stapel fort, zuerst mit den übrigen Quellen. Vorher Schlüssel,
+  Guthaben und Status des Anbieters prüfen. Hängt der Anbieter, zählt jede Anfrage ohne Antwort mit ihrer vollen
+  Reservierung als ausgegeben: bis zum Anhalten höchstens drei Versuche je Quelle, die gerade ausgelesen wird
+  (`BATCH_JOBS_AT_ONCE`), mit je bis zu `EXTRACT_CONCURRENCY` Anfragen. Ein Stapel, der mit weniger als drei solchen Quellen
+  zu Ende geht, wird fertig; sie sind gescheitert und lassen sich wieder aufnehmen.
 - Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
   kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
   abrechnet, als für sie reserviert war, und dann nur um dieses Mehr der Anfragen, die gerade unterwegs sind: höchstens

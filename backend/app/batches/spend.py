@@ -8,6 +8,7 @@ and where none fits and nothing is under way any more, the batch is held. What h
 request's reservation (app/usage/ledger.py, app/db/batch_budget.py), whatever was reckoned here.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
@@ -19,12 +20,21 @@ from app.batches.reckon_job import payload_of
 from app.core.auth import Principal
 from app.core.settings import Settings
 from app.db.batch_budget import left_of_batch
+from app.db.batch_by_model import count_anew, count_failed, put_back
 from app.db.batch_state import Batch, held_batch, set_state, under_way
 from app.db.batch_steps import ahead_of, all_read, note_job, to_reckon
 from app.db.batches import Item, item_at, move
 from app.db.documents import get_editable_document
 from app.db.rate_limits import RateLimited
-from app.domain.batches import HAS_DOCUMENT, OUT_OF_MONEY
+from app.domain.batches import (
+    ANSWER_CUT,
+    BY_MODEL,
+    BY_MODEL_IN_A_ROW,
+    HAS_DOCUMENT,
+    MODEL_NOT_CONFIGURED,
+    OUT_OF_MONEY,
+    Step,
+)
 from app.jobs.queue import account_lane, enqueue
 from app.llm.client import price_of
 from app.llm.settings import LLMSettings
@@ -33,6 +43,8 @@ from app.pipeline.reckon_ahead import reckoned_for
 from app.pipeline.start import ExtractionRefused, begin_document, begin_extraction
 from app.usage.admission import NoBudget, TooManyJobs
 from app.vocab.lookup import current_release
+
+log = logging.getLogger(__name__)
 
 type Act = Callable[[psycopg.AsyncConnection, Batch, Item], Awaitable[bool]]
 # Runs an act on a source in a savepoint, its entry held; whether the source went on (app/batches/beat.py)
@@ -126,7 +138,7 @@ async def read_next(
         item = await item_at(connection, batch, one.position)
         if item is not None:
             moved += await take(item, read)
-        if started or refused is not None:
+        if moved or refused is not None:  # one moved without a start: the next has a transaction of its own
             break
     if isinstance(refused, NoBudget):
         await set_state(connection, batch, "held", "no_budget")
@@ -153,6 +165,8 @@ async def _read(
     else:
         if not item.seen.conversion_fits or item.source_id is None or item.conversion_id is None:
             return False  # its entry holds another file by now: it is converted anew
+        if item.seen.document_gone:
+            return False  # deleted this moment: the next beat ends it
         made, job_id = await begin_document(
             connection,
             settings,
@@ -181,9 +195,28 @@ async def hold_for_price(connection: psycopg.AsyncConnection, llm: LLMSettings, 
     return await held_batch(connection, batch.id) or batch
 
 
-async def hold_after(connection: psycopg.AsyncConnection, batch: Batch, code: str | None) -> None:
-    """A source ended with ``code`` for want of money: its batch begins no other until it is released anew."""
-    held = OUT_OF_MONEY.get(code or "")
+async def note_end(
+    connection: psycopg.AsyncConnection, batch: Batch, item: Item, step: Step, *, hangs: bool
+) -> None:
+    """A source went on by ``step``. Where it was read and ended for want of money, or by the model as so many
+    in a row did, its batch begins no other until it is released anew; ``hangs``: no attempt to read it was
+    answered, which is told at once - each is paid for as if it were."""
+    held = OUT_OF_MONEY.get(step.code or "")
+    if item.seen.state == "extracting":
+        if step.state == "failed" and step.code in BY_MODEL:
+            in_a_row, held_for = await count_failed(connection, batch, item.position)
+            at_once = hangs or step.code == MODEL_NOT_CONFIGURED or held_for == "model_failing"
+            if at_once or in_a_row >= BY_MODEL_IN_A_ROW:
+                await put_back(connection, batch)
+                held = "model_failing"
+                log.warning(
+                    "batch %s: held, %d source(s) in a row ended by the model, the last with %s",
+                    batch.id,
+                    in_a_row,
+                    step.code,
+                )
+        elif step.state == "done" or step.code == ANSWER_CUT:
+            await count_anew(connection, batch.id)
     now = await held_batch(connection, batch.id)
     if held is not None and now is not None and now.state == "running":
         await set_state(connection, now, "held", held)

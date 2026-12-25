@@ -107,7 +107,8 @@ groups:
           description: >-
             Check the provider's status, the key (OPENAI_API_KEY) and its quota, and OPENAI_BASE_URL;
             refused requests are HTTP errors of the provider, unsent ones never reached it (network,
-            proxy, DNS).
+            proxy, DNS). A batch of sources stops by itself once its sources end by the model (held for
+            model_failing, no alert): it begins no other until the account that pays for it releases it again.
 
       - alert: CurricartaApiErrors
         expr: >-

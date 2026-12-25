@@ -47,18 +47,31 @@ HAS_DOCUMENT = "has_document"  # its conversion was read before
 HOST_RESTING = "host_resting"  # the fetch's own (app/sources/fetch_job.py)
 HOST_GIVEN_UP = "host_given_up"  # not asked: its host had refused another of the batch MAX_RESTS times
 READS_IN_WINDOWS = "reads_in_windows"  # on a source prepared: its estimate is less sure (reckon_ahead.py)
-LOST = "lost"  # its entry is gone, or its job without a trace of what it made
+LOST = "lost"  # its entry or its document is gone, or its job without a trace of what it made
 UNEXPECTED = "unexpected"
 # How a job that reads a source ends for want of money (app/pipeline/asking.py, watch.py), and what its batch
 # is held for; "price_changed" is the beat's own too (app/batches/spend.py). The source goes back to
 # "prepared" with its document: what is done is not paid again
-HeldCode = Literal["cap_reached", "no_budget", "price_changed"]
+HeldCode = Literal["cap_reached", "no_budget", "price_changed", "model_failing"]
 OUT_OF_MONEY: Final[Mapping[str, HeldCode]] = {
     "batch_cap": "cap_reached",
     "budget_exhausted": "no_budget",
     "run_over_budget": "no_budget",
     "price_changed": "price_changed",
 }
+# How a job that reads a source ends by the model and not by the source: the provider refused, was not reached
+# or did not answer, however often tried ("handler_error"); it refused for good, a key or a quota; its answers
+# never took their form; the worker has none. Each but the last can be one document's doing as well, or a
+# fault of the service's own: the batch is held ("model_failing") once so many in a row end so, and they go
+# back to "prepared". Two may be chance, and each more costs up to three attempts. In a row: in the order the
+# beat finds them ended, since the release. One read or cut in its answer breaks the row, for the model
+# answered; one that ended otherwise, was skipped or cancelled says nothing of the model and is passed over
+MODEL_NOT_CONFIGURED = "model_not_configured"
+BY_MODEL: Final[frozenset[str]] = frozenset(
+    {"handler_error", "model_refused", "model_unanswered", MODEL_NOT_CONFIGURED}
+)
+BY_MODEL_IN_A_ROW = 3
+ANSWER_CUT = "answer_cut"
 # A host at rest is asked again after it said, but after this long at the least: one that names no time is
 # held off by the gate for a moment alone. Each refusal while the host serves nobody doubles that, so that one
 # back within the hour loses nothing; after so many the source ends, two and a half hours after the first
@@ -92,6 +105,7 @@ class Seen:
     in_windows: bool = False  # as its reckoning says
     document_elsewhere: bool = False  # a document read of that conversion, which who started may read
     has_document: bool = False  # its own
+    document_gone: bool = False  # it had one, and somebody deleted it
     document_read: bool = False  # checked by X5
     document_busy: bool = False  # a job of it waits or runs, whoever started it
 
@@ -115,6 +129,8 @@ def judge(seen: Seen) -> Step | None:
         return None if seen.document_busy else Step("skipped", CANCELLED)
     if seen.has_document:
         return _of_its_document(seen)
+    if seen.document_gone and not seen.document_elsewhere:
+        return Step("failed", LOST)  # what was paid for went with it: only a retry reads it anew
     if not seen.has_source:
         return Step("failed", LOST)
     if seen.state == "waiting":

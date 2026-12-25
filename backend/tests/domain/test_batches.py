@@ -69,6 +69,11 @@ SEEN = {
         replace(RECKONING, job="done", reckoned=True, has_document=True),
         Step("prepared"),
     ),
+    "its document deleted": (replace(PREPARED, document_gone=True), Step("failed", "lost")),
+    "its document deleted, another there": (
+        replace(PREPARED, document_gone=True, document_elsewhere=True),
+        None,
+    ),
     "not reckoned": (replace(RECKONING, job="failed", job_code="too_long"), Step("failed", "too_long")),
     "reckoning swept away": (replace(RECKONING, job=None), Step("failed", "lost")),
     "prepared": (PREPARED, None),

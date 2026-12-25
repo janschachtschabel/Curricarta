@@ -26,7 +26,8 @@ _ALL_READ = f"""{ITEMS} AND NOT EXISTS (
 # Each source prepared or being read, with what the cap must still hold for it: what its open units are
 # expected to cost, and its room - of one being read, less what its requests hold already. ``free``: it may
 # be begun now - no job works on its document, and none of a batch reads its conversion for another entry.
-# One to be skipped takes nothing and waits for nobody
+# One to be skipped takes nothing and waits for nobody. Those the model failed before come last: what holds
+# them may be their own, and must not stop the others at each release
 _AHEAD = f"""
 SELECT i.position, i.state, NOT e.skipped AND i.reckoned_for IS DISTINCT FROM %(current)s,
     CASE WHEN e.skipped THEN 0 ELSE {rest_of("i.expected_tokens")}
@@ -41,7 +42,8 @@ FROM batch_item i CROSS JOIN LATERAL (
     WHERE b.batch_id = i.batch_id AND b.position = i.position
 ) u CROSS JOIN LATERAL ({OPEN_SHARE}) o
 CROSS JOIN LATERAL (SELECT {READ_INTO} IS NOT NULL AS skipped OFFSET 0) e
-WHERE i.batch_id = %(batch)s AND i.state IN ('prepared', 'extracting') ORDER BY i.position
+WHERE i.batch_id = %(batch)s AND i.state IN ('prepared', 'extracting')
+ORDER BY coalesce(i.by_model = 'put_back', false), i.position
 """  # noqa: S608 - fixed parts
 _BATCH_JOB = "INSERT INTO batch_job (job_id, batch_id, position) VALUES (%s, %s, %s)"
 _OF_JOB = """

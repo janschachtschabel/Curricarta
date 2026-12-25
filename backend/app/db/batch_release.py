@@ -26,6 +26,7 @@ from app.db.batch_budget import (
     Proposed,
     rest_of,
 )
+from app.db.batch_by_model import count_anew
 from app.domain.batches import BATCH_NEXT, ENDED, BatchState
 
 # Why no cap is proposed: nothing is left to pay for; a host rests, until when is said; a source is fetched,
@@ -133,6 +134,8 @@ async def release_batch(
     await cursor.execute(_RELEASE, values)
     found = await cursor.fetchone()
     assert found is not None  # noqa: S101 - its callers hold the batch
+    if found["released"]:
+        await count_anew(connection, batch_id)
     return found["released"], _figures(found)
 
 
