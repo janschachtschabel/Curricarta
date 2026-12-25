@@ -14,10 +14,12 @@ from prometheus_client import REGISTRY
 from psycopg_pool import AsyncConnectionPool
 
 from app.batches import beat as beat_module
+from app.batches import prepare
 from app.batches.beat import beat
 from app.core.settings import Settings
 from app.db import batches
-from app.db.batches import Batch, move, retry_batch, settle
+from app.db.batch_state import Batch, retry_batch, set_state, settle, take_beat
+from app.db.batches import move
 from app.db.rate_limits import RateLimited
 from app.domain.batches import BATCH_NEXT, ITEM_NEXT, BatchState, ItemState
 from app.jobs.queue import OpenJob
@@ -110,7 +112,7 @@ async def test_no_state_is_reached_past_the_tables(pool: AsyncConnectionPool, wo
         for was_batch, after_batch in BATCH_NEXT.items():
             for state_batch in BATCH_NEXT.keys() - after_batch:
                 with pytest.raises(ValueError, match="no batch"):
-                    await batches.set_state(connection, Batch(batch.id, world.who, was_batch), state_batch)
+                    await set_state(connection, Batch(batch.id, world.who, was_batch), state_batch)
 
     assert world.states(batch.id) == [("waiting", None)]
 
@@ -136,7 +138,7 @@ async def test_another_beat_running_does_it_all(
     batch = world.batch(world.entry())
 
     async with pool.connection() as connection, connection.transaction():
-        assert await batches.take_beat(connection)
+        assert await take_beat(connection)
         assert await beat(pool, settings, LLM) == 0
 
     assert world.states(batch) == [("waiting", None)]
@@ -157,7 +159,7 @@ async def test_a_beat_cut_off_leaves_nothing_half_done(
         raise asyncio.CancelledError
 
     with monkeypatch.context() as patched:
-        patched.setattr(beat_module, "move", cut_off)
+        patched.setattr(prepare, "move", cut_off)
         with pytest.raises(asyncio.CancelledError):
             await beat(pool, settings, LLM)
     assert (world.states(batch), world.jobs()) == ([("waiting", None)], [])
@@ -217,7 +219,7 @@ async def test_a_refusal_that_passes_is_tried_again_and_a_final_one_ends_the_sou
         raise error
 
     with monkeypatch.context() as patched:
-        patched.setattr(beat_module, "begin_fetch", refuse)
+        patched.setattr(prepare, "begin_fetch", refuse)
         await beat(pool, settings, LLM)
 
     if code is None:
@@ -289,7 +291,7 @@ async def test_a_conversion_gone_as_it_is_taken_starts_none_without_a_place(
     async def read_before(connection: Any, of: Batch, _: Any, *, limit: int) -> Any:
         return await batches.startable(connection, of, file=True, limit=limit)
 
-    monkeypatch.setattr(beat_module, "converted", read_before)
+    monkeypatch.setattr(prepare, "converted", read_before)
     await beat(pool, narrow, LLM)
 
     assert world.states(batch) == [("fetching", None), ("waiting", None)]
@@ -350,7 +352,7 @@ async def test_the_unforeseen_is_logged_with_its_step_and_place(
     async def breaks(*_: Any, **__: Any) -> UUID:
         raise RuntimeError("Physik")
 
-    monkeypatch.setattr(beat_module, "begin_fetch", breaks)
+    monkeypatch.setattr(prepare, "begin_fetch", breaks)
     await beat(pool, settings, LLM)
 
     [warning] = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
@@ -370,7 +372,7 @@ async def test_the_time_of_the_last_beat_moves_only_when_one_came_through(
     assert started <= came_through <= time.time()
 
     async with pool.connection() as connection, connection.transaction():
-        assert await batches.take_beat(connection)  # another's, which may be stuck
+        assert await take_beat(connection)  # another's, which may be stuck
         await beat(pool, settings, LLM)
 
     async def away(*_: Any) -> None:

@@ -7,7 +7,8 @@ from uuid import UUID
 
 import psycopg
 
-from app.db.batches import ITEMS, Batch, Item, items_of
+from app.db.batch_state import Batch
+from app.db.batches import ITEMS, Item, items_of
 
 # Converted and not yet reckoned, or reckoned for another model, other weights, another cap of an answer or
 # another release of the vocabularies

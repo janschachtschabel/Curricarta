@@ -10,7 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
-from app.db.batches import retry_batch
+from app.db.batch_state import retry_batch
 from tests.batches.made import HOST, LLM, World
 from tests.support import make_settings
 

@@ -10,7 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
-from app.db.batches import cancel_batch
+from app.db.batch_state import cancel_batch
 from app.jobs.queue import account_lane, claim, enqueue
 from app.pipeline.extraction import unique_key
 from tests.batches.made import LLM, World

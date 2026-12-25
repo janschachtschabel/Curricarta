@@ -16,12 +16,10 @@ The settings a start reads are the worker's here and the API's elsewhere: ``SHAR
 same for both (docs/uebergabe/konfiguration.md, tests/deploy/test_shared_settings.py).
 """
 
-import heapq
 import logging
 import traceback
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import PurePath
 from uuid import UUID
 
@@ -29,38 +27,21 @@ import psycopg
 from psycopg_pool import AsyncConnectionPool
 
 from app.api.source_content import EDITORS
-from app.batches.spend import Act, hold_after, read_next, reckon_next
+from app.batches.prepare import NoPlace, go_on, prepare_one, take_converted
+from app.batches.spend import Act, Take, read_next, reckon_next
 from app.core import metrics
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.core.settings import Settings
 from app.db.accounts import principal_of, record_audit
-from app.db.batch_hosts import given_up, rests_until, served_meanwhile
-from app.db.batches import (
-    Batch,
-    Item,
-    cancel_batch,
-    converted,
-    followed,
-    held_batch,
-    item_at,
-    jobs_open,
-    move,
-    next_batch,
-    note_start,
-    settle,
-    startable,
-    take_beat,
-)
+from app.db.batch_state import Batch, cancel_batch, held_batch, next_batch, note_start, settle, take_beat
+from app.db.batches import Item, followed, item_at, jobs_open, move
 from app.db.deleting import hold_entry_now
 from app.db.rate_limits import RateLimited
-from app.db.source_fetches import host_of
-from app.domain.batches import HOST_GIVEN_UP, HOST_RESTING, MAX_RESTS, UNEXPECTED, judge, rest_after
+from app.domain.batches import UNEXPECTED, judge
 from app.jobs.queue import OpenJob
 from app.llm.settings import LLMSettings
 from app.pipeline.start import BeingExtracted
-from app.sources.convert_start import begin_conversion
-from app.sources.fetch_start import begin_fetch
 from app.usage.admission import NoBudget, TooManyJobs
 
 log = logging.getLogger(__name__)
@@ -76,14 +57,7 @@ SHARED_SETTINGS = (
 )
 _PAGE = 100  # sources read at once
 _MOVES = 50  # sources taken on in a transaction: it holds the batch, each entry, and a savepoint for each
-_TRIES = 20  # sources tried for one start: refused for now, they are not all asked again in one beat
 _LOCK_TIMEOUT = "SET LOCAL lock_timeout = '2s'"
-
-
-class _NoPlace(Exception):
-    """The step needs a job after all, and the batches have no place for one."""
-
-
 # What passes by itself: the source keeps its state and has its turn at the next beat
 _PASSES = (
     psycopg.OperationalError,
@@ -92,7 +66,7 @@ _PASSES = (
     NoBudget,  # its batch is held for it (app/batches/spend.py)
     OpenJob,
     BeingExtracted,
-    _NoPlace,
+    NoPlace,
 )
 
 
@@ -156,10 +130,15 @@ async def _look_after(
     assert who is not None  # noqa: S101 - given up otherwise
     batch = await held_batch(connection, batch.id) or batch  # held, where a source ended for want of money
     started = False
+
+    async def take(item: Item, act: Act) -> bool:
+        return await _in_savepoint(connection, batch, item, act, tally)
+
     if moved < _MOVES:
-        moved += await _take_converted(connection, settings, batch, who, tally, _MOVES - moved)
+        moved += await take_converted(connection, settings, batch, who, take, _MOVES - moved)
     if moved < _MOVES:
-        steps, started = await _start_one(connection, settings, llm, batch, who, tally)
+        steps, started = await _start_one(connection, settings, llm, batch, who, take)
+        tally.started += started
         moved += steps
     await settle(connection, await held_batch(connection, batch.id) or batch)
     return moved, started or moved >= _MOVES
@@ -182,31 +161,10 @@ async def _follow(connection: psycopg.AsyncConnection, batch: Batch, tally: _Tal
     while items := await followed(connection, batch, after=after, limit=_PAGE):
         for item in items:
             if judge(item.seen) is not None:
-                moved += await _in_savepoint(connection, batch, item, _go_on, tally)
+                moved += await _in_savepoint(connection, batch, item, go_on, tally)
                 if moved >= _MOVES:
                     return moved
         after = items[-1].position
-    return moved
-
-
-async def _take_converted(
-    connection: psycopg.AsyncConnection,
-    settings: Settings,
-    batch: Batch,
-    who: Principal,
-    tally: _Tally,
-    limit: int,
-) -> int:
-    """Take on the waiting sources whose conversion is there or under way: that needs no job, and no place."""
-
-    async def take(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
-        if await _begin(connection, settings, batch, who, item):
-            raise _NoPlace  # rolled back: it has its turn at a start
-        return True
-
-    moved = 0
-    for item in await converted(connection, batch, settings.conversion_engine_list, limit=limit):
-        moved += await _in_savepoint(connection, batch, item, take, tally)
     return moved
 
 
@@ -216,55 +174,21 @@ async def _start_one(
     llm: LLMSettings,
     batch: Batch,
     who: Principal,
-    tally: _Tally,
+    take: Take,
 ) -> tuple[int, bool]:
     """Begin the next step of one source, where the batches together have room for a job: a reckoning first,
     then a fetch or a conversion, and at last, in a batch released, an extraction."""
     if await jobs_open(connection) >= settings.batch_jobs_at_once:
         return 0, False
-
-    async def take(item: Item, act: Act) -> bool:
-        return await _in_savepoint(connection, batch, item, act, tally)
-
     moved, started = await reckon_next(connection, llm, batch, take)
     if not started:
-        steps, started = await _prepare_one(connection, settings, batch, who, tally)
+        steps, started = await prepare_one(connection, settings, batch, who, take)
         moved += steps
     if not started and batch.state == "running":
         steps, started = await read_next(connection, settings, llm, batch, who, take)
         moved += steps
     if started:
-        tally.started += 1
         await note_start(connection, batch)
-    return moved, started
-
-
-async def _prepare_one(
-    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, tally: _Tally
-) -> tuple[int, bool]:
-    """Begin the first waiting source that can be begun. The limit of a minute met with a fetch holds up no
-    conversion, nor the other way round."""
-    moved, started = 0, False
-    limited: set[bool] = set()  # whether of those with their file, or of those without
-
-    async def begin(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
-        nonlocal started
-        try:
-            started = await _begin(connection, settings, batch, who, item)
-        except RateLimited:
-            limited.add(item.seen.has_file)
-            raise
-        return True
-
-    with_file, without = [
-        await startable(connection, batch, file=file, limit=_TRIES) for file in (True, False)
-    ]
-    for item in heapq.merge(with_file, without, key=lambda item: (-item.rests, item.position)):
-        if item.seen.has_file in limited:
-            continue
-        moved += await _in_savepoint(connection, batch, item, begin, tally)
-        if started:
-            break
     return moved, started
 
 
@@ -311,85 +235,3 @@ def _place(error: Exception) -> str:
     frames = traceback.extract_tb(error.__traceback__)
     own = [frame for frame in frames if "site-packages" not in frame.filename] or list(frames)
     return f"{PurePath(own[-1].filename).name}:{own[-1].lineno}" if own else "?"
-
-
-async def _go_on(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
-    step = judge(item.seen)
-    if step is None:
-        return False
-    if step.code == HOST_RESTING and step.state == "waiting":
-        await _refused(connection, batch, item)
-    else:
-        await move(connection, batch, item.position, item.seen.state, step.state, code=step.code)
-        await hold_after(connection, batch, step.code)
-    return True
-
-
-async def _refused(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> None:
-    """The source's fetch met its host at rest: it waits, and ends where it met that too often while the host
-    served nobody."""
-    assert item.source_id is not None  # noqa: S101 - judged lost otherwise
-    own = host_of(item.url or "")
-    served = await served_meanwhile(connection, item.source_id, {own, item.refused_by or own})
-    rests = 0 if served else item.rests + 1
-    if rests >= MAX_RESTS:
-        await move(connection, batch, item.position, "fetching", "failed", code=HOST_RESTING, rests=rests)
-        return
-    until = await rests_until(connection, batch.id, item.source_id, item.url or "")
-    await _wait(connection, batch, item, until, rests)
-
-
-async def _wait(
-    connection: psycopg.AsyncConnection,
-    batch: Batch,
-    item: Item,
-    until: datetime | None,
-    rests: int | None = None,
-) -> None:
-    await move(
-        connection,
-        batch,
-        item.position,
-        item.seen.state,
-        "waiting",
-        code=HOST_RESTING,
-        rest=rest_after(rests or 0),
-        until=until,
-        rests=rests,
-    )
-
-
-async def _begin(
-    connection: psycopg.AsyncConnection, settings: Settings, batch: Batch, who: Principal, item: Item
-) -> bool:
-    """Take a waiting source to its fetch or its conversion; whether a job was started for it. A conversion
-    someone else asked for is followed without a job of the batch's, so that a cancel leaves it alone."""
-    assert item.source_id is not None  # noqa: S101 - only those with an entry are startable
-    if item.seen.has_file:
-        begun = await begin_conversion(connection, settings, who, item.source_id, batch=batch.id)
-        await move(
-            connection,
-            batch,
-            item.position,
-            "waiting",
-            "converting",
-            conversion_id=begun.conversion_id,
-            job_id=begun.job_id,
-        )
-        if begun.job_id is not None:
-            return True
-        there = await item_at(connection, batch, item.position)  # done already, or read by someone before
-        if there is not None:
-            await _go_on(connection, batch, there)
-        return False
-    if item.url is not None:
-        if await given_up(connection, batch.id, item.url):
-            await move(connection, batch, item.position, "waiting", "failed", code=HOST_GIVEN_UP)
-            return False
-        until = await rests_until(connection, batch.id, item.source_id, item.url)
-        if until is not None:  # not asked, it waits with the host: no refusal of its own
-            await _wait(connection, batch, item, until)
-            return False
-    job_id = await begin_fetch(connection, settings, who, item.source_id, batch=batch.id)
-    await move(connection, batch, item.position, "waiting", "fetching", job_id=job_id)
-    return True

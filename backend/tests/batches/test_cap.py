@@ -11,7 +11,7 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 
 from app.db.batch_budget import left_of_cap
-from app.db.batches import cancel_batch
+from app.db.batch_state import cancel_batch
 from app.jobs.queue import account_lane, enqueue
 from app.llm.metering import FULL, BudgetExhausted, CapReached, Spent, Weights
 from app.usage.ledger import Charge, book, book_abandoned, reserve

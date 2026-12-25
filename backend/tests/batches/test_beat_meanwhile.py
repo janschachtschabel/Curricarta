@@ -12,7 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
-from app.db.batches import cancel_batch
+from app.db.batch_state import cancel_batch
 from app.db.deleting import EntryHeld, drop_orphan_file, drop_source, take_file_off
 from app.db.source_queries import Reader, get_source
 from app.sources import convert_start
