@@ -1844,4 +1844,4 @@ Den Platz verwendet PostgreSQL danach selbst wieder; die Auszüge im Volume lös
 Lizenz und zeigen höchstens die ersten 600 Zeichen; kein Export enthält sie. Wer sie über eine öffentliche Instanz zeigt oder
 aus der API weitergibt, gibt fremde Texte weiter: Diese Angaben bleiben dabei stehen, und eine
 Bearbeitung steht unter derselben Lizenz. Dazu gehört der Hinweis auf die Änderungen, denn dem Text selbst sieht man sie meist nicht
-an: Er ist gekürzt; Vermerke von Vorlagen und leere Klammern sind entfernt. Ein „ …“ steht nur, wo die Kürzung mitten im Satz endet. Ob das für die eigene Instanz genügt, klärt der Betreiber.
+an: Er ist gekürzt; Reste von Vorlagen und leere Klammern sind entfernt. Ein „ …“ steht nur, wo die Kürzung mitten im Satz endet. Ob das für die eigene Instanz genügt, klärt der Betreiber.

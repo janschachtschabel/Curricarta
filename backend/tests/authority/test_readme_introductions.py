@@ -112,12 +112,12 @@ def test_the_list_is_read_out_of_a_job_s_log(tmp_path: Path) -> None:
 
 
 def test_every_text_that_names_the_licence_says_what_was_changed() -> None:
-    told = "gekürzt; Vermerke von Vorlagen und leere Klammern sind entfernt"
+    told = "gekürzt; Reste von Vorlagen und leere Klammern sind entfernt"
     handed_over = (ROOT / "docs/uebergabe/anforderungen.md").read_text(encoding="utf-8")
     notice = " ".join((ROOT / "NOTICE").read_text(encoding="utf-8").split())
 
     assert told in " ".join(SECTION.split()) and told in handed_over
-    assert "shortened, with notes of templates and empty brackets taken out" in notice
+    assert "shortened, with remains of templates and empty brackets taken out" in notice
 
 
 def test_a_new_shell_does_not_pack_the_whole_folder() -> None:

@@ -24,7 +24,7 @@ def test_the_introductions_are_said_to_be_changed(spec: dict[str, Any]) -> None:
     # CC BY-SA asks for it wherever the text is passed on, and nothing in the text itself shows it
     told = " ".join(spec["components"]["schemas"]["IntroductionOut"]["description"].split())
 
-    assert "shortened, and notes of templates and empty brackets are taken out" in told
+    assert "shortened, and remains of templates and empty brackets are taken out" in told
 
 
 @pytest.mark.parametrize("field", ["title", "summary", "description"])
