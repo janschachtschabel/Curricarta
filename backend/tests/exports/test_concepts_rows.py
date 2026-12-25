@@ -17,6 +17,7 @@ from app.db.concept_editing import ConceptLabel, edit_concept
 from app.db.documents import DocumentError
 from app.db.freezing import freeze
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports import concepts_rows
@@ -151,7 +152,7 @@ async def test_what_is_rejected_or_out_of_date_stays_out_with_its_links(
     concept = add_concept(sync, None, "Licht")
     for text in (WORDING, "Sie prüfen."):
         linked(sync, document, "decomposition_id", None, concept, text)
-    [first, second] = (await interpretation_of(connection, document.id)).decompositions
+    [first, second] = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     sync.execute("UPDATE decomposition SET review_status_iri = %s WHERE id = %s", (REJECTED, first.id))
     sync.execute(
         "UPDATE decomposition SET text_hash = %s WHERE id = %s", (text_hash("Sie wogen."), second.id)

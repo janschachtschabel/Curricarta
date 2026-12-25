@@ -12,6 +12,7 @@ import pytest
 from app.db.authority import Relation
 from app.db.occupation_search import directory_names
 from app.db.occupations import occupations_of, review_occupation
+from app.db.source_queries import SERVICE
 from app.domain.occupation import OccupationName
 from app.jobs.context import JobContext
 from app.pipeline import n1_occupation
@@ -59,8 +60,8 @@ def document_of(made: Any, sector: str = "sec_vocational") -> Any:
     return replace(made, sector_iri=CV + sector)
 
 
-async def named(db: psycopg.AsyncConnection, document: Any) -> list[tuple[str, str | None]]:
-    return [(link.name, link.mention_text) for link in await occupations_of(db, document.id)]
+async def named(db: psycopg.AsyncConnection, document: Any) -> list[tuple[str | None, str | None]]:
+    return [(link.name, link.mention_text) for link in await occupations_of(db, document.id, SERVICE)]
 
 
 async def reworded(db: psycopg.AsyncConnection, document: Any, field: str) -> None:
@@ -78,7 +79,7 @@ async def test_a_specification_is_linked_to_the_occupation_it_names(
     assert await linked(db, document, context) == "done"
 
     # the field before the title, which is read where that names none
-    first, *others = await occupations_of(db, document.id)
+    first, *others = await occupations_of(db, document.id, SERVICE)
     assert [(each.name, each.kldb_code) for each in others] == [("Glimmerknicker/in", "99999")] * 2
     assert (first.name, first.kldb_code, first.kldb_version, first.iri, first.mention_text) == (
         "Glimmerfalter/in", "99998", "2020", None, "Glimmerfalter und Glimmerfalterin",
@@ -158,9 +159,9 @@ async def test_what_a_person_decided_stays(
     await directory(db, FALTER, KNICKER)
     document = await a_training_plan(db, "Glimmerfalter/in")
     await linked(db, document, context)
-    [link] = await occupations_of(db, document.id)
+    [link] = await occupations_of(db, document.id, SERVICE)
     await review_occupation(db, document.id, link.id, status, revision=1, base=BASE)
-    decided = await occupations_of(db, document.id)
+    decided = await occupations_of(db, document.id, SERVICE)
 
     await directory(db, OccupationName("99998", "Schimmerfalter/in"), KNICKER, version="2021")  # renamed
     await linked(db, document, context)
@@ -169,11 +170,11 @@ async def test_what_a_person_decided_stays(
     await linked(db, document, context)
 
     # confirmed, it settles the specification; rejected, that occupation alone
-    stays, *others = await occupations_of(db, document.id)
+    stays, *others = await occupations_of(db, document.id, SERVICE)
     assert [stays] == decided
     assert [each.name for each in others] == ([] if status == CONFIRMED else ["Glimmerknicker/in"])
     await linked(db, document, context)
-    assert len(await occupations_of(db, document.id)) == 1 + len(others)
+    assert len(await occupations_of(db, document.id, SERVICE)) == 1 + len(others)
 
 
 async def test_a_specification_edited_or_decided_on_meanwhile_is_left(
@@ -202,13 +203,13 @@ async def test_a_rejected_occupation_is_not_proposed_again(
     await directory(db, FALTER, KNICKER)
     document = await a_training_plan(db, "Glimmerfalter/in")
     await linked(db, document, context)
-    [link] = await occupations_of(db, document.id)
+    [link] = await occupations_of(db, document.id, SERVICE)
     await review_occupation(db, document.id, link.id, REJECTED, revision=1, base=BASE)
 
     await reworded(db, document, "Ausbildungsberuf Glimmerfalterin")
     await linked(db, document, context)
 
-    assert [each.id for each in await occupations_of(db, document.id)] == [link.id]
+    assert [each.id for each in await occupations_of(db, document.id, SERVICE)] == [link.id]
     assert len(await n1_runs(db, document)) == 1
 
 
@@ -296,7 +297,7 @@ async def an_aligned(db: psycopg.AsyncConnection, context: JobContext, *, group:
     await directory(db, FALTER, key=(Relation("99998", group, 1),))
     document = await a_training_plan(db, "Glimmerfalter/in")
     await linked(db, document, context)
-    [link] = await occupations_of(db, document.id)
+    [link] = await occupations_of(db, document.id, SERVICE)
     await review_occupation(db, document.id, link.id, CONFIRMED, revision=1, base=BASE)
     return link.occupation_id
 

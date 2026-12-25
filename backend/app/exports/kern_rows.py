@@ -28,6 +28,7 @@ from app.db.assessment_rows import assessments_of
 from app.db.documents import DocumentError
 from app.db.placement_rows import placements_of
 from app.db.rule_rows import Rule, rules_of
+from app.db.source_queries import SERVICE
 from app.db.value_rows import values_of
 from app.domain.assessments import AssessmentRow
 from app.domain.l2 import Context, HeldValues, Level, TimeSpan, Values, Workload
@@ -166,10 +167,11 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> KernR
         work = await rows.fetchone()
         await rows.execute(_FILE, params)
         file = await rows.fetchone()
-    values = await values_of(connection, document_id)  # within this snapshot
-    rules = await rules_of(connection, document_id, stated=True)
-    assessments = await assessments_of(connection, document_id, values=values)  # the values read once
-    placements = await placements_of(connection, document_id, values=values)
+    values = await values_of(connection, document_id, SERVICE)  # within this snapshot
+    rules = await rules_of(connection, document_id, SERVICE, stated=True)
+    # the values read once
+    assessments = await assessments_of(connection, document_id, SERVICE, values=values)
+    placements = await placements_of(connection, document_id, SERVICE, values=values)
     if file is None:  # a document is of a conversion, a conversion of a file: both columns NOT NULL
         raise DocumentError(f"no file of document {document_id}")
     specifications, variants, nodes, statements, anchors = read

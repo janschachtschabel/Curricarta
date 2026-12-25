@@ -33,6 +33,7 @@ from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.documents import DocumentError
 from app.db.interpretations import DecompositionRow, LinkRow, in_batches
 from app.db.interpretations import interpreted as interpreted  # the read a test steps into here
+from app.db.source_queries import SERVICE
 from app.exports.alignments_rows import ExportedAlignments, read_alignments
 from app.exports.kern_rows import Row, in_one_snapshot
 from app.exports.occupations_rows import ExportedOccupations, read_occupations
@@ -161,7 +162,7 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
 
     decompositions: list[StatedDecomposition] = []
     beside: set[tuple[str, Relation, str]] = set()
-    async for row in interpreted(connection, document_id):
+    async for row in interpreted(connection, document_id, SERVICE):
         if isinstance(row, LinkRow):
             beside.update((holders[link.holder.id][0], link.relation, iri) for link, iri in stated([row]))
         elif _stands(row):

@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo
 
 from app.db.interpretations import interpretation_of
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.values import replace_values
 from app.domain.l2 import Holder, LevelDraft, ValueDrafts
 from app.pipeline.n1_decompose import interpret_document
@@ -160,5 +160,5 @@ async def test_the_dimensions_are_those_of_the_document_s_own_competency_model(
         "D1: Kommunikationskompetenz", "D2: Bewertungskompetenz", "D3: Erkenntnisgewinnungskompetenz",
         "D4: Sachkompetenz",
     ]  # fmt: skip
-    [made] = (await interpretation_of(connection, document.id)).decompositions
+    [made] = (await interpretation_of(connection, document.id, SERVICE)).decompositions
     assert made.competence_dimension == "https://w3id.org/wlo/curriculum/dimension/nw-evaluation"

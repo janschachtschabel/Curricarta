@@ -13,6 +13,7 @@ from app.db.findings import findings_of
 from app.db.placement_rows import placements_of
 from app.db.placements import replace_placements
 from app.db.review import ReviewItem, set_review
+from app.db.source_queries import SERVICE
 from app.db.tree import read_tree, walk
 from app.db.values import replace_values, values_of
 from app.domain.l2 import Holder, ValueDrafts, WorkloadDraft
@@ -37,10 +38,10 @@ async def a_placement(connection: psycopg.AsyncConnection, document: Any) -> tup
         1,
         [PlacementDraft(BINDING, specification_id=made["specification"])],
     )
-    [placement] = await placements_of(connection, document.id)
+    [placement] = await placements_of(connection, document.id, SERVICE)
     await replace_values(connection, owner(document), Holder("placement", placement.id), 1,
                          ValueDrafts(time_spans=(SEMESTER,), workloads=(CREDITS,)))  # fmt: skip
-    [placement] = await placements_of(connection, document.id)
+    [placement] = await placements_of(connection, document.id, SERVICE)
     return made, placement
 
 
@@ -109,5 +110,5 @@ async def test_a_value_at_a_placement_reviewed_counts_the_placement_s_revision_o
     assert await one(connection, "SELECT revision FROM node WHERE id = %s", placement.node_id) == (
         node_before + 1,
     )
-    held = (await values_of(connection, document.id))[Holder("placement", placement.id)]
+    held = (await values_of(connection, document.id, SERVICE))[Holder("placement", placement.id)]
     assert held.time_spans[0].stated.review_status == CV + "rev_confirmed"

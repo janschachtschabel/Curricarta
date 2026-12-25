@@ -11,7 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.db.access import SHOWN
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.domain.assessments import Choice
 from app.vocab.lookup import ConceptDetails, concept_details
 
@@ -34,9 +34,7 @@ WHERE a.edits OR w.id IS NOT NULL ORDER BY down.place
 """  # noqa: S608 - fixed parts
 
 
-async def choices_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
-) -> list[Choice]:
+async def choices_of(connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> list[Choice]:
     """What an assessment of the document may be a part of or assess beside its assessments: its
     specifications by key, then its nodes from the top, each after its parent - those ``reader`` is told."""
     params = reader.binds() | {"document": document_id}

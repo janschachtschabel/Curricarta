@@ -28,6 +28,7 @@ from app.db.interpretation_review import StaleInterpretation
 from app.db.nodes import lock_tree
 from app.db.occupation_search import directory_names, esco_occupations
 from app.db.occupations import occupation_of, occupations_of, review_occupation
+from app.db.source_queries import SERVICE
 from app.domain.occupation import OccupationName
 from app.vocab.form_values import FieldError
 from tests.db.alignment_rows import add_alignment
@@ -77,7 +78,7 @@ async def test_an_occupation_is_one_for_the_forms_of_its_name(connection: psycop
 
 async def test_an_occupation_gets_its_iri_once(connection: psycopg.AsyncConnection, document: Any) -> None:
     link = await a_link(connection, document.id, await specification(connection, document.id, None))
-    [row] = await occupations_of(connection, document.id)
+    [row] = await occupations_of(connection, document.id, SERVICE)
     assert (row.id, row.iri, row.review_status, row.revision) == (link, None, PROPOSED, 1)
     with pytest.raises(NoIriBase):
         await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=None)
@@ -116,7 +117,7 @@ async def test_a_review_is_of_the_link_as_it_was_seen(
     with pytest.raises(FieldError):
         await review_occupation(connection, document.id, link, CLOSE, revision=1, base=BASE)
     assert await review_occupation(connection, document.id, link, PROPOSED, revision=1, base=BASE) == 1
-    [row] = await occupations_of(connection, document.id)
+    [row] = await occupations_of(connection, document.id, SERVICE)
     assert (row.iri, row.revision) == (None, 1)
 
 
@@ -130,7 +131,7 @@ async def test_a_link_goes_with_its_specification_and_its_run(
 
     await connection.execute("DELETE FROM specification WHERE id = %s", (named,))
 
-    assert await occupations_of(connection, document.id) == []
+    assert await occupations_of(connection, document.id, SERVICE) == []
     assert await one(connection, "SELECT count(*) FROM occupation") == (1,)  # it is everyone's
 
 
@@ -146,15 +147,15 @@ async def test_a_draft_copy_keeps_the_occupation(connection: psycopg.AsyncConnec
     await review_occupation(connection, document.id, links["a"], CONFIRMED, revision=1, base=BASE)
     await review_occupation(connection, document.id, links["b"], REJECTED, revision=1, base=BASE)
     copy = await copy_document(connection, document.id)
-    assert await occupations_of(connection, copy) == []
+    assert await occupations_of(connection, copy, SERVICE) == []
     await connection.execute(  # what its editors changed takes nothing
         "UPDATE specification SET field_text = 'Glimmerknicker' WHERE document_id = %s AND key = 'c'", (copy,)
     )
 
     assert await adopt_interpretation(connection, copy) == 2
 
-    before = {row.id: row for row in await occupations_of(connection, document.id)}
-    first, second = await occupations_of(connection, copy)
+    before = {row.id: row for row in await occupations_of(connection, document.id, SERVICE)}
+    first, second = await occupations_of(connection, copy, SERVICE)
     for taken, link, status in ((first, links["a"], CONFIRMED), (second, links["b"], REJECTED)):
         assert (taken.review_status, taken.revision, taken.rule_id) == (status, 2, "n1.occupation")
         assert taken.occupation_id == before[link].occupation_id
@@ -309,7 +310,7 @@ async def test_of_two_reviews_at_once_the_second_is_told(
         with pytest.raises(StaleInterpretation) as stale:
             await late
     assert stale.value.current == {link: 2}
-    [row] = await occupations_of(connection, document.id)
+    [row] = await occupations_of(connection, document.id, SERVICE)
     assert (row.review_status, row.iri) == (REJECTED, None)
 
 
@@ -317,7 +318,7 @@ async def test_two_documents_that_confirm_an_occupation_at_once_give_it_one_iri(
     url: str, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
     link = await a_link(connection, document.id, await specification(connection, document.id, None))
-    [row] = await occupations_of(connection, document.id)
+    [row] = await occupations_of(connection, document.id, SERVICE)
     given = f"https://other.example/occupation/{row.occupation_id}"
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as other,

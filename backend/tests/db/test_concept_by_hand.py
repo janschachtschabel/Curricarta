@@ -16,6 +16,7 @@ from app.db.concept_standing import ConceptDecided
 from app.db.interpretation_review import HolderUnfit, LinkSet, NoLink, StaleInterpretation, set_link
 from app.db.interpretations import LinkRow, interpretation_of
 from app.db.nodes import lock_tree
+from app.db.source_queries import SERVICE
 from app.vocab.form_values import FieldError
 from tests.db.concept_rows import add_concept, confirm, merge
 from tests.db.test_concept_review import homes
@@ -36,7 +37,7 @@ async def title(connection: psycopg.AsyncConnection, document: Any) -> Holder:
 
 
 async def the_link(connection: psycopg.AsyncConnection, document: Any) -> LinkRow:
-    (found,) = (await interpretation_of(connection, document.id)).links
+    (found,) = (await interpretation_of(connection, document.id, SERVICE)).links
     return found
 
 
@@ -154,7 +155,7 @@ async def test_two_proposals_at_once_are_one_concept(
             await waiting_for_a_lock(watcher, connection.info.backend_pid)
         assert (await waiting).changed
 
-    links = (await interpretation_of(connection, document.id)).links
+    links = (await interpretation_of(connection, document.id, SERVICE)).links
     assert {link.holder for link in links} == {title, beside}
     assert len({link.concept_id for link in links}) == 1
     assert await stock(connection) == (1, 2, 3)
@@ -217,7 +218,8 @@ async def test_an_answer_lost_and_asked_for_again_makes_nothing_twice(
     assert stale.value.current == {first.id: 2}
     assert await stock(connection) == (2, 2, 4)
     states = {
-        link.id: link.review_status for link in (await interpretation_of(connection, document.id)).links
+        link.id: link.review_status
+        for link in (await interpretation_of(connection, document.id, SERVICE)).links
     }
     assert states == {first.id: REJECTED, second.id: CONFIRMED}
 
@@ -378,7 +380,7 @@ async def test_a_concept_whose_label_has_the_parenthesis_counts_too(
     merge(sync, whole, parted, uuid.uuid4())
     beside = Holder("statement", await statement_id(connection, document.id, "Sie prüfen."))
     await link_by_label(connection, document.id, beside, "Strom (Gewässer)", replaces=None)
-    links = (await interpretation_of(connection, document.id)).links
+    links = (await interpretation_of(connection, document.id, SERVICE)).links
     assert {link.concept_id for link in links if link.holder == beside} == {parted}
 
 

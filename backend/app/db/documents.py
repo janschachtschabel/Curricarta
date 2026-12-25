@@ -10,7 +10,7 @@ only while active (app/vocab/lookup.py). Which roles may make documents at all i
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -134,18 +134,15 @@ async def create_document(
     connection: psycopg.AsyncConnection,
     maker: Reader,
     *,
-    third_party_content: bool,
     source_id: UUID,
     conversion_id: UUID,
     sector: str,
     regions: Sequence[str] = (),
 ) -> Document:
     """A new document of ``maker``'s, of the entry's finished conversion, in the sector of this
-    notation (``school``) and the regions of these notations (``DE-NW``). ``third_party_content``:
-    whether the content of an entry of no account is open to accounts (THIRD_PARTY_MARKDOWN).
+    notation (``school``) and the regions of these notations (``DE-NW``).
     DocumentError where the conversion is none the maker may read, the sector or a region unknown."""
     document_id = new_id()
-    maker = replace(maker, opened=third_party_content)
     regions = list(dict.fromkeys(regions))  # each once, in the order first given
     async with connection.transaction():
         cursor = await connection.execute(
@@ -231,7 +228,7 @@ async def _documents(
 async def document_for_job(connection: psycopg.AsyncConnection, document_id: UUID) -> Document | None:
     """The document, for a job that works on it: whom it may be started for is checked when it is
     started (plan M1 7.5), so the job reads it as it stands."""
-    return await _document(connection, _BY_ID, document_id)
+    return await _document(connection, _BY_ID, document_id, None)
 
 
 async def imported_document(
@@ -271,7 +268,7 @@ async def set_document_type(connection: psycopg.AsyncConnection, document_id: UU
 
 
 async def _document(
-    connection: psycopg.AsyncConnection, query: str, document_id: UUID, reader: Reader | None = None
+    connection: psycopg.AsyncConnection, query: str, document_id: UUID, reader: Reader | None
 ) -> Document | None:
     params = {"id": document_id} | (reader.binds() if reader is not None else {})
     async with connection.cursor(row_factory=dict_row) as cursor:

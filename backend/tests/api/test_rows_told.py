@@ -12,11 +12,12 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from app.db import rule_rows, tree, value_rows
+from app.db.access import SHOWN
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import REJECTED
 from app.db.interpretations import Interpretation, interpretation_of
 from app.db.occupations import occupations_of, specifications_said
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from tests.api.interpreted import editor
 from tests.api.reading import (
     DOCUMENT,
@@ -94,6 +95,36 @@ def test_what_an_answer_would_drop_is_not_even_read(url: str, whole: Whole) -> N
 
     assert sorted(name for name, row in whole.rows.items() if row in found and UNTOLD.search(name)) == []
     assert whole.rows["level_assignment of context"] in found
+
+
+def test_what_others_are_shown_is_reckoned_for_others_alone(url: str, whole: Whole) -> None:
+    """Who edits the document is told every row of it: to work out which others are shown is dear."""
+    account = UUID(int=9)
+    query = f"WITH RECURSIVE {SHOWN} SELECT id FROM shown"  # noqa: S608 - fixed parts
+    with psycopg.connect(url) as connection:
+        told = {
+            name: {row for (row,) in connection.execute(query, reader.binds() | {"document": whole.document})}
+            for name, reader in {
+                "owner": Reader(whole.owner, sees_all=False), "editor": Reader(account, sees_all=True),
+                "service": SERVICE, "stranger": Reader(account, sees_all=False),
+            }.items()
+        }  # fmt: skip
+
+    assert told["owner"] == told["editor"] == told["service"] == set()
+    assert {whole.rows["node"], whole.rows["statement"]} <= told["stranger"]
+
+
+def test_the_directory_s_name_of_an_occupation_is_read_for_the_editors_alone(url: str, whole: Whole) -> None:
+    async def names(reader: Reader) -> set[str | None]:
+        async with await psycopg.AsyncConnection.connect(url) as connection:
+            return {link.name for link in await occupations_of(connection, whole.document, reader)}
+
+    def read(reader: Reader) -> set[str | None]:
+        return asyncio.run(names(reader), loop_factory=asyncio.SelectorEventLoop)
+
+    assert read(Reader(whole.owner, sees_all=False)) == {None}
+    assert read(Reader(UUID(int=9), sees_all=False)) == {None}
+    assert None not in read(Reader(UUID(int=9), sees_all=True)) | read(SERVICE)
 
 
 @pytest.mark.parametrize(

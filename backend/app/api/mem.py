@@ -299,7 +299,6 @@ async def _made(
             document = await create_document(
                 connection,
                 reader(who, settings),
-                third_party_content=settings.third_party_markdown != "hidden",
                 source_id=source_id,
                 conversion_id=conversion_id,
                 sector="school",

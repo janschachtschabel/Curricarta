@@ -1,16 +1,13 @@
 """That a new text of a document cannot be told to others by oversight (plan M4v A2): each is classed in
-tests/wording_fields.py, and each route says whom it reads rows for."""
+tests/wording_fields.py, and whoever reads rows says for whom."""
 
 import ast
-import importlib
-import inspect
 from pathlib import Path
 
 import psycopg
 import pytest
 
 from app.api.app import create_app
-from app.db.source_queries import SERVICE
 from tests.answer_models import text_fields
 from tests.api.test_documents import url
 from tests.support import make_settings
@@ -20,6 +17,21 @@ pytestmark = pytest.mark.pg
 __all__ = ["url"]  # the fixture, shared
 
 
+# where the service itself reads a document's rows, all of them: what is reckoned of them reaches nobody
+# by it, or the editors and the owner alone, whose right to it the route has asked
+THE_SERVICE_READS = {
+    # the links an editor's choice is held against, under the locks
+    "app.db.occupation_choice.choose_occupation",
+    "app.db.search_judgements.judgements",  # the quality reports, given to who runs the command
+    "app.db.search_judgements.verbs_without_lemma",
+    "app.exports.concepts_rows._read",  # the files of a document: their routes ask who edits it
+    "app.exports.kern_rows._read",  # and X5, which checks the graph
+    "app.exports.occupations_rows.read_occupations",
+    "app.pipeline.n1_occupation._answers",  # the job that links a document's occupations
+    "app.pipeline.n1_occupation.link_occupations",
+}
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_HOLDERS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 TEXT_COLUMNS = """
 SELECT c.table_name || '.' || c.column_name FROM information_schema.columns c
 WHERE c.table_schema = 'public' AND (c.data_type IN ('text', 'jsonb') OR c.udt_name = '_text') AND (
@@ -52,25 +64,44 @@ def test_every_text_column_of_a_document_is_classed(url: str) -> None:
     assert sorted(classed - columns) == []
 
 
-def test_every_route_says_whom_it_reads_rows_for() -> None:
-    """A reader of rows asked for nobody reads as the service does: everything."""
-    asked_for = {
-        name: list(inspect.signature(each).parameters).index("reader")
-        for path in Path("app/db").glob("*.py")
-        for name, each in vars(importlib.import_module(f"app.db.{path.stem}")).items()
-        if inspect.isfunction(each) and "reader" in inspect.signature(each).parameters
-        and inspect.signature(each).parameters["reader"].default is SERVICE
-    }  # fmt: skip
-    silent = [
-        f"{path.name}:{call.lineno}"
-        for path in Path("app/api").glob("*.py")
-        for call in ast.walk(ast.parse(path.read_text("utf-8")))
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in asked_for
-        and len(call.args) <= asked_for[call.func.id] and "reader" not in [each.arg for each in call.keywords]
-    ]  # fmt: skip
+def test_who_reads_is_never_left_out() -> None:
+    """A reader that went without saying would be told everything: whoever asks for rows names one, and where
+    that is the service itself, the place is one of ``THE_SERVICE_READS`` - no route, nor what answers one."""
+    defaults, named = [], set()
+    for path in Path("app").rglob("*.py"):
+        module = path.with_suffix("").as_posix().replace("/", ".")
+        for part in ast.parse(path.read_text("utf-8")).body:
+            inside = f"{module}.{part.name}" if isinstance(part, _HOLDERS) else module
+            for node in ast.walk(part):
+                if isinstance(node, _FUNCTIONS) and _reader_with_a_default(node.args):
+                    defaults.append(f"{inside}:{node.lineno}")
+                if _says(node, "SERVICE"):
+                    named.add(inside)
 
-    assert {"rules_of", "placements_of", "interpretation_of"} <= asked_for.keys()
-    assert silent == []
+    assert defaults == [], "a reader has no default"
+    assert named == THE_SERVICE_READS
+
+
+def _reader_with_a_default(given: ast.arguments) -> bool:
+    ahead = [*given.posonlyargs, *given.args]
+    late = ahead[len(ahead) - len(given.defaults) :]
+    late += [
+        each for each, value in zip(given.kwonlyargs, given.kw_defaults, strict=True) if value is not None
+    ]
+    return any(
+        each.arg == "reader"
+        or (each.annotation is not None and "Reader" in ast.unparse(each.annotation).split())
+        for each in late
+    )
+
+
+def _says(node: ast.AST, name: str) -> bool:
+    """By itself, by its module, or imported under another name."""
+    return (
+        (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == name)
+        or (isinstance(node, ast.Attribute) and node.attr == name)
+        or (isinstance(node, ast.alias) and node.name == name and node.asname is not None)
+    )
 
 
 def test_a_text_is_classed_once() -> None:

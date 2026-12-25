@@ -8,6 +8,7 @@ import pytest
 
 from app.db import assessment_rows, placement_rows, value_rows
 from app.db.nodes import write_subtree
+from app.db.source_queries import Reader
 from app.domain.l1 import AnchorDraft, NodeDraft, StatementDraft
 from app.domain.l2 import Values
 from app.exports import kern_rows
@@ -113,9 +114,9 @@ async def test_a_document_s_values_are_read_once_for_its_graph(
     document = await document_of(connection, [block(1, TEXTS[0])])
     calls: list[UUID] = []
 
-    async def counted(reading: psycopg.AsyncConnection, document_id: UUID) -> Values:
+    async def counted(reading: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> Values:
         calls.append(document_id)
-        return await value_rows.values_of(reading, document_id)
+        return await value_rows.values_of(reading, document_id, reader)
 
     for module in (kern_rows, assessment_rows, placement_rows):
         monkeypatch.setattr(module, "values_of", counted)

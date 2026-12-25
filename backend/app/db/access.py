@@ -75,7 +75,9 @@ SHOWN_NODES = f"""shown_node (id) AS (
 # ``asked``: no row where the reader does not read the document, else whether they edit it and are told its
 # wording whole; ``shown``: the content rows others are shown, of every kind that others hang on or refer to -
 # an id is one row's alone (table entity); the DISTINCT takes nothing away, it tells the planner so, which
-# else expects ten rows for each and compiles the query (JIT) for a second
+# else expects ten rows for each and compiles the query (JIT) for a second. None where the reader edits the
+# document: they are told every row, and none is reckoned (the condition stands before all of it) - so a query
+# asks ``a.edits OR`` first
 SHOWN = f"""asked (edits, whole) AS MATERIALIZED (
     SELECT {CONTENT_EDITABLE}, {WORDING} = 'full' FROM document d
     WHERE d.id = %(document)s AND {DOCUMENT_READABLE}
@@ -106,5 +108,5 @@ SHOWN = f"""asked (edits, whole) AS MATERIALIZED (
             SELECT id FROM shown_node UNION ALL SELECT id FROM shown_specification
             UNION ALL SELECT id FROM shown_placement
         )
-    ) AS every (id)
+    ) AS every (id) WHERE (SELECT NOT edits FROM asked)
 )"""  # noqa: S608 - fixed parts

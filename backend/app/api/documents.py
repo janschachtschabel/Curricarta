@@ -142,7 +142,8 @@ class MemOrigin(BaseModel):
 class DocumentOut(BaseModel):
     id: UUID
     wording: Level  # how much of its wording the caller is told, wherever they read of it
-    may_edit: bool  # the caller may change it, and is told its working state
+    # false to an owner whose entry was closed, though they may still change its metadata and read its runs
+    may_edit: bool  # the caller may change the document and its content, and is told its working state
     source_id: UUID
     conversion_id: UUID
     own: bool  # the caller's: who may start its extraction
@@ -217,7 +218,6 @@ async def make_document(
                     document = await create_document(
                         connection,
                         reader(who, settings),
-                        third_party_content=settings.third_party_markdown != "hidden",
                         source_id=body.source_id,
                         conversion_id=body.conversion_id,
                         sector=body.sector,

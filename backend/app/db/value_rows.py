@@ -13,7 +13,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from app.db.access import SHOWN, content_shown
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.domain.l2 import (
     Context,
     ContextDraft,
@@ -84,9 +84,7 @@ WORDINGS: Final = frozenset({"institution_text", "target_group_text"})
 _STATED: Final = sql.SQL("origin_iri, review_status_iri, rule_id, revision")
 
 
-async def values_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
-) -> Values:
+async def values_of(connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader) -> Values:
     """The document's values by holder, those ``reader`` is told, each kind in order: one query a kind, all in
     one snapshot - in a read-only transaction of its own; within the caller's, as that one reads (as
     app/db/tree.py does), so a set between two reads never shows a workload without its periods. A level at a

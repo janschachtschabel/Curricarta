@@ -17,6 +17,7 @@ from rdflib.namespace import DCTERMS
 
 from app.db.alignments import alignments_of
 from app.db.occupations import OccupationLink, occupations_of, review_occupation
+from app.db.source_queries import SERVICE
 from app.domain.alignment import target_iri
 from app.exports import alignments_rows, concepts_rows
 from app.exports.alignments_rdf import ESCO_NOTICE
@@ -328,7 +329,7 @@ async def trained(connection: psycopg.AsyncConnection, document: Any, mention: s
     link = await a_link(connection, document.id, of)
     await connection.execute("UPDATE occupation_link SET mention_text = %s WHERE id = %s", (mention, link))
     await review_occupation(connection, document.id, link, CONFIRMED, revision=1, base=BASE)
-    [made] = await occupations_of(connection, document.id)
+    [made] = await occupations_of(connection, document.id, SERVICE)
     return made
 
 

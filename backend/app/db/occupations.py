@@ -24,7 +24,7 @@ from app.db.concepts import lock_concepts
 from app.db.decompositions import HUMAN, LINK_DECIDED, PROPOSED, REJECTED
 from app.db.interpretation_review import StaleInterpretation
 from app.db.nodes import lock_tree
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.domain.l1 import REVIEW_STATUSES
 from app.domain.occupation import OccupationName, occupation_iri, occupation_key
 from app.vocab.form_values import FieldError
@@ -57,7 +57,8 @@ VALUES (%(id)s, %(document)s, %(specification_id)s, %(occupation_id)s, %(mention
 """
 _OF = f"""
 WITH RECURSIVE {SHOWN}
-SELECT l.id, l.specification_id, l.occupation_id, o.name, o.kldb_code, o.kldb_version, o.iri,
+SELECT l.id, l.specification_id, l.occupation_id,
+    CASE WHEN %(all)s THEN o.name END AS name, o.kldb_code, o.kldb_version, o.iri,
     CASE WHEN a.whole THEN l.mention_text END AS mention_text,
     l.origin_iri AS origin, l.rule_id, l.method_iri AS method, l.review_status_iri AS review_status,
     l.confidence, l.revision
@@ -125,7 +126,7 @@ class OccupationLink:
     id: UUID
     specification_id: UUID
     occupation_id: UUID
-    name: str
+    name: str | None  # the directory's, which the editors alone are told, and the service
     kldb_code: str
     kldb_version: str
     iri: str | None
@@ -139,7 +140,7 @@ class OccupationLink:
 
 
 async def specifications_said(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> list[SpecificationSaid]:
     """The document's specifications with their links, rejected ones too, as ``reader`` is told them: who does
     not edit the document only the confirmed ones, and the words where its wording is told."""
@@ -207,7 +208,7 @@ async def drop_occupation_links(connection: psycopg.AsyncConnection, ids: Collec
 
 
 async def occupations_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> list[OccupationLink]:
     """The document's links to occupations, rejected ones too, by its specifications, as ``reader`` is told
     them (``specifications_said``)."""

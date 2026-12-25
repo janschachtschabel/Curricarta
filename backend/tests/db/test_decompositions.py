@@ -30,6 +30,7 @@ from app.db.interpretation_status import _TITLES
 from app.db.interpretations import interpretation_of
 from app.db.nodes import write_subtree
 from app.db.runs import RunStart, finish_run, stage_iri, start_run, x5_owed
+from app.db.source_queries import SERVICE
 from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports.kern_child import turtle
@@ -101,7 +102,7 @@ async def due(connection: psycopg.AsyncConnection, document: Any) -> list[str]:
 
 
 async def actions(connection: psycopg.AsyncConnection, document: Any) -> list[str | None]:
-    read = await interpretation_of(connection, document.id)
+    read = await interpretation_of(connection, document.id, SERVICE)
     return [found.action_text for found in read.decompositions]
 
 
@@ -121,7 +122,7 @@ async def test_a_decomposition_is_read_back_as_it_was_written(
         confidence=Decimal("0.4"),
     )  # fmt: skip
     target = await decomposed(connection, document, WORDING, MEASURE, whole)
-    first = (await interpretation_of(connection, document.id)).decompositions[0]
+    first = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     concept = add_concept(sync, document.id)
     holder = Holder("decomposition", first.id)
 
@@ -129,7 +130,7 @@ async def test_a_decomposition_is_read_back_as_it_was_written(
         connection, document.id, [mentions(holder, concept, WORDING, mention_text="Strom", candidate_rank=2)]
     ) == 1  # fmt: skip
 
-    read = await interpretation_of(connection, document.id)
+    read = await interpretation_of(connection, document.id, SERVICE)
     measure, choose = read.decompositions
     assert (measure.statement_id, measure.position, choose.position) == (target, 1, 2)
     assert (measure.action_text, measure.object_text, measure.operator_iri) == (
@@ -195,7 +196,7 @@ async def test_a_decision_of_a_person_outlives_a_new_run(
 ) -> None:
     await ready(connection, document)
     target = await decomposed(connection, document, WORDING, MEASURE, MEASURE)
-    first = (await interpretation_of(connection, document.id)).decompositions[0]
+    first = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     concept = add_concept(sync, document.id)
     await add_links(connection, document.id, [mentions(Holder("decomposition", first.id), concept, WORDING)])
     # one row of the statement's is enough
@@ -203,7 +204,7 @@ async def test_a_decision_of_a_person_outlives_a_new_run(
         f"UPDATE {table} SET {column} = %s WHERE id = (SELECT max(id::text)::uuid FROM {table})",  # noqa: S608
         (value,),
     )
-    before = await interpretation_of(connection, document.id)
+    before = await interpretation_of(connection, document.id, SERVICE)
     run = await a_run(connection, document)
 
     made = await replace_decompositions(
@@ -211,13 +212,15 @@ async def test_a_decision_of_a_person_outlives_a_new_run(
     )
 
     assert made == 0
-    assert await interpretation_of(connection, document.id) == before
+    assert await interpretation_of(connection, document.id, SERVICE) == before
 
     # nor is it asked again once it reads otherwise, to be paid for and thrown away each time: it is
     # stale, and is due when the decision is taken back
     await reworded(connection, document, target, "Sie messen genau.")
     assert await due(connection, document) == ["Sie prüfen."]
-    assert all(found.stale for found in (await interpretation_of(connection, document.id)).decompositions)
+    assert all(
+        found.stale for found in (await interpretation_of(connection, document.id, SERVICE)).decompositions
+    )
     await connection.execute(
         f"UPDATE {table} SET review_status_iri = %s, origin_iri = %s",  # noqa: S608
         (PROPOSED, CV + "orig_model"),
@@ -289,9 +292,9 @@ async def test_a_statement_is_due_until_it_is_decomposed_as_it_reads(
 
     await reworded(connection, document, target, "Sie messen genau.")
     assert await due(connection, document) == ["Sie messen genau.", "Sie prüfen."]
-    assert [each.stale for each in (await interpretation_of(connection, document.id)).decompositions] == [
-        True
-    ]
+    assert [
+        each.stale for each in (await interpretation_of(connection, document.id, SERVICE)).decompositions
+    ] == [True]
 
 
 async def test_an_empty_answer_is_not_asked_again(connection: psycopg.AsyncConnection, document: Any) -> None:

@@ -16,6 +16,7 @@ from rdflib import RDF, Graph, URIRef
 
 from app.db.anchors import new_entity
 from app.db.freezing import freeze
+from app.db.source_queries import SERVICE
 from app.db.values import replace_values, values_of
 from app.domain.l2 import Holder, HolderKind, LevelDraft, TimeSpanDraft, ValueDrafts, WorkloadDraft
 from app.exports.kern_child import turtle
@@ -64,7 +65,7 @@ async def a_document_with_values(connection: psycopg.AsyncConnection, document: 
     }
     for kind, drafts in sets.items():
         await replace_values(connection, owner(document), at[kind], 1, drafts)
-    return {**at, "values": await values_of(connection, document.id)}
+    return {**at, "values": await values_of(connection, document.id, SERVICE)}
 
 
 async def status(connection: psycopg.AsyncConnection, table: str, row: UUID | None, review: str) -> None:

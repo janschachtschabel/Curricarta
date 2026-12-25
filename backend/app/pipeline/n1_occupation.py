@@ -37,6 +37,7 @@ from app.db.occupations import (
     sector_of,
     specifications_said,
 )
+from app.db.source_queries import SERVICE
 from app.domain.interpretation import link_confidence
 from app.domain.occupation import Named, OccupationName, Open, occupation_key
 from app.pipeline.occupation_said import Said, occupations_said
@@ -125,7 +126,7 @@ async def _answers(
             return "", []
         said = [
             each
-            for each in await specifications_said(connection, document.id)
+            for each in await specifications_said(connection, document.id, SERVICE)
             if not any(link.decided and not link.rejected for link in each.links)
         ]
         directory = await directory_names(connection, [text for each in said for text in each.texts])
@@ -151,7 +152,7 @@ async def link_occupations(
     async with writing() as connection:
         if await sector_of(connection, document_id) != VOCATIONAL:
             return 0
-        now = {each.id: each for each in await specifications_said(connection, document_id)}
+        now = {each.id: each for each in await specifications_said(connection, document_id, SERVICE)}
         for due in found.due:
             if now.get(due.specification.id) != due.specification:
                 continue

@@ -61,7 +61,6 @@ async def make(
     **changes: Any,
 ) -> Any:
     values: dict[str, Any] = {
-        "third_party_content": False,
         "source_id": made["source"],
         "conversion_id": made["conversion"],
         "sector": "school",
@@ -88,7 +87,7 @@ async def test_a_document_is_made_of_an_entry_whose_content_its_maker_may_read(
     with pytest.raises(DocumentError, match="conversion"):
         await make(connection, seed)  # a seed's content, while it is hidden from accounts
     by_editor = await make(connection, made, editor)
-    of_seed = await make(connection, seed, third_party_content=True)
+    of_seed = await make(connection, seed, Reader(seed["owner"], sees_all=False, opened=True))
 
     assert (by_editor.owner_id, of_seed.owner_id) == (editor.account_id, seed["owner"])
 

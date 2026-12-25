@@ -16,7 +16,7 @@ from app.db.editing import StaleRevision
 from app.db.node_drop import drop_node
 from app.db.placement_rows import placements_of
 from app.db.placements import replace_placements
-from app.db.source_queries import Reader
+from app.db.source_queries import SERVICE, Reader
 from app.db.values import replace_values
 from app.domain.l2 import Holder, LevelDraft, TimeSpanDraft, ValueDrafts, ValueRefused
 from app.domain.placements import PlacementDraft
@@ -60,7 +60,7 @@ async def placed(connection: psycopg.AsyncConnection, document: Any) -> dict[str
 
 
 async def rows(connection: psycopg.AsyncConnection, document: Any) -> list[Any]:
-    return await placements_of(connection, document.id)
+    return await placements_of(connection, document.id, SERVICE)
 
 
 async def test_a_set_places_the_node_each_placement_an_editor_s_proposal_in_its_order(

@@ -342,7 +342,7 @@ async def test_no_statement_is_added_before_the_extraction_has_read_every_packag
 ) -> None:
     # an open package of X4 begins at position 1 of its node: a hand-written statement there would meet it
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     top = await write_subtree(connection, other.id, node())

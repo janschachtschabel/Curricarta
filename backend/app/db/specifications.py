@@ -21,7 +21,7 @@ from psycopg.rows import dict_row
 
 from app.db.access import SHOWN
 from app.db.editing import StaleRevision, guard, mark_edited, target_of
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.db.value_rows import values_of
 from app.db.values import DOCUMENT_OF_SPECIFICATION
 from app.domain.l2 import HeldValues, Holder
@@ -64,7 +64,7 @@ class SpecificationRow:
 
 
 async def specifications_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> list[SpecificationRow]:
     """The document's specifications by key, each with its variants and values as ``reader`` is told them, in
     one snapshot - of a read-only transaction of its own, or of the caller's (as app/db/value_rows.py

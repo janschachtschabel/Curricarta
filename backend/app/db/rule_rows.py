@@ -18,7 +18,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.db.access import SHOWN
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 
 CV = "https://w3id.org/wlo/curriculum/vocab#"
 LinkRole = Literal["applies_to", "option", "requires"]
@@ -156,7 +156,7 @@ class Rule:
 
 
 async def rules_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE, *, stated: bool = False
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, *, stated: bool = False
 ) -> list[Rule]:
     """The document's rules, those ``reader`` is told, in their order, in one snapshot - of a read-only
     transaction of its own, or of the caller's (as app/db/value_rows.py reads); ``stated``: as the Kern graph
@@ -239,7 +239,7 @@ def _number(value: Any) -> Decimal | None:
 
 
 async def targets_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader
 ) -> tuple[list[Target], dict[UUID, str]]:
     """What the document's rules may name - its specifications, their variants and its nodes, in that order -,
     and the wording of each statement its rules link, as far as ``reader`` is told them."""

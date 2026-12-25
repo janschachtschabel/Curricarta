@@ -38,7 +38,6 @@ from app.api.document_access import editable_content, readable_document, reader
 from app.api.edit_answers import audit
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.interpretation_rows import READ_RESPONSES
-from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.db.access import Level
 from app.db.alignment_review import UnknownTarget
@@ -145,7 +144,6 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
         document = await readable_document(connection, who, settings, document_id)
         links = await occupations_of(connection, document_id, reader(who, settings))
         aligned = await alignments_of(connection, {link.occupation_id for link in links})
-        named = bool(who.roles & EDITORS)
         release = await active_release(connection, "kldb")
         return DocumentOccupationsOut(
             wording=document.wording,
@@ -156,7 +154,7 @@ async def read_occupations(document_id: UUID, request: Request, who: Account) ->
                     title=each.title,
                     field_text=each.field_text,
                     links=[
-                        _link(link, each.texts, aligned[link.occupation_id], named=named)
+                        _link(link, each.texts, aligned[link.occupation_id])
                         for link in links
                         if link.specification_id == each.id
                     ],
@@ -289,17 +287,14 @@ async def find_names(
     return [FoundNameOut(code=each.code, name=each.name, version=found.version) for each in found.names]
 
 
-def _link(
-    row: OccupationLink, texts: tuple[str, ...], aligned: list[AlignmentRow], *, named: bool
-) -> OccupationLinkOut:
-    """``named``: with the directory's name for the occupation."""
+def _link(row: OccupationLink, texts: tuple[str, ...], aligned: list[AlignmentRow]) -> OccupationLinkOut:
     words = row.mention_text
     return OccupationLinkOut(
         id=row.id,
         revision=row.revision,
         occupation=OccupationOut(
             id=row.occupation_id,
-            name=row.name if named else None,
+            name=row.name,
             code=row.kldb_code,
             version=row.kldb_version,
         ),

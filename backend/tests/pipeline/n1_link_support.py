@@ -18,6 +18,7 @@ from app.db.documents import Document
 from app.db.interpretations import LinkRow, interpretation_of
 from app.db.nodes import write_subtree
 from app.db.runs import RunStart, start_run
+from app.db.source_queries import SERVICE
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, account_lane, complete, enqueue
 from app.pipeline.interpretation import LINK_KIND, interpretation_key
@@ -158,7 +159,7 @@ async def links_of(
     connection: psycopg.AsyncConnection, document: Any, relation: str = "mentions"
 ) -> list[LinkRow]:
     """All links of the document of the relation."""
-    found = await interpretation_of(connection, document.id)
+    found = await interpretation_of(connection, document.id, SERVICE)
     every = [*found.links, *(link for each in found.decompositions for link in each.links)]
     return [link for link in every if link.relation == relation]
 

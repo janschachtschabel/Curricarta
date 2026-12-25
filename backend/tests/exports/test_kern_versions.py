@@ -27,7 +27,7 @@ from types import ModuleType
 
 import pytest
 
-from app.db import assessment_rows, placement_rows, rule_rows, value_rows
+from app.db import access, assessment_rows, placement_rows, rule_rows, value_rows
 from app.exports import (
     kern_assessments,
     kern_child,
@@ -57,11 +57,12 @@ from app.vocab.loader import MODEL_DIRS
 # rdflib and owlrl, on which pyshacl runs (the kept exports' fingerprint holds rdflib's version)
 # assessment_rows, kern_assessments: the assessments read and stated (plan M3a J)
 # placement_rows, kern_placements: the placements read and stated (plan M3a K)
+# access: which rows and wordings the readers above are told - the service all (plan M4v A2)
 # kern_naming: the draft naming, which X5's findings are read back by; iris: what becomes an IRI and what a
 # literal (storable_iri)
 GRAPH_MODULES = (
     kern_rows, value_rows, kern_rdf, kern_values, kern_scope, shacl_child, rule_rows, kern_rules,
-    assessment_rows, kern_assessments, placement_rows, kern_placements,
+    assessment_rows, kern_assessments, placement_rows, kern_placements, access,
     kern_naming, iris,
 )  # fmt: skip
 ONTOLOGY = Path(__file__).resolve().parents[3] / "ontology"
@@ -82,8 +83,10 @@ GRAPH_DIGESTS = {
     10: "ea26e1641097037d1c86b355d98ecdcff142d5fc5beab88947e9f7f38a889951",
     # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
     11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
-    # no change of the graph: its rows are read as the service is told them, all (plan M4v A2)
-    12: "3c2bbd28c1ec72a090cf4d4d9bd70613ada2899a5445868a9a2206bb6c163375",
+    # no change of the graph: its rows are read as the service is told them, all (plan M4v A2). 12 is on no
+    # main and in no installation yet - main has 11 - and is taken once for the whole of the plan's group A:
+    # its later tasks pin their digest here again, in place of this one, until 12 is merged
+    12: "b91546f5565e3f29a9a6597c4102764efcf38209160b68f429f8be250cbc38bd",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
 EXPORT_DIGESTS = {

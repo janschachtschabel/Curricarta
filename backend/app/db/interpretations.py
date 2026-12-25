@@ -31,7 +31,7 @@ from psycopg.rows import dict_row
 from app.db.access import SHOWN, interpretation_shown
 from app.db.concept_links import LEARNERS, Holder, Relation
 from app.db.decompositions import REJECTED
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.domain.interpretation import DECOMPOSED_KINDS, Check
 from app.domain.wording import text_hash
 
@@ -182,7 +182,7 @@ async def in_batches[R](cursor: psycopg.AsyncCursor[R]) -> AsyncIterator[list[R]
 async def interpretation_of(
     connection: psycopg.AsyncConnection,
     document_id: UUID,
-    reader: Reader = SERVICE,
+    reader: Reader,
     *,
     statement_ids: Collection[UUID] | None = None,
     node_id: UUID | None = None,
@@ -204,7 +204,7 @@ async def interpretation_of(
 async def interpreted(
     connection: psycopg.AsyncConnection,
     document_id: UUID,
-    reader: Reader = SERVICE,
+    reader: Reader,
     *,
     statement_ids: Collection[UUID] | None = None,
     node_id: UUID | None = None,

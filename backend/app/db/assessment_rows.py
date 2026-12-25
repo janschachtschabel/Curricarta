@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 
 from app.db.access import SHOWN
 from app.db.counted_names import name_by_counter
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.db.value_rows import values_of
 from app.domain.assessments import AssessmentRow, ParentKind, Target
 from app.domain.l2 import Holder, Stated, Values
@@ -44,7 +44,7 @@ ORDER BY t.assessment_id, t.position
 
 
 async def assessments_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE, *,
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, *,
     values: Values | None = None,
 ) -> list[AssessmentRow]:  # fmt: skip
     """The document's assessments, those ``reader`` is told, each part after the assessment it is a part of

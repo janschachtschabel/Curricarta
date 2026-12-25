@@ -58,7 +58,7 @@ async def document(url: str, connection: psycopg.AsyncConnection) -> Any:
     with psycopg.connect(url, autocommit=True) as sync:
         made = add_conversion(sync)
     document = await create_document(
-        connection, Reader(made["owner"], sees_all=False), third_party_content=False,
+        connection, Reader(made["owner"], sees_all=False),
         source_id=made["source"], conversion_id=made["conversion"], sector="school",
     )  # fmt: skip
     await extracted(connection, document)
@@ -352,7 +352,7 @@ async def test_no_change_is_made_before_the_extraction_has_read_every_package(
 ) -> None:
     # X4 still writes at the nodes of its open packages, at positions of its own (app/pipeline/x4_unit.py)
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     made = await a_rule_s_node(connection, other)
@@ -368,7 +368,7 @@ async def test_a_tree_the_import_wrote_is_all_there_once_im_is_done(
 ) -> None:
     # an import from MEM-Schule writes its whole tree in the one run IM (app/sources/mem/import_job.py)
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     made = await a_rule_s_node(connection, other)
@@ -427,7 +427,7 @@ async def test_a_new_node_goes_under_a_parent_of_its_own_document_alone(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:
     other = await create_document(
-        connection, owner(document), third_party_content=False, source_id=document.source_id,
+        connection, owner(document), source_id=document.source_id,
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     elsewhere = await write_subtree(connection, other.id, node())

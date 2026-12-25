@@ -17,6 +17,7 @@ from app.db.concepts import NewConcept, by_label, canonical, propose
 from app.db.decompositions import MODEL
 from app.db.interpretation_copy import adopt_interpretation
 from app.db.interpretations import interpretation_of
+from app.db.source_queries import SERVICE
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.l1 import add_conversion, add_document
 from tests.db.test_decompositions import MEASURE, PROPOSED, REJECTED, WORDING, decomposed, mentions, sync
@@ -124,7 +125,7 @@ async def test_a_merge_in_a_nearer_revision_is_followed(
     top = await frozen(connection, document)
     volt = add_concept(sync, document.id, "Volt")
     ampere = add_competency(sync, document.id, volt)
-    held = (await interpretation_of(connection, document.id)).decompositions[0]
+    held = (await interpretation_of(connection, document.id, SERVICE)).decompositions[0]
     assert held.text_hash is not None
     expresses = NewLink(
         Holder("decomposition", held.id), "expresses", ampere, held.text_hash, MODEL, CV + "meth_llmChoice"
@@ -138,7 +139,7 @@ async def test_a_merge_in_a_nearer_revision_is_followed(
 
     await adopt_interpretation(connection, third.id)
 
-    read = await interpretation_of(connection, third.id)
+    read = await interpretation_of(connection, third.id, SERVICE)
     assert [link.concept_id for link in read.links] == [light]
     cursor = await connection.execute(
         "SELECT id, content_concept_id FROM concept WHERE home_document_id = %s", (third.id,)
@@ -166,7 +167,7 @@ async def test_what_the_copy_has_itself_goes_before_a_nearer_merge(
 
     # its own Volt is named; the rejected competency of Ohm is the one of Licht it has
     assert set((await named_concepts(connection, third.id)).keys()) == own
-    (link,) = (await interpretation_of(connection, third.id)).links
+    (link,) = (await interpretation_of(connection, third.id, SERVICE)).links
     assert link.concept_id in own
 
 
@@ -221,7 +222,7 @@ async def test_a_label_that_leads_to_a_confirmed_concept_is_not_proposed_again(
     assert sorted(name for _, name, *_ in own.values()) == ["", "('de', 'licht', '')", "('de', 'ohm', '')"]
     ((content, status),) = [each[3:] for each in own.values() if each[0] == "competency"]
     assert (content, status) == (str(known["Volt"]), REJECTED)
-    named = {link.concept_id for link in (await interpretation_of(connection, copy.id)).links}
+    named = {link.concept_id for link in (await interpretation_of(connection, copy.id, SERVICE)).links}
     assert known["Volt"] in named and known["Licht"] not in named and len(named) == 3
     assert ampere not in own
 
@@ -237,7 +238,7 @@ async def test_a_renamed_proposal_keeps_its_former_label_in_the_copy(
 
     await adopt_interpretation(connection, second.id)
 
-    (link,) = (await interpretation_of(connection, second.id)).links
+    (link,) = (await interpretation_of(connection, second.id, SERVICE)).links
     assert link.concept_id != volt
     again = NewConcept("content", "Volt", CV + "orig_model", CV + "meth_llmChoice")
     assert await propose(connection, second.id, again) == link.concept_id
@@ -258,7 +259,7 @@ async def test_a_proposal_renamed_in_the_copy_is_the_one_its_former_label_names(
     await adopt_interpretation(connection, copy.id)
 
     assert (await named_concepts(connection, copy.id)).keys() == {own, ampere}
-    (link,) = (await interpretation_of(connection, copy.id)).links
+    (link,) = (await interpretation_of(connection, copy.id, SERVICE)).links
     assert link.concept_id == own
 
 
@@ -326,7 +327,7 @@ async def test_a_label_leads_to_one_concept_alone(
 
     await adopt_interpretation(connection, copy.id)
 
-    (link,) = (await interpretation_of(connection, copy.id)).links
+    (link,) = (await interpretation_of(connection, copy.id, SERVICE)).links
     assert (link.concept_id == light) == leads
     if not leads:
         name = str(("de", "volt", qualifier))
@@ -607,7 +608,7 @@ async def test_the_copy_has_the_concepts_that_proposing_one_by_one_makes(
         cursor = await connection.execute(
             "SELECT id, concept_class FROM concept WHERE home_document_id = %s ORDER BY id", (revision.id,)
         )
-        each = (await interpretation_of(connection, revision.id)).decompositions
+        each = (await interpretation_of(connection, revision.id, SERVICE)).decompositions
         links = [
             NewLink(Holder("decomposition", held.id), "expresses" if of == "competency" else "mentions",
                     concept, str(held.text_hash), MODEL, CV + "meth_llmChoice")
@@ -625,7 +626,7 @@ async def test_the_copy_has_the_concepts_that_proposing_one_by_one_makes(
             links = [
                 (each.statement_id, each.position, link.relation,
                  str(named.get(link.concept_id, link.concept_id)))
-                for each in (await interpretation_of(connection, copy.id)).decompositions
+                for each in (await interpretation_of(connection, copy.id, SERVICE)).decompositions
                 for link in each.links
             ]  # fmt: skip
             return sorted(named.values()), sorted(links)

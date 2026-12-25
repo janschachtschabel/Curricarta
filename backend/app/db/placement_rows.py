@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 
 from app.db.access import SHOWN
 from app.db.counted_names import name_by_counter
-from app.db.source_queries import SERVICE, Reader
+from app.db.source_queries import Reader
 from app.db.value_rows import values_of
 from app.domain.l2 import HeldValues, Holder, Stated, Values
 from app.domain.placements import PlacementRow
@@ -26,7 +26,7 @@ ORDER BY p.node_id, p.position
 
 
 async def placements_of(
-    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader = SERVICE, *,
+    connection: psycopg.AsyncConnection, document_id: UUID, reader: Reader, *,
     values: Values | None = None,
 ) -> list[PlacementRow]:  # fmt: skip
     """The document's placements, those ``reader`` is told, by node and in each node's order, in one snapshot
