@@ -26,7 +26,7 @@ export function toldOf(one: CurriculumDocument): Told {
     working: one.may_edit,
     runs: one.may_edit || one.own,
     content,
-    publication: frozen && one.mem === null && (one.own || isEditor()),
+    publication: frozen && one.mem === null && (one.own || one.may_withdraw || isEditor()),
     graph: frozen && content && one.wording === "full",
     memExport: one.may_edit && one.mem !== null,
   };

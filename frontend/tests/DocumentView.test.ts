@@ -1204,6 +1204,26 @@ describe("a document's revision on its page", () => {
     expect(document.activeElement).toBe(wrapper.get(".revision-notice").element);
   });
 
+  it("shows a curriculum published and taken back at once, and reads it again, the keyboard at the section", async () => {
+    setSession(EDITOR);
+    const frozen = document_({ iri: "https://example.org/kk/doc/x", frozen_at: "2026-10-31T10:00:00Z" });
+    const published = { ...frozen, published_at: "2026-11-04T10:00:00Z", may_withdraw: true };
+    const read = vi.spyOn(api, "getDocument").mockResolvedValueOnce(frozen).mockResolvedValue(published);
+    vi.spyOn(api, "getRuns").mockResolvedValue(RUNS);
+    vi.spyOn(api, "publishDocument").mockResolvedValue(published);
+    const wrapper = await open();
+    const button = wrapper.get("[data-test=publish]");
+    (button.element as HTMLElement).focus();
+
+    await button.trigger("click");
+    await flushPromises();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[data-test=withdraw]").exists()).toBe(true);
+    expect(wrapper.find("[data-test=publish]").exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get("#document-publication").element);
+  });
+
   it("says a draft copy made where the page moves on to it from the frozen one", async () => {
     vi.spyOn(api, "getRuns").mockResolvedValue([]);
     vi.spyOn(api, "getDocument").mockImplementation((id) =>

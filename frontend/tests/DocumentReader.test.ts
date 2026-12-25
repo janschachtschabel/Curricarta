@@ -154,6 +154,21 @@ describe("a published curriculum's page, for who only reads it", () => {
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
+  it("says of an entry the account does not see that it is not theirs, nothing to try again", async () => {
+    vi.spyOn(api, "getSource").mockRejectedValue(new ApiError("server", 404, "no_source"));
+    const wrapper = await open(read());
+
+    expect(wrapper.get("[aria-labelledby=document-source]").text()).toContain(t("documents.page.source.hidden"));
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.findAll("a").map((one) => one.attributes("href"))).not.toContain("/quellen/s1");
+  });
+
+  it("gives no reason for withheld wording it cannot know", async () => {
+    const wrapper = await open(read({ wording: "quote" }));
+
+    expect(wrapper.get("[data-test=withheld]").text()).toContain("Der Wortlaut dieses Lehrplans ist nicht freigegeben. Du siehst Gliederung und Angaben.");
+  });
+
   it("points who finds no document to the curricula", async () => {
     vi.spyOn(api, "getDocument").mockRejectedValue(new ApiError("server", 404, "no_document"));
     shown = mount(DocumentView, { props: { id: "d1" }, global: { plugins: [router] }, attachTo: document.body });

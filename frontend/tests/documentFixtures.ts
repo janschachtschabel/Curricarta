@@ -8,6 +8,7 @@ export function documentOf(changes: Partial<CurriculumDocument> = {}): Curriculu
     conversion_id: "c1",
     own: true,
     may_edit: true,
+    may_withdraw: false,
     wording: "full",
     title: "Lehrplan Physik",
     document_type_iri: null,

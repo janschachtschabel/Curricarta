@@ -2065,9 +2065,8 @@ export const messages = {
     // the wording of a published curriculum, not told to who may not edit it (plan M4v A5): said once at the top
     // (WithheldNote.vue), and in short wherever it would stand
     withheld: {
-      note:
-        "Der Wortlaut dieses Lehrplans ist nicht freigegeben, weil seine Rechte ungeklärt sind oder es nicht erlauben. " +
-        "Du siehst Gliederung und Angaben.",
+      // no reason: the rights of the source, or the administration - the page cannot tell which
+      note: "Der Wortlaut dieses Lehrplans ist nicht freigegeben. Du siehst Gliederung und Angaben.",
       short: "Wortlaut nicht freigegeben",
       original: "Zum Original",
     },
@@ -2920,16 +2919,25 @@ export const messages = {
       publication: {
         heading: "Freigabe",
         loading: "Der Rechtestatus der Quelle wird geladen …",
-        unpublished: "Der Lehrplan ist nicht freigegeben: Andere Konten sehen ihn nicht.",
+        unpublishedOwn: "Der Lehrplan ist nicht freigegeben: Nur du und die Redaktion sehen ihn.",
+        unpublished: "Der Lehrplan ist nicht freigegeben: Nur die Redaktion sieht ihn, und das Konto, dem er gehört.",
         published: "Freigegeben am {date}: Jedes Konto kann den Lehrplan lesen.",
         // what others see, by the rights of the source; the service may hold the wording back all the same
         seenOutline: "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung und Angaben, nicht den Wortlaut.",
         seenWhole:
           "Der Rechtestatus der Quelle ist „{rights}“: Andere sehen Gliederung, Angaben und Wortlaut. Den Wortlaut kann " +
           "die Administration für alle sperren.",
+        // each row but one rejected, whatever its review status
+        seenContent: "Vom Inhalt sehen andere alles, was nicht verworfen ist, auch noch Ungeprüftes.",
+        // with open rights: the blocks of the whole file, were they extracted or not
+        seenFile: "Auch den vollständigen Text der Quelldatei können andere lesen, falls die Administration ihn nicht sperrt.",
+        seenOwnFile:
+          "Auch den vollständigen Text der Datei, die du selbst eingebracht hast, können andere lesen, falls die " +
+          "Administration ihn nicht sperrt.",
         seenInterpretation: "Von der Deutung sehen andere nur, was bestätigt ist.",
         toSource: "Zur Quelle",
         byEditors: "Freigeben kann ihn die Redaktion.",
+        withdrawnByEditors: "Zurücknehmen kann die Freigabe nur die Redaktion.",
         publish: "Für alle Konten freigeben",
         withdraw: "Freigabe zurücknehmen",
         publishedSaid: "Der Lehrplan ist freigegeben.",

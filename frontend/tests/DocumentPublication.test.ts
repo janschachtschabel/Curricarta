@@ -14,7 +14,7 @@ import { documentOf } from "./documentFixtures";
 import { deferred, detail } from "./registerEntries";
 
 const FROZEN = { frozen_at: "2026-11-03T10:00:00Z" };
-const PUBLISHED = { ...FROZEN, published_at: "2026-11-04T10:00:00Z" };
+const PUBLISHED = { ...FROZEN, published_at: "2026-11-04T10:00:00Z", may_withdraw: true };
 let shown: VueWrapper | null = null;
 
 function as(role: "nutzer" | "redaktion"): void {
@@ -33,6 +33,12 @@ async function section(changes: Partial<CurriculumDocument> = FROZEN): Promise<V
 
 const publish = (wrapper: VueWrapper) => wrapper.find("[data-test=publish]");
 const withdraw = (wrapper: VueWrapper) => wrapper.find("[data-test=withdraw]");
+/** A click as the browser counts it: the second of a double click has `detail` 2. */
+async function click(button: { element: Element }, detail = 1): Promise<void> {
+  button.element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+  await flushPromises();
+}
+const points = (wrapper: VueWrapper) => wrapper.findAll("[data-test=seen] li").map((one) => one.text());
 const entryIs = (changes: Partial<SourceDetail>) => vi.spyOn(api, "getSource").mockResolvedValue(detail(changes));
 
 beforeEach(() => {
@@ -54,7 +60,12 @@ describe("publishing a frozen curriculum", () => {
 
     const words = wrapper.text();
     expect(words).toContain("Der Rechtestatus der Quelle ist „ungeklärt“: Andere sehen Gliederung und Angaben, nicht den Wortlaut.");
-    expect(words).toContain("Von der Deutung sehen andere nur, was bestätigt ist.");
+    expect(points(wrapper).slice(1)).toEqual([
+      "Vom Inhalt sehen andere alles, was nicht verworfen ist, auch noch Ungeprüftes.",
+      "Von der Deutung sehen andere nur, was bestätigt ist.",
+    ]);
+    // the button says no more than its name: who comes to it by keyboard hears them too
+    expect(publish(wrapper).attributes("aria-describedby")).toBe(wrapper.get("[data-test=seen]").attributes("id"));
     expect(wrapper.get("a").attributes("href")).toBe("/quellen/s1");
     // said ahead of the button
     const button = publish(wrapper).element;
@@ -72,6 +83,84 @@ describe("publishing a frozen curriculum", () => {
     expect((await section()).get("[data-test=seen]").text()).toContain(words);
   });
 
+  // with open rights the blocks of the whole file are told, whoever's it is (backend app/api/document_blocks.py)
+  it.each([
+    ["the register's", { provenance: "vergleichsdatensatz-v62.493", mine: false }, "Auch den vollständigen Text der Quelldatei"],
+    ["their own", { provenance: "upload", mine: true }, "Auch den vollständigen Text der Datei, die du selbst eingebracht hast,"],
+    ["their own from an address", { provenance: "url", mine: true }, "Auch den vollständigen Text der Datei, die du selbst eingebracht hast,"],
+  ] as const)("says with open rights that others may read the whole file: %s", async (_whose, entry, words) => {
+    entryIs({ rights_status: "amtlich", ...entry });
+
+    const said = points(await section());
+
+    expect(said).toHaveLength(4);
+    expect(said[3]).toBe(`${words} können andere lesen, falls die Administration ihn nicht sperrt.`);
+  });
+
+  it("reads the rights again where they changed meanwhile, says so, and publishes nothing by itself", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const sent = vi.spyOn(api, "publishDocument").mockRejectedValue(new ApiError("server", 409, "rights_changed"));
+    const wrapper = await section();
+    const reading = deferred<SourceDetail>();
+    vi.spyOn(api, "getSource").mockReturnValue(reading.promise);
+
+    await click(publish(wrapper));
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", "unklar");
+    expect(publish(wrapper).exists()).toBe(false); // nothing to agree to before it is known
+    reading.resolve(detail({ rights_status: "amtlich", mine: true }));
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toContain(t("documents.page.publication.publishFailed"));
+    expect(points(wrapper)[0]).toContain("und Wortlaut");
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+    await click(publish(wrapper), 2); // the rest of a double click
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(20_000);
+    await click(publish(wrapper));
+    expect(sent).toHaveBeenLastCalledWith("d1", "amtlich");
+  });
+
+  it("offers no publishing where the changed rights could not be read again", async () => {
+    vi.spyOn(api, "publishDocument").mockRejectedValue(new ApiError("server", 409, "rights_changed"));
+    const wrapper = await section();
+    vi.spyOn(api, "getSource").mockRejectedValue(new ApiError("network", 0));
+
+    await click(publish(wrapper));
+
+    expect(publish(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain(t("documents.page.source.failed"));
+  });
+
+  it("takes no click at the button that came in the other's place", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    vi.spyOn(api, "withdrawDocument").mockResolvedValue(undefined);
+    const sent = vi.spyOn(api, "publishDocument").mockResolvedValue(documentOf(PUBLISHED));
+    const wrapper = await section(PUBLISHED);
+
+    await click(withdraw(wrapper));
+    await wrapper.setProps({ document: documentOf(FROZEN) });
+    await flushPromises();
+    await click(publish(wrapper), 2); // a double click, as the browser counts it
+    await click(publish(wrapper)); // or counted anew, the button being another
+    expect(sent).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(wrapper.get("h2").element);
+
+    now.mockReturnValue(20_000);
+    await click(publish(wrapper), 2);
+    expect(sent).not.toHaveBeenCalled();
+    await click(publish(wrapper));
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing for a key held down", async () => {
+    const wrapper = await section();
+    const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    publish(wrapper).element.dispatchEvent(held);
+
+    expect(held.defaultPrevented).toBe(true);
+  });
+
   it("publishes, hands the document on and says it, the keyboard at the heading", async () => {
     const done = documentOf(PUBLISHED);
     const answer = deferred<CurriculumDocument>();
@@ -84,7 +173,7 @@ describe("publishing a frozen curriculum", () => {
     expect(publish(wrapper).attributes("aria-disabled")).toBe("true");
     answer.resolve(done);
     await flushPromises();
-    expect(sent).toHaveBeenCalledExactlyOnceWith("d1");
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", "unklar");
     expect(wrapper.emitted("changed")).toEqual([[done]]);
     await wrapper.setProps({ document: done });
     await flushPromises();
@@ -138,6 +227,35 @@ describe("publishing a frozen curriculum", () => {
     expect(withdraw(await section(PUBLISHED)).exists()).toBe(true);
   });
 
+  it("calls no file of another editor's their own", async () => {
+    entryIs({ rights_status: "amtlich", provenance: "upload", mine: false });
+
+    expect(points(await section(PUBLISHED))[3]).toContain("Text der Quelldatei");
+  });
+
+  it("offers taking it back by the server's word alone, and says else whose it is", async () => {
+    as("nutzer");
+    const wrapper = await section({ ...PUBLISHED, own: true, may_withdraw: false });
+
+    expect(withdraw(wrapper).exists()).toBe(false);
+    expect(wrapper.text()).toContain("Zurücknehmen kann die Freigabe nur die Redaktion.");
+  });
+
+  it("says who sees it while it is not published", async () => {
+    expect((await section({ ...FROZEN, own: true })).text()).toContain("Nur du und die Redaktion sehen ihn.");
+    shown?.unmount();
+    expect((await section({ ...FROZEN, own: false })).text()).toContain("Nur die Redaktion sieht ihn, und das Konto, dem er gehört.");
+  });
+
+  it("treats an entry the account does not see as an answer: nothing to try again, nothing to publish", async () => {
+    vi.spyOn(api, "getSource").mockRejectedValue(new ApiError("server", 404, "no_source"));
+    const wrapper = await section();
+
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(wrapper.text()).toContain(t("documents.page.source.hidden"));
+    expect(publish(wrapper).exists()).toBe(false);
+  });
+
   it("lets the owner without the editors' role take it back, not publish it", async () => {
     as("nutzer");
     const wrapper = await section({ ...PUBLISHED, own: true });
@@ -150,7 +268,7 @@ describe("publishing a frozen curriculum", () => {
 
   it("is none of another account's that only reads", async () => {
     as("nutzer");
-    const wrapper = await section({ ...PUBLISHED, own: false, may_edit: false });
+    const wrapper = await section({ ...PUBLISHED, own: false, may_edit: false, may_withdraw: false });
 
     expect(wrapper.find("h2").exists()).toBe(false);
     expect(api.getSource).not.toHaveBeenCalled();

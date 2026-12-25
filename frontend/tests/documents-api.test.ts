@@ -80,11 +80,11 @@ describe("the requests of the page of curricula and of a publication", () => {
   it("publish a document to every account, and take it back", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(answer(200, { id: "d1" })).mockResolvedValueOnce(new Response(null, { status: 204 }));
 
-    expect(await publishDocument("d/1")).toEqual({ id: "d1" });
+    expect(await publishDocument("d/1", "amtlich")).toEqual({ id: "d1" });
     await withdrawDocument("d/1");
 
     expect([call(0)[0], call(0)[1].method]).toEqual(["/api/v1/documents/d%2F1/publication", "PUT"]);
-    expect(JSON.parse(call(0)[1].body as string)).toEqual({ audience: "accounts" });
+    expect(JSON.parse(call(0)[1].body as string)).toEqual({ audience: "accounts", rights_status: "amtlich" });
     expect([call(1)[0], call(1)[1].method]).toEqual(["/api/v1/documents/d%2F1/publication", "DELETE"]);
   });
 

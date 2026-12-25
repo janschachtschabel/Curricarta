@@ -5,6 +5,7 @@
 import { apiFetch } from "./http";
 import type { Job, JobStatus } from "./jobs";
 import type { MemOrigin } from "./mem";
+import type { RightsStatus } from "./sources";
 
 /** A notation of cv:EducationSectors (backend ontology/ontologie/cur-vokabular.ttl). */
 export type Sector = "elementary" | "school" | "vocational" | "higher" | "adult";
@@ -43,6 +44,8 @@ export interface CurriculumDocument {
    * owner whose entry was closed to them may not, and still changes its title, issuer and edition.
    */
   may_edit: boolean;
+  /** The caller may take its publication back: an editor, or the owner of it and of its entry. */
+  may_withdraw: boolean;
   /** How much of its wording the caller is told, wherever they read of it. */
   wording: Wording;
   title: string | null;
@@ -284,13 +287,14 @@ export function pageDocuments(
 }
 
 /**
- * Publishes a frozen document to every account, by an editor; again, it changes nothing. 409 `not_frozen`,
- * `mem_not_published`, `private_entry` (another account's upload); 403 `not_editor`, `not_yours_to_edit`.
+ * Publishes a frozen document to every account, by an editor who was told what its entry's `rights` let others see;
+ * again, it changes nothing. 409 `rights_changed` where they are others by now, `not_frozen`, `mem_not_published`,
+ * `private_entry` (another account's upload); 403 `not_editor`, `not_yours_to_edit`.
  */
-export function publishDocument(documentId: string): Promise<CurriculumDocument> {
+export function publishDocument(documentId: string, rights: RightsStatus): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/publication`, {
     method: "PUT",
-    body: JSON.stringify({ audience: "accounts" }),
+    body: JSON.stringify({ audience: "accounts", rights_status: rights }),
   });
 }
 
