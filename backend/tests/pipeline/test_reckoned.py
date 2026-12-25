@@ -129,8 +129,8 @@ def test_a_frame_owed_alone_has_the_room_of_its_own_reservation() -> None:
     # no unit left, or one: X3's request alone waits, and its reservation must fit beside the rest
     frame = a_request(1_100, 1_000, purpose="x3.frame")
 
-    assert room_for([frame], LUNA, at_once=4, units=0) == 81_100 - (1_100 + 5_500) == 74_500
-    assert room_for([frame], LUNA, at_once=4, units=1) == 74_500
+    assert room_for([frame], LUNA, at_once=4, units=0) == 81_100 - (1_100 + 6_790) == 73_210
+    assert room_for([frame], LUNA, at_once=4, units=1) == 73_210
 
 
 @dataclass(frozen=True)
@@ -251,7 +251,7 @@ def test_the_expected_charge_never_exceeds_what_the_reservations_hold() -> None:
     held = sum(LUNA.held(request.input_tokens, request.output_tokens) for request in requests)
 
     for weights in (LUNA, FULL):
-        for answer in (0, 100, 500, 1_100, 50_000):
+        for answer in (0, 100, 500, 1_358, 50_000):
             for uncached in (0, 1, 2):
                 charged = expected_charge(requests, weights, uncached_first=uncached, answer_tokens=answer)
                 assert charged <= sum(weights.held(r.input_tokens, r.output_tokens) for r in requests)
@@ -270,7 +270,7 @@ def test_more_uncached_requests_than_there_are_charge_them_all_whole() -> None:
 
 
 def test_an_answer_is_expected_at_the_measured_mean_by_default() -> None:
-    assert expected_charge([a_request(1_000, 0)], FULL, uncached_first=1) == 1_000 + 1_100
+    assert expected_charge([a_request(1_000, 0)], FULL, uncached_first=1) == 1_000 + 1_358
 
 
 @pytest.mark.pg

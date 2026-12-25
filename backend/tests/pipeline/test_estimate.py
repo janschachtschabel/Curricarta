@@ -21,10 +21,11 @@ from app.db.runs import RunStart, finish_run, stage_result, start_run
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.pipeline import run
-from app.pipeline.estimate import Reckoning, _guessed_units, reckon
+from app.pipeline.estimate import Reckoning, reckon
 from app.pipeline.run import extract_document
 from app.pipeline.skeleton import Heading, Skeleton
 from app.pipeline.toc import Contents
+from app.pipeline.x1_reckoned import guessed_units
 from app.usage.ledger import Reservation
 from app.usage.meter import LedgerMeter
 from tests.db.document_of import document_of
@@ -361,4 +362,4 @@ async def test_the_units_are_guessed_by_the_depth_of_the_headings_types(setup: A
     )
     skeleton = Skeleton(headings, Contents((), frozenset()), 10.0, frozenset())
 
-    assert await _guessed_units(connection, blocks, skeleton) == 1  # Lernfeld 1 alone
+    assert await guessed_units(connection, blocks, skeleton) == 1  # Lernfeld 1 alone

@@ -5,12 +5,13 @@ counts them (app/llm/metering.py, ``Weights``). The estimate command (app/pipeli
 it, the watch after X2 (app/pipeline/watch.py) ends a run by it; neither is loaded here.
 
 The expectation is not the most a run may cost (``Weights.held``, every answer at its cap): each
-request is expected to read its shared part - the prefix before the cache breakpoint, with the margin
-the meter counts on it (``MARGIN``) - from the cache, but the first ``uncached_first`` of each prefix,
-which begin before the cache holds it, and to be answered at EXPECTED_ANSWER_TOKENS, about what the
-acceptance's requests answered (some 1,050 each), at most its cap. A prefix is a stage's and a window's
-(``Request.window``): X3's is not X4's, and a document read in windows has one a window. A run may charge
-more: an answer out of form asks again, a cache the provider dropped is read whole.
+request is expected to read its shared part - the prefix before the cache breakpoint, with the
+margin the meter counts on it (``MARGIN``) - from the cache, but the first ``uncached_first`` of
+each prefix, which begin before the cache holds it, and to be answered at EXPECTED_ANSWER_TOKENS,
+the mean of the units measured in the acceptance, of one document, at most its cap. A prefix is a
+stage's and a window's (``Request.window``): X3's is not X4's, and a document read in windows has
+one a window. A run may charge more: an answer out of form asks again, a cache the provider dropped
+is read whole.
 """
 
 import asyncio
@@ -42,7 +43,7 @@ from app.pipeline.x3_stage import FrameQuestion, frame_question
 from app.pipeline.x4_question import UnitQuestions, unit_questions
 from app.pipeline.x4_statements import units_asked
 
-EXPECTED_ANSWER_TOKENS = 1_100
+EXPECTED_ANSWER_TOKENS = 1_358
 
 
 @dataclass(frozen=True)

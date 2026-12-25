@@ -44,12 +44,8 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
-from pydantic import SecretStr
-from pydantic_ai.messages import UserContent
 from pydantic_ai.models import Model
 
-from app.conversion.base import Block
-from app.core.ids import new_id
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.conversions import all_blocks, printed_pages
@@ -58,12 +54,11 @@ from app.db.pool import CONNECTION_OPTIONS
 from app.db.profile import x1_state
 from app.db.runs import done_stages
 from app.db.snapshot import snapshot
-from app.domain.lexicon import active_cues
 from app.jobs.outcome import PermanentError
-from app.llm.client import build_model, cost_weights
+from app.llm.client import cost_weights
 from app.llm.metering import Weights
 from app.llm.settings import LLMSettings
-from app.pipeline.ground import Ground, ground_of
+from app.pipeline.ground import ground_of
 from app.pipeline.n1_estimate import interpretation_estimate
 from app.pipeline.prompts import x1_outline, x1_profile
 from app.pipeline.reckoned import (
@@ -78,14 +73,11 @@ from app.pipeline.reckoned import (
 )
 from app.pipeline.run import STAGES
 from app.pipeline.side_by_side import at_once
-from app.pipeline.skeleton import Skeleton, build_skeleton
-from app.pipeline.x1_question import outline_questions, profile_question
-from app.pipeline.x2_segments import SegmentNode, depth_of, segments, work_packages
+from app.pipeline.x1_reckoned import Prompts, counting_model, guessed_units, x1_prompts, x1_reads
+from app.pipeline.x2_segments import work_packages
 from app.sources.mem.import_kind import STAGES as IMPORT_STAGES
-from app.vocab.lookup import concept_texts
 
 log = logging.getLogger("app.pipeline.estimate")  # also when run as __main__
-_NEVER_SENT = "reckoning-only"
 _INTERPRETATION = "--interpretation"
 
 
@@ -115,16 +107,16 @@ async def reckon(
     blocks = await all_blocks(connection, document.conversion_id)
     printed = await printed_pages(connection, document.conversion_id)
     ground = await ground_of(connection, document)
-    prompts: list[tuple[str, str | list[UserContent]]] = []
+    prompts: Prompts = []
     unreckoned: dict[str, str] = {}
     guessed: int | None = None
     if "X1" in owed:
         if await x1_state(connection, document.id) == "tree":  # X1 ends the job before it asks
             unreckoned["X1"] = "document_has_tree"
         else:
-            asked_x1, skeleton = await _x1(connection, document, blocks, printed, ground)
-            prompts += asked_x1
-            guessed = await _guessed_units(connection, blocks, skeleton)
+            reads = await asyncio.to_thread(x1_reads, blocks, ground, document.document_type_iri)
+            prompts += await x1_prompts(connection, document, blocks, printed, reads)
+            guessed = await guessed_units(connection, blocks, reads.skeleton)
     units: int | None = None
     owing: list[Request] = []
     if "X2" in done:
@@ -150,52 +142,6 @@ async def reckon(
         lambda: tuple(request_of(purpose, prompt, stages[purpose]) for purpose, prompt in prompts)
     )
     return Reckoning(owed, units, guessed, prefix, (*counted, *owing), unreckoned)
-
-
-async def _x1(
-    connection: psycopg.AsyncConnection,
-    document: Document,
-    blocks: Sequence[Block],
-    printed: Sequence[str | None],
-    ground: Ground,
-) -> tuple[list[tuple[str, str | list[UserContent]]], Skeleton]:
-    # as X1 asks them (app/pipeline/x1_stage.py), the outline by the editors' type where they set one;
-    # the skeleton it reads beside them
-    found = active_cues(ground.cues, ground.regions, None, None, wider_regions=ground.wider)
-    skeleton = await asyncio.to_thread(build_skeleton, blocks, found, ground.node_types)
-    profile = await profile_question(connection, document, blocks, printed, skeleton.contents, found)
-    if document.document_type_iri is not None:
-        typed = active_cues(
-            ground.cues, ground.regions, document.document_type_iri, None, wider_regions=ground.wider
-        )
-        skeleton = await asyncio.to_thread(build_skeleton, blocks, typed, ground.node_types)
-    outline = await outline_questions(connection, document, skeleton, blocks, [])
-    asked: list[tuple[str, str | list[UserContent]]] = [
-        ("x1.profile", profile.prompt),
-        *(("x1.outline", prompt) for prompt in outline.prompts),
-    ]
-    return asked, skeleton
-
-
-async def _guessed_units(
-    connection: psycopg.AsyncConnection, blocks: Sequence[Block], skeleton: Skeleton
-) -> int:
-    """X4's units of the skeleton cut as X2 cuts a tree: each heading a node, of its type's depth
-    (X1 has given none a function yet)."""
-    types = sorted({heading.node_type for heading in skeleton.headings if heading.node_type})
-    texts = await concept_texts(connection, types)
-    ids = {heading.key: new_id() for heading in skeleton.headings}
-    nodes = [
-        SegmentNode(
-            ids[heading.key],
-            None if heading.parent is None else ids[heading.parent],
-            heading.position,
-            depth_of(texts[heading.node_type].depth if heading.node_type in texts else None, ""),
-            heading.title,
-        )
-        for heading in skeleton.headings
-    ]
-    return sum(package.job == "statements" for package in segments(blocks, nodes))
 
 
 def summary(
@@ -248,9 +194,7 @@ def summary(
 async def _reckoned(
     settings: Settings, llm: LLMSettings, document_id: UUID, *, interpretation: bool
 ) -> dict[str, Any] | None:
-    # the worker's model, built as the worker builds it; a key it never sends stands in for its own
-    model = build_model(llm.model_copy(update={"openai_api_key": SecretStr(_NEVER_SENT)}))
-    try:
+    async with counting_model(llm) as model:
         url = settings.database_url.get_secret_value()
         if interpretation:
             async with snapshot(url) as connection:
@@ -266,8 +210,6 @@ async def _reckoned(
             # the units that begin beside each other before the cache holds their prefix
             first = at_once(settings)
             return summary(document_id, reckoning, cost_weights(llm), uncached_first=first)
-    finally:
-        await model.client.close()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

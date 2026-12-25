@@ -88,7 +88,7 @@ async def test_the_watch_passes_where_expected_and_room_are_left_and_stops_a_tok
     assert watched is not None
     assert (watched.units, watched.expected, watched.room) == (units, expected, room)
     # two units at once, each holding its cap (4,000 here) at five beyond the answer it is expected to give
-    assert (units, room) == (2, 2 * (4_000 - 1_100) * 5)
+    assert (units, room) == (2, 2 * (4_000 - 1_358) * 5)
     assert (watched.ceiling, watched.left) == (exact, expected + room)
     assert ended.value.code == "run_over_budget"
     assert f"{expected} tokens and to hold {room} more at once, {expected + room - 1} are left" in str(
