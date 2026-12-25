@@ -1499,6 +1499,18 @@ describe("the ways between the row, its panel and the source", () => {
     expect(jumpRule?.body).toMatch(/bottom:\s*0/);
   });
 
+  it("leaves a focus ring room inside the side, which cuts off what stands over its edge", () => {
+    // jsdom lays nothing out: the ring runs 3px + 2px outside its element (style.css), the room is --space-1, 8px
+    const rules = cssRules(stylesOf(readFileSync(join(SRC, "views", "DocumentTreeView.vue"), "utf8")));
+    const side = rules.find((rule) => rule.selectors.includes(".document-tree__side") && /overflow-y:\s*auto/.test(rule.body))?.body;
+    expect(side).toMatch(/[^-]padding:\s*var\(--space-1\);/);
+    // taken from the gap beside the tree, so the side's texts stand where they stood
+    expect(side).toMatch(/margin-block-start:\s*calc\(-1 \* var\(--space-1\)\)/);
+    expect(side).toMatch(/margin-inline-start:\s*calc\(-1 \* var\(--space-1\)\)/);
+    // what the keyboard reaches past the edge is scrolled in with its ring
+    expect(side).toMatch(/scroll-padding-block:\s*var\(--space-1\)/);
+  });
+
   it("keeps the sticky side inside the page at its end, leaving room for the page's bottom padding", () => {
     // A sticky box never leaves its containing block: one as tall as the viewport is pushed up by the page's
     // bottom padding once the page stands at its end, and its first links go out of sight.
