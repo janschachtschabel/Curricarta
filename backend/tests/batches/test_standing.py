@@ -220,3 +220,32 @@ async def test_a_document_read_by_hand_is_waited_for(world: World, pool: AsyncCo
     a_job(world, "queued", key=f"extract.run:{document}")
     with_job(world, aged(world, "reckoning"), "running")
     assert await standing(pool) == 3
+
+
+def one_over(world: World, state: str) -> UUID:
+    """The document of the source that is over, in a batch whose other one stands."""
+    batch = world.prepared(100, 100, state="running", cap_tokens=5)
+    document = world.document(batch, read=True)
+    world.set_item(batch, document_id=document, state=state)
+    world.rows("UPDATE batch_item SET changed_at = now() - interval '3 hours'")
+    return document
+
+
+@pytest.mark.parametrize("state", ["done", "failed", "skipped"])
+async def test_a_repair_of_a_source_that_is_over_hides_no_standstill(
+    world: World, pool: AsyncConnectionPool, state: str
+) -> None:
+    a_job(world, "running", key=f"extract.run:{one_over(world, state)}")
+
+    assert await standing(pool) == 3
+
+
+@pytest.mark.parametrize("state", ["done", "failed", "skipped"])
+async def test_a_repair_of_a_source_that_is_over_is_no_job_the_batch_stands_for(
+    world: World, pool: AsyncConnectionPool, state: str
+) -> None:
+    # the batch itself waits for its turn behind another's
+    document = one_over(world, state)
+    a_job(world, "queued", key=f"extract.run:{document}")
+    with_job(world, aged(world, "reckoning"), "running")
+    assert await standing(pool) == 0
