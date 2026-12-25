@@ -1,21 +1,31 @@
 <script setup lang="ts">
 /**
- * The start: an account is greeted; a visitor learns what the service is and
+ * The start: an account is greeted and told where it can go and what for, the curricula
+ * first; a visitor learns what the service is and
  * what PUBLIC_ACCESS opens without an account, and finds the sign-in.
  */
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { getInfo, getToken, type Info } from "@/api";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
-import { t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
+import { visibleDestinations } from "@/navigation";
 import { failureNotice, type Notice } from "@/notice";
-import { ensureSession, session, sessionFailure } from "@/session";
+import { ensureSession, isEditor, session, sessionFailure } from "@/session";
 
 const info = ref<Info | null>(null);
 const failure = ref<Notice | null>(null);
 const loading = ref(true);
+
+/** The navigation's destinations but this one, in its order, each with what it is for the account's role. */
+const ways = computed(() => {
+  const words: Readonly<Record<string, string>> = isEditor() ? messages.start.waysOfEditors : messages.start.ways;
+  return visibleDestinations(session.value?.roles ?? [])
+    .filter(({ name }) => name !== "start")
+    .map(({ name, label }) => ({ name, label, purpose: words[name] }));
+});
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -47,10 +57,14 @@ onMounted(load);
   <div class="page start">
     <template v-if="session">
       <h1>{{ t("start.welcome", { name: session.name }) }}</h1>
-      <p class="start__lead">{{ t("start.intro") }}</p>
-      <p>
-        <RouterLink class="btn primary" data-test="to-sources" :to="{ name: 'sources' }">{{ t("start.toSources") }}</RouterLink>
-      </p>
+      <p class="start__lead">{{ t("start.about") }}</p>
+      <!-- role: list-style none takes it from a list in Safari -->
+      <ul class="start__ways" role="list" data-test="ways">
+        <li v-for="way in ways" :key="way.name">
+          <RouterLink class="start__way" :to="{ name: way.name }">{{ t(way.label) }}</RouterLink>
+          <p>{{ way.purpose }}</p>
+        </li>
+      </ul>
     </template>
     <template v-else>
       <h1>{{ t("app.title") }}</h1>
@@ -84,6 +98,26 @@ onMounted(load);
   font-size: var(--step-1);
   color: var(--text-muted);
   margin: 0 0 var(--space-3);
+}
+
+.start__ways {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start__ways p {
+  margin: 0;
+}
+
+/* a target of 24 px of its own (WCAG 2.5.8) */
+.start__way {
+  display: inline-block;
+  padding-block: var(--space-0);
+  font-size: var(--step-1);
+  font-weight: 600;
 }
 
 .start__open {

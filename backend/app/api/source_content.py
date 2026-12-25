@@ -3,8 +3,9 @@
 Its owner and the editors. The content of an entry of no account (seed, research) goes, beside
 them, to whom THIRD_PARTY_MARKDOWN names: ``hidden`` nobody, ``accounts`` every account,
 ``public`` visitors too - these only where PUBLIC_ACCESS lets them in at all: the stricter rule
-holds. Whatever the setting, only an entry whose rights allow its wording to be told whole
-(``amtlich``, ``offen_lizenziert``) goes to them: the queries ask it (app/db/access.py, ``content_open``).
+holds. Whatever the setting, only an entry whose wording may be told whole goes to them - its rights allow it
+(``amtlich``, ``offen_lizenziert``) and THIRD_PARTY_VERBATIM is ``full`` -: the queries ask it
+(app/db/access.py, ``content_of_no_account``).
 Another account's upload is the 404 of an entry that does not exist.
 """
 
@@ -20,6 +21,13 @@ from app.core.settings import Settings
 from app.db.source_queries import Reader, get_source, ownerless_source
 
 EDITORS = frozenset({"redaktion", "admin"})
+
+
+def viewer(who: Principal) -> Reader:
+    """The caller, an account, for a query that asks who sees an entry or a document and nothing of what is
+    told of its content: that, it says, is closed to others."""
+    assert who.account_id is not None  # noqa: S101 - a principal of no account is anonymous
+    return Reader(account_id=who.account_id, sees_all=bool(who.roles & EDITORS))
 
 
 def reader(who: Principal, settings: Settings) -> Reader:
@@ -48,7 +56,9 @@ async def content_row(
 ) -> dict[str, Any]:
     """The entry, where ``who`` may read its content; 401, 404 or 403 ``file_hidden`` otherwise."""
     if who.anonymous:
-        row = await ownerless_source(connection, source_id) if visitors_may_read(settings) else None
+        row = None
+        if visitors_may_read(settings):
+            row = await ownerless_source(connection, source_id, verbatim=settings.third_party_verbatim)
         if row is None:
             raise refuse_visitor()
         return row

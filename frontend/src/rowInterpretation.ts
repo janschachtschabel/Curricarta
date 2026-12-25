@@ -24,7 +24,7 @@ import type { Row } from "@/documentTree";
 import { t } from "@/i18n/de";
 import { conceptName, decidedOn, quoted, type ConceptNamed } from "@/interpretationWords";
 import { failureNotice, type Notice } from "@/notice";
-import { statusIri, statusOf, statusWord, type ReviewStatus } from "@/reviewStatus";
+import { judgedWord, statusOf, type ReviewStatus } from "@/reviewStatus";
 
 /** What was read of a row, a statement's or a node's. */
 export interface RowReading {
@@ -219,7 +219,7 @@ export function rowActs(documentId: Ref<string>, { load, say, linked, settle, la
 
   return {
     review: (item, status, what) =>
-      set([item], status, what, t("interpretation.row.reviewed", { what, status: statusWord(statusIri(status)) })),
+      set([item], status, what, t("interpretation.row.reviewed", { what, status: judgedWord(status) })),
     confirmAll: (items) =>
       set(items, "confirmed", t("interpretation.row.all"), t("interpretation.row.confirmedAll", { count: items.length }), true),
     link,

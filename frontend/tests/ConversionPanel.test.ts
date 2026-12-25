@@ -141,7 +141,8 @@ describe("an entry's conversion", () => {
     vi.mocked(api.getConversion).mockRejectedValue(new ApiError("forbidden", 403, "file_hidden"));
     const wrapper = await open();
 
-    expect(wrapper.text()).toContain(t("refusals.file_hidden"));
+    // no word that only the editors see what is published below (browser trial, the words)
+    expect(wrapper.text()).toContain("Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen unter „Dokumente“.");
     expect(wrapper.find("button").exists()).toBe(false);
     expect(wrapper.find("[role=alert]").exists()).toBe(false);
   });
@@ -348,7 +349,8 @@ describe("an entry's conversion", () => {
 
     expect(asked).toBe(3); // the state, one question after it, the state again to say why
     expect(api.getConversion).toHaveBeenCalledTimes(asked);
-    expect(wrapper.text()).toContain(t("refusals.file_hidden"));
+    // no word that only the editors see what is published below (browser trial, the words)
+    expect(wrapper.text()).toContain("Die Datei selbst und ihren umgewandelten Text sieht nur die Redaktion. Freigegebene Lehrpläne daraus stehen unter „Dokumente“.");
   });
 
   it.each([

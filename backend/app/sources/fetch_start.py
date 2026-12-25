@@ -11,7 +11,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.api.source_content import reader
+from app.api.source_content import viewer
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.core.settings import Settings
@@ -45,7 +45,7 @@ async def begin_fetch(
     open already counts for nothing. The audit names the ``batch`` it is started for."""
     assert who.account_id is not None  # noqa: S101 - an editor's account
     key = fetch_key(source_id)
-    found = await get_source(connection, reader(who, settings), source_id)
+    found = await get_source(connection, viewer(who), source_id)
     if found is None:
         raise FetchRefused("no_entry", "No such register entry.")
     _fetchable(found[0])

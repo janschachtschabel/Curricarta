@@ -197,6 +197,24 @@ export function getSource(id: string): Promise<SourceDetail> {
   return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`);
 }
 
+/** What an editor changes of the terms of use; a field left out stays, null empties it. */
+export interface SourceChange {
+  rights_status?: RightsStatus;
+  rights_evidence?: string | null;
+  license?: string | null;
+  /** The status the change was made by: another by now, nothing is changed. */
+  rights_status_seen?: RightsStatus;
+}
+
+/**
+ * Changes the entry and gives it back as it then stands. The terms of use are the editors' (403 else): 422
+ * `evidence_missing` for a status without evidence, or a new one without evidence of its own, `license_missing` for an
+ * open licence without its name; 409 `rights_changed` where the status is not the one seen.
+ */
+export function updateSource(id: string, change: SourceChange): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });
+}
+
 /**
  * Has the file of a listed entry fetched (editors): the job, or the one of the entry that waits or runs already.
  * Refusals: 409 `has_file`, `no_address`, `private_entry`; 429 `too_many_imports`.

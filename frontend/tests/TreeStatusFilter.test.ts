@@ -48,7 +48,7 @@ describe("the tree's filter by review status", () => {
 
     expect(wrapper.get("[role=group]").attributes("aria-label")).toBe("Nach Prüfstand filtern");
     expect(toggles(wrapper)).toEqual([
-      ["Vorgeschlagen: 3 Knoten, 10 Aussagen", "false"],
+      ["Noch nicht geprüft: 3 Knoten, 10 Aussagen", "false"],
       ["Bestätigt: 1 Knoten, 1 Aussage", "false"],
       ["Verworfen: 0 Knoten, 0 Aussagen", "false"],
     ]);

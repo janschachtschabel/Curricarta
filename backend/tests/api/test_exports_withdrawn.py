@@ -119,9 +119,10 @@ def test_the_rows_of_the_concepts_are_read_once_there_is_a_place_to_build_them(
     assert ask(client, whole, CONCEPTS, stranger).status_code == 200
     assert read == [True]
 
-    monkeypatch.setattr(exporter_module, "REQUEST_S", 0.0)
-    monkeypatch.setattr(exporter_module, "MIN_WAIT_S", 0.05)
     exporter._others = asyncio.Semaphore(0)  # others' builds go on
-    assert refusal(ask(client, whole, CONCEPTS, stranger)) == (503, "export_unavailable")
+    with monkeypatch.context() as no_time:
+        no_time.setattr(exporter_module, "REQUEST_S", 0.0)
+        no_time.setattr(exporter_module, "MIN_WAIT_S", 0.05)
+        assert refusal(ask(client, whole, CONCEPTS, stranger)) == (503, "export_unavailable")
     assert read == [True]
     assert ask(client, whole, CONCEPTS, whole.header).status_code == 200  # an editor has a place of their own

@@ -12,7 +12,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.db.access import Level, content_open
+from app.db.access import Level, content_of_no_account, content_open
 
 # The one rule of who sees an entry, in every query of the register
 _VISIBLE = "(s.owner_id = %(me)s OR s.owner_id IS NULL OR %(all)s)"
@@ -106,14 +106,17 @@ async def list_sources(
     return entries, int(found[0]) if found else 0
 
 
-async def ownerless_source(connection: psycopg.AsyncConnection, source_id: UUID) -> dict[str, Any] | None:
-    """The entry, if it is of no account (seed, research) and its rights allow its wording to be told whole:
-    what a visitor may get at most."""
+async def ownerless_source(
+    connection: psycopg.AsyncConnection, source_id: UUID, *, verbatim: Level
+) -> dict[str, Any] | None:
+    """The entry, if it is of no account (seed, research) and its rights and ``verbatim``
+    (THIRD_PARTY_VERBATIM) allow its wording to be told whole: what a visitor may get at most, where the
+    caller lets visitors in at all."""
     cursor = connection.cursor(row_factory=dict_row)
     await cursor.execute(
         f"SELECT {_COLUMNS} FROM source s LEFT JOIN source_file f ON f.id = s.file_id"  # noqa: S608 - fixed parts
-        " WHERE s.id = %s AND s.owner_id IS NULL AND wording_level(s.rights_status, 'full') = 'full'",
-        (source_id,),
+        f" WHERE s.id = %(id)s AND {content_of_no_account('s')}",
+        {"id": source_id, "opened": True, "verbatim": verbatim},
     )
     return await cursor.fetchone()
 

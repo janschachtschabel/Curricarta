@@ -3,7 +3,7 @@
 // and the pages of the conversion the document was read off - the blocks its anchors name
 // (app/api/document_blocks.py). A row's levels, time spans and workloads and the form of them are values.ts's.
 import type { BlockPage } from "./conversions";
-import type { FindingSeverity } from "./documents";
+import type { FindingSeverity, Wording } from "./documents";
 import { apiFetch } from "./http";
 import type { Placement } from "./placements";
 import type { ContextForm, HeldValues, ValueKind, ValueKindForm, ValueTable } from "./values";
@@ -31,7 +31,7 @@ export interface TreeAnchor {
 export interface TreeStatement {
   id: string;
   position: number;
-  /** By the keys of the form's statement fields, each of them. */
+  /** By the keys of the form's statement fields, each of them; those in the document's words null where they are withheld (`Tree.wording`). */
   fields: Record<string, FieldValue>;
   origin: string;
   review_status: string;
@@ -39,7 +39,8 @@ export interface TreeStatement {
   revision: number;
   /** Given when its document was frozen; a draft copy's rows bring theirs. */
   iri: string | null;
-  text_hash: string;
+  /** None where the wording is withheld. */
+  text_hash: string | null;
   /** An editor's own from the first: taking it away deletes it; a run's is rejected and kept. */
   by_hand: boolean;
   anchors: TreeAnchor[];
@@ -59,8 +60,8 @@ export interface NodeRow {
   review_status: string;
   revision: number;
   iri: string | null;
-  /** On the node and its anchors, its statements and theirs - not its children's. */
-  findings: Record<FindingSeverity, number>;
+  /** On the node and its anchors, its statements and theirs - not its children's; none to who only reads the document. */
+  findings: Record<FindingSeverity, number> | null;
   anchors: TreeAnchor[];
   /** Its levels, time spans and workloads; set by `setNodeValues`. */
   values: HeldValues;
@@ -90,8 +91,10 @@ export interface Tree {
   reviewable: boolean;
   /** Why nobody may change it now; none while it is open. */
   closed: TreeClosed | null;
-  /** By review status (cv:ReviewStatuses), each of them. */
-  counts: { nodes: Record<string, number>; statements: Record<string, number> };
+  /** By review status (cv:ReviewStatuses), each of them; none to who only reads the document. */
+  counts: { nodes: Record<string, number>; statements: Record<string, number> } | null;
+  /** How much of the statements' wording the caller is told. */
+  wording: Wording;
   /** From the top, in their order. */
   nodes: TreeNode[];
   /** The document's specifications by key, each with its variants: where a node may be placed. */

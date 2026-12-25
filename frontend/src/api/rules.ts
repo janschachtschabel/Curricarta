@@ -2,6 +2,7 @@
 // of requirement to choose from; a rule's values and links set on its revision, a rule added on its anchors, a rule
 // taken away - rejected where a run read it, deleted where an editor made it.
 import { apiFetch } from "./http";
+import type { Wording } from "./documents";
 import type { AnchorIn, Taken } from "./tree";
 
 export type RuleKind = "selection" | "prerequisite" | "completion" | "recognition" | "progression";
@@ -25,7 +26,8 @@ export interface Rule {
   /** Given when the document is frozen. */
   iri: string | null;
   kind: string;
-  verbatim: string;
+  /** None where the wording is withheld (`Rules.wording`). */
+  verbatim: string | null;
   min_count: number | null;
   max_count: number | null;
   min_amount: number | null;
@@ -71,6 +73,8 @@ export interface Rules {
   editable: boolean;
   /** Why nobody may now, whoever reads. */
   closed: RulesClosed | null;
+  /** How much of the wording the caller is told. */
+  wording: Wording;
   /** In the document's order. */
   rules: Rule[];
   /** Specifications, their variants, the nodes from the top. */

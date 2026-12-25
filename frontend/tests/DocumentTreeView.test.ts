@@ -17,7 +17,7 @@ import {
   type TreeStatement,
 } from "@/api";
 import { t } from "@/i18n/de";
-import { statusIri, statusWord } from "@/reviewStatus";
+import { judgedWord } from "@/reviewStatus";
 import { router } from "@/router";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 
@@ -114,7 +114,7 @@ async function press(wrapper: VueWrapper, label: string): Promise<void> {
 
 // a review status's toggle in the panel, by its word
 function toggle(wrapper: VueWrapper, status: "proposed" | "confirmed" | "rejected") {
-  const found = wrapper.findAll(".review-toggles button").find((one) => one.text() === statusWord(statusIri(status)));
+  const found = wrapper.findAll(".review-toggles button").find((one) => one.text() === judgedWord(status));
   if (!found) throw new Error(status);
   return found;
 }
@@ -663,7 +663,7 @@ describe("a document's tree page", () => {
     expect(sent).toHaveBeenCalledWith("d1", "confirmed", [{ kind: "statement", id: "s1", revision: 1 }]);
     expect(read).toHaveBeenCalledTimes(2);
     expect(query()).toEqual({ zeile: "statement:s1" });
-    const word = statusWord(statusIri("confirmed"));
+    const word = judgedWord("confirmed");
     expect(wrapper.get(".row-panel__status").text()).toBe(t("documents.tree.review.set", { status: word }));
     expect(toggle(wrapper, "confirmed").attributes("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(toggle(wrapper, "confirmed").element);
@@ -1435,7 +1435,7 @@ describe("the ways between the row, its panel and the source", () => {
     const wrapper = await open({ zeile: "statement:s2" });
     const rejected = wrapper
       .findAll(".status-filter button")
-      .find((one) => one.text().startsWith(statusWord(statusIri("rejected"))));
+      .find((one) => one.text().startsWith(judgedWord("rejected")));
     await rejected?.trigger("click");
     await flushPromises();
     const button = jump(wrapper, "toRow");

@@ -98,7 +98,8 @@ async def readable_content(
     connection: psycopg.AsyncConnection, who: Principal, settings: Settings, document: Document
 ) -> None:
     """The entry's content still the caller's to read, as when the document was made - an owner's own,
-    every entry while an editor, one of no account while THIRD_PARTY_MARKDOWN opens it."""
+    every entry while an editor, one of no account while THIRD_PARTY_MARKDOWN and THIRD_PARTY_VERBATIM open
+    it."""
     try:
         await content_row(connection, who, settings, document.source_id)
     except HTTPException as hidden:  # an entry no longer the caller's to see at all: hidden as well

@@ -53,6 +53,18 @@ describe("the documents of a register entry", () => {
     expect(wrapper.findAll("li")[1].text()).toContain(t("documents.page.none"));
   });
 
+  // to who only reads it the server tells no extraction: "none yet" would be wrong of it
+  it("says of one that is only read that it is published", async () => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([
+      made("d2", { title: "Kernlehrplan Physik", own: false, may_edit: false, published_at: "2026-11-04T10:00:00Z" }),
+    ]);
+
+    const words = (await open()).get("li").text();
+
+    expect(words).toContain(t("curricula.published"));
+    expect(words).not.toContain(t("documents.page.none"));
+  });
+
   it("names a document's last repair as such", async () => {
     vi.spyOn(api, "listDocuments").mockResolvedValue([
       made("d2", { extraction: { kind: "extract.repair", job_id: "j3", status: "running", error_code: null } }),

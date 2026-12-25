@@ -47,13 +47,13 @@ describe("a document's assessments on its page", () => {
 
     expect(wrapper.get("h2").text()).toBe(t("documents.page.assessments.heading"));
     const [exam] = wrapper.findAll(".assessments__list > .assessment");
-    expect(exam.get("h3").text()).toBe("Abschlussprüfung Vorgeschlagen");
+    expect(exam.get("h3").text()).toBe("Abschlussprüfung Noch nicht geprüft");
     const part = exam.get(".assessment__parts > .assessment");
     expect(exam.get(".assessment__parts").attributes("aria-label")).toBe("Teile von „Abschlussprüfung“");
     const said = exam.get(".assessment__body .facts").text();
     for (const words of ["Prüfung", "Physik", "240 Minuten", "ja"]) expect(said).toContain(words);
     const partSaid = part.get(".facts").text();
-    for (const words of ["Prüfungsteil", "Abschlussprüfung", "37,5 %", "LF 1 Optik", "Note 2 (Vorgeschlagen)"]) {
+    for (const words of ["Prüfungsteil", "Abschlussprüfung", "37,5 %", "LF 1 Optik", "Note 2 (Noch nicht geprüft)"]) {
       expect(partSaid).toContain(words);
     }
     expect(partSaid).toContain(t("documents.page.assessments.none")); // no duration, no grading said

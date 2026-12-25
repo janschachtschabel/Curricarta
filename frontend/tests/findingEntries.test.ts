@@ -70,7 +70,7 @@ describe("a finding on an entry of the document's page", () => {
     const rule = ruleOf();
     const cases: [DocumentFinding, string][] = [
       [about({ holder_kind: "specification", holder_id: specification.id }), specification.title],
-      [about({ kind: "frame_part", id: rule.id, label: rule.verbatim }), rule.verbatim],
+      [about({ kind: "frame_part", id: rule.id, label: rule.verbatim }), rule.verbatim ?? ""],
       [about({ kind: "assessment", id: "a1", label: "Abschlussprüfung" }), "Abschlussprüfung"],
       [about({ kind: "level_assignment", label: "Teil 1", holder_kind: "assessment", holder_id: "a2" }), "Teil 1"],
     ];

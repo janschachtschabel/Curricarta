@@ -50,6 +50,19 @@ afterEach(() => {
 });
 
 describe("where a document comes from", () => {
+  it("reads the entry again where the page heard that its rights are others by now, the old words staying meanwhile", async () => {
+    const asked = vi.spyOn(api, "getSource").mockResolvedValue(FETCHED);
+    const wrapper = await source();
+    asked.mockResolvedValue({ ...FETCHED, rights_status: "unklar", license: null });
+
+    await wrapper.setProps({ refresh: 1 });
+    expect(facts(wrapper)[t("entryPage.facts.rights")]).toBe(word(messages.sources.rights, "offen_lizenziert"));
+    await flushPromises();
+
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(facts(wrapper)[t("entryPage.facts.rights")]).toBe(word(messages.sources.rights, "unklar"));
+  });
+
   it("says its entry's provenance, rights, license and kind of source, and how its file was fetched", async () => {
     const asked = vi.spyOn(api, "getSource").mockResolvedValue(FETCHED);
     const wrapper = await source();

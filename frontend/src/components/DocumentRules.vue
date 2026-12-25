@@ -32,7 +32,7 @@ import { anchorWords, kindWord, linkWords, ruleName, valueWords } from "@/ruleWo
 import { readIn, useSectionReading } from "@/sectionReading";
 
 // `frozen`: the page knows the document frozen
-const props = defineProps<{ documentId: string; refresh?: number; frozen?: boolean }>();
+const props = defineProps<{ documentId: string; refresh?: number; frozen?: boolean; reader?: boolean }>();
 const emit = defineEmits<{ dirty: [open: boolean] }>();
 
 const heading = ref<HTMLElement | null>(null);
@@ -58,9 +58,11 @@ const rules = computed(() =>
     return kept && kept.revision > rule.revision ? kept : rule;
   }),
 );
+const withheld = computed(() => read.value !== null && read.value.wording !== "full");
 const readOnly = computed(() => {
   const found = read.value;
-  if (!found || found.editable || hidden.value) return null; // hidden: the failed reading says it
+  // hidden: the failed reading says it; who only reads is told nothing of editing
+  if (!found || found.editable || hidden.value || props.reader) return null;
   return found.closed ? t(`documents.page.rules.closed.${found.closed}`) : t("documents.page.rules.readOnly");
 });
 
@@ -165,7 +167,7 @@ watch(() => props.refresh, reload);
   <section class="rules" aria-labelledby="document-rules">
     <!-- tabindex -1: where the keyboard goes once a retry's button went with its notice -->
     <h2 id="document-rules" ref="heading" tabindex="-1">{{ t("documents.page.rules.heading") }}</h2>
-    <p class="rules__note">{{ t("documents.page.rules.intro") }}</p>
+    <p v-if="!(reader && read && !rules.length)" class="rules__note">{{ t("documents.page.rules.intro") }}</p>
     <template v-if="read === null">
       <EmptyState v-if="hidden" :level="3" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <ErrorState
@@ -193,7 +195,7 @@ watch(() => props.refresh, reload);
         </h3>
         <dl class="facts">
           <dt>{{ t("documents.page.rules.verbatim") }}</dt>
-          <dd><bdi class="rules__text">{{ rule.verbatim }}</bdi></dd>
+          <dd><bdi class="rules__text">{{ rule.verbatim ?? t("documents.withheld.short") }}</bdi></dd>
           <dt>{{ t("documents.page.rules.values") }}</dt>
           <dd>{{ listed(valueWords(rule, read.units, read.requirement_kinds)) }}</dd>
           <template v-if="rule.option_texts.length">
@@ -201,14 +203,14 @@ watch(() => props.refresh, reload);
             <dd><bdi class="rules__text">{{ listed(rule.option_texts) }}</bdi></dd>
           </template>
           <dt>{{ t("documents.page.rules.appliesTo") }}</dt>
-          <dd><bdi class="rules__text">{{ listed(linkWords(rule.applies_to)) }}</bdi></dd>
+          <dd><bdi class="rules__text">{{ listed(linkWords(rule.applies_to, withheld)) }}</bdi></dd>
           <template v-if="rule.kind === 'selection'">
             <dt>{{ t("documents.page.rules.options") }}</dt>
-            <dd><bdi class="rules__text">{{ listed(linkWords(rule.options)) }}</bdi></dd>
+            <dd><bdi class="rules__text">{{ listed(linkWords(rule.options, withheld)) }}</bdi></dd>
           </template>
           <template v-if="rule.kind === 'prerequisite'">
             <dt>{{ t("documents.page.rules.requires") }}</dt>
-            <dd><bdi class="rules__text">{{ listed(linkWords(rule.requires)) }}</bdi></dd>
+            <dd><bdi class="rules__text">{{ listed(linkWords(rule.requires, withheld)) }}</bdi></dd>
           </template>
           <dt>{{ t("documents.page.rules.anchors") }}</dt>
           <dd>{{ anchorWords(rule) || t("documents.page.rules.none") }}</dd>

@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getJob, getSource, importSource, listSources, removeFile, startCheck, startFetch, uploadSource } from "@/api";
+import {
+  getJob,
+  getSource,
+  importSource,
+  listSources,
+  removeFile,
+  startCheck,
+  startFetch,
+  updateSource,
+  uploadSource,
+} from "@/api";
 
 function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -50,6 +60,16 @@ describe("the register's requests", () => {
     expect(path).toBe("/api/v1/sources/import");
     expect(JSON.parse(init.body as string)).toEqual({ url: "https://example.org/a.pdf" });
     expect(started.job_id).toBe("j");
+  });
+
+  it("send only what changes of an entry", async () => {
+    vi.mocked(fetch).mockResolvedValue(answer(200, { id: "s1" }));
+
+    await updateSource("s1", { rights_status: "unklar", license: null });
+
+    const [path, init] = call();
+    expect([path, init.method]).toEqual(["/api/v1/sources/s1", "PATCH"]);
+    expect(JSON.parse(init.body as string)).toEqual({ rights_status: "unklar", license: null });
   });
 
   it("ask for a page with only the filters given", async () => {

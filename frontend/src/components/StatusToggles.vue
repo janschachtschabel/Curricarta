@@ -9,7 +9,7 @@ import { useId } from "vue";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import type { Notice } from "@/notice";
-import { REVIEW_STATUSES, statusIri, statusWord, type ReviewStatus } from "@/reviewStatus";
+import { judgedWord, REVIEW_STATUSES, type ReviewStatus } from "@/reviewStatus";
 
 withDefaults(
   defineProps<{
@@ -42,7 +42,7 @@ const labelId = useId();
     >
       <!-- its room kept while off, so the row of toggles does not shift -->
       <span class="review-toggles__tick" aria-hidden="true"><AppIcon v-if="current === status" name="check" /></span>
-      {{ statusWord(statusIri(status)) }}
+      {{ judgedWord(status) }}
     </button>
     <p v-if="problem" class="field__error review-toggles__problem" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="problem" />

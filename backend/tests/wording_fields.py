@@ -5,7 +5,8 @@ that may hold a text (``Model.field``, tests/answer_models.py) and of each text 
 - ``WORDING``: the document's own words, or made of them - told where the rights of its entry let them be told
   whole, else null or an empty list, in the query (app/db/access.py, ``WORDING``);
 - ``STRUCTURE``: what a document and its rows are called, numbered, counted and classed by, and what is of no
-  document - told with its row;
+  document - told with its row; of a register entry what it is, what its file is called
+  and how that came: told to whoever sees the entry;
 - ``WORKING_STATE``: how it was read and stands with its editors, and what the editors or an account alone are
   shown - told to no one else.
 
@@ -54,6 +55,7 @@ WORDING: Final = _of({
 STRUCTURE: Final = _of({
     # of the answers
     "AccessNoteOut": "categories text url",
+    "AcquisitionOut": "chain received_name",
     "AlignmentOut": "origin relation review_status",
     "AssessmentOut": "assessment_kind iri origin parent_kind review_status",
     "Block": "id",
@@ -91,6 +93,7 @@ STRUCTURE: Final = _of({
     "SeedOut": "archive_url archived_at binding school_form stage subject subject_key",
     "SourceDetail": "country license rights_evidence sector title url",
     "SourceEntry": "country sector title url",
+    "SourceFileOut": "mime name sha256",
     "SourceOut": "version",
     "SpecificationOut": "key spec_kind title type",
     "SpecificationPlaceOut": "title",
@@ -175,7 +178,6 @@ STRUCTURE: Final = _of({
 WORKING_STATE: Final = _of({
     # of the answers
     "AccountOut": "name roles",
-    "AcquisitionOut": "chain received_name",
     "AlignedConceptOut": "definition label qualifier",
     # a batch, all of it: its routes answer editors alone (app/api/batches.py)
     "BatchItemOut": "code regions sector source_title",
@@ -208,7 +210,6 @@ WORKING_STATE: Final = _of({
     "ReviewOut": "labels",
     "ReviewPageOut": "labels next relations",
     "RunJobOut": "error_code kind",
-    "SourceFileOut": "mime name sha256",
     "StepOut": "error_code kind",
     "StratumOut": "regions sector",
     "TermDecisionOut": "content decided_by maps_to note regions role sector term",

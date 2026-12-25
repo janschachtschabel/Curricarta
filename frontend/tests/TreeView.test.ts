@@ -114,7 +114,7 @@ describe("a document's tree", () => {
     expect(row(wrapper, "node:a").text()).toContain("LF 1");
     expect(row(wrapper, "node:a").text()).toContain("Optik");
     expect(row(wrapper, "node:a").text()).toContain("Inhaltsbereich");
-    expect(row(wrapper, "node:a").text()).toContain("Vorgeschlagen");
+    expect(row(wrapper, "node:a").text()).toContain("Noch nicht geprüft");
     expect(row(wrapper, "node:a").text()).toContain("2 Befunde");
     expect(row(wrapper, "node:a1").text()).toContain("Einheit"); // no type: its function
     expect(row(wrapper, "node:b").text()).toContain("ohne Titel");
@@ -124,9 +124,9 @@ describe("a document's tree", () => {
     expect(row(wrapper, "statement:s2").text()).toContain("Bestätigt");
     // a row's name says what it is first, its parts apart; the arrow is no part of it
     expect(row(wrapper, "node:a").attributes("aria-label")).toBe(
-      "Knoten, LF 1, Optik, Inhaltsbereich, Vorgeschlagen, 2 Befunde",
+      "Knoten, LF 1, Optik, Inhaltsbereich, Noch nicht geprüft, 2 Befunde",
     );
-    expect(row(wrapper, "statement:s1").attributes("aria-label")).toBe("Aussage, Sie messen., Lernergebnis, Vorgeschlagen");
+    expect(row(wrapper, "statement:s1").attributes("aria-label")).toBe("Aussage, Sie messen., Lernergebnis, Noch nicht geprüft");
     expect(row(wrapper, "node:b").attributes("aria-label")).toBe("Knoten, LF 2, ohne Titel, Verworfen");
   });
 

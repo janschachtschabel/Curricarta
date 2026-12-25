@@ -2,17 +2,16 @@
 /**
  * One register entry with all the register knows of it: what it is, where it
  * comes from and on what terms it may be used - its licence and the evidence
- * where the register has them - and how its file came, each time it came; for a
- * seed's candidate what the dataset or the land's research said of the
- * curriculum, what the check found at its address, for editors the fetch of its
- * file (CandidateFetch) and the taking off of a wrong one (FileRemoval), and the access notes of its
- * land, school form and subject. Where it has a file, its conversion into blocks
+ * where the register has them, for an editor the form that sets them (SourceRights) -
+ * and how its file came, each time it came; for editors the fetch of a candidate's
+ * file (CandidateFetch) and the taking off of a wrong one (FileRemoval); for a seed's
+ * candidate what is said and found of it (SourceCandidate). Where it has a file, its conversion into blocks
  * (ConversionPanel), where an extraction starts, and the documents made of it (SourceDocuments).
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
-import { ApiError, getSource, MIB, type SeedFields, type SourceDetail } from "@/api";
+import { ApiError, getSource, type SourceDetail } from "@/api";
 import AcquisitionList from "@/components/AcquisitionList.vue";
 import CandidateFetch from "@/components/CandidateFetch.vue";
 import ConversionPanel from "@/components/ConversionPanel.vue";
@@ -21,9 +20,11 @@ import ErrorState from "@/components/ErrorState.vue";
 import FileRemoval from "@/components/FileRemoval.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import MemImportPanel from "@/components/MemImportPanel.vue";
+import SourceCandidate from "@/components/SourceCandidate.vue";
 import SourceDocuments from "@/components/SourceDocuments.vue";
+import SourceRights from "@/components/SourceRights.vue";
 import { focusById, focusIsFree } from "@/focusRescue";
-import { LOCALE, messages, momentFormat, t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
 import { isWebAddress } from "@/readableAddress";
@@ -32,6 +33,8 @@ import { isEditor } from "@/session";
 
 const props = defineProps<{ id: string }>();
 
+const RIGHTS = "#source-rights";
+const route = useRoute();
 const router = useRouter();
 /** The register as the reader left it - filtered - where they came from it; else the register itself. */
 const registerBack = ((): RouteLocationRaw => {
@@ -97,6 +100,12 @@ async function fileRemoved(found: SourceDetail): Promise<void> {
   await nextTick(); // the sections of the entry as it is now, and `fetching`
   if (focusIsFree()) focusById(fetching.value ? "source-fetch" : "source-facts");
 }
+// the way of a document's page to the rights status: there only once the entry is
+watch(source, async (_found, before) => {
+  if (before || route.hash !== RIGHTS) return;
+  await nextTick();
+  focusById(RIGHTS.slice(1));
+});
 // another entry: the one before is not shown under its address while it loads
 watch(
   () => props.id,
@@ -108,22 +117,6 @@ watch(
     void load();
   },
 );
-
-const megabytes = new Intl.NumberFormat(LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
-const kilobytes = new Intl.NumberFormat(LOCALE, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 });
-
-/** A file's size as the upload limit counts it: MB of 2^20 bytes, below one a kB of 1024. */
-function size(bytes: number): string {
-  return bytes >= MIB ? megabytes.format(bytes / MIB) : kilobytes.format(bytes / 1024);
-}
-
-function grades(seed: SeedFields): string | null {
-  const { grade_from: from, grade_to: to } = seed;
-  if (from === null && to === null) return null;
-  // one grade, or one end only: the grade itself
-  if (from === null || to === null || from === to) return String(from ?? to);
-  return t("entryPage.seed.gradeRange", { from, to });
-}
 </script>
 
 <template>
@@ -210,6 +203,9 @@ function grades(seed: SeedFields): string | null {
         @unreadable="load()"
       />
 
+      <!-- the terms of use are the editors' alone (backend app/api/source_register.py) -->
+      <SourceRights v-if="isEditor()" :key="source.id" class="source__section" :source="source" @changed="source = $event" />
+
       <section v-if="source.acquisitions.length" class="source__section" aria-labelledby="source-acquisitions">
         <h2 id="source-acquisitions">{{ t("entryPage.acquisitions.heading") }}</h2>
         <AcquisitionList :acquisitions="source.acquisitions" />
@@ -239,86 +235,7 @@ function grades(seed: SeedFields): string | null {
         :country="source.country"
       />
 
-      <section v-if="source.seed" class="source__section" aria-labelledby="source-seed">
-        <h2 id="source-seed">{{ t("entryPage.seed.heading") }}</h2>
-        <dl class="facts">
-          <dt>{{ t("entryPage.seed.dataset") }}</dt>
-          <dd>{{ word(messages.sources.provenance, source.seed.dataset) }}</dd>
-          <template v-if="source.seed.school_form">
-            <dt>{{ t("entryPage.seed.schoolForm") }}</dt>
-            <dd>{{ source.seed.school_form }}</dd>
-          </template>
-          <template v-if="source.seed.stage">
-            <dt>{{ t("entryPage.seed.stage") }}</dt>
-            <dd>{{ source.seed.stage }}</dd>
-          </template>
-          <template v-if="source.seed.subject">
-            <dt>{{ t("entryPage.seed.subject") }}</dt>
-            <dd>{{ source.seed.subject }}</dd>
-          </template>
-          <template v-if="grades(source.seed)">
-            <dt>{{ t("entryPage.seed.grades") }}</dt>
-            <dd>{{ grades(source.seed) }}</dd>
-          </template>
-          <template v-if="source.seed.binding">
-            <dt>{{ t("entryPage.seed.binding") }}</dt>
-            <dd>{{ source.seed.binding }}</dd>
-          </template>
-          <template v-if="isWebAddress(source.seed.archive_url)">
-            <dt>{{ t("entryPage.seed.archive") }}</dt>
-            <dd>
-              <a :href="source.seed.archive_url" rel="noreferrer">{{ t("entryPage.seed.archiveOpen") }}</a>
-            </dd>
-          </template>
-          <template v-if="source.seed.evidence">
-            <dt>{{ t("entryPage.seed.evidence") }}</dt>
-            <dd>{{ word(messages.entryPage.evidence, source.seed.evidence) }}</dd>
-          </template>
-        </dl>
-      </section>
-
-      <section v-if="source.seed || source.check" class="source__section" aria-labelledby="source-check">
-        <h2 id="source-check">{{ t("entryPage.check.heading") }}</h2>
-        <dl v-if="source.check" class="facts">
-          <dt>{{ t("entryPage.check.outcome") }}</dt>
-          <dd>{{ word(messages.entryPage.outcome, source.check.outcome) }}</dd>
-          <template v-if="source.check.status_code !== null">
-            <dt>{{ t("entryPage.check.statusCode") }}</dt>
-            <dd>{{ source.check.status_code }}</dd>
-          </template>
-          <template v-if="source.check.detected_type">
-            <dt>{{ t("entryPage.check.kind") }}</dt>
-            <dd>{{ word(messages.entryPage.kind, source.check.detected_type) }}</dd>
-          </template>
-          <template v-if="source.check.size !== null">
-            <dt>{{ t("entryPage.check.size") }}</dt>
-            <dd>{{ size(source.check.size) }}</dd>
-          </template>
-          <dt>{{ t("entryPage.check.checkedAt") }}</dt>
-          <dd>
-            <time :datetime="source.check.checked_at">{{ momentFormat.format(new Date(source.check.checked_at)) }}</time>
-          </dd>
-        </dl>
-        <p v-else class="source__none">{{ t("entryPage.check.none") }}</p>
-      </section>
-
-      <section v-if="source.seed" class="source__section" aria-labelledby="source-notes">
-        <h2 id="source-notes">{{ t("entryPage.notes.heading") }}</h2>
-        <p class="source__lead">{{ t("entryPage.notes.intro") }}</p>
-        <ul v-if="source.access_notes.length" class="notes">
-          <li v-for="(note, index) in source.access_notes" :key="index" class="note card">
-            <!-- a note that is its address alone (an archived copy) is said once, as the link -->
-            <p v-if="note.text !== note.url" class="note__text">{{ note.text }}</p>
-            <ul v-if="note.categories.length" class="note__categories">
-              <li v-for="category in note.categories" :key="category" class="status-badge neutral">{{ category }}</li>
-            </ul>
-            <p v-if="isWebAddress(note.url)" class="note__address">
-              <a :href="note.url" rel="noreferrer"><bdi>{{ note.url }}</bdi></a>
-            </p>
-          </li>
-        </ul>
-        <p v-else class="source__none">{{ t("entryPage.notes.none") }}</p>
-      </section>
+      <SourceCandidate v-if="source.seed || source.check" :source="source" />
     </template>
   </div>
 </template>
@@ -328,10 +245,9 @@ function grades(seed: SeedFields): string | null {
   margin: 0 0 var(--space-2);
 }
 
-/* A long title or address breaks rather than pushing the page sideways at 320px; among the facts
-   (style.css) an address does so too. */
-.source__title,
-.note__address {
+/* A long title breaks rather than pushing the page sideways at 320px; among the facts (style.css) an address
+   does so too. */
+.source__title {
   overflow-wrap: anywhere;
 }
 
@@ -339,46 +255,9 @@ function grades(seed: SeedFields): string | null {
   margin-block-end: var(--space-4);
 }
 
-.source__lead,
-.source__none {
+.source__lead {
   max-width: var(--reading-width);
   color: var(--text-muted);
   margin: 0 0 var(--space-2);
-}
-
-.notes {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.note {
-  margin: 0;
-}
-
-.note__text {
-  margin: 0 0 var(--space-1);
-}
-
-.note__categories {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-0);
-  margin: 0 0 var(--space-1);
-  padding: 0;
-  list-style: none;
-}
-
-.note__address {
-  margin: 0;
-  font-size: var(--step--1);
-}
-
-/* small type, so a target of 24 px of its own (WCAG 2.5.8) */
-.note__address a {
-  display: inline-block;
-  padding-block: var(--space-0);
 }
 </style>

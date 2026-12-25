@@ -34,10 +34,8 @@ THE_SERVICE_READS = {
 # where a reader is made: of the caller's own account and roles, or of nobody's rights. One made elsewhere
 # with sees_all would be the service under another name
 READERS_ARE_MADE = {
-    "app.api.deleting.delete_source",
-    "app.api.documents.documents_out",
     "app.api.source_content.reader",
-    "app.api.source_register._reader",
+    "app.api.source_content.viewer",  # who sees it, not what is told
     "app.db.source_queries",  # SERVICE
     "app.db.source_queries.any_other",  # what a file made for others is read as: no rights at all
 }

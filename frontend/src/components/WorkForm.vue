@@ -1,27 +1,29 @@
 <script setup lang="ts">
 /**
  * A document's work, set by an editor while the document has none and no IRI (plan M1 9.10, Paket 9d1 N5;
- * documentMeta.ts): one there is - the works of the documents the caller sees, there being no list of works - or a
- * new one, its title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot
- * take is said at its field before anything is sent - the keyboard taken there from the button or from nothing,
- * else the problem said where the keyboard rests (Enter pressed in that field). Until the works are read only that is
- * shown, so no field goes from under the user. Set, the section is told (`saved`): the form goes with the work, the
- * section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that field; a document named or frozen meanwhile is
- * said and read again (`changed`), another refusal said.
+ * documentMeta.ts): one there is, looked up by its title as it is typed (SearchPicker; plan M4v A5), or a new one, its
+ * title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot take is said at
+ * its field before anything is sent - the keyboard taken there from the button or from nothing, else the problem said
+ * where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the
+ * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that
+ * field; a document named or frozen meanwhile is said and read again (`changed`), another refusal said.
  */
-import { onMounted, ref, useId } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 
-import { listDocuments, type CurriculumDocument, type DocumentWork } from "@/api";
+import { findWorks, type CurriculumDocument, type DocumentWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { knownWorks, saveWork, shortTitleOk, workWords } from "@/documentMeta";
+import SearchPicker from "@/components/SearchPicker.vue";
+import { saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { requiredLabel } from "@/formWords";
 import { useFieldFaults, type Fault } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import type { Notice } from "@/notice";
 import { refusalText } from "@/refusals";
+import { MAX_SEARCH_SIGNS } from "@/registerFilters";
 import { word } from "@/registerWords";
+import { MOST_FOUND, useWordSearch } from "@/wordSearch";
 
 const props = defineProps<{ document: CurriculumDocument }>();
 const emit = defineEmits<{ saved: []; changed: [] }>();
@@ -30,11 +32,38 @@ type Field = "work_id" | "title" | "region" | "short_title";
 
 const REGIONS = Object.keys(messages.sources.countries);
 const id = useId();
-const works = ref<DocumentWork[]>([]);
-const loading = ref(true);
-const loadFailed = ref(false);
-const mode = ref<"existing" | "new">("new");
-const chosen = ref("");
+const mode = ref<"existing" | "new">("existing");
+const words = ref("");
+const chosen = ref<DocumentWork | null>(null);
+// other words, another choice: what is sent is what the field stands for
+watch(words, () => (chosen.value = null));
+// the answers that did not hold every work of the title
+const cut = new WeakSet<DocumentWork[]>();
+const { hits, searching, failure: searchFailure, ask, rest } = useWordSearch(
+  words,
+  async (asked) => {
+    const { works, truncated } = await findWorks(asked, MOST_FOUND);
+    if (truncated) cut.add(works);
+    return works;
+  },
+  t("interpretation.picker.failed"),
+  MAX_SEARCH_SIGNS,
+);
+const found = computed(() => {
+  if (chosen.value) return t("documents.page.edition.workPicked", { work: workWords(chosen.value) });
+  if (!hits.value) return "";
+  const count = hits.value.length;
+  if (!count) return t("documents.page.edition.workFoundNone");
+  return t(cut.has(hits.value) ? "documents.page.edition.workFoundMost" : "documents.page.edition.workFound", { count });
+});
+/** The work chosen, the field holding its name: set there after what the words' change let go. */
+async function choose(work: DocumentWork): Promise<void> {
+  words.value = work.title;
+  await nextTick();
+  if (words.value !== work.title) return; // typed on meanwhile
+  rest();
+  chosen.value = work;
+}
 const fresh = ref({ title: "", region: "", short_title: "" });
 const busy = ref(false);
 const status = ref("");
@@ -93,7 +122,7 @@ async function onSubmit(): Promise<void> {
   busy.value = true;
   const work =
     mode.value === "existing"
-      ? { work_id: chosen.value }
+      ? { work_id: chosen.value?.id ?? "" }
       : { title: fresh.value.title.trim(), region: fresh.value.region, short_title: fresh.value.short_title };
   const done = await saveWork(props.document.id, work);
   if (done.outcome === "saved") {
@@ -112,108 +141,97 @@ async function onSubmit(): Promise<void> {
     if (done.outcome === "closed") emit("changed");
   }
 }
-
-onMounted(async () => {
-  try {
-    works.value = knownWorks(await listDocuments());
-    if (works.value.length) mode.value = "existing";
-  } catch {
-    loadFailed.value = true; // a new work can still be made
-  } finally {
-    loading.value = false;
-  }
-});
 </script>
 
 <template>
   <form class="work-form" novalidate @submit.prevent="onSubmit">
     <h3>{{ t("documents.page.edition.workHeading") }}</h3>
     <p class="field__hint">{{ t("documents.page.edition.workIntro") }}</p>
-    <p v-if="loading" class="field__hint">{{ t("documents.page.edition.worksLoading") }}</p>
-    <p v-else-if="loadFailed" class="field__hint">{{ t("documents.page.edition.worksFailed") }}</p>
-    <p v-else-if="!works.length" class="field__hint">{{ t("documents.page.edition.workNone") }}</p>
-    <template v-if="!loading">
-      <fieldset v-if="works.length" class="work-form__choice">
-        <legend>{{ t("documents.page.edition.workWhich") }}</legend>
-        <label><input v-model="mode" type="radio" value="existing" /> {{ t("documents.page.edition.workExisting") }}</label>
-        <label><input v-model="mode" type="radio" value="new" /> {{ t("documents.page.edition.workNew") }}</label>
-      </fieldset>
-      <div v-if="mode === 'existing'" class="field">
-        <label :for="`${id}-work_id`">{{ requiredLabel(t("documents.page.edition.workChosen")) }}</label>
-        <select
-          :id="`${id}-work_id`"
+    <fieldset class="work-form__choice">
+      <legend>{{ t("documents.page.edition.workWhich") }}</legend>
+      <label><input v-model="mode" type="radio" value="existing" /> {{ t("documents.page.edition.workExisting") }}</label>
+      <label><input v-model="mode" type="radio" value="new" /> {{ t("documents.page.edition.workNew") }}</label>
+    </fieldset>
+    <div v-if="mode === 'existing'" class="work-form__search">
+      <SearchPicker
+        v-model="words"
+        :field="{ id: `${id}-work_id`, invalid: Boolean(faults.work_id) }"
+        :label="requiredLabel(t('documents.page.edition.workChosen'))"
+        :list-label="t('documents.page.edition.workList')"
+        :hits="hits"
+        :status="found"
+        :searching="searching"
+        :failure="searchFailure"
+        :note="describedBy('work_id')"
+        :most="MAX_SEARCH_SIGNS"
+        @choose="choose"
+        @again="ask()"
+      >
+        <template #default="{ hit }"><bdi>{{ workWords(hit) }}</bdi></template>
+      </SearchPicker>
+      <p v-if="faults.work_id" :id="`${id}-work_id-error`" class="field__error">
+        <AppIcon name="warning" /> {{ faults.work_id }}
+      </p>
+    </div>
+    <template v-else>
+      <div class="field">
+        <label :for="`${id}-title`">{{ requiredLabel(t("documents.page.edition.workTitle")) }}</label>
+        <input
+          :id="`${id}-title`"
           aria-required="true"
-          v-model="chosen"
-          :aria-invalid="Boolean(faults.work_id) || undefined"
-          :aria-describedby="describedBy('work_id')"
-        >
-          <option value="">{{ t("documents.page.edition.workChoosePlaceholder") }}</option>
-          <option v-for="work in works" :key="work.id" :value="work.id">{{ workWords(work) }}</option>
-        </select>
-        <p v-if="faults.work_id" :id="`${id}-work_id-error`" class="field__error">
-          <AppIcon name="warning" /> {{ faults.work_id }}
+          v-model="fresh.title"
+          type="text"
+          maxlength="1000"
+          autocomplete="off"
+          :aria-invalid="Boolean(faults.title) || undefined"
+          :aria-describedby="describedBy('title')"
+        />
+        <p v-if="faults.title" :id="`${id}-title-error`" class="field__error">
+          <AppIcon name="warning" /> {{ faults.title }}
         </p>
       </div>
-      <template v-else>
-        <div class="field">
-          <label :for="`${id}-title`">{{ requiredLabel(t("documents.page.edition.workTitle")) }}</label>
-          <input
-            :id="`${id}-title`"
-            aria-required="true"
-            v-model="fresh.title"
-            type="text"
-            maxlength="1000"
-            autocomplete="off"
-            :aria-invalid="Boolean(faults.title) || undefined"
-            :aria-describedby="describedBy('title')"
-          />
-          <p v-if="faults.title" :id="`${id}-title-error`" class="field__error">
-            <AppIcon name="warning" /> {{ faults.title }}
-          </p>
-        </div>
-        <div class="field">
-          <label :for="`${id}-region`">{{ requiredLabel(t("documents.page.edition.workRegion")) }}</label>
-          <select
-            :id="`${id}-region`"
-            aria-required="true"
-            v-model="fresh.region"
-            :aria-invalid="Boolean(faults.region) || undefined"
-            :aria-describedby="describedBy('region')"
-          >
-            <option value="">{{ t("documents.page.edition.workRegionPlaceholder") }}</option>
-            <option v-for="code in REGIONS" :key="code" :value="code">{{ regionWord(code) }}</option>
-          </select>
-          <p v-if="faults.region" :id="`${id}-region-error`" class="field__error">
-            <AppIcon name="warning" /> {{ faults.region }}
-          </p>
-        </div>
-        <div class="field">
-          <label :for="`${id}-short_title`">{{ requiredLabel(t("documents.page.edition.workShortTitle")) }}</label>
-          <input
-            :id="`${id}-short_title`"
-            aria-required="true"
-            v-model="fresh.short_title"
-            type="text"
-            maxlength="200"
-            autocomplete="off"
-            spellcheck="false"
-            :aria-invalid="Boolean(faults.short_title) || undefined"
-            :aria-describedby="describedBy('short_title', true)"
-          />
-          <p v-if="faults.short_title" :id="`${id}-short_title-error`" class="field__error">
-            <AppIcon name="warning" /> {{ faults.short_title }}
-          </p>
-          <p :id="`${id}-short_title-hint`" class="field__hint">{{ t("documents.page.edition.workShortTitleHint") }}</p>
-        </div>
-      </template>
-      <p v-if="failure" class="field__error work-form__error" role="alert">
-        <AppIcon name="warning" /> <NoticeText :notice="failure" />
-      </p>
-      <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
-      <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined">
-        {{ t("documents.page.edition.workSave") }}
-      </button>
+      <div class="field">
+        <label :for="`${id}-region`">{{ requiredLabel(t("documents.page.edition.workRegion")) }}</label>
+        <select
+          :id="`${id}-region`"
+          aria-required="true"
+          v-model="fresh.region"
+          :aria-invalid="Boolean(faults.region) || undefined"
+          :aria-describedby="describedBy('region')"
+        >
+          <option value="">{{ t("documents.page.edition.workRegionPlaceholder") }}</option>
+          <option v-for="code in REGIONS" :key="code" :value="code">{{ regionWord(code) }}</option>
+        </select>
+        <p v-if="faults.region" :id="`${id}-region-error`" class="field__error">
+          <AppIcon name="warning" /> {{ faults.region }}
+        </p>
+      </div>
+      <div class="field">
+        <label :for="`${id}-short_title`">{{ requiredLabel(t("documents.page.edition.workShortTitle")) }}</label>
+        <input
+          :id="`${id}-short_title`"
+          aria-required="true"
+          v-model="fresh.short_title"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          spellcheck="false"
+          :aria-invalid="Boolean(faults.short_title) || undefined"
+          :aria-describedby="describedBy('short_title', true)"
+        />
+        <p v-if="faults.short_title" :id="`${id}-short_title-error`" class="field__error">
+          <AppIcon name="warning" /> {{ faults.short_title }}
+        </p>
+        <p :id="`${id}-short_title-hint`" class="field__hint">{{ t("documents.page.edition.workShortTitleHint") }}</p>
+      </div>
     </template>
+    <p v-if="failure" class="field__error work-form__error" role="alert">
+      <AppIcon name="warning" /> <NoticeText :notice="failure" />
+    </p>
+    <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
+    <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined">
+      {{ t("documents.page.edition.workSave") }}
+    </button>
     <!-- always in the page, so a screen reader hears a field's problem said where the keyboard stayed -->
     <p class="visually-hidden" role="status">{{ status }}</p>
   </form>
@@ -227,7 +245,8 @@ onMounted(async () => {
   max-width: var(--reading-width);
 }
 
-.work-form .field {
+.work-form .field,
+.work-form__search {
   justify-self: stretch;
 }
 

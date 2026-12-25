@@ -12,6 +12,7 @@ import ConceptView from "@/views/ConceptView.vue";
 import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
+import DocumentsView from "@/views/DocumentsView.vue";
 import LexiconReviewView from "@/views/LexiconReviewView.vue";
 import LoginView from "@/views/LoginView.vue";
 import SourceDetailView from "@/views/SourceDetailView.vue";
@@ -66,12 +67,19 @@ export const router = createRouter({
       meta: { title: "app.titles.conversion", requiresAuth: true, section: "sources" },
     },
     {
+      // the filter in the query (?suche=&land=&bereich=, curriculumFilters.ts)
+      path: "/dokumente",
+      name: "documents",
+      component: DocumentsView,
+      meta: { title: "app.titles.documents", requiresAuth: true },
+    },
+    {
       path: "/dokumente/:id",
       name: "document",
       component: DocumentView,
       props: true,
-      // its own name once the document is loaded (DocumentView); it is reached from an entry
-      meta: { title: "app.titles.document", requiresAuth: true, section: "sources" },
+      // its own name once the document is loaded (DocumentView)
+      meta: { title: "app.titles.document", requiresAuth: true, section: "documents" },
     },
     {
       // the row chosen and the page of the source in the query (?zeile=node:<id>&seite=3, DocumentTreeView)
@@ -80,7 +88,7 @@ export const router = createRouter({
       component: DocumentTreeView,
       props: true,
       // its own name once the document is loaded; it is reached from the document's page
-      meta: { title: "app.titles.documentTree", requiresAuth: true, section: "sources" },
+      meta: { title: "app.titles.documentTree", requiresAuth: true, section: "documents" },
     },
     {
       // where the list begins in the query (?ab=<key>), so a reload finds the place again
