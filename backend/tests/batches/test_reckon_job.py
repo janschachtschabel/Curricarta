@@ -13,8 +13,8 @@ from app.core.ids import new_id
 from app.db.documents import Document
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, LeaseLost, account_lane, claim, enqueue
+from app.llm.client import price_of
 from app.pipeline.reckon_ahead import reckoned_for
-from app.pipeline.side_by_side import at_once
 from tests.llm.test_client import llm_settings
 from tests.pipeline.test_run import a_document, context_of, rows, setup
 from tests.support import make_settings
@@ -22,8 +22,8 @@ from tests.support import make_settings
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["setup"]  # the database with the ontology's vocabularies and a pool, shared with test_run
 WRITTEN = (
-    "SELECT state, code, expected_tokens, unfavourable_tokens, room_tokens, reckoned_for, reckoned_at"
-    " FROM batch_item"
+    "SELECT state, code, expected_tokens, unfavourable_tokens, room_tokens, reckoned_for, reckoned_at,"
+    " whole_tokens, price FROM batch_item"
 )
 
 
@@ -54,13 +54,17 @@ async def test_the_figures_stand_at_the_source(setup: Any, tmp_path: Path, datab
 
     told = await reckon_source(context_of(pool, tmp_path, None, database_url), job)
 
-    [(state, code, expected, unfavourable, room, holds_for, at)] = await rows(connection, WRITTEN)
+    [(state, code, expected, unfavourable, room, holds_for, at, whole, price)] = await rows(
+        connection, WRITTEN
+    )
     [(release,)] = await rows(connection, "SELECT max(id) FROM vocab_release")
     assert (state, code, at is not None) == ("reckoning", None, True)  # the beat takes it on
     assert (told["expected_tokens"], told["unfavourable_tokens"]) == (expected, unfavourable)
     assert told["room_tokens"] == room > 0
     assert 0 < expected < unfavourable
-    assert holds_for == reckoned_for(llm_settings(), at_once(make_settings()), release)
+    assert holds_for == reckoned_for(llm_settings(), make_settings().extract_concurrency, release)
+    assert told["whole_tokens"] == whole
+    assert price == price_of(llm_settings())  # what a release names, never reckoned anew by the API
     assert told["written"] is True
 
 
@@ -82,7 +86,7 @@ async def test_a_source_that_went_on_is_left_as_it_is(
     told = await reckon_source(context_of(pool, tmp_path, None, database_url), job)
 
     assert told == {"written": False}
-    assert (await rows(connection, WRITTEN))[0][2:] == (None,) * 5
+    assert (await rows(connection, WRITTEN))[0][2:] == (None,) * 7
 
 
 async def test_a_sector_nobody_knows_ends_the_job_by_its_code(

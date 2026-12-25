@@ -12,8 +12,8 @@ from app.domain.batches import READS_IN_WINDOWS
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
+from app.llm.client import price_of
 from app.pipeline.reckon_ahead import reckon_ahead, reckoned_for
-from app.pipeline.side_by_side import at_once
 from app.vocab.lookup import current_release
 
 KIND = "batch.reckon"
@@ -26,7 +26,7 @@ def payload_of(batch_id: UUID, position: int) -> dict[str, Any]:
 async def reckon_source(context: JobContext, job: Job) -> dict[str, Any]:
     batch_id, position = UUID(job.payload["batch_id"]), int(job.payload["position"])
     assert context.llm is not None  # noqa: S101 - every worker's context has the model layer's settings
-    asked_at_once = at_once(context.settings)
+    asked_at_once = context.settings.extract_concurrency
     async with context.pool.connection() as connection:
         found = await reckoned_by(connection, batch_id, position, job.id)
         # read before: vocabularies loaded meanwhile leave the figures behind, and they are reckoned anew
@@ -47,7 +47,16 @@ async def reckon_source(context: JobContext, job: Job) -> dict[str, Any]:
     except DocumentError as refused:
         raise PermanentError(refused.code or "unexpected", "no document can be made of the source") from None
     code = READS_IN_WINDOWS if ahead.reads_in_windows else None
-    figures = Figures(conversion_id, ahead.expected, ahead.unfavourable, ahead.room, holds_for, code)
+    figures = Figures(
+        conversion_id,
+        ahead.expected,
+        ahead.unfavourable,
+        ahead.room,
+        ahead.whole,
+        price_of(context.llm),
+        holds_for,
+        code,
+    )
     async with context.pool.connection() as connection, connection.transaction():
         await hold_lease(connection, job)
         written = await write_reckoning(connection, batch_id, position, job.id, figures)
@@ -58,4 +67,5 @@ async def reckon_source(context: JobContext, job: Job) -> dict[str, Any]:
         "expected_tokens": ahead.expected,
         "unfavourable_tokens": ahead.unfavourable,
         "room_tokens": ahead.room,
+        "whole_tokens": ahead.whole,
     }

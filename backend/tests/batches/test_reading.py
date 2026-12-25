@@ -11,7 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.batches.beat import beat
 from app.core.settings import Settings
-from app.db.batch_budget import proposed_cap
+from app.db.batch_budget import Proposed, proposed_cap
 from app.db.batch_state import cancel_batch
 from app.db.nodes import lock_tree
 from app.jobs.queue import account_lane, claim, enqueue
@@ -150,6 +150,17 @@ async def test_a_new_release_of_the_vocabulary_reckons_anew(
     assert world.states(batch) == [("reckoning", None)]
 
 
+async def test_a_worker_with_a_smaller_pool_leaves_the_figures_as_they_are(
+    pool: AsyncConnectionPool, database_url: str, world: World
+) -> None:
+    batch = world.prepared(100, state="ready")
+    small = make_settings(database_url=database_url, batch_jobs_at_once=50, db_pool_max_size=2)
+
+    await beat(pool, small, LLM)
+
+    assert (world.states(batch), world.state(batch)) == ([("prepared", None)], "ready")
+
+
 async def test_a_released_source_is_read_as_its_account_s_document(
     pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
 ) -> None:
@@ -226,18 +237,107 @@ async def test_what_a_source_s_requests_hold_already_is_not_kept_free_twice(
     assert [state for state, _ in world.states(batch)] == ["extracting", "extracting"]
 
 
-async def test_the_cap_proposed_after_a_part_was_read_counts_it_once(
-    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
-) -> None:
-    batch = world.prepared(300, state="running", cap_tokens=400)
+async def proposed(pool: AsyncConnectionPool, batch: UUID) -> int | None:
+    async with pool.connection() as connection:
+        found = await proposed_cap(connection, batch)
+    return None if found is None else found.tokens
+
+
+async def stopped(
+    pool: AsyncConnectionPool,
+    settings: Settings,
+    world: World,
+    *,
+    spent: int,
+    read: tuple[int, int] | None,
+    whole: int = 0,
+) -> UUID:
+    """A batch of one source, 300 expected, 600 at its dearest, 50 of room, that its cap stopped after it
+    ``spent`` so much and ``read`` so many units, the second done."""
+    batch = world.prepared(300, room=50, state="running", cap_tokens=400)
+    world.set_item(batch, whole_tokens=whole)
     await beat(pool, settings, LLM)
     [job] = jobs_of(world)
-    world.spend(job["id"], 200)
+    world.spend(job["id"], spent)
+    if read is not None:
+        world.read_in_part(world.item(batch)["document_id"], *read)
     world.end(job["id"], "failed", code="batch_cap")
     await beat(pool, settings, LLM)
+    assert (world.held(batch), world.states(batch)) == ("cap_reached", [("prepared", "batch_cap")])
+    return batch
 
+
+@pytest.mark.parametrize(
+    ("spent", "read", "whole", "expected", "dearest"),
+    [
+        (200, (3, 2), 0, 100, 200),  # as reckoned: what was read counts once
+        (900, (3, 2), 0, 100, 200),  # far dearer than reckoned: what is open counts all the same
+        (900, (3, 2), 70, 170, 270),  # the first requests of the new job read the document whole again
+        (900, (3, 2), 500, 300, 600),  # never more than the source anew
+        (900, (3, 3), 70, 0, 0),
+        (200, None, 0, 300, 600),  # nobody knows yet how much is open
+        (900, (3, 0), 0, 300, 600),
+    ],
+)
+async def test_the_open_units_of_a_source_count_whatever_it_spent(
+    pool: AsyncConnectionPool,
+    settings: Settings,
+    world: World,
+    unlimited: None,
+    spent: int,
+    read: tuple[int, int] | None,
+    whole: int,
+    expected: int,
+    dearest: int,
+) -> None:
+    batch = await stopped(pool, settings, world, spent=spent, read=read, whole=whole)
+
+    assert await proposed(pool, batch) == spent + dearest + 50
+
+    # the foresight begins it only where as much is left
+    world.raise_cap(batch, spent + expected + 49)
+    await beat(pool, settings, LLM)
+    assert (world.held(batch), jobs_of(world)) == ("cap_reached", [])
+    world.raise_cap(batch, spent + expected + 50)
+    await beat(pool, settings, LLM)
+    assert world.states(batch) == [("extracting", None)]
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"state": "waiting", "expected_tokens": None, "unfavourable_tokens": None, "reckoned_for": None},
+        {"unfavourable_tokens": None},
+        {"room_tokens": None},
+        {"whole_tokens": None},
+        {"price": None},
+        {"reckoned_for": None},
+        {"price": "openai|another|0.1|5", "reckoned_for": "openai|another|0.1|5|16000"},
+        {"reckoned_for": "openai|gpt-6-luna|0.1|5|an earlier release of the vocabulary"},
+    ],
+)
+async def test_no_cap_is_proposed_while_a_source_is_without_figures(
+    pool: AsyncConnectionPool, world: World, missing: dict[str, Any]
+) -> None:
+    batch = world.prepared(300, 500, state="ready")
+    assert await proposed(pool, batch) == 1_600
+    world.set_item(batch, 2, **missing)
+    assert await proposed(pool, batch) is None
+
+    # one at its end needs none
+    world.set_item(batch, 2, state="failed", code="lost")
+    assert await proposed(pool, batch) == 600
+
+
+async def test_the_cap_is_proposed_for_the_price_the_worker_wrote(
+    pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None
+) -> None:
+    batch = world.prepared(300, state="ready")
+    world.set_item(batch, price="as the worker wrote it")
     async with pool.connection() as connection:
-        assert await proposed_cap(connection, batch) == 600
+        assert await proposed_cap(connection, batch) == Proposed(600, "as the worker wrote it")
+        world.set_item(batch, state="skipped")
+        assert await proposed_cap(connection, batch) is None  # nothing left to release
 
 
 async def test_the_cap_proposed_reaches_for_each_source_at_its_dearest(
@@ -246,11 +346,10 @@ async def test_the_cap_proposed_reaches_for_each_source_at_its_dearest(
     batch = world.prepared(300, 500, state="ready")
     world.set_item(batch, 1, room_tokens=90)
     world.set_item(batch, 2, room_tokens=70)
-    async with pool.connection() as connection:
-        proposed = await proposed_cap(connection, batch)
-    assert proposed == 600 + 1_000 + 90
+    cap = await proposed(pool, batch)
+    assert cap == 600 + 1_000 + 90
 
-    world.raise_cap(batch, proposed)
+    world.raise_cap(batch, cap)
     for position, spends in ((1, 600), (2, 1_000)):
         await beat(pool, settings, LLM)
         assert world.states(batch)[position - 1] == ("extracting", None)
@@ -258,10 +357,11 @@ async def test_the_cap_proposed_reaches_for_each_source_at_its_dearest(
         world.spend(job["id"], spends)
         world.read(world.item(batch, position)["document_id"])
         world.end(job["id"])
+        if position == 1:  # over the batch's life: what is spent stays in it
+            await beat(pool, settings, LLM)
+            assert await proposed(pool, batch) == 600 + 1_000 + 70
     await beat(pool, settings, LLM)
     assert world.state(batch) == "done"
-    async with pool.connection() as connection:  # over the batch's life: what is spent stays in it
-        assert await proposed_cap(connection, batch) == 1_600
 
 
 async def test_a_document_deleted_while_its_batch_goes_on_waits_for_no_beat(
@@ -341,7 +441,12 @@ async def test_a_batch_waits_for_what_is_still_under_way_before_it_is_held(
 
 @pytest.mark.parametrize(
     ("code", "held"),
-    [("batch_cap", "cap_reached"), ("budget_exhausted", "no_budget"), ("run_over_budget", "no_budget")],
+    [
+        ("batch_cap", "cap_reached"),
+        ("budget_exhausted", "no_budget"),
+        ("run_over_budget", "no_budget"),
+        ("price_changed", "price_changed"),
+    ],
 )
 async def test_a_cap_raised_goes_on_with_the_same_document(
     pool: AsyncConnectionPool, settings: Settings, world: World, unlimited: None, code: str, held: str
@@ -351,6 +456,7 @@ async def test_a_cap_raised_goes_on_with_the_same_document(
     [job] = world.jobs()
     document = world.item(batch)["document_id"]
     world.spend(job["id"], 450)
+    world.read_in_part(document, 10, 9)
     world.end(job["id"], "failed", code=code)
 
     await beat(pool, settings, LLM)

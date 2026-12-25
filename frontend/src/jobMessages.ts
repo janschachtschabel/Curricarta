@@ -36,6 +36,7 @@ export const JOB_FAILURE_CODES = [
   "run_over_budget",
   // batch.extract (backend app/pipeline/asking.py, watch.py): the cap of the batch, not the account's budget
   "batch_cap",
+  "price_changed",
   "model_unanswered",
   "answer_cut",
   "model_not_configured",

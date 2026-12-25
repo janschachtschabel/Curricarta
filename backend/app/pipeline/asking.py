@@ -2,7 +2,8 @@
 for a stage of a document its owner's (``Asking``) - under the job - an attempt whose job ended or that
 lost its lease asks no more - and every answer kept as it came under the run; and how a stage's run ends
 by what broke it (``ended``). A budget spent ends the run as ``budget_exhausted`` and the job with it
-(as ``batch_cap`` where it was the cap of the batch the job works for); an
+(as ``batch_cap`` where it was the cap of the batch the job works for, ``price_changed`` where that was
+released for another model or other weights than the worker's); an
 answer cut at the output cap ends the run as failed (``answer_cut``), and one that never took its schema's
 form (``model_unanswered``); a run another run's write came before ends as failed and passes the
 stage over; any other error ends the run as failed and the attempt is asked again.
@@ -23,8 +24,8 @@ from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job
 from app.llm.calls import StageAgent, ask, build_agent
-from app.llm.client import LLMNotConfigured, cost_weights
-from app.llm.metering import BudgetExhausted, CapReached
+from app.llm.client import LLMNotConfigured, cost_weights, price_of
+from app.llm.metering import BudgetExhausted, CapReached, PriceChanged
 from app.llm.raw import RawResponses
 from app.llm.schema import SCHEMA_DIR, load_schema
 from app.pipeline.prefix import as_written
@@ -63,7 +64,8 @@ async def answered(
     none took the schema's form."""
     if context.llm is None:  # a context without the model's settings has no model either
         raise PermanentError("model_not_configured", "the worker has no language model")
-    charge = Charge(account_id, job.id, purpose, model_name, run_id, weights=cost_weights(context.llm))
+    weights, price = cost_weights(context.llm), price_of(context.llm)
+    charge = Charge(account_id, job.id, purpose, model_name, run_id, weights=weights, price=price)
     # with the job: a handler left to unwind after it ended - cancelled, lost - asks no more
     meter = LedgerMeter(context.pool, charge, job)
     got = await ask(stage, prompt, meter=meter, raw=keeper)
@@ -128,6 +130,8 @@ async def ended(
         return await work
     except BudgetExhausted as spent:
         await end_run("budget_exhausted", {})
+        if isinstance(spent, PriceChanged):
+            raise PermanentError("price_changed", "the batch was released for another price") from spent
         if isinstance(spent, CapReached):
             raise PermanentError("batch_cap", "the cap of the batch is reached") from spent
         raise PermanentError("budget_exhausted", "the account's token budget is spent") from spent

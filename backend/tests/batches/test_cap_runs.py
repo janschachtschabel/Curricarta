@@ -18,7 +18,10 @@ from app.core.ids import new_id
 from app.db.documents import Document
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job
+from app.llm.client import price_of
+from app.llm.settings import LLMSettings
 from app.pipeline.run import extract_document
+from tests.llm.test_client import llm_settings
 from tests.pipeline.test_estimate import flattened
 from tests.pipeline.test_run import BODY, Model, a_document, a_job, block, context_of, rows, setup
 from tests.pipeline.test_watch import reckoned_now
@@ -31,13 +34,15 @@ __all__ = ["setup"]  # the fixture, shared with test_run
 type Answers = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 
 
-async def in_batch(connection: psycopg.AsyncConnection, document: Document, cap: int) -> UUID:
-    """A released batch with the document as its one source."""
+async def in_batch(
+    connection: psycopg.AsyncConnection, document: Document, cap: int, llm: LLMSettings | None = None
+) -> UUID:
+    """A batch with the document as its one source, released for the model of ``llm``."""
     batch = new_id()
     await connection.execute(
-        "INSERT INTO batch (id, account_id, title, state, cap_tokens)"
-        " VALUES (%s, %s, 'Physik', 'running', %s)",
-        (batch, document.owner_id, cap),
+        "INSERT INTO batch (id, account_id, title, state, cap_tokens, released_for)"
+        " VALUES (%s, %s, 'Physik', 'running', %s, %s)",
+        (batch, document.owner_id, cap, price_of(llm or llm_settings())),
     )
     await connection.execute(
         "INSERT INTO batch_item (batch_id, position, source_id, document_id, sector, state)"
@@ -72,6 +77,10 @@ def telling(
         return replace(model(messages, info), usage=usage(held))
 
     return answer
+
+
+def honest(held: int) -> RequestUsage:
+    return RequestUsage(input_tokens=held, output_tokens=1_358)
 
 
 async def test_the_first_paid_request_asks_the_cap(setup: Any, tmp_path: Path, database_url: str) -> None:
@@ -167,3 +176,45 @@ async def test_the_smaller_of_the_account_s_budget_and_the_cap_ends_the_run(
     with pytest.raises(PermanentError) as ended:
         await extract_document(context, await a_batch_job(connection, batch, document))
     assert ended.value.code == "batch_cap"
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"openai_model": "gpt-6-sol"}, {"llm_output_weight": 9}, {"llm_provider": "openai-compatible"}],
+)
+@pytest.mark.parametrize("watch", [True, False])
+async def test_a_source_under_way_is_not_read_on_by_another_model(
+    setup: Any, tmp_path: Path, database_url: str, changed: dict[str, Any], watch: bool
+) -> None:
+    # its worker is gone in the midst of the second unit; the next one was started with another model
+    pool, connection = setup
+    document, model = await a_document(connection, blocks=FIELDS), Model()
+    batch = await in_batch(connection, document, 1_000_000)
+    job = await a_batch_job(connection, batch, document)
+
+    def dies(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(model.units) == 1:
+            raise ConnectionResetError
+        return model(messages, info)
+
+    old = context_of(pool, tmp_path, telling(connection, dies, honest), database_url)
+    with pytest.raises(ConnectionResetError):
+        await extract_document(with_concurrency(old, database_url, 1), job)
+    done = await units_done(connection, document)
+    paid = await spent(connection)
+    assert (len(done), model.asked) == (1, ["profile", "outline", "frame"])
+
+    new = replace(context_of(pool, tmp_path, model, database_url), llm=llm_settings(**changed))
+    if not watch:
+        new = unwatched(new, database_url)
+    with pytest.raises(PermanentError) as ended:
+        await extract_document(new, job)
+
+    assert ended.value.code == "price_changed"
+    assert (await units_done(connection, document), await spent(connection)) == (done, paid)
+    assert (len(model.units), model.asked) == (1, ["profile", "outline", "frame"])
+
+    # released for that price, it goes on where it was
+    await connection.execute("UPDATE batch SET released_for = %s", (price_of(llm_settings(**changed)),))
+    await extract_document(new, await a_batch_job(connection, batch, document))
+    assert (len(set(model.units)), model.asked) == (len(model.units), ["profile", "outline", "frame"])

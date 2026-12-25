@@ -7,6 +7,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.db.batch_budget import OPEN_SHARE, rest_of
 from app.db.batch_state import Batch
 from app.db.batches import ITEMS, Item, items_of
 
@@ -17,26 +18,24 @@ _TO_RECKON = f"""{ITEMS} AND (
         OR (i.state = 'prepared' AND i.reckoned_for IS DISTINCT FROM %(current)s
             AND (i.document_id IS NOT NULL OR coalesce(c.source_file_id = s.file_id, false))))
 ORDER BY i.position LIMIT %(limit)s"""
-# Each source prepared or being read, with what the cap must still hold for it: what is expected of it beyond
-# what it spent, and its room - of one being read, less what its requests hold already. ``free``: it
-# may be begun now - no job works on its document, and none of a batch reads its conversion for another entry
-_AHEAD = """
+# Each source prepared or being read, with what the cap must still hold for it: what its open units are
+# expected to cost, and its room - of one being read, less what its requests hold already. ``free``: it may
+# be begun now - no job works on its document, and none of a batch reads its conversion for another entry
+_AHEAD = f"""
 SELECT i.position, i.state, i.reckoned_for IS DISTINCT FROM %(current)s,
-    greatest(i.expected_tokens - u.spent, 0)
+    {rest_of("i.expected_tokens")}
         + CASE WHEN i.state = 'extracting' THEN greatest(i.room_tokens - u.held, 0) ELSE i.room_tokens END,
     NOT EXISTS (SELECT FROM job o WHERE o.unique_key = 'extract.run:' || i.document_id
             AND o.status IN ('queued', 'running'))
         AND NOT EXISTS (SELECT FROM batch_item t WHERE t.conversion_id = i.conversion_id
             AND t.state = 'extracting' AND (t.batch_id, t.position) <> (i.batch_id, i.position))
 FROM batch_item i CROSS JOIN LATERAL (
-    SELECT coalesce(sum(x.spent), 0) AS spent, coalesce(sum(x.held), 0) AS held
-    FROM batch_job b CROSS JOIN LATERAL (
-        SELECT charged_tokens AS spent, 0 AS held FROM llm_usage WHERE job_id = b.job_id
-        UNION ALL SELECT 0, charged_tokens FROM usage_reservation WHERE job_id = b.job_id
-    ) x WHERE b.batch_id = i.batch_id AND b.position = i.position
-) u
+    SELECT coalesce(sum(r.charged_tokens), 0) AS held
+    FROM batch_job b JOIN usage_reservation r ON r.job_id = b.job_id
+    WHERE b.batch_id = i.batch_id AND b.position = i.position
+) u CROSS JOIN LATERAL ({OPEN_SHARE}) o
 WHERE i.batch_id = %(batch)s AND i.state IN ('prepared', 'extracting') ORDER BY i.position
-"""
+"""  # noqa: S608 - fixed parts
 _BATCH_JOB = "INSERT INTO batch_job (job_id, batch_id, position) VALUES (%s, %s, %s)"
 _OF_JOB = """
 SELECT i.conversion_id, i.sector, i.regions FROM batch_item i JOIN conversion c ON c.id = i.conversion_id
@@ -44,7 +43,7 @@ WHERE i.batch_id = %s AND i.position = %s AND i.state = 'reckoning' AND i.job_id
 """
 _WRITE = """
 UPDATE batch_item SET expected_tokens = %s, unfavourable_tokens = %s, room_tokens = %s,
-    reckoned_for = %s, reckoned_at = now(), code = %s, changed_at = now()
+    whole_tokens = %s, price = %s, reckoned_for = %s, reckoned_at = now(), code = %s, changed_at = now()
 WHERE batch_id = %s AND position = %s AND state = 'reckoning' AND job_id = %s AND conversion_id = %s
 """
 
@@ -67,6 +66,8 @@ class Figures:
     expected: int
     unfavourable: int
     room: int
+    whole: int  # app/pipeline/reckon_ahead.py Ahead
+    price: str
     reckoned_for: str
     code: str | None  # what makes it less sure
 
@@ -111,6 +112,7 @@ async def write_reckoning(
     connection: psycopg.AsyncConnection, batch_id: UUID, position: int, job_id: UUID, figures: Figures
 ) -> bool:
     """The figures at the source, while it still waits for them of this job; whether it did."""
-    of = (figures.expected, figures.unfavourable, figures.room, figures.reckoned_for, figures.code)
+    tokens = (figures.expected, figures.unfavourable, figures.room, figures.whole)
+    of = (*tokens, figures.price, figures.reckoned_for, figures.code)
     cursor = await connection.execute(_WRITE, (*of, batch_id, position, job_id, figures.conversion_id))
     return cursor.rowcount == 1

@@ -20,7 +20,7 @@ from pydantic_ai.usage import RequestUsage
 from app.core.ids import new_id
 from app.jobs.handlers import beat_for, make_handlers
 from app.jobs.worker import Worker
-from app.pipeline.reckon_ahead import price_of
+from app.llm.client import price_of
 from tests.db.document_of import an_owner, converted_source
 from tests.llm.test_client import llm_settings
 from tests.pipeline.test_run import Model, context_of, rows, setup

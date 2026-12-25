@@ -14,18 +14,20 @@ from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.usage import RequestUsage
 
 from app.conversion.base import Block
+from app.db.batch_budget import proposed_cap
+from app.jobs.outcome import PermanentError
 from app.llm.budget import count_tokens
 from app.llm.metering import MARGIN
 from app.pipeline.reckon_ahead import Ahead, reckon_ahead
 from app.pipeline.reckoned import EXPECTED_ANSWER_TOKENS
 from app.pipeline.run import extract_document
 from app.pipeline.x1_reckoned import counting_model
-from tests.batches.test_cap_runs import Answers, a_batch_job, in_batch, spent
+from tests.batches.test_cap_runs import Answers, a_batch_job, honest, in_batch, spent, telling
 from tests.llm.test_client import llm_settings
 from tests.pipeline.test_estimate import flattened
 from tests.pipeline.test_run import BODY, Model, a_document, block, context_of, rows, setup
 from tests.pipeline.test_watch import reckoned_now
-from tests.pipeline.test_x4_statements import FIELDS
+from tests.pipeline.test_x4_statements import FIELDS, units_done
 from tests.support import make_settings
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio, pytest.mark.usefixtures("in_process_shacl")]
@@ -93,7 +95,7 @@ async def test_a_source_as_dear_as_its_unfavourable_case_is_read_to_its_end(
         pool, ONTOLOGY, llm, document.conversion_id, "school", ["DE-NW"], at_once=AT_ONCE
     )
     assert ahead.units >= units
-    batch = await in_batch(connection, document, ahead.unfavourable + ahead.room)
+    batch = await in_batch(connection, document, ahead.unfavourable + ahead.room, llm)
     model = Model()
     caching = provider == "openai"
     standing_in = FunctionModel(
@@ -120,7 +122,7 @@ async def test_the_reckoning_ahead_and_the_watch_after_x2_say_the_same(
     ahead = await reckon_ahead(
         pool, ONTOLOGY, llm, document.conversion_id, "school", ["DE-NW"], at_once=AT_ONCE
     )
-    batch = await in_batch(connection, document, 1_000_000)
+    batch = await in_batch(connection, document, 1_000_000, llm)
     context = replace(context_of(pool, tmp_path, Model(), database_url), llm=llm)
     async with counting_model(llm) as real:
         stopping = replace(context, settings=make_settings(database_url=database_url))
@@ -133,3 +135,46 @@ async def test_the_reckoning_ahead_and_the_watch_after_x2_say_the_same(
     paid_before = await spent(connection)
     assert expected <= ahead.expected <= 1.35 * (expected + paid_before)
     assert room <= ahead.room <= 1.1 * room
+
+
+@pytest.mark.parametrize("units", [5, 60])
+async def test_a_source_dearer_than_reckoned_ends_within_the_cap_proposed_next(
+    setup: Any, tmp_path: Path, database_url: str, units: int
+) -> None:
+    # the reckoning takes the prefix for cached; this provider keeps no cache, each unit pays it whole
+    pool, connection = setup
+    llm = llm_settings()
+    document, model = await a_document(connection, blocks=document_of_units(units)), Model()
+    ahead = await reckon_ahead(
+        pool, ONTOLOGY, llm, document.conversion_id, "school", ["DE-NW"], at_once=AT_ONCE
+    )
+    batch = await in_batch(connection, document, 1, llm)
+    await connection.execute(
+        "UPDATE batch_item SET expected_tokens = %s, unfavourable_tokens = %s, room_tokens = %s,"
+        " whole_tokens = %s, price = 'p', reckoned_for = 'r'",
+        (ahead.expected, ahead.unfavourable, ahead.room, ahead.whole),
+    )
+    standing_in = FunctionModel(
+        telling(connection, flattened(model), honest),
+        profile=OpenAIModelProfile(openai_supports_prompt_cache_breakpoints=True),
+        settings={"max_tokens": ANSWER_CAP},
+    )
+    context = replace(context_of(pool, tmp_path, None, database_url), model=lambda: standing_in, llm=llm)
+
+    ended = []
+    for _ in range(2):
+        proposed = await proposed_cap(connection, batch)
+        assert proposed is not None
+        await connection.execute("UPDATE batch SET cap_tokens = %s", (proposed.tokens,))
+        try:
+            await extract_document(context, await a_batch_job(connection, batch, document))
+            ended.append("done")
+            break
+        except PermanentError as stopped:
+            ended.append(stopped.code)
+        # what was read is not reckoned a second time
+        assert 0 < len(await units_done(connection, document)) < len(model.units) + 1
+        assert await spent(connection) <= proposed.tokens
+
+    assert ended == (["batch_cap", "done"] if units == 60 else ["done"])
+    assert len(model.units) == len(set(model.units)) >= units

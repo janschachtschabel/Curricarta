@@ -49,13 +49,14 @@ READS_IN_WINDOWS = "reads_in_windows"  # on a source prepared: its estimate is l
 LOST = "lost"  # its entry is gone, or its job without a trace of what it made
 UNEXPECTED = "unexpected"
 # How a job that reads a source ends for want of money (app/pipeline/asking.py, watch.py), and what its batch
-# is held for; "price_changed" is the beat's own (app/batches/spend.py). The source goes back to "prepared"
-# with its document: what is done is not paid again
+# is held for; "price_changed" is the beat's own too (app/batches/spend.py). The source goes back to
+# "prepared" with its document: what is done is not paid again
 HeldCode = Literal["cap_reached", "no_budget", "price_changed"]
 OUT_OF_MONEY: Final[Mapping[str, HeldCode]] = {
     "batch_cap": "cap_reached",
     "budget_exhausted": "no_budget",
     "run_over_budget": "no_budget",
+    "price_changed": "price_changed",
 }
 # A host at rest is asked again after it said, but after this long at the least: one that names no time is
 # held off by the gate for a moment alone. Each refusal while the host serves nobody doubles that, so that one

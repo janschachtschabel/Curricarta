@@ -24,7 +24,7 @@ from psycopg.pq import TransactionStatus
 
 from app.core.metrics import observe_reservations
 from app.db.batch_budget import left_of_cap
-from app.llm.metering import BudgetExhausted, CapReached, Spent, Weights
+from app.llm.metering import BudgetExhausted, CapReached, PriceChanged, Spent, Weights
 
 _READ_COMMITTED = "SELECT read_committed_alone('a reservation')"
 # No row is a limit of nothing; a row's NULL, no limit
@@ -107,7 +107,8 @@ _COUNTS = """
 class Charge:
     """Whom a request is charged to and what for: the account, the job that asks, its purpose
     (the stage, ``x4``) and the model; the run, where a stage of the pipeline asks; the weights its
-    tokens are charged by (app/llm/client.py cost_weights), named always: none is taken for granted."""
+    tokens are charged by (app/llm/client.py cost_weights), named always: none is taken for granted;
+    ``price``: what the job of a batch must name (price_of there), as its batch was released for."""
 
     account_id: UUID
     job_id: UUID
@@ -115,6 +116,7 @@ class Charge:
     model: str
     run_id: UUID | None = None
     weights: Weights = field(kw_only=True)
+    price: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -155,7 +157,8 @@ async def reserve(
 ) -> Reservation:
     """Hold ``input_tokens`` and ``output_tokens`` for a request of ``charge``, its output weighed
     by the charge's weights; BudgetExhausted where what is left of the account's budget does not
-    hold both, CapReached where what is left of its batch's cap does not. In a transaction of
+    hold both, CapReached where what is left of its batch's cap does not, PriceChanged where
+    that was released for another price. In a transaction of
     its own, under read committed alone: repeatable read would sum what was there when it began."""
     _alone(connection, "a reservation")
     async with connection.transaction():
@@ -172,7 +175,11 @@ async def reserve(
             if asked > left:
                 observe_reservations("refused")
                 raise BudgetExhausted(f"{asked} tokens asked, {max(0, left)} left")
-        capped = await left_of_cap(connection, charge.job_id, charge.account_id)
+        try:
+            capped = await left_of_cap(connection, charge.job_id, charge.account_id, charge.price)
+        except PriceChanged:
+            observe_reservations("refused")
+            raise
         if capped is not None and asked > capped:
             observe_reservations("refused")
             raise CapReached(f"{asked} tokens asked, {capped} left of the batch's cap")

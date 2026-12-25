@@ -738,6 +738,11 @@ export const messages = {
         "Die Obergrenze an Tokens, die für den Stapel freigegeben ist, reicht nicht für den Rest des Auftrags. " +
         "Er wurde deshalb beendet. Was schon fertig war, bleibt erhalten: Mit einer höheren Obergrenze geht es " +
         "dort weiter, wo er endete.",
+      // the worker's model or its price is another than the batch was released for: nothing more was asked
+      price_changed:
+        "Das Sprachmodell oder sein Preis hat sich geändert, seit der Stapel freigegeben wurde. Der Auftrag wurde " +
+        "deshalb beendet, bevor das neue Modell gefragt wurde. Was schon fertig war, bleibt erhalten: Nach einer " +
+        "neuen Freigabe des Stapels geht es dort weiter, wo er endete.",
       model_unanswered:
         "Das Sprachmodell hat auch nach mehreren Versuchen keine verwertbare Antwort geliefert. Starte den " +
         "Auftrag später noch einmal; scheitert er wieder, melde es der Administration.",

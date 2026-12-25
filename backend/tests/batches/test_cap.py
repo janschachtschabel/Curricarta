@@ -13,11 +13,14 @@ from psycopg_pool import AsyncConnectionPool
 from app.db.batch_budget import left_of_cap
 from app.db.batch_state import cancel_batch
 from app.jobs.queue import account_lane, enqueue
-from app.llm.metering import FULL, BudgetExhausted, CapReached, Spent, Weights
+from app.llm.client import price_of
+from app.llm.metering import FULL, BudgetExhausted, CapReached, PriceChanged, Spent, Weights
 from app.usage.ledger import Charge, book, book_abandoned, reserve
-from tests.batches.made import World
+from tests.batches.made import LLM, World
 
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
+
+PRICE = price_of(LLM)  # what the batches here are released for
 
 
 @pytest.fixture
@@ -37,8 +40,8 @@ async def a_job(world: World, batch: UUID | None, position: int = 1, kind: str =
     return job
 
 
-def charge(world: World, job: UUID, weights: Weights = FULL) -> Charge:
-    return Charge(world.who, job, "x4.unit", "gpt-6-luna", weights=weights)
+def charge(world: World, job: UUID, weights: Weights = FULL, price: str | None = PRICE) -> Charge:
+    return Charge(world.who, job, "x4.unit", "gpt-6-luna", weights=weights, price=price)
 
 
 def released(world: World, cap: int, sources: int = 1) -> UUID:
@@ -55,10 +58,10 @@ async def test_a_request_past_the_cap_is_not_reserved(
         await reserve(connection, charge(world, job), 200, 101)
     await reserve(connection, charge(world, job), 200, 100)
 
-    assert await left_of_cap(connection, job, world.who) == 0
+    assert await left_of_cap(connection, job, world.who, PRICE) == 0
     assert world.rows("SELECT count(*) AS held FROM usage_reservation") == [{"held": 2}]
     await book(connection, first, Spent(input_tokens=100, output_tokens=50, requests=1))
-    assert await left_of_cap(connection, job, world.who) == 550
+    assert await left_of_cap(connection, job, world.who, PRICE) == 550
 
 
 async def test_the_cap_counts_tokens_by_their_price(
@@ -74,7 +77,7 @@ async def test_the_cap_counts_tokens_by_their_price(
         connection, held, Spent(input_tokens=500, cached_input_tokens=400, output_tokens=10, requests=1)
     )
 
-    assert await left_of_cap(connection, job, world.who) == 1_000 - 100 - 40 - 50
+    assert await left_of_cap(connection, job, world.who, PRICE) == 1_000 - 100 - 40 - 50
 
 
 async def test_the_cap_holds_with_units_side_by_side(pool: AsyncConnectionPool, world: World) -> None:
@@ -109,7 +112,7 @@ async def test_the_cap_holds_over_retries_and_new_jobs(
     await reserve(connection, charge(world, first), 300, 100)
 
     again = await a_job(world, batch)  # another job of the same source
-    assert await left_of_cap(connection, again, world.who) == 200
+    assert await left_of_cap(connection, again, world.who, PRICE) == 200
     with pytest.raises(CapReached):
         await reserve(connection, charge(world, again), 200, 1)
 
@@ -156,7 +159,7 @@ async def test_a_job_of_no_batch_is_reserved_as_before(
 
     await reserve(connection, charge(world, job), 10**6, 10**6)
 
-    assert await left_of_cap(connection, job, world.who) is None
+    assert await left_of_cap(connection, job, world.who, PRICE) is None
 
 
 async def test_the_account_s_budget_holds_beside_a_higher_cap(
@@ -186,3 +189,25 @@ async def test_a_request_dearer_than_reckoned_is_the_last(
     for job in jobs:
         with pytest.raises(CapReached):
             await reserve(connection, charge(world, job), 1, 1)
+
+
+@pytest.mark.parametrize("price", ["openai|another|0.1|5", None])
+async def test_a_request_at_a_price_nobody_released_is_not_reserved(
+    connection: psycopg.AsyncConnection, world: World, price: str | None
+) -> None:
+    batch = released(world, 1_000)
+    job = await a_job(world, batch)
+    await reserve(connection, charge(world, job), 300, 100)
+
+    with pytest.raises(PriceChanged):
+        await reserve(connection, charge(world, job, price=price), 1, 1)
+    world.rows("UPDATE batch SET state = 'held', held_code = 'price_changed'")
+    with pytest.raises(PriceChanged):
+        await reserve(connection, charge(world, job, price=price), 1, 1)
+
+    # what the worker before had on its way is spent, whatever became of it
+    assert await book_abandoned(connection, job) == 1
+    assert await left_of_cap(connection, job, world.who, PRICE) == 600
+    world.rows("UPDATE batch SET released_for = NULL")
+    with pytest.raises(PriceChanged):
+        await reserve(connection, charge(world, job, price=price), 1, 1)

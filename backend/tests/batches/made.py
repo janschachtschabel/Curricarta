@@ -11,8 +11,8 @@ from psycopg.types.json import Jsonb
 
 from app.core.ids import new_id
 from app.db.runs import stage_iri
-from app.pipeline.reckon_ahead import price_of, reckoned_for
-from app.pipeline.side_by_side import at_once
+from app.llm.client import price_of
+from app.pipeline.reckon_ahead import reckoned_for
 from tests.db.l1 import add_document, add_run
 from tests.llm.test_client import llm_settings
 from tests.support import make_settings
@@ -159,9 +159,13 @@ class World:
     ) -> None:
         """The figures of the item's reckoning, as its job writes them, for the settings of ``LLM``."""
         [release] = self.rows("SELECT max(id) AS id FROM vocab_release")
-        figures = {"expected_tokens": expected, "unfavourable_tokens": 2 * expected, "room_tokens": room}
-        figures["reckoned_for"] = reckoned_for(LLM, at_once(make_settings()), release["id"])  # type: ignore[assignment]
-        self.set_item(batch, position, **figures | columns)
+        figures = {"expected_tokens": expected, "unfavourable_tokens": 2 * expected}
+        figures |= {"room_tokens": room, "whole_tokens": 0}
+        held_for = {
+            "price": price_of(LLM),
+            "reckoned_for": reckoned_for(LLM, make_settings().extract_concurrency, release["id"]),
+        }
+        self.set_item(batch, position, **figures | held_for | columns)
 
     def prepared(self, *expected: int, room: int = 0, **columns: Any) -> UUID:
         """A batch of sources converted and reckoned, one for each of ``expected``; ``room``: each one's."""
@@ -224,6 +228,22 @@ class World:
         if read:
             self.read(document)
         return document
+
+    def read_in_part(self, document: UUID, units: int, done: int) -> None:
+        """X2 cut the document into ``units``, and X4 wrote ``done`` of them."""
+        packages = [{"key": f"E{unit}", "job": "statements"} for unit in range(units)]
+        packages.append({"key": f"E{units}", "job": "containers"})
+        with psycopg.connect(self.url) as connection:
+            run = add_run(connection, document, "stage_X2")
+            connection.execute(
+                "UPDATE extraction_run SET outcome = 'done', finished_at = now(), result = %s WHERE id = %s",
+                (Jsonb({"packages": packages}), run),
+            )
+            for unit in range(done):
+                connection.execute(
+                    "INSERT INTO extraction_unit (document_id, unit_key, statements) VALUES (%s, %s, 1)",
+                    (document, f"E{unit}"),
+                )
 
     def read(self, document: UUID, outcome: str = "done") -> None:
         with psycopg.connect(self.url) as connection:

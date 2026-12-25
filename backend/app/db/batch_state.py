@@ -47,6 +47,8 @@ UPDATE batch_item i SET rests = 0, code = NULL, wait_until = NULL, job_id = NULL
     expected_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.expected_tokens END,
     unfavourable_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.unfavourable_tokens END,
     room_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.room_tokens END,
+    whole_tokens = CASE WHEN i.document_id IS NOT NULL THEN i.whole_tokens END,
+    price = CASE WHEN i.document_id IS NOT NULL THEN i.price END,
     reckoned_for = CASE WHEN i.document_id IS NOT NULL THEN i.reckoned_for END,
     reckoned_at = CASE WHEN i.document_id IS NOT NULL THEN i.reckoned_at END
 FROM (
@@ -64,9 +66,7 @@ class Batch:
     id: UUID
     account_id: UUID
     state: BatchState
-    released_for: str | None = (
-        None  # the price its cap was released for (app/pipeline/reckon_ahead.py price_of)
-    )
+    released_for: str | None = None  # the price its cap was released for (app/llm/client.py price_of)
 
 
 async def take_beat(connection: psycopg.AsyncConnection) -> bool:

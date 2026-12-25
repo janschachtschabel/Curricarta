@@ -26,10 +26,10 @@ from app.db.documents import get_editable_document
 from app.db.rate_limits import RateLimited
 from app.domain.batches import HAS_DOCUMENT, OUT_OF_MONEY
 from app.jobs.queue import account_lane, enqueue
+from app.llm.client import price_of
 from app.llm.settings import LLMSettings
 from app.pipeline.extraction import BATCH_KIND
-from app.pipeline.reckon_ahead import price_of, reckoned_for
-from app.pipeline.side_by_side import at_once
+from app.pipeline.reckon_ahead import reckoned_for
 from app.pipeline.start import ExtractionRefused, begin_document, begin_extraction
 from app.usage.admission import NoBudget, TooManyJobs
 from app.vocab.lookup import current_release
@@ -45,7 +45,7 @@ async def reckon_next(
 ) -> tuple[int, bool]:
     """Begin the reckoning of the first source that has none for these settings: how many sources went on,
     and whether a job was started."""
-    current = reckoned_for(llm, at_once(settings), await current_release(connection))
+    current = reckoned_for(llm, settings.extract_concurrency, await current_release(connection))
     moved, started = 0, False
 
     async def reckon(connection: psycopg.AsyncConnection, batch: Batch, item: Item) -> bool:
@@ -82,9 +82,8 @@ async def read_next(
 ) -> tuple[int, bool]:
     """Begin the extraction of the first prepared source the cap reaches for, or hold the batch where there
     is none, and none to come: how many sources went on, and whether a job was started."""
-    waiting, promised = await ahead_of(
-        connection, batch, reckoned_for(llm, at_once(settings), await current_release(connection))
-    )
+    current = reckoned_for(llm, settings.extract_concurrency, await current_release(connection))
+    waiting, promised = await ahead_of(connection, batch, current)
     if not waiting:
         return 0, False
     room = await left_of_batch(connection, batch.id) - promised

@@ -30,6 +30,10 @@ class BudgetExhausted(Exception):
     """The account's budget does not hold the request: nothing is sent."""
 
 
+class PriceChanged(BudgetExhausted):
+    """The batch the job works for was released for another price than its worker's model has."""
+
+
 class CapReached(BudgetExhausted):
     """The cap of the batch the job works for does not hold it, whatever the account has left."""
 

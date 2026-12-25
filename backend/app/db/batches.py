@@ -104,6 +104,8 @@ UPDATE batch_item SET state = %(state)s, code = %(code)s, job_id = %(job)s,
     expected_tokens = CASE WHEN %(figures)s THEN expected_tokens END,
     unfavourable_tokens = CASE WHEN %(figures)s THEN unfavourable_tokens END,
     room_tokens = CASE WHEN %(figures)s THEN room_tokens END,
+    whole_tokens = CASE WHEN %(figures)s THEN whole_tokens END,
+    price = CASE WHEN %(figures)s THEN price END,
     reckoned_for = CASE WHEN %(figures)s THEN reckoned_for END,
     reckoned_at = CASE WHEN %(figures)s THEN reckoned_at END
 WHERE batch_id = %(batch)s AND position = %(position)s AND state = %(was)s

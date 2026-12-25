@@ -10,7 +10,7 @@ CREATE TABLE batch (
         CHECK (state IN ('preparing', 'ready', 'running', 'held', 'done', 'cancelled')),
     held_code text CHECK (held_code IN ('cap_reached', 'no_budget', 'price_changed')),
     cap_tokens bigint CHECK (cap_tokens > 0),  -- set by the release, weighed tokens; none: nothing may be spent
-    released_for text,  -- the model and its weights as released: what a token of the cap costs
+    released_for text,  -- the provider, the model and its weights as released: batch_item.price of its sources
     released_by uuid REFERENCES account (id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     beat_at timestamptz,  -- when the beat last started a job of it: the batch waiting longest goes first
@@ -37,7 +37,9 @@ CREATE TABLE batch_item (
     expected_tokens bigint,
     unfavourable_tokens bigint,
     room_tokens bigint,  -- held beside for the requests asked at once
-    reckoned_for text,  -- model, weights, answer cap, window, units at once, vocabulary release
+    whole_tokens bigint,  -- of the figures: what a job begun anew reads of the document before the cache holds it
+    price text,  -- the provider, the model and its weights: what a token of the figures costs
+    reckoned_for text,  -- the price, answer cap, window, units at once, vocabulary release
     reckoned_at timestamptz,
     changed_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (batch_id, position),

@@ -129,8 +129,11 @@ ein Test schlägt an, wenn sie veraltet.
   hält nur für die, mit denen sie gerechnet ist, und Worker mit verschiedenen rechneten einander immer wieder neu.
 - Wechselt unter einem freigegebenen Stapel das Modell, sein Anbieter (`LLM_PROVIDER`) oder ein Gewicht, beginnt der
   Stapel keine weitere Quelle und wartet auf eine neue Freigabe (`price_changed`): Diesen Preis hat niemand
-  freigegeben. Eine Quelle, deren Extraktion schon eingereiht ist oder läuft, geht bis zu ihrem Ende, nach einem
-  Neustart des Workers mit dem neuen Modell; der Deckel in Token gilt auch für sie.
+  freigegeben. Das gilt auch für eine Quelle, deren Extraktion schon eingereiht ist oder beim Neustart des Workers
+  lief: Ein Worker mit dem neuen Modell fragt für sie nichts mehr an. Sie wartet mit dem Stapel, was gelesen ist,
+  bleibt, und Anfragen des alten Workers ohne Antwort zählen mit ihrer vollen Reservierung als ausgegeben. Den Preis
+  und die Schätzung schreibt der Worker zur Quelle; die Freigabe nimmt beide von dort. Die API braucht die
+  Einstellungen des Modells dafür nicht.
 - Ein Stapel gibt höchstens seinen Deckel aus. Vor jeder Modellanfrage wird das Höchste reserviert, das sie kosten
   kann, und was reserviert ist, zählt als ausgegeben. Darüber kommt er nur, wenn der Anbieter für eine Anfrage mehr
   abrechnet, als für sie reserviert war, und dann nur um dieses Mehr der Anfragen, die gerade unterwegs sind: höchstens

@@ -23,7 +23,8 @@ behind it, and the units done stay. EXTRACT_BUDGET_WATCH turns it off; an accoun
 watched, but for the cap of a batch.
 
 A job that works for a batch of sources is held against the smaller of the two, its account's budget and
-what the batch's cap leaves (app/db/batch_budget.py); it ends as ``batch_cap`` where that is the cap.
+what the batch's cap leaves (app/db/batch_budget.py); it ends as ``batch_cap`` where that is the cap,
+and as ``price_changed`` where the batch was released for another price than this worker's model has.
 
 To stop a run after X2 on purpose (a pilot): set the account's limit to what it spent so far plus X1's
 ``charged_at_most`` from the estimate, and start. The run ends ``run_over_budget`` after X2 where the rest
@@ -38,6 +39,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+import psycopg
+
 from app.conversion.base import Block
 from app.db.batch_budget import left_of_cap
 from app.db.documents import Document
@@ -45,7 +48,8 @@ from app.db.runs import done_stages
 from app.jobs.context import JobContext
 from app.jobs.outcome import PermanentError
 from app.jobs.queue import Job, hold_lease
-from app.llm.client import cost_weights
+from app.llm.client import cost_weights, price_of
+from app.llm.metering import PriceChanged
 from app.pipeline.asking import model_of
 from app.pipeline.ground import ground_of
 from app.pipeline.reckoned import expected_charge, owed_questions, room_for, statement_units
@@ -79,7 +83,7 @@ async def watch_budget(
         if {"X3", "X4"} <= await done_stages(connection, document.id):
             return None
         limited = (await usage_of(connection, document.owner_id)).token_limit is not None
-        if not limited and await left_of_cap(connection, job.id, document.owner_id) is None:
+        if not limited and await _left_of_cap(context, connection, job, document.owner_id) is None:
             return None
         model, _ = model_of(context)
         assert context.llm is not None  # noqa: S101 - the stage has its model (model_of)
@@ -110,7 +114,7 @@ async def hold_against(
     async with context.pool.connection() as connection, connection.transaction():
         await hold_lease(connection, job)
         usage = await usage_of(connection, account_id)
-        capped = await left_of_cap(connection, job.id, account_id)
+        capped = await _left_of_cap(context, connection, job, account_id)
     left = usage.tokens_left
     of_cap = capped is not None and (left is None or capped < left)
     if of_cap:
@@ -128,6 +132,16 @@ async def hold_against(
         )
         raise PermanentError("batch_cap", said) if of_cap else PermanentError("run_over_budget", said)
     return usage.token_limit, left
+
+
+async def _left_of_cap(
+    context: JobContext, connection: psycopg.AsyncConnection, job: Job, account_id: UUID
+) -> int | None:
+    price = None if context.llm is None else price_of(context.llm)
+    try:
+        return await left_of_cap(connection, job.id, account_id, price)
+    except PriceChanged as changed:
+        raise PermanentError("price_changed", "the batch was released for another price") from changed
 
 
 async def check_windows(

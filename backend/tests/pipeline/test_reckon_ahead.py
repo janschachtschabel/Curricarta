@@ -81,6 +81,7 @@ def test_the_first_asked_at_once_read_the_prefix_whole() -> None:
     cached, first = (reckoned([], 10, 10_000, at_once=at_once) for at_once in (0, 4))
 
     assert first.expected - cached.expected == (1 + 4) * 9_900  # X3's, and four units'
+    assert (cached.whole, first.whole) == (0, 4 * 9_900)  # of the units: what a job begun anew reads again
     # four answers held at their cap, booked at the mean, and a cached prefix held whole
     assert first.room == 4 * ((16_000 - 1_358) * 5 + 9_900)
 
@@ -105,6 +106,7 @@ def test_each_window_is_read_whole_by_the_first_at_once() -> None:
 
     assert (ahead.prefix_tokens, ahead.reads_in_windows) == (10_000, True)
     assert ahead.expected == (11_100 + 6_790) + 100 * (1_100 + 100 + 330 + 6_790) + 9 * 4 * 9_900
+    assert ahead.whole == 9 * 4 * 9_900
 
 
 def test_nothing_to_ask_of_no_unit() -> None:

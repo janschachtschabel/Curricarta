@@ -23,6 +23,7 @@ STARTS = (beat, prepare, spend, convert_start, fetch_start, start, document_acce
 OWN = {
     "batch_jobs_at_once",  # the beat's alone: no route reads it
     "public_access",  # asked for visitors alone; a batch runs as an account
+    "extract_concurrency",  # the figures', which the workers alone reckon and compare
 }
 
 

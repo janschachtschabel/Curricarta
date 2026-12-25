@@ -83,7 +83,7 @@ SEEN = {
             replace(EXTRACTING, job="failed", job_code=code, document_busy=False),
             Step("prepared", code),
         )
-        for code in ("batch_cap", "budget_exhausted", "run_over_budget")
+        for code in ("batch_cap", "budget_exhausted", "run_over_budget", "price_changed")
     },
     "stopped by another code": (
         replace(EXTRACTING, job="failed", job_code="model_unanswered", document_busy=False),

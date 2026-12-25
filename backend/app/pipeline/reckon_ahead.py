@@ -36,7 +36,7 @@ from app.db.documents import Document, DocumentError, unknown_regions
 from app.db.sources import sector_by_notation
 from app.llm.budget import count_tokens
 from app.llm.calls import cached_up_to
-from app.llm.client import context_tokens, cost_weights
+from app.llm.client import context_tokens, cost_weights, price_of
 from app.llm.metering import MARGIN, Weights
 from app.llm.settings import LLMSettings
 from app.pipeline.ground import ground_of
@@ -74,19 +74,14 @@ class Ahead:
     expected: int  # tokens weighed as the budget counts them
     unfavourable: int
     room: int  # what the requests asked at once hold beyond that, for their time
+    whole: int  # of either sum: what X4 begun anew reads of its prefix before the cache holds it
     reads_in_windows: bool = False  # the document fits no request whole
 
 
-def price_of(llm: LLMSettings) -> str:
-    """What a weighed token is a token of: the provider's interface, the model, its weights. A batch is
-    released for one; another is a price nobody released."""
-    weights = cost_weights(llm)
-    return "|".join((llm.llm_provider, llm.openai_model, str(weights.cached_input), str(weights.output)))
-
-
 def reckoned_for(llm: LLMSettings, at_once: int, release: int | None) -> str:
-    """What a reckoning holds for: the price, the cap of an answer, the model's window, the units asked at
-    once, the way it is reckoned, and the vocabularies' release."""
+    """What a reckoning holds for: the price, the cap of an answer, the model's window, the units asked
+    ``at_once`` (EXTRACT_CONCURRENCY), the way it is reckoned, and the vocabularies' release. The worker
+    writes it beside the figures, and its beat compares it; whoever else asks reads it there."""
     parts = (
         llm.llm_max_output_tokens,
         context_tokens(llm),
@@ -109,8 +104,9 @@ async def reckon_ahead(
     at_once: int,
 ) -> Ahead:
     """The reckoning of a document of this conversion in this sector and these regions, by their notations,
-    its units asked ``at_once`` (app/pipeline/side_by_side.py);
-    DocumentError where none could be made. No connection is held over the counting."""
+    its units asked ``at_once``: EXTRACT_CONCURRENCY, though a small pool of the worker leaves fewer
+    (app/pipeline/side_by_side.py), which cost no more. DocumentError where none could be made. No connection
+    is held over the counting."""
     async with pool.connection() as connection:
         document = await _unsaved(connection, conversion_id, sector, regions)
         blocks = await all_blocks(connection, conversion_id)
@@ -167,8 +163,10 @@ def figures(
         for unit in range(units)
     ]
 
-    def charge(requests: Sequence[Request], answer_tokens: int = EXPECTED_ANSWER_TOKENS) -> int:
-        return expected_charge(requests, weights, uncached_first=at_once, answer_tokens=answer_tokens)
+    def charge(
+        requests: Sequence[Request], answer_tokens: int = EXPECTED_ANSWER_TOKENS, first: int = at_once
+    ) -> int:
+        return expected_charge(requests, weights, uncached_first=first, answer_tokens=answer_tokens)
 
     before = charge([*x1, frame])
     room = max(
@@ -182,6 +180,7 @@ def figures(
         unfavourable=math.ceil(before * _MORE_BEFORE)
         + charge(asked, EXPECTED_ANSWER_TOKENS * _LONGER_ANSWERS),
         room=room,
+        whole=charge(asked) - charge(asked, first=0),
         reads_in_windows=prefix_tokens < text_tokens,
     )
 
