@@ -1055,6 +1055,9 @@ export const messages = {
       label: "Anzeigen für",
       all: "alle Normdaten",
       hint: "Wechselst du, beginnt die Liste von vorn.",
+      // read out once another was chosen
+      shown: "Liste für {system}: {count} {count|Zeile|Zeilen} angezeigt.",
+      none: "Liste für {system}: Zurzeit wartet nichts.",
       chosen: "Deine Auswahl ist noch nicht gespeichert. Entscheide dort oder nimm sie zurück, dann kannst du hier wechseln.",
       sending: "Eine Entscheidung wird gerade gespeichert. Danach kannst du hier wechseln.",
       unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Sieh dort nach, dann kannst du hier wechseln.",
@@ -1145,7 +1148,7 @@ export const messages = {
       closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
       undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
       // a link set by hand: the server keeps the entry, as a proposal
-      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ steht jetzt als Vorschlag in der Liste.",
+      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ ist jetzt wieder ein Vorschlag.",
       gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
     },
     failed: {

@@ -176,6 +176,7 @@ describe("an entry of a row's values on a narrow screen", () => {
     expect(of("views/AlignmentReviewView.vue", ".alignment-review__list")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
     for (const [file, block, prose] of [
       ["components/AlignmentRun.vue", ".alignment-run", ".alignment-run p"],
+      ["components/AlignmentFilter.vue", ".alignment-filter", ".alignment-filter"],
       ["components/AlignmentItem.vue", ".alignment-item", ".alignment-item"],
       ["components/AlignmentEntry.vue", ".alignment-entry", ".alignment-entry p"],
       ["components/AlignmentDecisions.vue", ".alignment-decisions", ".alignment-decisions ol"],
@@ -187,6 +188,7 @@ describe("an entry of a row's values on a narrow screen", () => {
       expect(stylesOf(source(file)), file).toMatch(/__actions \{\s*display: flex;\s*flex-wrap: wrap/);
     }
     expect(of("components/AlignmentRelation.vue", ".alignment-relation select")).toMatch(/max-inline-size:\s*100%/);
+    expect(of("components/AlignmentFilter.vue", ".alignment-filter select")).toMatch(/max-inline-size:\s*100%/);
     // the line at the viewport's end covers nothing the keyboard goes to
     expect(stylesOf(source("views/AlignmentReviewView.vue"))).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
   });

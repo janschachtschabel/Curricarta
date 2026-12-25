@@ -14,7 +14,7 @@ import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
-import { EXACT, alignmentOf, caseOf, conceptWith, proposalOf, serve as serveAlignments } from "./alignmentFixtures";
+import { EXACT, alignmentOf, caseOf, conceptWith, placeKey, proposalOf, serve as serveAlignments } from "./alignmentFixtures";
 import { describeViolations, pageViolations } from "./axe";
 import { block, blockPage, conversion, table } from "./conversions";
 import { TERM, competencyOf, conceptRead, groupOf, serve } from "./conceptReviewFixtures";
@@ -302,6 +302,23 @@ describe("accessibility of the pages", () => {
 
     const found = await pageViolations();
 
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("the editors' review of alignments begun at a place, its filter open, has none, nor where nothing waits in a system", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });
+    serveAlignments([proposalOf("1", "Strom"), proposalOf("2", "Kraft")]);
+    const wrapper = await show(`/verknuepfungen?ab=${placeKey("1")}`);
+    expect(wrapper.text()).toContain("Die Liste beginnt dort, wo du zuletzt warst.");
+    expect(wrapper.get("#alignment-system").attributes("disabled")).toBeUndefined();
+    let found = await pageViolations();
+    expect(found, describeViolations(found)).toEqual([]);
+
+    await wrapper.get("#alignment-system").setValue("gnd");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Für GND wartet zurzeit nichts.");
+    found = await pageViolations();
     expect(found, describeViolations(found)).toEqual([]);
   });
 

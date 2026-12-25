@@ -13,7 +13,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem } from "@/api";
+import { getAlignmentCounts, type AlignmentCounts, type AlignmentReviewItem, type AlignmentSystem } from "@/api";
 import { decisionId, useAlignmentDecisions, type AlignmentDecision } from "@/alignmentDecisions";
 import { LIST_ID, keyOf, useAlignmentList } from "@/alignmentList";
 import { placeOf, withPlace } from "@/alignmentPlace";
@@ -40,7 +40,7 @@ const router = useRouter();
 const ownRoute = route.name;
 const addressed = placeOf(route.query);
 
-const list = useAlignmentList(addressed.key, addressed.system);
+const list = useAlignmentList(addressed.key, addressed.system, () => shut.value !== null);
 const { items, facts, failure, partial, closed, loadingMore, system, place, begun, further } = list;
 const { decisions, said, revocable, paired, say, acts } = useAlignmentDecisions(list, () => void recount());
 const saidHeight = ref(0);
@@ -88,18 +88,32 @@ const shut = computed(() => {
 // replace, not push: a further page or another system is no step the way back has to walk
 const writeAddress = () => void router.replace({ query: withPlace(route.query, { key: place.value, system: system.value }) });
 watch([place, system], writeAddress);
-// a link to this page names its own place - the navigation's none: the start of all systems
-watch(
-  () => route.query,
-  (query) => {
-    if (route.name !== ownRoute || closed.value) return;
-    const named = placeOf(query);
-    const another = named.system !== system.value;
-    if (another && shut.value === null) return void list.choose(named.system);
-    if (place.value !== null && named.key === null) void list.fromStart(shut.value !== null);
-    if (another) writeAddress(); // the system stays with what is chosen in it
-  },
-);
+// a link to this page - the navigation's names the start of all systems -, or the way back or on; the address written
+// here names what the list has already
+watch([() => route.query.ab, () => route.query.system], () => {
+  if (route.name !== ownRoute || closed.value) return;
+  const named = placeOf(route.query);
+  const same = named.system === system.value;
+  if (same && named.key === place.value) return;
+  if (shut.value !== null) {
+    // the start alone can be gone to with what is chosen
+    if (named.key === null && place.value !== null) void list.fromStart();
+    writeAddress();
+  } else if (same && named.key === null) void list.fromStart();
+  else void change(named.system, named.key);
+});
+
+/** What came of the last change of system, read out: the rows appear without a word. */
+const outcome = ref("");
+
+async function change(other: AlignmentSystem | null, key: string | null = null): Promise<void> {
+  outcome.value = "";
+  if (!(await list.choose(other, key))) return; // that is said at the list
+  const words = { system: other ? t(`alignments.systems.${other}`) : t("alignments.filter.all") };
+  const count = items.value?.length ?? 0;
+  if (count) outcome.value = t("alignments.filter.shown", { ...words, count });
+  else outcome.value = key ? t("alignments.list.noneFromPlace") : t("alignments.filter.none", words);
+}
 
 /** Numbers that may be old go where none came. */
 async function recount(): Promise<void> {
@@ -149,7 +163,7 @@ onMounted(readAgain);
     <section class="alignment-review__list" :aria-labelledby="LIST_ID">
       <!-- tabindex -1: where the keyboard goes once nothing is left below, or a retry's button went -->
       <h2 :id="LIST_ID" tabindex="-1">{{ t("alignments.list.heading") }}</h2>
-      <AlignmentFilter v-if="!closed" :model-value="system" :shut="shut" @update:model-value="list.choose($event)" />
+      <AlignmentFilter v-if="!closed" :model-value="system" :shut="shut" :outcome="outcome" @update:model-value="change($event)" />
       <ul v-if="!closed && waiting.length" class="alignment-review__text" data-test="alignments-waiting">
         <li v-for="line in waiting" :key="line">{{ line }}</li>
       </ul>
@@ -162,7 +176,7 @@ onMounted(readAgain);
       <template v-else>
         <div v-if="begun" class="page-notice page-notice__row">
           <p class="page-notice__text">{{ items.length ? t("alignments.list.fromPlace") : t("alignments.list.noneFromPlace") }}</p>
-          <button v-if="!closed" type="button" class="btn btn-sm secondary" @click="list.fromStart(shut !== null)">{{ t("alignments.list.fromStart") }}</button>
+          <button v-if="!closed" type="button" class="btn btn-sm secondary" @click="list.fromStart()">{{ t("alignments.list.fromStart") }}</button>
         </div>
         <EmptyState
           v-else-if="!items.length"
