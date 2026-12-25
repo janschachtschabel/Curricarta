@@ -193,6 +193,15 @@ def test_minio_never_starts_on_the_empty_volume_before_the_archive_is_unpacked(
         assert services and "minio" not in services, args
 
 
+def test_the_restored_tables_are_analysed_before_the_service_starts(ran: tuple[World, int, str]) -> None:
+    world, _code, _output = ran
+    restored = next(index for index, args in enumerate(world.commands) if "pg_restore" in args)
+
+    analysed, started = world.commands[restored + 1 : restored + 3]
+    assert analysed[-1] == "ANALYZE" and "psql" in analysed
+    assert started == [*restore_drill.COMPOSE, "up", "-d"]
+
+
 def test_the_database_s_user_and_name_are_those_compose_gives_it(ran: tuple[World, int, str]) -> None:
     world, _code, _output = ran
     environment = COMPOSE["services"]["postgres"]["environment"]

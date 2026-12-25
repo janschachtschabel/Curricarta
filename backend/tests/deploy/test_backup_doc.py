@@ -5,6 +5,7 @@ tests/deploy/test_restore_drill.py guards the script that runs the restore once.
 
 import re
 import shlex
+from fnmatch import fnmatchcase
 
 from app.core.config_doc import setting_rows
 from tests.deploy.files import COMPOSE, ROOT
@@ -55,6 +56,16 @@ def _services(words: list[str]) -> set[str]:
             if words[verb] in {"exec", "run"}:
                 break  # what follows is the command run in it
     return named
+
+
+def test_the_restored_tables_are_analysed_before_the_service_starts() -> None:
+    # pg_restore brings no statistics, and without them the first search may read whole tables
+    restore = [shlex.split(line) for line in _blocks()[1]]
+    [restored] = [n for n, words in enumerate(restore) if "pg_restore" in words]
+    [analysed] = [n for n, words in enumerate(restore) if words[-1] == "ANALYZE"]
+    [started] = [n for n, words in enumerate(restore) if words[-2:] == ["up", "-d"]]
+
+    assert restored < analysed < started
 
 
 def test_every_service_and_volume_the_commands_name_is_one_compose_has() -> None:
@@ -188,3 +199,20 @@ def test_every_table_that_grows_has_its_rule() -> None:
         assert f"`{setting}`" in table, setting
     for prefix in ("runs/", "exports/", "sources/"):
         assert f"`{prefix}" in table, prefix
+
+
+def test_a_backup_may_leave_out_the_authority_data_and_nothing_else() -> None:
+    # the rows left out come back from the files; no other table's row may need one of them, or the restore
+    # would refuse it, and none may bear a name the pattern takes along
+    [pattern] = set(re.findall(r"--exclude-table-data='([^']+)'", DOC))
+    migrations = sorted((ROOT / "backend" / "app" / "db" / "migrations").glob("*.sql"))
+    text = "\n".join(path.read_text(encoding="utf-8") for path in migrations)
+    tables = dict(re.findall(r"CREATE TABLE (\w+) \((.*?)\n\);", text, re.DOTALL))
+    left_out = {name for name in tables if fnmatchcase(name, pattern)}
+    [row] = [row for row in _retention_rows() if row.startswith("| Normdaten:")]
+
+    assert left_out == set(re.findall(r"`(authority_\w+)`", row))
+    for name in set(tables) - left_out:
+        assert not re.search(r"REFERENCES authority_", tables[name]), name
+    assert not re.search(r"ALTER TABLE (?!authority_)\w+[^;]*REFERENCES authority_", text)
+    assert {"alignment", "alignment_lookup", "alignment_run"} <= set(tables) - left_out

@@ -193,3 +193,38 @@ def test_the_routes_of_placements_name_the_refusals_they_give(spec: dict[str, An
         assert "invalid_field" in answers["422"]["description"]
     assert "no_node" in node["404"]["description"]
     assert "no_placement" in values["404"]["description"]
+
+
+def test_the_routes_of_alignments_name_the_refusals_they_give(spec: dict[str, Any]) -> None:
+    paths = spec["paths"]
+    at = "/api/v1/concepts/{concept_id}/alignments"
+    named: dict[str, dict[str, tuple[str, ...]]] = {
+        "/api/v1/alignments/run": {
+            "403": ("not_editor", "no_budget"),
+            "409": ("interpretation_locked", "authority_not_loaded", "nothing_to_ask"),
+            "429": ("too_many_jobs", "too_many_starts"),
+        },
+        "/api/v1/alignments/{alignment_id}/review": {
+            "403": ("not_editor",), "404": ("no_alignment",), "422": ("invalid_field",),
+            "409": ("stale_revision", "exact_match_exists (details.alignment_id"),
+        },
+        at: {
+            "403": ("not_editor",), "404": ("no_concept",), "422": ("invalid_field",),
+            "409": ("stale_revision", "concept_not_confirmed", "no_such_target", "exact_match_exists"),
+        },
+        f"{at}/close": {
+            "403": ("not_editor",), "404": ("no_concept",),
+            "409": ("stale_revision", "concept_not_confirmed", "no_open_case", "proposal_waiting"),
+        },
+    }  # fmt: skip
+    for path, answers in named.items():
+        for status, codes in answers.items():
+            for code in codes:
+                assert code in paths[path]["post"]["responses"][status]["description"], (path, code)
+    for path in (
+        "/api/v1/alignments/run",
+        "/api/v1/alignments/counts",
+        "/api/v1/alignments/review",
+        "/api/v1/authority/{system}",
+    ):
+        assert "not_editor" in paths[path]["get"]["responses"]["403"]["description"]

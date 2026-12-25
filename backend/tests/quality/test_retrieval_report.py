@@ -14,7 +14,7 @@ from app.db.candidates import Variant
 from app.db.nodes import write_subtree
 from app.domain.concepts import label_key
 from app.domain.wording import text_hash
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from app.quality.retrieval_report import Refused, main, ndcg_at, printed, recall_at, retrieval_report
 from tests.db.concept_rows import OP, add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_decomposition, add_link
@@ -207,7 +207,7 @@ class TestJudgements:
 
         assert await rates(connection, document) == {PROPOSAL: (2, 1.0, 2, 1.0)}
 
-    async def test_the_vectors_are_those_of_the_models_as_they_stand(
+    async def test_the_vectors_are_those_of_the_model_as_it_stands(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
     ) -> None:
         concept = add_concept(sync, None, "Magnetfeld")
@@ -215,7 +215,7 @@ class TestJudgements:
         text, bare, signs = (says(sync, document, holder, said) for said in wordings)
         for each in (text, bare, signs):
             linked(sync, document, each, concept, **BY_HAND)
-        version = EMBEDDERS["m2v"].version
+        version = MOZ.version
         embed(sync, text, document.id, "etwas Unsichtbares", (1.0, 0.0), version=version)
         embed(sync, concept, None, "Magnetfeld", (1.0, 0.1), version=version)
         embed(sync, bare, document.id, "ein früherer Wortlaut", (1.0, 0.0), version=version)
@@ -225,10 +225,10 @@ class TestJudgements:
         made = await retrieval_report(connection, [document.id])
 
         assert made.rates["text", FREE].recall == 0.0
-        assert made.rates["m2v", FREE].recall == pytest.approx(1 / 3)
+        assert made.rates["moz", FREE].recall == pytest.approx(1 / 3)
         # so that nobody takes a model that never ran for a bad one
-        assert made.with_vector == {"m2v": 1, "moz": 0}
-        assert (made.concepts, made.concepts_with_vector) == (1, {"m2v": 1, "moz": 0})
+        assert made.with_vector == 1
+        assert (made.concepts, made.concepts_with_vector) == (1, 1)
 
     async def test_what_reads_alike_is_one_text(
         self, connection: psycopg.AsyncConnection, sync: psycopg.Connection, document: Any, holder: uuid.UUID
@@ -308,7 +308,7 @@ async def test_no_case_is_printed_as_a_dash(connection: psycopg.AsyncConnection,
         for line in told.splitlines()
         if line.startswith(tuple(f"{each} " for each in get_args(Variant)))
     ]
-    assert len(rows) == 4 * 4  # each variant with each group
+    assert len(rows) == 3 * 4  # each variant with each group
     assert all(row[-4:] == ["0", DASH, "0", DASH] for row in rows)
 
 

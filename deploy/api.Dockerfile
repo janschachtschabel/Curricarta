@@ -36,9 +36,10 @@ FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9
 # nothing to the image; objects go to the object store, rows to PostgreSQL. With a read-only root
 # file system (Compose, Helm) only /tmp stays writable.
 # /models, empty, the service's: the converter's volume (MODELS_DIR) takes its owner on its first mount,
-# so the fetch of the models (python -m app.conversion.fetch_models) may write it
+# so the fetch of the models (python -m app.conversion.fetch_models) may write it. /authority likewise, for
+# the dumps of authority data (python -m app.authority.fetch)
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin curricarta \
-    && install -d -o 10001 -g 10001 /models
+    && install -d -o 10001 -g 10001 /models /authority
 COPY --from=venv /opt/venv /opt/venv
 # The repository's layout: settings find ontology/ two folders above app/ by default; ONTOLOGY_DIR
 # says it as well, for whoever reads the environment. Of ontology/ only what the service reads

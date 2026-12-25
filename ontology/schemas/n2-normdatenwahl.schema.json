@@ -1,0 +1,56 @@
+{
+  "type": "object",
+  "description": "Stufe N2: je Konzept den passenden Normdaten-Eintrag aus den nummerierten Kandidaten wählen. candidate und relation sind gemeinsam gesetzt; beide null heißt „keiner passt“. Die Konfidenz berechnet die Pipeline.",
+  "additionalProperties": false,
+  "required": [
+    "choices"
+  ],
+  "properties": {
+    "choices": {
+      "type": "array",
+      "description": "Je Eintrag genau eine Wahl.",
+      "items": {
+        "type": "object",
+        "description": "Wahl",
+        "additionalProperties": false,
+        "required": [
+          "itemId",
+          "candidate",
+          "relation"
+        ],
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "description": "ID des Eintrags aus dem Prompt."
+          },
+          "candidate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Nummer des Kandidaten aus der Liste des Eintrags oder null, wenn keiner passt."
+          },
+          "relation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "closeMatch",
+              "broadMatch",
+              "narrowMatch",
+              "relatedMatch",
+              null
+            ],
+            "description": "Relation aus Sicht des Konzepts zum Kandidaten; null, wenn keiner passt.",
+            "x-cv-scheme": "AlignmentRelations",
+            "x-cv-subset": true
+          }
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/wlo/curriculum/schema/n2-normdatenwahl",
+  "title": "N2 Normdatenwahl"
+}

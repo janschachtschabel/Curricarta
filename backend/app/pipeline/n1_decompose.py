@@ -117,7 +117,7 @@ async def _decompose(context: JobContext, job: Job, document: Document, due: Seq
     settings = context.settings
     # before the run begins: ended here, the job leaves none behind
     await watch_requests(
-        context, job, document,
+        context, job, document.owner_id,
         lambda: decompose_requests(
             batches, choices, model, settings.ontology_dir, purpose=PURPOSE, at_once=at_once(settings)
         ),

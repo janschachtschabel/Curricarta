@@ -1,7 +1,7 @@
 """An approximate index held against the exact search by vectors (plan M3b I1, V5), on the measure's own
 database (app/db/measure_candidates.py ``--hnsw``): what the search would give up, and win, where the plan's
 limit is passed. The service has no such index, and its query would not take one as it stands: it compares
-every vector the document may see (app/db/candidates.py, ``by_m2v``). Compared is the query it would come to,
+every vector the document may see (app/db/candidates.py, ``by_moz``). Compared is the query it would come to,
 for the confirmed concepts alone: the document's own proposals are few and stay exact. What is offered in the
 end is put together here from the channels (``offered_by``), as the service has no place to hand it another
 list.
@@ -17,30 +17,20 @@ import psycopg
 from psycopg import sql
 
 from app.db.candidates import RRF_K, Sought, concept_candidates
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 
 FIRST: Final = 40
 POOL: Final = 200  # what the channel gives to the fusion, and so what the walk through the index looks at
-_KNOWN = EMBEDDERS["m2v"]
 _OF: Final = sql.SQL(
-    "model = 'm2v' AND model_version = {} AND document_id IS NULL AND vector IS NOT NULL"
-).format(sql.Literal(_KNOWN.version))
-_VECTOR: Final = sql.SQL("(vector::halfvec({}))").format(sql.Literal(_KNOWN.dimensions))
+    "model = 'moz' AND model_version = {} AND document_id IS NULL AND vector IS NOT NULL"
+).format(sql.Literal(MOZ.version))
+_VECTOR: Final = sql.SQL("(vector::halfvec({}))").format(sql.Literal(MOZ.dimensions))
 _NEAREST: Final = sql.SQL(
     "SELECT subject_id, {vector} <=> %s::halfvec AS gap FROM embedding WHERE {of} ORDER BY gap LIMIT {pool}"
 ).format(vector=_VECTOR, of=_OF, pool=sql.Literal(POOL))
 _INDEX: Final = sql.SQL(
     "CREATE INDEX measure_hnsw ON embedding USING hnsw ({} halfvec_cosine_ops) WHERE {}"
 ).format(_VECTOR, _OF)
-
-
-# The second stage, as app/db/candidates.py has it: every concept here has a vector of moz
-_ANEW: Final = """
-SELECT c.id FROM unnest(%(ids)s::uuid[]) WITH ORDINALITY AS c (id, place)
-    JOIN embedding e ON e.subject_id = c.id AND e.model = 'moz' AND e.model_version = %(moz)s
-    JOIN embedding a ON a.subject_id = %(asked)s AND a.model = 'moz' AND a.model_version = %(moz)s
-ORDER BY e.vector <=> a.vector, c.place LIMIT %(first)s
-"""
 
 
 class IndexFailed(Exception):
@@ -51,7 +41,7 @@ class IndexFailed(Exception):
 class Compared:
     first: float  # the share of the exact first 40 that the index gives as the first 40
     pool: float  # of the 200 the channel hands on
-    offered: float  # of the 40 offered in the end, words and the second model with it
+    offered: float  # of the 40 offered in the end, words with it
     exact: Sequence[float]  # ms a search
     by_index: Sequence[float]
     build_s: float
@@ -100,19 +90,16 @@ def _kept(exact: Sequence[Sequence[UUID]], found: Sequence[Sequence[UUID]], firs
 async def offered_by(
     connection: psycopg.AsyncConnection, document_id: UUID, sought: Sought, by_vector: Sequence[UUID]
 ) -> list[UUID]:
-    """What ``text_m2v_moz`` would offer, were ``by_vector`` what its m2v channel found: ranked together with
-    the words' channel and anew by moz, as app/db/candidates.py does in one query."""
+    """What ``text_moz`` would offer, were ``by_vector`` what its moz channel found: ranked together with the
+    words' channel, as app/db/candidates.py does in one query."""
     by_words = await concept_candidates(
-        connection, sought, document_id=document_id, versions={}, variant="text", limit=POOL, pool=POOL
+        connection, sought, document_id=document_id, version=None, variant="text", limit=POOL, pool=POOL
     )
     scores: dict[UUID, float] = {}
     for channel in ([each.concept_id for each in by_words], by_vector):
         for rank, concept in enumerate(channel, 1):
             scores[concept] = scores.get(concept, 0.0) + 1 / (RRF_K + rank)
-    pooled = sorted(scores, key=lambda concept: (-scores[concept], concept))[:POOL]
-    values = {"ids": pooled, "asked": sought.subject_id, "moz": EMBEDDERS["moz"].version, "first": FIRST}
-    cursor = await connection.execute(_ANEW, values, prepare=False)
-    return [concept for (concept,) in await cursor.fetchall()]
+    return sorted(scores, key=lambda concept: (-scores[concept], concept))[:FIRST]
 
 
 async def nearest(connection: psycopg.AsyncConnection, vector: str) -> list[UUID]:
@@ -136,7 +123,7 @@ async def _searched(
 
 async def _vector(connection: psycopg.AsyncConnection, sought: Sought) -> str:
     cursor = await connection.execute(
-        "SELECT vector::text FROM embedding WHERE subject_id = %s AND model = 'm2v'", (sought.subject_id,)
+        "SELECT vector::text FROM embedding WHERE subject_id = %s AND model = 'moz'", (sought.subject_id,)
     )
     (vector,) = await cursor.fetchone() or ("",)
     return str(vector)

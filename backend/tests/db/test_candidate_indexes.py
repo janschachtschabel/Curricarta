@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 from app.db.candidate_words import BY_BEGINNING, BY_TEXT, beginning, offered_to, words_of
-from app.db.candidates import BY_M2V
+from app.db.candidates import BY_MOZ
 from app.db.migrate import migrate
 from tests.db.concept_rows import add_concept, confirm, merge, seed_concept_vocabulary
 from tests.db.l1 import CV, add_conversion, add_document
@@ -109,18 +109,26 @@ def test_a_vector_is_led_past_other_documents_vectors(
     connection: psycopg.Connection, document: uuid.UUID
 ) -> None:
     connection.execute(_MANY, {"many": CONCEPTS, "home": document, "cv": CV})
+    # Most vectors are of other documents' texts, as where many are interpreted: where the confirmed concepts
+    # have a large share of them, the planner reads the whole table, which is then no longer way
     connection.execute(
-        "INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash, vector)"
-        " SELECT id, home_document_id, model, '1', 256, repeat('0', 64),"
-        " array_fill(1, ARRAY[256])::vector::halfvec FROM concept,"
-        " unnest(ARRAY['m2v', 'moz', 'old']) AS model"
+        "WITH text AS ("
+        " INSERT INTO entity (id, kind) SELECT gen_random_uuid(), 'decomposition' FROM generate_series(1, %s)"
+        " RETURNING id"
+        "), subject (id, home) AS ("
+        " SELECT id, home_document_id FROM concept UNION ALL SELECT id, %s FROM text"
+        ") INSERT INTO embedding"
+        " (subject_id, document_id, model, model_version, dimensions, text_hash, vector)"
+        " SELECT id, home, 'moz', '1', 256, repeat('0', 64), array_fill(1, ARRAY[256])::vector::halfvec"
+        " FROM subject",
+        (CONCEPTS, document),
     )
     connection.execute("VACUUM ANALYZE entity, concept, embedding")
     asked = offered_to(uuid.uuid4(), ["content"]) | {
-        "subjects": [uuid.uuid4()], "texts": ["Strom"], "m2v": "1", "pool": 200,
+        "subjects": [uuid.uuid4()], "texts": ["Strom"], "version": "1", "pool": 200,
     }  # fmt: skip
 
-    read = led_by(connection, f"WITH {BY_M2V} SELECT * FROM by_m2v", asked)  # noqa: S608 - fixed parts
+    read = led_by(connection, f"WITH {BY_MOZ} SELECT * FROM by_moz", asked)  # noqa: S608 - fixed parts
 
     # the vectors themselves are read from the index
     assert {("Index Only Scan", "embedding_of_everyone"), ("Index Scan", "concept_pkey")} <= read

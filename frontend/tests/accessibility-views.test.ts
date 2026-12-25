@@ -14,6 +14,7 @@ import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 
 import { ASSESSMENT_FORM, assessmentsOf, examWithPart } from "./assessmentFixtures";
+import { EXACT, alignmentOf, caseOf, conceptWith, proposalOf, serve as serveAlignments } from "./alignmentFixtures";
 import { describeViolations, pageViolations } from "./axe";
 import { block, blockPage, conversion, table } from "./conversions";
 import { TERM, competencyOf, conceptRead, groupOf, serve } from "./conceptReviewFixtures";
@@ -246,6 +247,42 @@ describe("accessibility of the pages", () => {
 
     const found = await pageViolations();
 
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it("the editors' review of alignments, with a search, a refusal, a question and a decision open, has none", async () => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-r", name: "Redaktion", roles: ["redaktion"] });
+    serveAlignments([
+      proposalOf("1", "Strom", { description: "Erfundene Beschreibung" }),
+      proposalOf("2", "Kraft"),
+      proposalOf("3", "Arbeit"),
+      proposalOf("4", "Masse", { alignment: alignmentOf("4", "Masse (alt)", { review_status: TREE_CV + "rev_confirmed" }), target_gone: true }),
+      caseOf("5", "Folge"),
+    ]);
+    vi.spyOn(api, "getConceptAlignments").mockImplementation((id) =>
+      Promise.resolve(conceptWith(id, "Kraft", [alignmentOf("9", "Kraft (alt)", { relation: EXACT, review_status: TREE_CV + "rev_confirmed" })])),
+    );
+    const wrapper = await show("/verknuepfungen");
+    const press = async (part: Pick<VueWrapper, "findAll">, words: string) => {
+      await part.findAll("button").find((one) => one.text() === words)?.trigger("click");
+      await flushPromises();
+    };
+    await press(wrapper.findAll("article")[0], "Bestätigen");
+    vi.mocked(api.reviewAlignment).mockRejectedValue(
+      new api.ApiError("server", 409, "exact_match_exists", "English.", { alignment_id: "9", concept_id: "k2" }),
+    );
+    await press(wrapper.findAll("article")[0], "Bestätigen");
+    await press(wrapper.findAll("article")[1], "Anderen Eintrag wählen");
+    expect(wrapper.findAll("[data-test=alignment-rival] a")).toHaveLength(1);
+    expect(wrapper.findAll("[role=combobox]")).toHaveLength(1);
+    expect(wrapper.find("section[aria-labelledby=alignment-decisions]").exists()).toBe(true);
+    let found = await pageViolations();
+    expect(found, describeViolations(found)).toEqual([]);
+
+    await press(wrapper.findAll("article")[3], "Kein Eintrag passt");
+    expect(document.querySelectorAll("[aria-modal=true]")).toHaveLength(1);
+    found = await pageViolations();
     expect(found, describeViolations(found)).toEqual([]);
   });
 

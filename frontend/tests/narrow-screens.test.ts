@@ -61,6 +61,20 @@ describe("the column heads of a stacked table", () => {
   });
 });
 
+describe("a document's occupation on a narrow screen", () => {
+  it("lets names break anywhere, and its buttons wrap one under another", () => {
+    const rules = cssRules(stylesOf(source("components/SpecificationOccupations.vue")));
+    const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
+    expect(body(".trained p")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(body(".trained__actions")).toMatch(/flex-wrap:\s*wrap/);
+    expect(body(".trained__names .btn")).toMatch(/white-space:\s*normal/);
+    expect(body(".trained__names .btn")).toMatch(/max-inline-size:\s*100%/);
+    // the line that says what was done holds a name too: seen in a browser to widen the page
+    const section = cssRules(stylesOf(source("components/DocumentOccupation.vue")));
+    expect(section.find(({ selectors }) => selectors.includes(".occupation p"))?.body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
 describe("a deep tree row on a narrow screen", () => {
   // Levels 4 to 7 shared one indent at 320 px (browser check 2, defect 3): every level is told apart by a step of
   // at least 6 px, and a level-7 row (depth 6) keeps 60 % of 320 px for its text. Measured at 320 px, the text
@@ -151,6 +165,30 @@ describe("an entry of a row's values on a narrow screen", () => {
       expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);
     }
     expect(of("components/ConceptGroupFacts.vue", ".proposal-facts__heading")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it("keeps the review of alignments to the page's width, a long word breaking anywhere", () => {
+    const of = (file: string, selector: string) =>
+      cssRules(stylesOf(source(file)))
+        .filter(({ selectors }) => selectors.includes(selector))
+        .map(({ body }) => body)
+        .join(";");
+    expect(of("views/AlignmentReviewView.vue", ".alignment-review__list")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const [file, block, prose] of [
+      ["components/AlignmentRun.vue", ".alignment-run", ".alignment-run p"],
+      ["components/AlignmentItem.vue", ".alignment-item", ".alignment-item"],
+      ["components/AlignmentEntry.vue", ".alignment-entry", ".alignment-entry p"],
+      ["components/AlignmentDecisions.vue", ".alignment-decisions", ".alignment-decisions ol"],
+    ]) {
+      expect(of(file, block), file).toMatch(/min-inline-size:\s*0/);
+      expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);
+    }
+    for (const file of ["AlignmentItem.vue", "AlignmentChoice.vue"].map((name) => `components/${name}`)) {
+      expect(stylesOf(source(file)), file).toMatch(/__actions \{\s*display: flex;\s*flex-wrap: wrap/);
+    }
+    expect(of("components/AlignmentRelation.vue", ".alignment-relation select")).toMatch(/max-inline-size:\s*100%/);
+    // the line at the viewport's end covers nothing the keyboard goes to
+    expect(stylesOf(source("views/AlignmentReviewView.vue"))).toMatch(/scroll-margin-block-end:\s*calc\(var\(--said-height/);
   });
 
   it("lets a value's words and a level's label break anywhere rather than widen the panel", () => {

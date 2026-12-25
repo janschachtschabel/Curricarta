@@ -19,7 +19,7 @@ Dieses Konzept führt sie zu **einem Kern mit fünf Profilen** zusammen:
 2. **Acht Andockpunkte**, alle nach demselben Muster gebaut: Wortlaut-Eigenschaft + Norm-Eigenschaft + Hub + Vererbungsweg + Stufe. Die acht sind Inhalt und Thema, Kompetenz, Niveau, Fach/Feld, Zeit und Geltung, Querschnitt, Kontext und Adressat. Fehlt eine Angabe im Dokument, steht `cur:checkedAbsent` da; geraten wird nie.
 3. **Länder und Dokumente sind Daten, keine Klassen.** Ein Lexikon (`cur:LexicalCue`) mit fünf Rollen (pref, alt, cue, negative, homonym) beschreibt, wie Begriffe erkannt werden. Jeder Hinweis trägt Muster, Stärke und Geltung (Land, Dokumenttyp, Plangeneration, Gültigkeit). Ins Prompt geht nur das aktive Profil eines Dokuments. Das Paket enthält 1 265 Hinweise.
 4. **Standards sind auch Spezifikationen.** Bildungsstandards, GER, DigComp, lea. und GRETA werden einmal als `cur:CompetencyFramework` importiert: Kriterien-Knoten × niveaugebundene Standard-Aussagen. Curricula docken mit denselben Kanten und Regeln an wie an andere Curricula. Das ist das generische Andocksystem für Kompetenzraster.
-5. **Die Pipeline ist zum größten Teil deterministisch.** Ein LLM arbeitet nur in X1, X3, X4 (X6 wiederholt X4 für Fehlerfälle), N1 und G1, jeweils mit einem strikten JSON-Schema. Dessen Enums werden aus dem Vokabular erzeugt. Das Modell liefert Block-IDs und Wortlaut, nie Seitenzahlen oder Konfidenzen.
+5. **Die Pipeline ist zum größten Teil deterministisch.** Ein LLM arbeitet nur in X1, X3, X4 (X6 wiederholt X4 für Fehlerfälle), N1, N2 und G1, jeweils mit einem strikten JSON-Schema. Dessen Enums werden aus dem Vokabular erzeugt. Das Modell liefert Block-IDs und Wortlaut, nie Seitenzahlen oder Konfidenzen.
 
 **Empfehlung:** Den Kern neu aufsetzen und die Infrastruktur der App übernehmen: Konvertierung, Block-/Ankerlogik, Zitatprüfung, Jobs, Review-Oberfläche, Replay. Die bisherigen Profile und Prompts werden auf den Kern migriert, nicht weitergepflegt. Abwärtskompatibilität ist kein Ziel.
 
@@ -27,7 +27,7 @@ Dieses Konzept führt sie zu **einem Kern mit fünf Profilen** zusammen:
 
 - 21 Modelldateien mit 25 011 Tripeln parsen fehlerfrei; kein verwendeter Term ist undefiniert.
 - 161 Musterbeispiele der Lexikonhinweise treffen bzw. treffen nicht wie erwartet.
-- Die Enums der sechs JSON-Schemas stimmen mit den Vokabularen überein (28 Enum-Felder geprüft).
+- Die Enums der acht JSON-Schemas stimmen mit den Vokabularen überein (30 Enum-Felder geprüft).
 - Vier Positivbeispiele sind SHACL-konform.
 - Zwei Negativbeispiele lösen genau die 18 erwarteten Violations und 11 erwarteten Warnungen aus.
 - Sechs Anwendungsfall-Abfragen finden auf den Beispielen Ergebnisse.
@@ -129,7 +129,7 @@ Lexikon         TerminologyProfile ─hasCue→ LexicalCue (Rolle, Art, Muster, 
 | `profile/hochschule.ttl` (+ `hochschule-lexikon.ttl`) | `hs:` 13 Knotentypen, 6 Unterarten, 21 Dokumenttypen, 19 Wertelisten, 21 + 395 Hinweise | |
 | `profile/erwachsenenbildung.ttl` | `eb:` 14 Knotentypen, 12 Unterarten, 12 Dokumenttypen, 36 Hinweise | |
 | `profile/profil-shapes.ttl` | Vollständigkeits- und Plausibilitätsregeln je Bereich (nur Warnung/Info) | 8 NodeShapes |
-| `schemas/*.schema.json` | Strikte JSON-Schemas für X1 (zwei), X3, X4, N1 (zwei), G1 | 7 |
+| `schemas/*.schema.json` | Strikte JSON-Schemas für X1 (zwei), X3, X4, N1 (zwei), N2, G1 | 8 |
 | `beispiele/*.ttl` | Ohm-Kette, Elementar, Erwachsenenbildung, Kompetenzrahmen, zwei Negativsätze | 6 |
 | `pruefung/pruefe.py`, `pruefung/abfragen/*.rq` | Prüfskript und Anwendungsfall-Abfragen | |
 | `werkzeuge/*.py` | Generatoren: Elementar-Lexikon, Hochschul-Lexikon, FWU-Schullexikon, JSON-Schemas; Export der Vorlisten | 5 |
@@ -565,7 +565,7 @@ Die Genauigkeit steigt, wenn das Modell mehr als den Ausschnitt sieht. Ob ein Sa
 | **X5** Prüfen | Wortlaut gegen Blöcke (Fundart), SHACL, Summen, Pflichtfelder | nein | – | Befunde |
 | **X6** Reparatur | nur fehlerhafte Einheiten erneut | 0–2 | wie X4 | |
 | **N1** Zerlegen und Normalisieren | Zerlegung; Hub-Kandidaten per Embedding, Wahl aus nummerierter Liste | ⌈Aussagen/25⌉ + ⌈Texte/10⌉ | `n1-zerlegung`, `n1-konzeptwahl` | Zerlegungen, Konzeptbezüge |
-| **N2** Anbinden | Hub-Konzepte gegen Normdaten (Wikidata, GND, ESCO) und Rahmen, einmal je Konzept | Reconciliation/Embedding; LLM höchstens als Wahl aus Liste | – | Zuordnungen an Konzepten |
+| **N2** Anbinden | Hub-Konzepte gegen Normdaten (Wikidata, GND, ESCO) und Rahmen, einmal je Konzept | Reconciliation/Embedding; LLM höchstens als Wahl aus Liste | `n2-normdatenwahl` | Zuordnungen an Konzepten |
 | **G1** Kanten | Retrieval + Rerank → höchstens 40 nummerierte Kandidaten → Wahl der Kantenart (10 erlaubte) mit Begründung; Konfidenz berechnet die Pipeline | ja, im Batch | `g1-kanten` | Zuordnungen (proposed) |
 
 **Budget (Planung, nicht gemessen):** Ein Lehrplan mit 15 Einheiten braucht etwa 1–2 + 1–3 + 8–15 Aufrufe in L1; Kita-Pläne laut ELEM 6–12, ein RLP mit 13 Lernfeldern laut BBO etwa 6. L2/L3 laufen als Batch über viele Dokumente. Die Kosten folgen der Zahl der Containerknoten, nicht der Seitenzahl. Das hat die App gemessen: eine Schachtelung im LLM kostete das Fünffache.

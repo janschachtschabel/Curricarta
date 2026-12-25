@@ -12,9 +12,8 @@ from pathlib import Path
 import pytest
 
 from app.conversion.models import MODELS_DIR
-from app.core.settings_work import EMBEDDING_MODELS
 from app.embedding import base, child
-from app.embedding.base import EMBEDDERS, installed
+from app.embedding.base import MOZ, installed
 from app.embedding.child import EmbeddingFailed, embed_in_child
 from tests.embedding import support
 from tests.embedding.support import beats, standing_in
@@ -38,7 +37,7 @@ def left(folders: Path) -> list[Path]:
 
 
 async def embed(embedder: type[support.Trigrams], *texts: str) -> list[list[float] | None]:
-    return await embed_in_child(make_settings(), "m2v", texts, models={"m2v": standing_in(embedder)})
+    return await embed_in_child(make_settings(), texts, model=standing_in(embedder))
 
 
 async def test_each_text_gets_its_vector_in_the_texts_order(folders: Path) -> None:
@@ -52,7 +51,7 @@ async def test_each_text_gets_its_vector_in_the_texts_order(folders: Path) -> No
 
 
 async def test_an_embedder_is_made_of_its_model_s_folder() -> None:
-    folder = (MODELS_DIR / "embedding" / "m2v").as_posix()
+    folder = (MODELS_DIR / "embedding" / "moz").as_posix()
 
     assert await embed(support.TellingItsFolder, folder, "/elsewhere") == [[1.0], None]
 
@@ -99,10 +98,9 @@ async def test_a_child_that_dies_without_an_answer_is_an_error() -> None:
 
 async def test_a_child_out_of_memory_names_the_limit_it_ran_under(caplog: pytest.LogCaptureFixture) -> None:
     settings = make_settings(child_memory_limit_mb=65536)
-    models = {"m2v": standing_in(support.Exhausted)}
 
     with caplog.at_level(logging.WARNING, logger="app.core.child"), pytest.raises(EmbeddingFailed):
-        await embed_in_child(settings, "m2v", [WORDING], models=models)
+        await embed_in_child(settings, [WORDING], model=standing_in(support.Exhausted))
 
     assert "out of memory under CHILD_MEMORY_LIMIT_MB=65536" in caplog.messages
 
@@ -133,16 +131,12 @@ async def test_whatever_ends_the_waiting_ends_the_child(
     assert beats(beat) == stopped and left(folders) == []
 
 
-def test_every_model_a_setting_may_name_is_pinned_by_its_version_and_nothing_else_is() -> None:
+def test_the_model_is_pinned_by_its_version() -> None:
     # known without loading the model: the job asks what is due for it, the search compares no other
-    assert tuple(EMBEDDERS) == EMBEDDING_MODELS
-    assert {name: (model.version, model.dimensions) for name, model in EMBEDDERS.items()} == {
-        "m2v": ("fe575dee8dcb/1", 256),
-        "moz": ("6fcc01127112/1", 256),
-    }
+    assert (MOZ.name, MOZ.version, MOZ.dimensions) == ("moz", "6fcc01127112/1", 256)
 
 
-@pytest.mark.parametrize("missing", ["numpy", "tokenizers", "safetensors", None])
+@pytest.mark.parametrize("missing", ["tokenizers", "safetensors", "torch", "transformers", None])
 def test_an_image_embeds_where_every_library_is_installed(
     monkeypatch: pytest.MonkeyPatch, missing: str | None
 ) -> None:

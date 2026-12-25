@@ -33,6 +33,7 @@ request, X1 and X2 stay, and the new start is admitted (spent below the limit).
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 from app.conversion.base import Block
 from app.db.documents import Document
@@ -86,7 +87,7 @@ async def watch_budget(
     expected = expected_charge(requests, weights, uncached_first=first)
     room = room_for(requests, weights, at_once=first, units=units)
     usage = await hold_against(
-        context, job, document, expected, room, reckoned=f"{units} units, prefix {prefix}"
+        context, job, document.owner_id, expected, room, reckoned=f"{units} units, prefix {prefix}"
     )
     if usage.token_limit is None:  # lifted while the rest was reckoned
         return None
@@ -94,14 +95,14 @@ async def watch_budget(
 
 
 async def hold_against(
-    context: JobContext, job: Job, document: Document, expected: int, room: int, *, reckoned: str
+    context: JobContext, job: Job, account_id: UUID, expected: int, room: int, *, reckoned: str
 ) -> Usage:
     """What the account has, read under the job's lease; PermanentError ``run_over_budget`` where that leaves
     less than ``expected + room``. ``reckoned`` says in numbers what these were reckoned of. The watch of the
-    interpretation ends here too (app/pipeline/n1_reckoned.py)."""
+    interpretation and of N2's choice end here too (app/pipeline/n1_reckoned.py)."""
     async with context.pool.connection() as connection, connection.transaction():
         await hold_lease(connection, job)
-        usage = await usage_of(connection, document.owner_id)
+        usage = await usage_of(connection, account_id)
     if (left := usage.tokens_left) is None:
         return usage
     log.info(

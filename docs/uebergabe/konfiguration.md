@@ -1,6 +1,6 @@
 # Konfiguration
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 24.12.2026 (Deutung)
+[Antworten für das IT-Team](anforderungen.md) · Stand 25.12.2026 (Deutung, Verknüpfung mit Normdaten)
 
 Der Dienst liest seine Einstellungen beim Start aus Umgebungsvariablen; API und Worker lesen
 dieselben. Ein Geheimnis kann stattdessen aus der Datei kommen, die `<NAME>_FILE` nennt
@@ -108,10 +108,10 @@ ein Test schlägt an, wenn sie veraltet.
   Konvertierung mit einem Job je Pod; leer nimmt er alle, die er kennt. Eine Art ohne Handler
   beendet den Start mit Code 1. Im Konverter-Image heißt „alle“ auch `source.convert_docling` und
   `embed.run`: Ohne deren Modelldateien startet ein solcher Worker nicht (die von `embed.run` prüft er,
-  sobald `EMBEDDING_MODELS` Modelle nennt). Dort also immer die Art nennen.
+  sobald `EMBEDDING_MODELS` das Modell nennt). Dort also immer die Art nennen.
 - `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS` gelten für API, Worker und Einbetter gemeinsam und stehen
   für alle an einer Stelle (im Helm-Beispiel `env`, in Compose `x-app`, dort dazu mit denselben Werten am
-  Dienst `embedder`). `EMBEDDING_MODELS` erst setzen, wenn die Modelle geladen sind, und zusammen mit dem
+  Dienst `embedder`). `EMBEDDING_MODELS` (`moz` oder leer) erst setzen, wenn das Modell geladen ist, und zusammen mit dem
   Einbetter: Er braucht den Wert selbst, und ohne ihn wartet `embed.run`.
 - Schlüssel: `S3_ACCESS_KEY_FILE` und `S3_SECRET_KEY_FILE`, beide oder keiner. Ohne sie nimmt
   boto3 seine Standardkette (`AWS_*`-Variablen, Web-Identity/IRSA, die Rolle der Instanz). Wohin
@@ -247,7 +247,7 @@ ein Test schlägt an, wenn sie veraltet.
   Sperre einer anderen, solange diese läuft. Das Aufräumen arbeitet in kurzen Stapeln, jeder eine eigene
   Transaktion, und hält keine offen, während es den Objektspeicher liest und löscht. Nur `--dry-run`
   zählt in einer einzigen Transaktion, die es am Ende zurückrollt: Sie hält ihre Zeilensperren (alte
-  beendete Jobs, alte Läufe) bis dahin, liest den Objektspeicher aber erst danach. Nutzungsbericht, Nachspielen, Goldbericht, MEM-Bericht und der Bericht zur Kandidatensuche halten für
+  beendete Jobs, alte Läufe) bis dahin, liest den Objektspeicher aber erst danach. Nutzungsbericht, Nachspielen, Goldbericht, MEM-Bericht und die Berichte zur Kandidatensuche und zu den Verknüpfungen halten für
   ihren ganzen Lauf eine Transaktion offen (ein Schnappschuss, nur lesend), auch während sie den
   Objektspeicher lesen und, mit `--endpoint-counts`, den Endpunkt fragen. Eine an der Rolle gesetzte
   `idle_in_transaction_session_timeout` (der Weg hinter einem Pooler, unten) begrenzt die Pause
@@ -283,16 +283,30 @@ ein Test schlägt an, wenn sie veraltet.
   nicht gleich nahm. Die Fristen setzt der Betrieb dort, wo der Lauf sie liest: im Helm-Beispiel unter `env`
   aller Container oder unter `retention`, in Compose am Dienst `retention`, nie an API oder Worker allein
   (`docs/uebergabe/sicherung.md`, „Aufbewahrung und Löschen“).
+- Normdaten: `python -m app.authority.load` braucht von allen Einstellungen nur `DATABASE_URL` (und nimmt
+  `LOG_LEVEL` und `LOG_FORMAT`), `python -m app.authority.fetch` keine und kein Geheimnis. Das Laden hält eine
+  Sitzungssperre (Exit-Code 3, wenn schon eines läuft); sie wirkt nur auf einer direkten Verbindung, nicht
+  hinter einem Pooler im Transaktionsmodus. Je Quelle ist es eine lange Transaktion, und es hebt
+  dafür die Fristen seiner Rolle für die eigene Sitzung auf: Bis sie endet, gibt VACUUM
+  nichts frei, was inzwischen gelöscht oder überschrieben wurde; also zu ruhiger Zeit laden. Verschwindet der
+  Rechner eines Ladens, gibt der Server die Sperre erst frei, wenn seine Keepalives es bemerken (rund 60 s,
+  `SERVER_KEEPALIVES` in `backend/app/db/pool.py`); bis dahin endet jedes weitere Laden mit 3. Ablauf: README,
+  „Normdaten“.
 - `JOB_SHUTDOWN_GRACE_S` mindestens 8 s unter `terminationGracePeriodSeconds` des Workers: 2 s zum
   Aufräumen des Handlers, bis zu 5 s für zurückgegebene Reservierungen, 1 s Reserve.
-- `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide neu starten:
-  Die API bietet eine Reparatur nur an, wo die Worker unter diesem Wert fragen würden.
-- `IRI_BASE`: die Basis der IRIs, die ein Dokument beim Festschreiben bekommt (Werk, Dokument,
-  Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen, Verwendungen; http(s), mit Schrägstrich
+- `OPENAI_MODEL` und `LLM_MAX_OUTPUT_TOKENS` für API und Worker gleich setzen und nach einer Änderung beide
+  neu starten: Die API bietet eine Reparatur und die Auswahl unter Normdaten durch das Modell nur an, wo die
+  Worker mit diesen Werten fragen würden. Nennen beide verschiedene Modelle, endet die Auswahl mit `other_model`,
+  bevor etwas gefragt wird. Wurde das Modell nur am Worker gewechselt, bleibt ihr Start bei 409 `nothing_to_ask`,
+  solange die API noch das alte nennt und zu diesem alle Fälle gefragt sind.
+- `IRI_BASE`: die Basis der IRIs, die Konzepte und Berufe beim ersten Bestätigen bekommen und ein Dokument
+  beim Festschreiben (Werk, Dokument, Spezifikationen, Varianten, Knoten, Aussagen, Regeln, Prüfungen,
+  Verwendungen; http(s), mit Schrägstrich
   am Ende; Werte, Geltungskontexte und Fundstellen bleiben leere Knoten). Ohne sie schreibt der
-  Dienst nichts fest (409 `no_iri_base`). Der Namensraum `w3id.org/wlo/` ist noch nicht registriert
+  Dienst nichts fest und bestätigt kein Konzept und keinen Beruf, auch nicht durch die Wahl eines Berufs
+  (409 `no_iri_base`). Der Namensraum `w3id.org/wlo/` ist noch nicht registriert
   (`ontology/konzept.md`); eine einmal vergebene IRI bleibt, also die Basis vor dem ersten
-  Festschreiben festlegen. Dokumente, die vor Migration 0034 festgeschrieben wurden, haben noch keine
+  Festschreiben oder Bestätigen festlegen. Dokumente, die vor Migration 0034 festgeschrieben wurden, haben noch keine
   IRIs für Spezifikationen und Varianten, vor Migration 0038 keine für Regeln: einmal nach der Migration
   `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.name_frozen` (im Cluster als
   einmaliger Job mit dem Image der API) vergibt sie unter dem Dokument-IRI, ohne `IRI_BASE` zu lesen –

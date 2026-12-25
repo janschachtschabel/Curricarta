@@ -60,7 +60,7 @@ export async function isOfTarget(error: unknown, target: ConceptTarget): Promise
 export class UnknownOutcome extends Error {}
 
 /** No answer, one cut off, or a server or proxy that failed on the way: the decision may stand all the same. */
-const isLost = (error: unknown) => !(error instanceof ApiError) || error.kind === "network" || error.status >= 500;
+export const isLost = (error: unknown) => !(error instanceof ApiError) || error.kind === "network" || error.status >= 500;
 
 /**
  * Sends a decision, told apart by `key`. `look` finds out whether one whose answer was lost took effect: its answer

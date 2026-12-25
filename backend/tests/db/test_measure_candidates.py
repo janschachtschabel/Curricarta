@@ -17,10 +17,8 @@ from app.db.measure_data import Target, fill
 from app.db.measure_index import nearest, offered_by
 from app.db.measure_words import KINDS, invented
 from app.domain.concepts import label_key
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from tests.support import kept_logging, without_settings_variables
-
-VERSIONS = {name: known.version for name, known in EMBEDDERS.items()}
 
 
 def test_two_runs_of_a_seed_have_the_same_words() -> None:
@@ -76,7 +74,7 @@ def test_a_percentile_is_one_of_the_times() -> None:
 @pytest.mark.anyio
 @pytest.mark.usefixtures("preloaded_vocabulary")
 class TestFilled:
-    async def test_what_is_written_is_searched_by_words_and_by_both_models(self, database_url: str) -> None:
+    async def test_what_is_written_is_searched_by_words_and_by_vectors(self, database_url: str) -> None:
         async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as connection:
             filled = await fill(connection, invented(300, 700, 4, 1), 1500, 1)
             asked = [text for kind in KINDS for text in filled.asked[kind]]
@@ -88,14 +86,14 @@ class TestFilled:
             kept = await cursor.fetchall()
             found = await candidates_for(
                 connection, [text.sought for text in asked], document_id=filled.document_id,
-                versions=VERSIONS, variant="text_m2v_moz",
+                version=MOZ.version, variant="text_moz",
             )  # fmt: skip
 
-        assert kept == [(model, 300, 12, 300 + 12 + 700 + 1500) for model in ("m2v", "moz")]
+        assert kept == [("moz", 300, 12, 300 + 12 + 700 + 1500)]
         for text, candidates in zip(asked, found, strict=True):
             ranks = {each.concept_id: each.ranks for each in candidates}
             if len(text.sought.text.split()) < 30:  # a long text speaks of many
-                assert set(ranks[text.concept_id]) == {"text", "m2v", "moz"}
+                assert set(ranks[text.concept_id]) == {"text", "moz"}
 
     async def test_other_documents_propose_concepts_the_word_indexes_hold(self, database_url: str) -> None:
         async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as connection:
@@ -113,11 +111,11 @@ class TestFilled:
             texts: list[Target] = [text for kind in KINDS for text in filled.asked[kind]]
             sought = [text.sought for text in texts]
             found = await candidates_for(
-                connection, sought, document_id=filled.document_id, versions=VERSIONS, variant="text_m2v_moz"
+                connection, sought, document_id=filled.document_id, version=MOZ.version, variant="text_moz"
             )
             for each, candidates in zip(sought, found, strict=True):
                 cursor = await connection.execute(
-                    "SELECT vector::text FROM embedding WHERE subject_id = %s AND model = 'm2v'",
+                    "SELECT vector::text FROM embedding WHERE subject_id = %s AND model = 'moz'",
                     (each.subject_id,),
                 )
                 ((vector,),) = await cursor.fetchall()
@@ -158,7 +156,7 @@ def test_the_measure_prints_its_times_with_the_number_of_searches(
         assert searches == ("10" if texts == "1" else "2")
         assert 0 < float(p50) <= float(p95)
         assert re.fullmatch(r"\d+/(10|20)", found)
-    assert "other documents' proposals: 600, vectors of their texts a model: 100" in printed.out
+    assert "other documents' proposals: 600, vectors of their texts: 100" in printed.out
     # so few concepts that the walk through the index misses hardly any
     kept = re.search(
         r"first 40: ([\d.]+), of the 200 .*: ([\d.]+), of the 40 .*: ([\d.]+) \(10 s", printed.out
@@ -181,5 +179,5 @@ def test_an_index_that_fails_loses_no_times(
 
     printed = capsys.readouterr()
     assert done == 1
-    assert printed.out.count("text_m2v_moz ") == 5
+    assert printed.out.count("text_moz ") == 5
     assert "the index was not built: UndefinedColumn" in printed.err

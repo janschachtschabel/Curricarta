@@ -11,7 +11,6 @@ from app.conversion.job import DOCLING_KIND
 from app.conversion.models import MODELS_DIR
 from app.core.settings import Settings
 from app.embedding import base as embedding
-from app.embedding.models import EMBEDDING_FILES
 from app.jobs import handlers
 from app.jobs.context import JobContext
 from app.pipeline.interpretation import EMBED_KIND
@@ -64,12 +63,14 @@ def test_no_container_runs_as_root_or_with_capabilities() -> None:
 
     assert pod["runAsNonRoot"] is True
     assert pod["runAsUser"] == 10001
+    # a claim is mounted as it is, often as root's: the group is what lets the fetches write theirs
+    assert pod["fsGroup"] == pod["runAsGroup"] == 10001
     assert container["readOnlyRootFilesystem"] is True
     assert container["capabilities"]["drop"] == ["ALL"]
     assert container["allowPrivilegeEscalation"] is False
 
 
-@pytest.mark.parametrize("part", ["api", *WORKERS, "migrate", "vocab", "retention"])
+@pytest.mark.parametrize("part", ["api", *WORKERS, "migrate", "vocab", "retention", "authorityLoad"])
 def test_secrets_are_named_never_given(part: str) -> None:
     secrets = VALUES[part]["secrets"]
 
@@ -181,7 +182,7 @@ def test_the_embedder_is_not_restarted_while_it_reads_its_models() -> None:
     ("part", "command"),
     [
         ("modelsFetch", ["app.conversion.fetch_models", MODELS_DIR.as_posix()]),
-        ("embeddingModelsFetch", ["app.embedding.fetch_models", MODELS_DIR.as_posix(), *EMBEDDING_FILES]),
+        ("embeddingModelsFetch", ["app.embedding.fetch_models", MODELS_DIR.as_posix()]),
     ],
 )
 def test_models_are_fetched_by_jobs_that_alone_may_ask_the_net_and_write_them(
@@ -239,14 +240,15 @@ def test_the_api_alone_cancels_a_statement_past_a_minute() -> None:
     assert not [part for part in WORKERS if "DB_STATEMENT_TIMEOUT_S" in VALUES[part].get("env", {})]
 
 
+@pytest.mark.parametrize("setting", ["OPENAI_MODEL", "LLM_MAX_OUTPUT_TOKENS"])
 @pytest.mark.parametrize("part", ["api", "worker"])
-def test_the_answer_limit_is_set_for_api_and_worker_alike(part: str) -> None:
-    # the API offers a repair only where the workers would ask under the same limit: a value for one
-    # of them alone leaves the page offering none, or one that asks nothing
+def test_the_model_and_its_limit_are_set_for_api_and_worker_alike(part: str, setting: str) -> None:
+    # the API offers a repair, or the model's choice among entries, only where the workers would ask: a value
+    # for one of them alone leaves the page offering none, or one that asks nothing
     shared = VALUES["env"]
     effective = {**shared, **VALUES[part].get("env", {})}
 
-    assert effective.get("LLM_MAX_OUTPUT_TOKENS") == shared.get("LLM_MAX_OUTPUT_TOKENS")
+    assert effective.get(setting) == shared.get(setting)
 
 
 def test_the_database_and_the_object_store_can_be_the_operators() -> None:
@@ -348,3 +350,44 @@ def test_the_sweep_reaches_the_store_as_the_worker_does() -> None:
 def test_the_times_of_the_retention_reach_the_sweep(part: str) -> None:
     # set under the API or a worker class alone, a time - a 0 to keep everything - would not reach the sweep
     assert not [name for name in VALUES[part].get("env", {}) if name.startswith("RETENTION_")]
+
+
+def test_the_authority_data_s_timer_is_suspended_and_never_runs_two_at_once() -> None:
+    job = VALUES["authorityLoad"]
+
+    assert job["suspend"] is True
+    assert re.fullmatch(r"\d+ \d+ \d+ \* \*", job["schedule"])  # Kubernetes takes no CronJob without one
+    assert job["concurrencyPolicy"] == "Forbid"
+    # without it a CronJob that is resumed makes up a missed run at once, at whatever hour
+    assert 0 < job["startingDeadlineSeconds"] <= 3600
+    assert job["backoffLimit"] == 0
+    assert job["activeDeadlineSeconds"] > 0
+
+
+def test_the_authority_data_is_fetched_without_a_secret_before_it_is_loaded() -> None:
+    job = VALUES["authorityLoad"]
+    fetch = job["initContainer"]
+    volume = job["volumes"]["authority"]
+
+    # the same sources, named: one that is not complete ends the fetch with 1, and no source is loaded. So not
+    # ESCO, whose files are copied by hand first
+    sources = ["wikidata", "gnd", "kldb"]
+    assert fetch["command"] == ["python", "-m", "app.authority.fetch", volume["mountPath"], *sources]
+    assert job["command"] == ["python", "-m", "app.authority.load", volume["mountPath"], *sources]
+    assert "secrets" not in fetch
+    assert job["secrets"]["keys"] == ["DATABASE_URL"]
+    # one claim, which outlives the pod - ESCO's files are copied there by hand -, written by the fetch alone
+    assert volume["readOnly"] is True
+    assert fetch["volumes"]["authority"] == {
+        "mountPath": volume["mountPath"],
+        "readOnly": False,
+        "existingClaim": volume["existingClaim"],
+    }
+
+
+def test_the_authority_data_s_containers_have_the_limits_compose_gives_them() -> None:
+    job = VALUES["authorityLoad"]
+
+    assert {"requests", "limits"} <= set(job["resources"]) & set(job["initContainer"]["resources"])
+    assert job["resources"]["limits"]["memory"] == "1Gi"
+    assert job["initContainer"]["resources"] == VALUES["retention"]["resources"]

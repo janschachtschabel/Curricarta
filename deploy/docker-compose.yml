@@ -10,7 +10,8 @@
 # of a developer's machine may belong to another service). Secrets come as files (*_FILE), never
 # as variables: no key of the developer's environment reaches a container, as none is named here.
 # `docker compose -f deploy/docker-compose.yml down` stops it and keeps the data; `down -v` also
-# removes the volumes of this project (curricarta) - the database and the objects. No Valkey or Redis: the
+# removes the volumes of this project (curricarta) - the database and the objects. Save the files in the
+# volume curricarta_authority first, where any were copied there by hand (ESCO's). No Valkey or Redis: the
 # rate limits of the accounts are rows in PostgreSQL (M1), shared by every replica.
 name: curricarta
 
@@ -41,11 +42,15 @@ x-app: &app
     S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
     LOG_FORMAT: json
     # for API and worker alike, here and never under one of them (both restarted after a change):
+    # OPENAI_MODEL: gpt-6-luna
     # LLM_MAX_OUTPUT_TOKENS: "16000"
-    # The interpretation, off by default; its embedding models only with the embedder beside the service
+    # The interpretation, off by default; its embedding model only with the embedder beside the service
     # (docker-compose.converter.yml, profile interpretation), which has the same two values:
     # INTERPRETATION_ENABLED: "true"
-    # EMBEDDING_MODELS: m2v,moz
+    # EMBEDDING_MODELS: moz
+    # The base of every IRI given, kept for good (docs/uebergabe/konfiguration.md): without it nothing is frozen,
+    # and no concept or occupation confirmed
+    # IRI_BASE: <https base, ending in />
 
 services:
   postgres:
@@ -179,6 +184,40 @@ services:
       postgres: {condition: service_healthy}
       minio: {condition: service_started}
 
+  # The authority data (Wikidata, GND, ESCO, KldB), only when asked: first the files fetched into the volume
+  # and checked, then loaded from it. README, "Normdaten", holds the two commands with the sources named; without
+  # names all are asked for, and one whose files are missing makes them fail
+  # A list of the operator's own (--pins, README) is mounted read-only beside the volume, never in it: the fetch
+  # must not write what the load trusts
+  # Never `up` with this profile: it would start both at once. The fetch asks the net and holds no secret:
+  # the database's port is in its reach here, its password is not
+  authority-fetch:
+    <<: *app
+    profiles: [authority]
+    command: [python, -m, app.authority.fetch, /authority]
+    secrets: []
+    environment: {}
+    volumes: ["authority:/authority"]
+    healthcheck: {disable: true}
+
+  # The database alone, by a direct connection (never a pooler's transaction mode: the lock is a session's),
+  # at a quiet time: a load is one long transaction
+  authority-load:
+    <<: *app
+    profiles: [authority]
+    command: [python, -m, app.authority.load, /authority]
+    # reading Wikidata's dump is the peak: 778 MB with that of December 2026 (3.2 million entries)
+    mem_limit: 1g
+    secrets: [database_url]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      LOG_FORMAT: json
+    volumes: ["authority:/authority:ro"]
+    healthcheck: {disable: true}
+    # beside the running service: the one-off steps are not run again for it
+    depends_on:
+      postgres: {condition: service_healthy}
+
   web:
     image: curricarta-web:local
     build:
@@ -210,6 +249,7 @@ services:
 volumes:
   pgdata:
   miniodata:
+  authority:
 
 secrets:
   db_password: {file: ./secrets/db_password}

@@ -9,12 +9,11 @@ or an account. It takes nothing away again: drop the database afterwards, also a
 
 It prints p50 and p95 in ms, with the number of searches, of each variant: for one text of a few, of about 30
 and of about 100 words, as statements are searched whole, and for ``BATCH`` texts at once, as the link stage
-asks, short ones and mixed. ``text`` and ``m2v`` are the search's two channels alone; what ``text_m2v_moz``
-takes longer than ``text_m2v`` is the second model's. ``found`` counts the texts whose concept is among the 40
-offered: each says one concept's label as the end of a compound, among all the labels that end so by accident.
-A longer text speaks of many concepts besides, so there ``found`` says little. The words are
-invented, so it tells variants and sizes apart, not how good the search is (app/quality/retrieval_report.py
-does).
+asks, short ones and mixed. ``text`` and ``moz`` are the search's two channels alone. ``found`` counts the
+texts whose concept is among the 40 offered: each says one concept's label as the end of a compound, among all
+the labels that end so by accident. A longer text speaks of many concepts besides, so there ``found`` says
+little. The words are invented, so it tells variants and sizes apart, not how good the search is
+(app/quality/retrieval_report.py does).
 
 With ``--hnsw`` it then builds an approximate index in that database and holds it against the exact search
 (app/db/measure_index.py). Exit code 1 for a database it does not take or an index that failed, the times then
@@ -39,14 +38,13 @@ from app.db.measure_data import Filled, NotEmpty, Target, check_empty, fill
 from app.db.measure_index import FIRST, POOL, IndexFailed, compare
 from app.db.measure_words import KINDS, invented
 from app.db.pool import CONNECTION_OPTIONS
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 
 log = logging.getLogger("app.db.measure_candidates")  # also when run as __main__
 
 BATCH: Final = 10  # texts a question of the link stage holds (plan M3b V9)
 MIXED: Final = {"short": 6, "30": 3, "100": 1}  # the texts of a mixed batch, by their kind
 SEARCHES_A_BATCH: Final = 5  # timed searches of one text for each of a batch, which takes longer
-VERSIONS: Final = {name: known.version for name, known in EMBEDDERS.items()}
 
 
 def percentile(times: Sequence[float], share: float) -> float:
@@ -88,10 +86,10 @@ async def _hold_against_index(connection: psycopg.AsyncConnection, filled: Fille
     sought = [text.sought for text in filled.asked["short"][:searches]]
     made = await compare(connection, filled.document_id, sought, log.info)
     _tell(
-        "", f"HNSW beside the exact search, m2v, the first {POOL} of the confirmed concepts:",
+        "", f"HNSW beside the exact search, the first {POOL} of the confirmed concepts:",
         _row("exact", 1, "short", made.exact), _row("hnsw", 1, "short", made.by_index),
         f"kept of the exact first {FIRST}: {made.first:.3f}, of the {POOL} handed on: {made.pool:.3f},"
-        f" of the {FIRST} offered by text_m2v_moz: {made.offered:.3f} ({len(sought)} searches)",
+        f" of the {FIRST} offered by text_moz: {made.offered:.3f} ({len(sought)} searches)",
         f"built in {made.build_s:.1f} s",
     )  # fmt: skip
 
@@ -104,7 +102,7 @@ async def _tell_about(connection: psycopg.AsyncConnection, args: argparse.Namesp
     server, buffers, size = await cursor.fetchone() or ("", "", "")
     _tell(
         f"concepts: {args.concepts}, seed: {args.seed}",
-        f"other documents' proposals: {args.proposals}, vectors of their texts a model: {args.others}",
+        f"other documents' proposals: {args.proposals}, vectors of their texts: {args.others}",
         f"PostgreSQL {server}, shared_buffers {buffers}, database {size}",
         "",
         f"{'variant':<14}{'texts':>6}{'words':>7}{'searches':>10}{'p50 ms':>10}{'p95 ms':>10}{'found':>10}",
@@ -128,7 +126,7 @@ async def _timed(
         sought = [text.sought for text in texts]
         begun = perf_counter()
         lists = await candidates_for(
-            connection, sought, document_id=document_id, versions=VERSIONS, variant=variant
+            connection, sought, document_id=document_id, version=MOZ.version, variant=variant
         )
         if turn == 0:
             continue

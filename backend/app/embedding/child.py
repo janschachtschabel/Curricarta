@@ -17,14 +17,14 @@ import math
 import shutil
 import tempfile
 import traceback
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.conversion.models import MODELS_DIR
 from app.core.child import ChildLog, log_peak, run_in_child, said_out_of_memory, stand_alone, write
-from app.embedding.base import EMBEDDERS, Embedder, EmbedderModel
+from app.embedding.base import MOZ, Embedder, EmbedderModel
 from app.embedding.models import model_folder
 
 if TYPE_CHECKING:
@@ -42,12 +42,11 @@ class EmbeddingFailed(RuntimeError):
 
 
 async def embed_in_child(
-    settings: "Settings", name: str, texts: Sequence[str], *, models: Mapping[str, EmbedderModel] = EMBEDDERS
+    settings: "Settings", texts: Sequence[str], *, model: EmbedderModel = MOZ
 ) -> list[list[float] | None]:
-    """The vectors of ``texts`` by the model ``name``, in their order; None for a text it knows nothing of.
-    ``models`` stands in for the pinned models in tests."""
+    """The vectors of ``texts``, in their order; None for a text the model knows nothing of. Another
+    ``model`` stands in for the pinned one in tests."""
     told = ChildLog.of(settings)
-    model = models[name]
     # one mkdir, made here: in a thread, a cancel meanwhile would leave the folder behind
     folder = Path(tempfile.mkdtemp(prefix="embed-texts-"))
     try:
@@ -56,7 +55,7 @@ async def embed_in_child(
         async with asyncio.timeout(DEADLINE_S):
             return await run_in_child(
                 _run,
-                (model.source, str(model_folder(name, MODELS_DIR)), str(handed), told),
+                (model.source, str(model_folder(MODELS_DIR)), str(handed), told),
                 prefix="embed-",
                 read=partial(_outcome, told, len(texts), model.dimensions),
             )

@@ -33,6 +33,10 @@ VOCAB: Graph | None = None
 G1_RELATIONS = ["exactMatch", "closeMatch", "broadMatch", "narrowMatch", "relatedMatch",
                 "buildsOn", "requires", "revisits", "concretizes", "noCorrespondence"]
 
+# Subset for N2's choice among authority data: no exactMatch, which is transitive, so that one
+# mistake would spread; only a person sets it.
+N2_RELATIONS = ["closeMatch", "broadMatch", "narrowMatch", "relatedMatch"]
+
 
 def notations(scheme: str) -> list[str]:
     values = sorted({str(n) for c in VOCAB.subjects(SKOS.inScheme, CV[scheme]) for n in VOCAB.objects(c, SKOS.notation)})
@@ -284,6 +288,21 @@ def n1_konzeptwahl() -> dict:
                                         broader=integer("Nummer des Kandidaten, der Oberbegriff der neuen Bezeichnung ist, oder null.", nullable=True)))))
 
 
+def n2() -> dict:
+    # that candidate and relation are set or null together stays in words, as in n1_konzeptwahl
+    return schema("n2-normdatenwahl", "N2 Normdatenwahl",
+                  "Stufe N2: je Konzept den passenden Normdaten-Eintrag aus den nummerierten Kandidaten wählen. "
+                  "candidate und relation sind gemeinsam gesetzt; beide null heißt „keiner passt“. "
+                  "Die Konfidenz berechnet die Pipeline.",
+                  obj("Normdatenwahl",
+                      choices=array("Je Eintrag genau eine Wahl.",
+                                    obj("Wahl",
+                                        itemId=text("ID des Eintrags aus dem Prompt."),
+                                        candidate=integer("Nummer des Kandidaten aus der Liste des Eintrags oder null, wenn keiner passt.", nullable=True),
+                                        relation=enum("AlignmentRelations", "Relation aus Sicht des Konzepts zum Kandidaten; null, wenn keiner passt.",
+                                                      nullable=True, subset=N2_RELATIONS)))))
+
+
 def g1() -> dict:
     return schema("g1-kanten", "G1 Kantenentscheidung",
                   "Stufe G1: für jede Quelle aus höchstens 40 nummerierten Kandidaten (Retrieval + Rerank) die passende "
@@ -304,7 +323,7 @@ def main() -> None:
     VOCAB.parse(ergebnis / "ontologie" / "cur-vokabular.ttl")
     out = ergebnis / "schemas"
     out.mkdir(exist_ok=True)
-    for build in (x1, x1_gliederung, x3, x4, n1, n1_konzeptwahl, g1):
+    for build in (x1, x1_gliederung, x3, x4, n1, n1_konzeptwahl, n2, g1):
         sch = build()
         name = sch["$id"].rsplit("/", 1)[-1]
         (out / f"{name}.schema.json").write_bytes((json.dumps(sch, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))

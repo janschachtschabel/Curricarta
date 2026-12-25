@@ -16,7 +16,17 @@ import psycopg
 
 from app.db.anchors import CV
 from app.db.concept_links import Holder, NewLink, add_links
-from app.db.concepts import ConceptRow, NewConcept, by_label, canonical, checked_label, led_to, propose
+from app.db.concepts import (
+    ConceptClass,
+    ConceptRow,
+    End,
+    NewConcept,
+    by_label,
+    canonical,
+    checked_label,
+    led_to,
+    propose,
+)
 from app.db.decompositions import MODEL, REJECTED
 from app.db.link_work import Expressible, expressed, expressible
 from app.domain.concepts import competency_label, label_key
@@ -28,7 +38,7 @@ COMPETENCY_RULE: Final = "n1.competency"
 _AMBIGUOUS = """
 SELECT l.label_key, c.id FROM concept_label l JOIN concept c ON c.id = l.concept_id
 WHERE l.label_key = ANY(%(keys)s) AND l.language = 'de' AND l.role = 'ambiguous'
-    AND c.concept_class = 'content' AND c.review_status_iri <> %(rejected)s
+    AND c.concept_class = %(class)s AND c.review_status_iri <> %(rejected)s
     AND (c.home_document_id IS NULL OR c.home_document_id = %(document)s)
 """
 # Only of a concept this run made and nothing lies under yet: what a private text suggests changes no concept
@@ -70,22 +80,31 @@ class Named:
 
 
 async def named_by(
-    connection: psycopg.AsyncConnection, document_id: UUID, keys: Collection[str]
+    connection: psycopg.AsyncConnection,
+    document_id: UUID,
+    keys: Collection[str],
+    concept_class: ConceptClass = "content",
+    *,
+    confirmed_first: bool = False,
 ) -> dict[str, Named]:
-    """What each key names among the contents offered to the document. One concept is named beyond doubt where
-    no other has the label, not one rejected or as an ambiguous label either, and where the label is not one
-    of its own that needs a qualifier: there are others by that name then, here or not. One rejected that
-    needs a qualifier has not the label alone, and is passed over."""
+    """What each key names among the concepts of the class offered to the document. One is named beyond doubt
+    where no other has the label, not one rejected or as an ambiguous label either, and where the label is
+    not one of its own that needs a qualifier: there are others by that name then, here or not. One rejected
+    that needs a qualifier has not the label alone, and is passed over. With ``confirmed_first`` the
+    document's own open proposal is no other beside a confirmed concept."""
     found = await by_label(connection, document_id, keys)
-    contents = {key: [row for row in rows if row.concept_class == "content"] for key, rows in found.items()}
+    offered = {
+        key: [row for row in rows if row.concept_class == concept_class] for key, rows in found.items()
+    }
     cursor = await connection.execute(
-        _AMBIGUOUS, {"keys": list(contents), "rejected": REJECTED, "document": document_id}
+        _AMBIGUOUS,
+        {"keys": list(offered), "class": concept_class, "rejected": REJECTED, "document": document_id},
     )
     ambiguous: list[tuple[str, UUID]] = await cursor.fetchall()
     ends = await led_to(
-        connection, {row.id for rows in contents.values() for row in rows} | {row for _, row in ambiguous}
+        connection, {row.id for rows in offered.values() for row in rows} | {row for _, row in ambiguous}
     )
-    others: dict[str, set[UUID]] = {key: set() for key in contents}
+    others: dict[str, set[UUID]] = {key: set() for key in offered}
     for key, row in ambiguous:
         if not ends[row].rejected:
             others[key].add(ends[row].id)
@@ -99,7 +118,14 @@ async def named_by(
             return Named(next(iter(reached)).id)
         return Named()
 
-    return {key: of(key, rows) for key, rows in contents.items()}
+    def open_here(row: ConceptRow) -> bool:
+        return row.home_document_id is not None and ends[row.id] == End(row.id, rejected=False)
+
+    named = {key: of(key, rows) for key, rows in offered.items()}
+    if confirmed_first:
+        beside = {key: of(key, [row for row in rows if not open_here(row)]) for key, rows in offered.items()}
+        named |= {key: name for key, name in beside.items() if name.concept is not None}
+    return named
 
 
 async def propose_content(

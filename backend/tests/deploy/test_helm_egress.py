@@ -44,6 +44,7 @@ def test_the_parts_that_run_are_found() -> None:
         "migrate",
         "vocab",
         "retention",
+        "authorityLoad",
     } <= set(RUNNING)
     assert "web" not in RUNNING
 
@@ -71,6 +72,16 @@ def test_the_sweep_reaches_the_database_and_the_store() -> None:
 def test_the_embedder_reaches_no_public_net() -> None:
     # its models lie in the claim: Hugging Face is the fetch's to ask, the language model the worker's
     assert EGRESS["embedder"] == ["dns", "postgresql", "object-store"]
+
+
+def test_the_authority_data_s_pod_reaches_the_database_and_its_sources() -> None:
+    # one policy for the pod: the fetch and the load share its net (the values say so), and none the store
+    [dns, database, sources] = EGRESS["authorityLoad"]
+
+    assert (dns, database) == ("dns", "postgresql")
+    assert sources.startswith("443 to ")
+    for host in ("dumps.wikimedia.org", "data.dnb.de", "statistik.arbeitsagentur.de"):
+        assert host in sources
 
 
 @pytest.mark.parametrize("part", ["migrate", "vocab"])

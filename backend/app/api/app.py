@@ -10,6 +10,8 @@ from fastapi import FastAPI
 from app import __version__
 from app.api import (
     accounts,
+    alignment_decisions,
+    alignments,
     assessments,
     concept_decisions,
     concept_proposals,
@@ -35,6 +37,7 @@ from app.api import (
     lexicon_terms,
     mem,
     node_editing,
+    occupations,
     placements,
     profiles,
     review,
@@ -86,6 +89,7 @@ TAGS = [
     {"name": "documents", "description": "Documents of a conversion and their extraction, one at a time."},
     {"name": "interpretation", "description": "What the model read of a document's statements, reviewed."},
     {"name": "concepts", "description": "What documents speak of: concepts looked up, proposed, decided on."},
+    {"name": "alignments", "description": "Concepts linked to Wikidata, GND and ESCO: run, decided on."},
     {"name": "profiles", "description": "A sector's profile as the editor offers it: its form and values."},
     {"name": "lexicon", "description": "The editors' review of the research cues: a sample, the decisions."},
 ]
@@ -99,13 +103,17 @@ def job_kinds() -> frozenset[str]:
     return frozenset({*make_handlers(cast(JobContext, None)), DOCLING_KIND, EMBED_KIND})
 
 
-# the cap an unset LLM_MAX_OUTPUT_TOKENS gives
+# what an unset OPENAI_MODEL and LLM_MAX_OUTPUT_TOKENS give
+DEFAULT_MODEL: str = LLMSettings.model_fields["openai_model"].default
 DEFAULT_OUTPUT_CAP: int = LLMSettings.model_fields["llm_max_output_tokens"].default
 
 
-def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> FastAPI:
-    """The API; ``output_cap`` the cap on a model's answer the workers send (LLM_MAX_OUTPUT_TOKENS):
-    a repair's offer and start leave out what a repair under it would not ask."""
+def create_app(
+    settings: Settings, *, model: str = DEFAULT_MODEL, output_cap: int = DEFAULT_OUTPUT_CAP
+) -> FastAPI:
+    """The API; ``model`` the one the workers ask (OPENAI_MODEL), ``output_cap`` the cap on its answer they
+    send (LLM_MAX_OUTPUT_TOKENS): a repair's offer and start leave out what a repair under it would not ask,
+    those of the choice among authority entries the cases the model was asked about."""
     if settings.api_key_pepper is None:
         raise ValueError("API_KEY_PEPPER is required for the API: API keys are checked against it")
 
@@ -119,6 +127,8 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
         app.state.kern_exporter = KernExporter(app.state.storage, settings)  # its kept exports, its builds
         # the uploads this process takes at once: each spools its file to /tmp (app/api/sources.py)
         app.state.upload_slots = asyncio.Semaphore(settings.max_concurrent_uploads)
+        # each may start a child process (app/api/occupations.py)
+        app.state.occupation_comparisons = asyncio.Semaphore(occupations.COMPARISONS_AT_ONCE)
         # Opened without waiting: the process starts and answers /health while the database
         # is away; /ready says so
         pool = create_pool(settings, name="curricarta-api", statement_timeout=True)
@@ -143,6 +153,7 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
         redoc_url=None,
     )
     app.state.settings = settings
+    app.state.model = model
     app.state.output_cap = output_cap
     app.state.expected_migrations = frozenset(migration.version for migration in load_migrations())
     app.state.job_kinds = job_kinds()
@@ -178,9 +189,12 @@ def create_app(settings: Settings, *, output_cap: int = DEFAULT_OUTPUT_CAP) -> F
     app.include_router(interpretation.router)
     app.include_router(interpretation_next.router)
     app.include_router(interpretation_rows.router)
+    app.include_router(occupations.router)
     app.include_router(concept_proposals.router)  # before concepts: /concepts/review is no concept's id
     app.include_router(concept_decisions.router)
     app.include_router(concepts.router)
+    app.include_router(alignments.router)
+    app.include_router(alignment_decisions.router)
     app.include_router(profiles.router)
     app.include_router(lexicon_review.router)
     app.include_router(lexicon_terms.router)

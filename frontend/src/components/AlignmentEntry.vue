@@ -1,0 +1,55 @@
+<script setup lang="ts">
+/**
+ * An entry of the authority data (plan M3c D4): its name - a link to where its system shows it, in a new tab, where its
+ * address is one of the system's own -, the release it is from and its description. All of it is shown as text.
+ */
+import { computed } from "vue";
+
+import type { AlignmentSystem } from "@/api";
+import { entryAddress } from "@/alignmentWords";
+import AppIcon from "@/components/AppIcon.vue";
+import { t } from "@/i18n/de";
+
+const props = defineProps<{ system: AlignmentSystem; iri: string; label: string; version: string; description?: string | null; /** The id of its name, to name a button by. */ nameId?: string }>();
+
+const address = computed(() => entryAddress(props.system, props.iri));
+</script>
+
+<template>
+  <div class="alignment-entry">
+    <p class="alignment-entry__name">
+      <a v-if="address" class="section-link" :href="address" target="_blank" rel="noopener noreferrer">
+        <bdi :id="nameId">{{ label }}</bdi> <AppIcon name="newTab" /> <span class="visually-hidden">{{ t("alignments.item.newTab") }}</span>
+      </a>
+      <bdi v-else :id="nameId">{{ label }}</bdi>
+    </p>
+    <p class="alignment-entry__fact">{{ t("alignments.item.version", { system: t(`alignments.systems.${system}`), version }) }}</p>
+    <p v-if="description"><bdi>{{ description }}</bdi></p>
+  </div>
+</template>
+
+<style scoped>
+.alignment-entry {
+  display: grid;
+  gap: var(--space-0);
+  justify-items: start;
+  min-inline-size: 0;
+  max-inline-size: var(--reading-width);
+}
+
+.alignment-entry p {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.alignment-entry__name {
+  font-weight: 600;
+}
+
+.alignment-entry__fact {
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+</style>

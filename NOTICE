@@ -45,5 +45,22 @@ Not part of this repository: curriculum texts of third parties and data of MEM-S
 fetches such data at run time, on its operator's request; the test fixtures are synthetic
 (backend/tests/sources/fixtures/mem/HERKUNFT.md).
 
+Nor is any authority data part of this repository or of its images: the operator fetches or copies the files
+into the installation (app.authority.fetch, app.authority.load); the tests use invented entries. An
+installation that has loaded them uses the work of others, under their terms:
+
+  ESCO
+    This service uses the ESCO classification of the European Commission.
+    https://esco.ec.europa.eu/ - free for any use (Commission Decision 2011/833/EU); a changed version is to
+    be marked as changed.
+  Klassifikation der Berufe (KldB 2010, version 2020), its directories and its key to ISCO-08
+    © Statistik der Bundesagentur für Arbeit
+    https://statistik.arbeitsagentur.de/ - under the terms of use stated there; the content is not to be
+    changed. Whoever passes its names on checks those terms first.
+  Gemeinsame Normdatei (GND) of the Deutsche Nationalbibliothek
+    https://data.dnb.de/opendata/ - CC0 1.0 Universal
+  Wikidata, its identifiers, read with the page titles from the dumps of the German Wikipedia
+    https://dumps.wikimedia.org/dewiki/ - Wikidata's data CC0 1.0 Universal; no text of an article is read
+
 Fonts are bundled at build time from npm packages under the SIL Open Font License 1.1; the build writes
 their licences to dist/licenses.txt.

@@ -12,7 +12,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
-import { getInterpretation, type CurriculumDocument, type Interpretation, type Job } from "@/api";
+import { getInterpretation, type CurriculumDocument, type Interpretation, type InterpretationStep, type Job } from "@/api";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import InterpretationCounts from "@/components/InterpretationCounts.vue";
@@ -31,6 +31,8 @@ import { useSectionReading } from "@/sectionReading";
 const LONG_WAIT_MS = 5 * 60_000;
 
 const props = defineProps<{ document: CurriculumDocument; refresh: number }>();
+/** A step of the chain ended: what it made besides, such as an occupation proposed, may be there now. */
+const emit = defineEmits<{ ended: [] }>();
 
 const section = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
@@ -150,6 +152,15 @@ watch(
   },
   { flush: "sync" },
 );
+/** Whether a step ended between two readings: the one there is, or the one before it. */
+function anyEnded(was: InterpretationStep | null, now: InterpretationStep | null): boolean {
+  if (!now) return false;
+  const same = was?.kind === now.kind && was.created_at === now.created_at;
+  return same ? !hasEnded(was.status) && hasEnded(now.status) : hasEnded(now.status) || (was !== null && !hasEnded(was.status));
+}
+watch(shown, (now, was) => {
+  if (now && was && anyEnded(was.step, now.step)) emit("ended");
+});
 watch(() => props.refresh, load);
 onMounted(load);
 onUnmounted(() => asking?.stop());

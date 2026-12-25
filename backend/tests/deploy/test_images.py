@@ -103,10 +103,17 @@ def test_no_agent_run_prints_the_library_s_banner_into_an_operator_s_output() ->
     assert "'PYDANTIC_AI_NO_BANNER' in os.environ" in inspect.getsource(_display._banner_suppressed)
 
 
+def test_the_folder_of_the_authority_data_belongs_to_the_service_s_user() -> None:
+    # as the models' below: Compose's volume takes its owner, and the fetch, run as 10001, writes it
+    assert re.search(r"install -d -o 10001 -g 10001 (\S+ )*/authority( |$)", final_stage(API), re.M)
+
+
 def test_the_models_folder_is_the_engine_s_and_belongs_to_the_service_s_user() -> None:
     # an empty named volume takes the folder's owner on its first mount: the fetch, run as 10001, may write it
     assert re.search(
-        rf"install -d -o 10001 -g 10001 {re.escape(MODELS_DIR.as_posix())}$", final_stage(API), re.M
+        rf"install -d -o 10001 -g 10001 (\S+ )*{re.escape(MODELS_DIR.as_posix())}( |$)",
+        final_stage(API),
+        re.M,
     )
 
 

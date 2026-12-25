@@ -15,7 +15,7 @@ from app.core.storage import FileSystemStorage
 from app.core.storage_async import AsyncStorage
 from app.db.migrate import migrate
 from app.db.retention import LOCK_KEY
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from app.retention import Policy, SweepBusy, Swept, _cause, sweep
 from app.usage.ledger import set_quota, usage_of
 from tests.db.l1 import add_conversion, add_document, add_node, seed_vocabulary
@@ -263,14 +263,14 @@ async def test_vectors_no_search_compares_any_more_are_swept(
     files: FileSystemStorage,
 ) -> None:
     # by the versions this image pins: those of another one long idle, and one whose subject is gone
-    current = EMBEDDERS["m2v"].version
+    current = MOZ.version
     node = add_node(setup, made["document"], original_title="Elektrik")
     gone = add_node(setup, made["document"], position=2, original_title="Optik")
     rows = [(node, "former/1", 30), (node, current, 1), (gone, current, 1), (node, "unknown/1", 1)]
     for subject, version, days_ago in rows:
         setup.execute(
             "INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash,"
-            " made_at) VALUES (%s, %s, 'm2v', %s, 2, %s, now() - make_interval(days => %s))",
+            " made_at) VALUES (%s, %s, 'moz', %s, 2, %s, now() - make_interval(days => %s))",
             (subject, made["document"], version, "0" * 64, days_ago),
         )
     setup.execute("DELETE FROM node WHERE id = %s", (gone,))

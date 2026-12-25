@@ -35,8 +35,11 @@ def build_server(
     settings: Settings, llm: LLMSettings | None = None
 ) -> tuple[uvicorn.Server, list[socket.socket]]:
     """The server and its two bound sockets, public first; ``server.run(sockets=...)`` serves them.
-    With ``llm``, the API knows the cap on a model's answer (app/api/app.py)."""
-    app = create_app(settings) if llm is None else create_app(settings, output_cap=llm.llm_max_output_tokens)
+    With ``llm``, the API knows the workers' model and the cap on its answer (app/api/app.py)."""
+    if llm is None:
+        app = create_app(settings)
+    else:
+        app = create_app(settings, model=llm.openai_model, output_cap=llm.llm_max_output_tokens)
     public = _config(app, settings, settings.public_port)
     internal = _config(app, settings, settings.internal_port)
     # uvicorn's own binding for both: IPv6 hosts, SO_REUSEADDR, a port in use ends the start

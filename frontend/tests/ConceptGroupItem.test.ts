@@ -46,6 +46,19 @@ describe("a decision", () => {
     expect(said(wrapper)).toBe("„elektrische Spannung (Elektrik)“ ist bestätigt und gilt jetzt für alle Dokumente.");
   });
 
+  it("on an area says what it is, and confirms it by its name alone", async () => {
+    const proposals = [proposalOf(1, "Urteilskompetenz", { granularity: null })];
+    serve([groupOf("Urteilskompetenz", [1], { concept_class: "area", proposals })]);
+    const { wrapper } = await page();
+    const [item] = items(wrapper);
+    expect(words(item)).toContain("Bereich");
+
+    await press(item, "Bestätigen");
+
+    expect(api.confirmProposals).toHaveBeenCalledExactlyOnceWith([{ id: uuid(1), revision: 1 }], { label: "Urteilskompetenz", qualifier: "", granularity: null });
+    expect(names(wrapper)).toEqual([]);
+  });
+
   it("moves the focus to the next group after a decision", async () => {
     serve([groupOf("Spannung", [1]), groupOf("Strom", [2]), groupOf("Kraft", [3])]);
     const { wrapper } = await page();

@@ -2,16 +2,21 @@
 (app/pipeline/interpretation.py): what its decompositions, titles and content speak of, linked to concepts
 under a run of the stage N1, of ``part`` "link".
 
-What is to be linked (app/db/link_work.py) is asked once a text (app/pipeline/n1_link_batches.py). First the
-rule ``n1.label``: a text that is the label of one concept, beyond doubt, is linked to it, and no model asked;
-a homonym is not guessed (app/db/link_choice.py). The others the model is asked about, ten at a time and one
-request after the other: each offers the candidates found just before it (app/db/candidates.py) - confirmed
-concepts and the document's own proposals, what the batch before proposed among them -, and the answer chooses
-some by their numbers or names a new label, which is proposed. Before each batch is paid for its texts are
-looked at once more: one whose label a batch before proposed is linked by the rule, one an editor settled
-since is left out. Last, the rule ``n1.competency``: a decomposition of learners with a known operator
-expresses the competency of that and of its content, a content a person chose too; where that is another by
-now, the link of the one before is replaced, unless a person decided on it, and the proposal stays.
+Before any request, and without a model too, the rule ``n1.area``: the titles of areas that recur in the
+document, or that a confirmed area is called by, are areas, and their nodes linked to them
+(app/pipeline/n1_areas.py). Beside it the rule ``n1.occupation``: a specification of vocational education
+that names an occupation of the KldB is linked to it (app/pipeline/n1_occupation.py).
+
+What else is to be linked (app/db/link_work.py) is asked once a text (app/pipeline/n1_link_batches.py). First
+the rule ``n1.label``: a text that is the label of one concept, beyond doubt, is linked to it, and no model
+asked; a homonym is not guessed (app/db/link_choice.py). The others the model is asked about, ten at a time
+and one request after the other: each offers the candidates found just before it (app/db/candidates.py) -
+confirmed concepts and the document's own proposals, what the batch before proposed among them -, and the
+answer chooses some by their numbers or names a new label, which is proposed. Before each batch is paid for
+its texts are looked at once more: one whose label a batch before proposed is linked by the rule, one an
+editor settled since is left out. Last, the rule ``n1.competency``: a decomposition of learners with a known
+operator expresses the competency of that and of its content, a content a person chose too; where that is
+another by now, the link of the one before is replaced, unless a person decided on it, and the proposal stays.
 
 The document is not asked to stand checked, unlike in the first step: editors change it beside the chain, and
 the texts are read as they are now. Each answer is written as soon as it is there, in one transaction
@@ -30,21 +35,23 @@ linked are made.
 
 A start with nothing left to do - all linked, settled or too long - leaves no run. The run's result: its
 notes, and of a run done ``asked`` (texts put to the model), ``made`` (links to contents), ``competencies``
-(links to them), ``dropped`` and of it ``reasons`` - those of app/pipeline/n1_link_read.py and
-app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and ``counts``, the texts by what became of
-them: ``known`` (linked by their label), ``linked`` (by the model), ``none`` (no concept), ``rejected``,
-``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before), ``too_long`` and ``nameless`` (signs
-alone).
+(links to them), ``areas`` (links to areas), ``occupations`` (links to them) and
+``occupations_open`` (specifications that name one, but not which), ``dropped`` and of it ``reasons`` - those
+of app/pipeline/n1_link_read.py and app/db/link_choice.py, ``changed`` and ``candidate_gone`` -, and
+``counts``, the texts by what became of them: ``known`` (linked by their label), ``linked`` (by the model),
+``none`` (no concept), ``rejected``, ``cut``, ``unformed``, ``unanswered``, ``held`` (noted by a run before),
+``too_long`` and ``nameless`` (signs alone).
 """
 
 import asyncio
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
 import psycopg
 
+from app.db.area_work import AreasDue, areas_due
 from app.db.decompose_notes import Asker, begin_notes, held_entries, was_answered
 from app.db.documents import Document, document_for_job
 from app.db.link_choice import named_by, to_express
@@ -65,16 +72,18 @@ from app.pipeline.n1_link_batches import (
     candidates_of,
     entries_of,
     question_of,
-    versions_of,
+    version_of,
 )
 from app.pipeline.n1_link_read import read_choices
 from app.pipeline.n1_link_write import LinkWriter
+from app.pipeline.n1_occupation import OccupationsDue, occupations_due
 from app.pipeline.n1_reckoned import link_requests, watch_requests
 from app.pipeline.n1_requests import Requests, asker_for
 from app.pipeline.prompts import n1_link
 from app.vocab.lookup import current_release
 
 PURPOSE: Final = "n1.link"  # as the ledger books its requests
+_NO_OCCUPATIONS: Final = OccupationsDue()
 
 
 @dataclass(frozen=True)
@@ -87,6 +96,8 @@ class LinkPlan:
     held: int
     nameless: int
     competencies: bool  # whether some may be due already
+    areas: AreasDue
+    occupations: OccupationsDue = _NO_OCCUPATIONS  # not read by ``plan_of``: no model is asked for them
 
     @property
     def entries(self) -> int:
@@ -106,6 +117,8 @@ async def link_document(context: JobContext, job: Job) -> None:
         if document.mem_iri is not None:
             raise PermanentError("not_interpretable", "an import from MEM-Schule is not interpreted")
         plan = await plan_of(connection, document.id, link_asker(context))
+    # holding no connection: it may take a child process
+    plan = replace(plan, occupations=await occupations_due(context.pool, context.settings, document))
     if await _something_to_do(context, document.id, plan):
         await _link(context, job, document, plan)
     async with context.pool.connection() as connection:
@@ -129,13 +142,14 @@ async def plan_of(connection: psycopg.AsyncConnection, document_id: UUID, asker:
         held=sum(entry.hash in noted for entry in open_ones),
         nameless=nameless,
         competencies=(await to_express(connection, document_id)).anything,
+        areas=await areas_due(connection, document_id),
     )
 
 
 async def _something_to_do(context: JobContext, document_id: UUID, plan: LinkPlan) -> bool:
     """Whether a run would do anything: not where every text left is too long to be asked - unless no run had
     an answer yet, and the window is set too small, as the run then tells."""
-    if plan.known or plan.competencies:
+    if plan.known or plan.competencies or plan.areas.anything or plan.occupations.anything:
         return True
     asker = link_asker(context)
     if not plan.to_ask or context.llm is None or asker is None:
@@ -166,6 +180,8 @@ async def _link(context: JobContext, job: Job, document: Document, plan: LinkPla
 
 async def _run(document: Document, plan: LinkPlan, writer: LinkWriter) -> dict[str, object]:
     writer.skipped(rejected=plan.rejected, held=plan.held, nameless=plan.nameless)
+    await writer.areas(plan.areas)
+    await writer.occupations(plan.occupations)
     to_ask = [*plan.to_ask, *await writer.known(plan.known)]
     requests, refused = None, None
     try:
@@ -202,9 +218,9 @@ async def _ask_all(
     settings, llm = context.settings, context.llm
     try:
         await watch_requests(
-            context, writer.job, document,
+            context, writer.job, document.owner_id,
             lambda: link_requests(
-                context.pool.connection, batches, document.id, versions_of(settings), llm, model,
+                context.pool.connection, batches, document.id, version_of(settings), llm, model,
                 settings.ontology_dir, purpose=PURPOSE,
             ),
         )  # fmt: skip
@@ -234,8 +250,8 @@ async def _ask(
     if requests.stopped or context.llm is None:
         return None
     async with context.pool.connection() as connection:
-        versions = versions_of(context.settings)
-        candidates = await candidates_of(connection, batch, writer.document_id, versions)
+        version = version_of(context.settings)
+        candidates = await candidates_of(connection, batch, writer.document_id, version)
     items, task = await asyncio.to_thread(question_of, batch, candidates, context.llm)
     answer = await requests.answer(stage, task)
     if answer is None or isinstance(answer, str):

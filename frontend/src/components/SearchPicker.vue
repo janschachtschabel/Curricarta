@@ -1,0 +1,180 @@
+<script setup lang="ts" generic="Hit extends { id: string }">
+/**
+ * Something to choose by its name (plan M3b H1; ConceptPicker, AuthorityPicker): a combobox with a list below it, after
+ * the ARIA pattern - the keyboard stays in the field, the arrows walk the list, Enter takes the one marked and submits
+ * nothing, Escape closes the list, and once more lets the choice go. How many were found is said (`status`). What is
+ * searched, and how a hit reads (the slot), is the caller's (wordSearch.ts): while it is `busy` nothing more is taken,
+ * and where the choice was refused (`problem`) what was typed stays.
+ */
+import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
+
+import { MOST_SEARCHED } from "@/api";
+import AppIcon from "@/components/AppIcon.vue";
+import LoadingState from "@/components/LoadingState.vue";
+import NoticeText from "@/components/NoticeText.vue";
+import { t } from "@/i18n/de";
+import type { Notice } from "@/notice";
+
+const props = defineProps<{
+  /** What the field asks for, and what the list holds. */
+  label: string;
+  listLabel: string;
+  /** What was found for the words as they are; null before an answer. */
+  hits: Hit[] | null;
+  status: string;
+  searching: boolean;
+  /** The search did not go through. */
+  failure: Notice | null;
+  busy?: boolean;
+  problem?: Notice | null;
+}>();
+const emit = defineEmits<{ choose: [hit: Hit]; cancel: []; again: [] }>();
+defineSlots<{ default: (scope: { hit: Hit }) => unknown }>();
+const words = defineModel<string>({ required: true });
+
+const id = useId();
+const input = ref<HTMLInputElement | null>(null);
+// closed by Escape until an arrow or other words open it again
+const closed = ref(false);
+/** The place of the hit the arrows marked; -1: none. */
+const marked = ref(-1);
+
+const found = computed(() => props.hits ?? []);
+const open = computed(() => !closed.value && found.value.length > 0);
+const described = computed(() => [`${id}-hint`, ...(props.problem ? [`${id}-problem`] : [])].join(" "));
+
+watch(
+  () => props.hits,
+  () => {
+    closed.value = false;
+    marked.value = -1;
+  },
+);
+
+function move(by: 1 | -1): void {
+  const count = found.value.length;
+  if (!count) return;
+  const from = open.value ? marked.value : -1;
+  closed.value = false;
+  marked.value = from < 0 ? (by > 0 ? 0 : count - 1) : (from + by + count) % count;
+  void nextTick(() => document.getElementById(`${id}-${marked.value}`)?.scrollIntoView?.({ block: "nearest" }));
+}
+
+function take(hit: Hit | undefined): void {
+  if (hit && !props.busy) emit("choose", hit);
+}
+
+function escape(): void {
+  if (!open.value) return emit("cancel");
+  closed.value = true;
+  marked.value = -1;
+}
+
+onMounted(() => input.value?.focus());
+</script>
+
+<template>
+  <div class="search-picker">
+    <div class="field">
+      <label :for="id">{{ label }}</label>
+      <input
+        :id="id"
+        ref="input"
+        v-model="words"
+        type="text"
+        role="combobox"
+        autocomplete="off"
+        aria-autocomplete="list"
+        :maxlength="MOST_SEARCHED"
+        :aria-expanded="open ? 'true' : 'false'"
+        :aria-controls="`${id}-list`"
+        :aria-activedescendant="open && marked >= 0 ? `${id}-${marked}` : undefined"
+        :aria-describedby="described"
+        @keydown.down.prevent="move(1)"
+        @keydown.up.prevent="move(-1)"
+        @keydown.enter.prevent="take(open ? found[marked] : undefined)"
+        @keydown.esc.prevent.stop="escape"
+      />
+    </div>
+    <p :id="`${id}-hint`" class="field__hint">{{ t("interpretation.picker.hint") }}</p>
+    <LoadingState v-if="searching" quiet :label="t('interpretation.picker.searching')" />
+    <!-- mousedown held: the keyboard stays in the field, where a click on a hit would take it away -->
+    <ul v-show="open" :id="`${id}-list`" class="search-picker__list" role="listbox" :aria-label="listLabel" @mousedown.prevent>
+      <li
+        v-for="(hit, at) in found"
+        :id="`${id}-${at}`"
+        :key="hit.id"
+        role="option"
+        :aria-selected="at === marked ? 'true' : 'false'"
+        @click="take(hit)"
+      >
+        <slot :hit="hit" />
+      </li>
+    </ul>
+    <!-- in the page from the start, so each count is read out -->
+    <p class="search-picker__status" role="status">{{ status }}</p>
+    <div v-if="failure" class="field__error" role="alert">
+      <AppIcon name="warning" /> <NoticeText :notice="failure" />
+      <button type="button" class="btn btn-sm secondary" @click="input?.focus(), emit('again')">{{ t("states.retry") }}</button>
+    </div>
+    <p v-if="problem" :id="`${id}-problem`" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
+    <button type="button" class="btn btn-sm secondary search-picker__cancel" @click="emit('cancel')">
+      {{ t("interpretation.picker.cancel") }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.search-picker {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.search-picker p {
+  margin: 0;
+}
+
+.search-picker__list {
+  max-block-size: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  list-style: none;
+}
+
+.search-picker__list li {
+  display: grid;
+  padding: var(--space-1);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.search-picker__list li:hover {
+  background: var(--surface-subtle);
+}
+
+/* The one the arrows marked: an outline too, not the wash alone. */
+.search-picker__list li[aria-selected="true"] {
+  background: var(--accent-wash);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.search-picker :deep(.search-picker__fact) {
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+
+/* Empty, it takes no room, but stays in the page. */
+.search-picker__status:empty {
+  position: absolute;
+}
+
+.search-picker__cancel {
+  justify-self: start;
+}
+</style>

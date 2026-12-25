@@ -195,24 +195,18 @@ def test_the_engines_offered_are_known_engines_each_named_once(value: str) -> No
         make_settings(conversion_engines=value)
 
 
-def test_the_embedding_models_are_named_the_fast_one_with_or_without_the_second() -> None:
-    assert make_settings().embedding_model_list == ()
-    assert make_settings(embedding_models="m2v").embedding_model_list == ("m2v",)
-    assert make_settings(embedding_models="m2v,moz").embedding_model_list == ("m2v", "moz")
-    # in the order they work in, however typed
-    assert make_settings(embedding_models="moz,m2v").embedding_model_list == ("m2v", "moz")
+def test_the_embedding_model_is_named_or_left_out() -> None:
+    assert not make_settings().embeds
+    assert make_settings(embedding_models="moz").embeds
 
 
-@pytest.mark.parametrize("value", ["bert", "m2v,bert", "m2v,m2v", "m2v, moz", "m2v,", ","])
-def test_the_embedding_models_are_known_models_each_named_once(value: str) -> None:
-    with pytest.raises(ValidationError, match="embedding_models"):
+# m2v found the candidates before moz did (plan M3c H1): a configuration may name it still
+@pytest.mark.parametrize("value", ["m2v", "m2v,moz", "moz,m2v", "bert", "moz,moz", "moz,", " moz", ","])
+def test_any_other_embedding_model_is_refused_and_the_one_there_is_named(value: str) -> None:
+    with pytest.raises(
+        ValidationError, match=r"embedding_models\n.*the one model is moz: set EMBEDDING_MODELS"
+    ):
         make_settings(embedding_models=value)
-
-
-def test_the_second_embedding_model_is_not_named_alone() -> None:
-    # it only sorts again what the first one finds (plan M3b V8)
-    with pytest.raises(ValidationError, match="only together with m2v"):
-        make_settings(embedding_models="moz")
 
 
 def test_the_sweep_keeps_jobs_a_quarter_the_audit_a_year_and_raw_answers_a_month_by_default() -> None:

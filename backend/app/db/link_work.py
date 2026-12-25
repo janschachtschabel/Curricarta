@@ -3,10 +3,11 @@ concept - the objects of its decompositions, the titles of its topics, its state
 (``unlinked``), and the decompositions that say a competency (``expressible``), a person's own among both.
 
 Left alone is what a person decided on: a holder with a link confirmed, rejected or set by hand gets no other
-content, whatever it links to and whatever the text says by now. Its competency goes by the contents it is
-linked to, a person's choice as a run's, unless a person decided on that link too. A link a run made of
-another wording than there is counts for nothing, and goes once the text is answered anew (``drop_outdated``)
-- a node's or a statement's; a decomposition's goes with that (app/db/decompositions.py).
+content, whatever it links to - but for the area a node was once in (app/db/area_work.py) - and whatever the
+text says by now. Its competency goes by the contents it is linked to, a person's choice as a run's, unless a
+person decided on that link too. A link a run made of another wording than there is counts for nothing, and
+goes once the text is answered anew (``drop_outdated``) - a node's or a statement's; a decomposition's goes
+with that (app/db/decompositions.py).
 """
 
 from collections.abc import Collection
@@ -56,7 +57,8 @@ SELECT said.kind, said.id, said.text, said.text_hash, said.path, ARRAY(
 FROM said
 WHERE NOT EXISTS (
     SELECT FROM concept_link l
-    WHERE (l.node_id = said.id OR l.statement_id = said.id OR l.decomposition_id = said.id) AND {LINK_DECIDED}
+    WHERE (l.node_id = said.id OR l.statement_id = said.id OR l.decomposition_id = said.id)
+        AND l.relation <> 'inArea' AND {LINK_DECIDED}
 )
 ORDER BY said.positions, said.statement, said.position
 """  # noqa: S608 - fixed parts

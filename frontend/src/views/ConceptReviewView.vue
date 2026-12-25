@@ -7,7 +7,7 @@
  * about what is typed and not saved, a merge still under way and a decision that can still be taken back. For the
  * editors alone: the router keeps others off, and the server refuses them.
  */
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import ConceptDecisions from "@/components/ConceptDecisions.vue";
@@ -23,6 +23,7 @@ import { useConceptDecisions } from "@/conceptDecisions";
 import { LIST_ID, useConceptProposals } from "@/conceptProposals";
 import { messages, t } from "@/i18n/de";
 import { useLeaveGuard } from "@/leaveGuard";
+import { useUnsavedParts } from "@/unsavedParts";
 
 const PLACE_PARAM = "ab";
 const KEY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -41,8 +42,7 @@ const { decisions, said, running, acts } = useConceptDecisions(list);
 const saidHeight = ref(0);
 
 // the forms that hold what is not saved
-const unsaved = reactive(new Set<string>());
-const dirty = computed(() => unsaved.size > 0);
+const { dirty, holds } = useUnsavedParts();
 /** Whether a decision can still be taken back: the way back goes with the page. */
 const revocable = computed(() => decisions.value.some(({ open }) => open.length > 0));
 // left, a merge or its undoing stops partway
@@ -60,11 +60,6 @@ const question = computed(() => {
   const words = run ? t(`conceptReview.leave.${run.kind}`, { done: run.done, total: run.total }) : t("conceptReview.leave.ended");
   return { title, message: dirty.value ? `${words} ${message}` : words, confirm: anyway };
 });
-
-function holds(form: string, now: boolean): void {
-  if (now) unsaved.add(form);
-  else unsaved.delete(form);
-}
 
 // replace, not push: a further page is no step the way back has to walk
 watch(place, (key) => void router.replace({ query: { ...route.query, [PLACE_PARAM]: key ?? undefined } }));

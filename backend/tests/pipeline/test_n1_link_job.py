@@ -28,7 +28,7 @@ pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["setup"]  # the fixtures
 
 
-@pytest.mark.parametrize(("models", "embeds"), [("", 0), ("m2v", 1)])
+@pytest.mark.parametrize(("models", "embeds"), [("", 0), ("moz", 1)])
 async def test_the_last_step_is_made_once(
     setup: Any, tmp_path: Path, database_url: str, models: str, embeds: int
 ) -> None:

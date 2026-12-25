@@ -1,6 +1,7 @@
 """What a frozen document's concepts export states, read in one snapshot (plan M3b G1; the graph:
-app/exports/concepts_rdf.py). The interpretation goes on being reviewed after the document is frozen, so an
-export is of the moment it is read at, and so are its counts.
+app/exports/concepts_rdf.py; the alignments of its concepts: app/exports/alignments_rows.py; the occupations
+it trains for: app/exports/occupations_rows.py). The interpretation goes on being reviewed after the document
+is frozen, so an export is of the moment it is read at, and so are its counts.
 
 Stated are the decompositions that are not rejected, still of their statement's wording and still fit it
 (app/db/interpretations.py), reviewed or not, as each says which; and of the links, which cannot say it, the
@@ -18,7 +19,7 @@ No row's id is handed on, only IRIs. No visibility check: the route asks what it
 """
 
 from collections.abc import Collection, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
@@ -32,7 +33,9 @@ from app.db.decompositions import HUMAN, PROPOSED, REJECTED
 from app.db.documents import DocumentError
 from app.db.interpretations import DecompositionRow, LinkRow, in_batches
 from app.db.interpretations import interpreted as interpreted  # the read a test steps into here
+from app.exports.alignments_rows import ExportedAlignments, read_alignments
 from app.exports.kern_rows import Row, in_one_snapshot
+from app.exports.occupations_rows import ExportedOccupations, read_occupations
 
 _DOCUMENT = "SELECT iri, revision FROM document WHERE id = %s AND frozen_at IS NOT NULL"
 _HOLDERS = """
@@ -97,19 +100,28 @@ class ConceptExportRows:
     document_iri: str
     revision: int
     decompositions: tuple[StatedDecomposition, ...]
-    links: tuple[tuple[str, str], ...]  # what a node or statement mentions: its IRI and the concept's
+    links: tuple[tuple[str, Relation, str], ...]  # of nodes and statements: their IRI and the concept's
     concepts: tuple[StatedConcept, ...]
     unreviewed_links: int  # left out, as nobody decided yet on the link or on its concept
+    alignments: ExportedAlignments = field(default_factory=ExportedAlignments)  # of concepts and occupations
+    occupations: ExportedOccupations = field(default_factory=ExportedOccupations)
 
     def counted(self) -> dict[str, int]:
         """What the file is made of, for its head and the answer's header: the decompositions stated that no
-        person wrote, those of them nobody reviewed, the links stated, and those left out unreviewed."""
+        person wrote, those of them nobody reviewed, the links stated, and those left out unreviewed; the
+        alignments stated, those left out unreviewed, and of the stated the exact ones told as close; the
+        occupations stated, and those left out unreviewed."""
         generated = [row for row in self.decompositions if row.origin != HUMAN]
         return {
             "generated": len(generated),
             "unreviewed": sum(row.review_status == PROPOSED for row in generated),
             "links": len(self.links) + sum(len(row.links) for row in self.decompositions),
             "unreviewed-links": self.unreviewed_links,
+            "alignments": len(self.alignments.stated),
+            "unreviewed-alignments": self.alignments.unreviewed,
+            "exact-as-close": self.alignments.exact_as_close,
+            "occupations": len(self.occupations.stated),
+            "unreviewed-occupations": self.occupations.unreviewed,
         }
 
 
@@ -148,15 +160,18 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
                 unreviewed += 1
 
     decompositions: list[StatedDecomposition] = []
-    beside: set[tuple[str, str]] = set()
+    beside: set[tuple[str, Relation, str]] = set()
     async for row in interpreted(connection, document_id):
         if isinstance(row, LinkRow):
-            beside.update((holders[link.holder.id][0], iri) for link, iri in stated([row]))
+            beside.update((holders[link.holder.id][0], link.relation, iri) for link, iri in stated([row]))
         elif _stands(row):
             # two links are one where their concepts were merged
             links = {(link.relation, iri) for link, iri in stated(row.links)}
             decompositions.append(_decomposition(row, *holders[row.statement_id], links))
     concepts = await _concepts(connection, linked)
+    occupations, trained_for = await read_occupations(connection, document_id)
+    iris = {each: row.iri for each, row in concepts.items()} | trained_for
+    alignments = await read_alignments(connection, iris)
     return ConceptExportRows(
         document_iri=document[0],
         revision=document[1],
@@ -164,6 +179,8 @@ async def _read(connection: psycopg.AsyncConnection, document_id: UUID) -> Conce
         links=tuple(sorted(beside)),
         concepts=tuple(sorted(concepts.values(), key=lambda concept: concept.iri)),
         unreviewed_links=unreviewed,
+        alignments=alignments,
+        occupations=occupations,
     )
 
 

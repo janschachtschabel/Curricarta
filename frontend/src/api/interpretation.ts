@@ -99,7 +99,8 @@ interface InterpretedRow {
 
 /** The link of a node, a statement or a decomposition to a concept. */
 export interface ConceptLink extends InterpretedRow {
-  relation: "mentions" | "expresses";
+  /** `inArea` of a node alone, by the area its title names. */
+  relation: "mentions" | "expresses" | "inArea";
   concept: ConceptBrief;
   /** The words that name it. */
   mention_text: string | null;

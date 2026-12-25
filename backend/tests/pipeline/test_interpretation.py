@@ -34,7 +34,7 @@ from tests.support import make_settings, waiting_on_a_lock
 
 KINDS = (RUN_KIND, EMBED_KIND, LINK_KIND)
 PLAIN = make_settings(interpretation_enabled=True)
-EMBEDDING = make_settings(interpretation_enabled=True, embedding_models="m2v")
+EMBEDDING = make_settings(interpretation_enabled=True, embedding_models="moz")
 DOCUMENT = UUID("01900000-0000-7000-8000-000000000001")
 database = [pytest.mark.pg, pytest.mark.anyio]
 
@@ -77,7 +77,7 @@ async def kinds_made(db: psycopg.AsyncConnection) -> list[str]:
 def test_the_interpretation_is_off_unless_set() -> None:
     settings = make_settings()
 
-    assert (settings.interpretation_enabled, settings.embedding_model_list) == (False, ())
+    assert (settings.interpretation_enabled, settings.embeds) == (False, False)
     with pytest.raises(PermanentError) as refused:
         unlocked(settings)
     assert refused.value.code == "interpretation_locked"

@@ -131,7 +131,7 @@ async def test_the_interpretation_s_steps_that_ask_the_model_take_a_place(
 
     await enqueue(connection, "embed.run", account_lane(account))  # asks no model
     await admitted()
-    for kind in ("interpret.run", "interpret.link"):
+    for kind in ("interpret.run", "interpret.link", "align.choose"):
         job = await enqueue(connection, kind, account_lane(account))
         with pytest.raises(TooManyJobs):
             await admitted()

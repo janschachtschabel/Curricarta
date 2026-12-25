@@ -3,7 +3,8 @@
  * The concepts a statement, one of its decompositions or a node's title is linked to (plan M3b H1): each by its name
  * and class, how the concept itself stands, the words that name it, who linked it and its review. Another concept is
  * chosen in place of one, or one added (ConceptPicker), at one place below the list: what was typed there stays while
- * the links are read again. Linked, the keyboard goes to the link; let go, back to the button that opened it.
+ * the links are read again. The area a node lies in is reviewed alone: a rule reads it off the title, and none is chosen
+ * by hand. Linked, the keyboard goes to the link; let go, back to the button that opened it.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
 
@@ -55,6 +56,7 @@ function facts({ concept }: ConceptLink): string {
   });
 }
 
+const isArea = ({ relation }: ConceptLink) => relation === "inArea";
 /** The editors rejected its concept: the link says nothing until it names another; one turned down is done with. */
 const isDismissed = ({ concept, review_status }: ConceptLink) => concept.state === "rejected" && statusOf(review_status) !== "rejected";
 
@@ -110,9 +112,9 @@ async function choose(hit: ConceptHit): Promise<void> {
         <p v-if="!link.applies && holder.kind !== 'decomposition'" class="concept-links__fact">{{ t("interpretation.row.notApplies") }}</p>
         <template v-if="link.applies && mode !== 'read'">
           <p v-if="link.stale && mode === 'edit'" class="concept-links__fact">
-            {{ t("interpretation.row.stale") }} <template v-if="!isDismissed(link)">{{ t("interpretation.row.staleLink") }}</template>
+            {{ t("interpretation.row.stale") }} <template v-if="!isDismissed(link) && !isArea(link)">{{ t("interpretation.row.staleLink") }}</template>
           </p>
-          <p v-if="isDismissed(link) && mode === 'edit'" class="concept-links__fact">{{ t("interpretation.concepts.rejected") }}</p>
+          <p v-if="isDismissed(link) && mode === 'edit'" class="concept-links__fact">{{ isArea(link) ? t("interpretation.concepts.rejectedArea") : t("interpretation.concepts.rejected") }}</p>
           <InterpretationReview
             kind="concept_link"
             :row="link"
@@ -122,7 +124,7 @@ async function choose(hit: ConceptHit): Promise<void> {
             :outdated="link.stale || mode === 'reset' || isDismissed(link)"
           />
           <button
-            v-if="mode === 'edit'"
+            v-if="mode === 'edit' && !isArea(link)"
             :id="openerId(link.id)"
             type="button"
             class="btn btn-sm secondary concept-links__button"

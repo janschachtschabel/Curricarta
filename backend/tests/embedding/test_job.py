@@ -38,8 +38,7 @@ from tests.support import make_settings
 pytestmark = [pytest.mark.pg, pytest.mark.anyio]
 __all__ = ["connection", "document", "url"]  # the fixtures, shared with tests.db
 
-M2V, MOZ = standing_in(), standing_in(encoder=2)
-MODELS = {"m2v": M2V, "moz": MOZ}
+MODEL = standing_in()
 Embed = Callable[..., Awaitable[list[list[float] | None]]]
 
 
@@ -51,7 +50,7 @@ async def context(url: str) -> AsyncIterator[JobContext]:
 
 
 def a_context(pool: AsyncConnectionPool, **settings: Any) -> JobContext:
-    values: dict[str, Any] = {"interpretation_enabled": True, "embedding_models": "m2v"} | settings
+    values: dict[str, Any] = {"interpretation_enabled": True, "embedding_models": "moz"} | settings
     return JobContext(pool=pool, storage=cast(AsyncStorage, None), settings=make_settings(**values))
 
 
@@ -87,26 +86,24 @@ async def following(db: psycopg.AsyncConnection) -> list[str]:
 
 
 @pytest.fixture
-def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
-    """The rounds the job has reckoned, by model and texts, the real child behind each."""
-    done: list[tuple[str, list[str]]] = []
-    beside(monkeypatch, lambda name, texts: note(done, name, texts))
+def asked(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The texts of the rounds the job has reckoned, the real child behind each."""
+    done: list[list[str]] = []
+    beside(monkeypatch, lambda texts: note(done, texts))
     return done
 
 
-async def note(done: list[tuple[str, list[str]]], name: str, texts: Sequence[str]) -> None:
-    done.append((name, list(texts)))
+async def note(done: list[list[str]], texts: Sequence[str]) -> None:
+    done.append(list(texts))
 
 
-def beside(
-    monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[str, Sequence[str]], Awaitable[None]]
-) -> None:
+def beside(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[Sequence[str]], Awaitable[None]]) -> None:
     """``meanwhile`` done in each round once its child has answered, before the job goes on."""
     original: Embed = embed_job.embed_in_child
 
-    async def embed(settings: Settings, name: str, texts: Sequence[str], **more: Any) -> Any:
-        made = await original(settings, name, texts, **more)
-        await meanwhile(name, texts)
+    async def embed(settings: Settings, texts: Sequence[str], **more: Any) -> Any:
+        made = await original(settings, texts, **more)
+        await meanwhile(texts)
         return made
 
     monkeypatch.setattr(embed_job, "embed_in_child", embed)
@@ -122,7 +119,7 @@ async def test_the_document_s_texts_and_the_concepts_get_their_vectors(
         general = add_concept(sync, None, "Widerstand")
     job = await a_job(connection, document.id)
 
-    await embed_document(context, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
 
     assert (
         await rows(
@@ -130,7 +127,7 @@ async def test_the_document_s_texts_and_the_concepts_get_their_vectors(
             "SELECT document_id, model, model_version, dimensions, vector_dims(vector) FROM embedding"
             " ORDER BY document_id NULLS FIRST",
         )
-        == [(None, "m2v", M2V.version, 64, 64)] + [(document.id, "m2v", M2V.version, 64, 64)] * 2
+        == [(None, "moz", MODEL.version, 64, 64)] + [(document.id, "moz", MODEL.version, 64, 64)] * 2
     )
     assert await rows(connection, "SELECT subject_id FROM embedding WHERE document_id IS NULL") == [
         (general,)
@@ -148,19 +145,15 @@ async def test_the_document_s_texts_and_the_concepts_get_their_vectors(
     assert await following(connection) == [LINK_KIND]
 
 
-async def test_each_model_the_settings_name_embeds_in_their_order(
+async def test_a_job_left_from_before_the_model_was_taken_out_embeds_nothing_and_goes_on(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any, asked: list[Any]
 ) -> None:
     await contents(connection, document.id, "Strom")
-    both = a_context(context.pool, embedding_models="moz,m2v")
+    without = a_context(context.pool, embedding_models="")
 
-    await embed_document(both, await a_job(connection, document.id), models=MODELS)
+    await embed_document(without, await a_job(connection, document.id), model=MODEL)
 
-    assert asked == [("m2v", ["Strom"]), ("moz", ["Strom"])]
-    assert await rows(connection, "SELECT model, model_version FROM embedding ORDER BY model") == [
-        ("m2v", M2V.version),
-        ("moz", MOZ.version),
-    ]
+    assert asked == [] and await following(connection) == [LINK_KIND]
 
 
 async def test_a_text_without_a_known_token_is_kept_without_a_vector(
@@ -169,11 +162,11 @@ async def test_a_text_without_a_known_token_is_kept_without_a_vector(
     await contents(connection, document.id, "1 - 2")
     job = await a_job(connection, document.id, then_link=False)
 
-    await embed_document(context, job, models=MODELS)
-    await embed_document(context, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
+    await embed_document(context, job, model=MODEL)
 
     assert await rows(connection, "SELECT dimensions, vector FROM embedding") == [(64, None)]
-    assert asked == [("m2v", ["1 - 2"])]  # done for this version: not due the second time
+    assert asked == [["1 - 2"]]  # done for this version: not due the second time
 
 
 async def test_a_job_resumed_goes_on_behind_what_it_stored(
@@ -197,14 +190,14 @@ async def test_a_job_resumed_goes_on_behind_what_it_stored(
 
     monkeypatch.setattr(embed_job, "embed_in_child", broken)
     with pytest.raises(EmbeddingFailed):
-        await embed_document(context, job, models=MODELS)
+        await embed_document(context, job, model=MODEL)
     assert await kept(connection) == 2 and await following(connection) == []
 
     monkeypatch.setattr(embed_job, "embed_in_child", whole)
-    await embed_document(context, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
 
-    assert [len(round_) for _, round_ in asked] == [2, 2, 1]
-    assert sorted(text for _, round_ in asked for text in round_) == texts
+    assert [len(round_) for round_ in asked] == [2, 2, 1]
+    assert sorted(text for round_ in asked for text in round_) == texts
     assert await kept(connection) == 5 and await following(connection) == [LINK_KIND]
 
 
@@ -226,14 +219,14 @@ async def test_a_lost_lease_stores_nothing(
     await contents(connection, document.id, "Strom")
     job = await a_job(connection, document.id)
 
-    async def loses(name: str, texts: Sequence[str]) -> None:
+    async def loses(texts: Sequence[str]) -> None:
         # by the job's own pool of one: the handler holds no connection over its child
         async with context.pool.connection() as other:
             await other.execute(lost, (job.id,))
 
     beside(monkeypatch, loses)
     with pytest.raises(LeaseLost):
-        await embed_document(context, job, models=MODELS)
+        await embed_document(context, job, model=MODEL)
 
     assert await kept(connection) == 0 and await following(connection) == []
 
@@ -247,7 +240,7 @@ async def test_what_changes_or_goes_while_it_is_embedded_does_not_keep_the_job_g
 ) -> None:
     await contents(connection, document.id, "Strom", "Spannung", "Leistung")
 
-    async def edited(name: str, texts: Sequence[str]) -> None:
+    async def edited(texts: Sequence[str]) -> None:
         if len(asked) == 1:
             await connection.execute(
                 "UPDATE statement SET verbatim = 'Ladung', text_hash = %s WHERE verbatim = 'Strom'",
@@ -258,9 +251,9 @@ async def test_what_changes_or_goes_while_it_is_embedded_does_not_keep_the_job_g
     beside(monkeypatch, edited)
     job = await a_job(connection, document.id)
     async with asyncio.timeout(60):
-        await embed_document(context, job, models=MODELS)
+        await embed_document(context, job, model=MODEL)
 
-    assert [set(texts) for _, texts in asked] == [{"Strom", "Spannung", "Leistung"}, {"Ladung"}]
+    assert [set(texts) for texts in asked] == [{"Strom", "Spannung", "Leistung"}, {"Ladung"}]
     assert await rows(
         connection,
         "SELECT s.verbatim FROM embedding e LEFT JOIN statement s ON s.id = e.subject_id ORDER BY 1",
@@ -279,7 +272,7 @@ async def test_two_jobs_at_once_keep_each_shared_concept_once(
 
     async with AsyncConnectionPool(url, min_size=1, max_size=4, open=False) as pool:
         both = a_context(pool)
-        await asyncio.gather(*(embed_document(both, job, models=MODELS) for job in jobs))
+        await asyncio.gather(*(embed_document(both, job, model=MODEL) for job in jobs))
 
     assert await kept(connection) == 2 and await following(connection) == [LINK_KIND] * 2
 
@@ -291,7 +284,7 @@ async def test_the_interpretation_switched_off_embeds_nothing(
     off = a_context(context.pool, interpretation_enabled=False)
 
     with pytest.raises(PermanentError) as refused:
-        await embed_document(off, await a_job(connection, document.id), models=MODELS)
+        await embed_document(off, await a_job(connection, document.id), model=MODEL)
 
     assert refused.value.code == "interpretation_locked"
     assert asked == [] and await following(connection) == []
@@ -301,13 +294,13 @@ async def test_an_attempt_after_one_that_made_the_link_embeds_nothing_more(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any, asked: list[Any]
 ) -> None:
     job = await a_job(connection, document.id)
-    await embed_document(context, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
     link = await claim(connection, "w1", (LINK_KIND,), 60)
     assert link is not None
     await complete(connection, link, None)
     await contents(connection, document.id, "Strom")
 
-    await embed_document(context, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
 
     assert asked == [] and await following(connection) == [LINK_KIND]
 
@@ -318,7 +311,7 @@ async def test_the_last_embed_ends_the_chain(
 ) -> None:
     await contents(connection, document.id, "Strom")
 
-    await embed_document(context, await a_job(connection, document.id, then_link=then_link), models=MODELS)
+    await embed_document(context, await a_job(connection, document.id, then_link=then_link), model=MODEL)
 
     assert await kept(connection) == 1 and await following(connection) == []
 
@@ -327,7 +320,7 @@ async def test_a_job_whose_document_is_gone_fails_for_good(
     context: JobContext, connection: psycopg.AsyncConnection
 ) -> None:
     with pytest.raises(PermanentError) as refused:
-        await embed_document(context, await a_job(connection, uuid4()), models=MODELS)
+        await embed_document(context, await a_job(connection, uuid4()), model=MODEL)
 
     assert refused.value.code == "document_gone"
 
@@ -345,32 +338,31 @@ async def test_a_round_with_a_vector_missing_or_spoilt_keeps_none_of_it(
     job = await a_job(connection, document.id)
 
     with pytest.raises(EmbeddingFailed):
-        await embed_document(context, job, models={"m2v": standing_in(embedder)})
+        await embed_document(context, job, model=standing_in(embedder))
 
     assert await kept(connection) == 0 and await following(connection) == []
 
 
-async def test_the_progress_counts_the_texts_of_every_model_from_the_start(
+async def test_the_progress_counts_the_texts_from_the_start_and_grows_with_them(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(embed_job, "ROUND", 2)
     await contents(connection, document.id, "Strom", "Spannung", "Leistung")
-    both = a_context(context.pool, embedding_models="m2v,moz")
     job = await a_job(connection, document.id)
     said: list[tuple[int, int]] = []
 
-    async def look(name: str, texts: Sequence[str]) -> None:
+    async def look(texts: Sequence[str]) -> None:
         ((progress,),) = await rows(connection, "SELECT progress->'params' FROM job WHERE id = %s", job.id)
         said.append((progress["done"], progress["total"]))
-        if len(said) == 3:  # one more, past the count: the total grows rather than fall behind
+        if len(said) == 2:  # one more, past the count: the total grows rather than fall behind
             await contents(connection, document.id, "Ladung")
 
     beside(monkeypatch, look)
-    await embed_document(both, job, models=MODELS)
+    await embed_document(context, job, model=MODEL)
 
-    assert said == [(0, 6), (2, 6), (3, 6), (5, 7)]
+    assert said == [(0, 3), (2, 3), (3, 4)]
     assert await rows(connection, "SELECT progress->'params' FROM job WHERE id = %s", job.id) == [
-        ({"done": 7, "total": 7},)
+        ({"done": 4, "total": 4},)
     ]
 
 
@@ -378,8 +370,8 @@ async def test_a_child_that_dies_fails_the_attempt_not_the_worker(
     context: JobContext, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
     await contents(connection, document.id, "Strom")
-    models = {"m2v": standing_in(support.Vanishing)}
-    worker = Worker(context.pool, {EMBED_KIND: partial(embed_document, context, models=models)}, owner="w1")
+    handler = partial(embed_document, context, model=standing_in(support.Vanishing))
+    worker = Worker(context.pool, {EMBED_KIND: handler}, owner="w1")
     await enqueue(connection, EMBED_KIND, "account-a", {"document_id": str(document.id)})
 
     assert await worker.run_once() is True
@@ -403,10 +395,9 @@ async def test_the_child_goes_with_its_job(
     beat = tmp_path / "beat"
     monkeypatch.setenv(support.BEAT, str(beat))
     await contents(connection, document.id, "Strom")
-    models = {"m2v": standing_in(support.Working)}
     stop = asyncio.Event()
     async with AsyncConnectionPool(url, min_size=1, max_size=4, open=False) as pool:
-        handler = partial(embed_document, a_context(pool), models=models)
+        handler = partial(embed_document, a_context(pool), model=standing_in(support.Working))
         worker = Worker(pool, {EMBED_KIND: handler}, owner="w1", lease_s=3, poll_s=0.05, grace_s=0.3)
         job_id = await enqueue(connection, EMBED_KIND, "account-a", {"document_id": str(document.id)})
         running = asyncio.create_task(worker.run(stop))
@@ -445,6 +436,6 @@ def test_an_image_without_the_libraries_offers_no_embedding(monkeypatch: pytest.
     monkeypatch.setattr(base, "installed", lambda: True)
     handler = make_handlers(nothing)[EMBED_KIND]
 
-    # bound to the context alone: no setting puts another embedder in the pinned ones' place
+    # bound to the context alone: no setting puts another embedder in the pinned one's place
     assert isinstance(handler, partial) and handler.func is embed_document
     assert handler.args == (nothing,) and not handler.keywords

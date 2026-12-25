@@ -153,6 +153,30 @@ def test_the_concept_choice_takes_a_candidate_or_a_new_label() -> None:
     assert schema_errors(schema, {"choices": [unquoted]}) == ["$.choices[0]: lacks mentionText"]
 
 
+def test_the_choice_of_authority_data_takes_no_exact_match() -> None:
+    # exact links are transitive, so one mistake spreads: only a person sets exactMatch
+    schema = load_schema(SCHEMAS, "n2-normdatenwahl")
+    choice = {"itemId": "t1", "candidate": 2, "relation": "closeMatch"}
+
+    for relation in ("closeMatch", "broadMatch", "narrowMatch", "relatedMatch"):
+        assert schema_errors(schema, {"choices": [choice | {"relation": relation}]}) == []
+    (error,) = schema_errors(schema, {"choices": [choice | {"relation": "exactMatch"}]})
+    assert error.startswith("$.choices[0].relation: one of")
+
+
+def test_a_choice_names_a_candidate_or_none() -> None:
+    schema = load_schema(SCHEMAS, "n2-normdatenwahl")
+    named = {"itemId": "t1", "candidate": 2, "relation": "closeMatch"}
+    none_fits = named | {"candidate": None, "relation": None}
+
+    for choice in (named, none_fits):
+        assert schema_errors(schema, {"choices": [choice]}) == []
+    (error,) = schema_errors(schema, {"choices": [named | {"candidate": "Q900000001"}]})
+    assert error.startswith("$.choices[0].candidate: an integer or null")
+    unsaid = {key: value for key, value in none_fits.items() if key != "candidate"}
+    assert schema_errors(schema, {"choices": [unsaid]}) == ["$.choices[0]: lacks candidate"]
+
+
 def test_a_text_the_store_takes_not_is_made_storable_wherever_it_stands() -> None:
     # a NUL and a lone surrogate - half a pair, no character - each become the replacement sign
     nul, lone, sign = chr(0), chr(0xD800), chr(0xFFFD)

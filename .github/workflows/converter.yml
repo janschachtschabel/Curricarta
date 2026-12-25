@@ -1,7 +1,7 @@
 # The converter's image (plan M1 3b) where what it is built of or runs changes, on main and in pull
 # requests, or by hand for any branch: built, its models fetched and the service started with it as the
-# README has them (its block, word for word), and Docling's tests run in the image, and the embedders' on
-# models they make themselves - everywhere else they are skipped. A workflow of its own: each run fetches
+# README has them (its block, word for word), and Docling's tests run in the image, and the embedder's on
+# a model they make themselves - everywhere else they are skipped. A workflow of its own: each run fetches
 # some 2 GB of packages and 600 MB of models (Hugging Face, GitHub), and ci.yml checks the rest. Actions are
 # pinned by commit (a tag can be moved); the comment names the version.
 name: converter
@@ -86,8 +86,8 @@ jobs:
           -e PYTHONPATH=/testlibs -e CURRICARTA_REQUIRE_DOCLING=1
           curricarta-convert:local
           python -m pytest tests/conversion/test_docling_e2e.py -p no:cacheprovider -rA
-      # m2v and moz (plan M3b D2) on dwarf models the tests make: the embedding's own files are not fetched
-      - name: The embedders' tests in the image
+      # moz (plan M3b D2) on a dwarf model the tests make: the embedding's own files are not fetched
+      - name: The embedder's tests in the image
         run: >-
           docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL
           --security-opt no-new-privileges:true
@@ -96,7 +96,7 @@ jobs:
           -v "$PWD/backend/pyproject.toml:/srv/backend/pyproject.toml:ro"
           -e PYTHONPATH=/testlibs -e CURRICARTA_REQUIRE_EMBEDDING=1
           curricarta-convert:local
-          python -m pytest tests/embedding/test_m2v.py tests/embedding/test_moz.py -p no:cacheprovider
+          python -m pytest tests/embedding/test_moz.py -p no:cacheprovider
       - name: Start the service with the converter
         run: |
           docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml up -d

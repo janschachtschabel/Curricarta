@@ -2,14 +2,17 @@
 error, the first of them kept, or a model that answers nothing (app/pipeline/in_vain.py). Once stopped, none
 further begins; what is asking is answered and written, and the run ends by what stopped it (``end``)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
+
+from pydantic_ai.messages import UserContent
 
 from app.db.decompose_notes import Asker
 from app.llm.calls import StageAgent
 from app.llm.metering import BudgetExhausted
 from app.llm.settings import LLMSettings
-from app.pipeline.asking import AnswerCut, Asking, Unanswered
+from app.pipeline.asking import AnswerCut, Unanswered
 from app.pipeline.in_vain import Failure, InVain
 from app.pipeline.side_by_side import PROVIDER_ERRORS, fail_by_provider, first_of
 
@@ -19,9 +22,17 @@ def asker_for(llm: LLMSettings, prompt_version: str) -> Asker:
     return Asker(llm.openai_model, prompt_version, llm.llm_max_output_tokens)
 
 
+class Answering(Protocol):
+    """What asks for a run, whoever is charged: ``Asking`` for one of a document."""
+
+    async def answer(
+        self, stage: StageAgent, purpose: str, prompt: str | Sequence[UserContent]
+    ) -> dict[str, Any]: ...
+
+
 @dataclass
 class Requests[T]:
-    asking: Asking
+    asking: Answering
     purpose: str  # as the ledger books them
     spent: BudgetExhausted | None = None
     broken: Exception | None = None  # the first error of the provider, or what kept the run from asking

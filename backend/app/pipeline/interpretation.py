@@ -1,7 +1,7 @@
 """The interpretation of a document (plan M3b, N1) as its starter and its steps share it: the switch, the
 job kinds, their keys, and the chain - ``interpret.run`` decomposes the statements, ``embed.run`` embeds what
 is due, ``interpret.link`` links to concepts, and one last ``embed.run`` embeds the concepts it proposed.
-Without embedding models the chain leaves both embeds out.
+Without the embedding model the chain leaves both embeds out.
 
 The keys are none of the extraction's (app/pipeline/extraction.py): an editor changes the document beside its
 interpretation, which drops what it read of a statement changed meanwhile; only the document's taking away
@@ -117,17 +117,17 @@ async def enqueue_next(
     connection: psycopg.AsyncConnection, settings: Settings, job: Job, document_id: UUID, after: str
 ) -> UUID | None:
     """The job of the step behind ``after``, which ``job`` - running still - has done; None where the chain
-    ends: behind the last embed, behind the link without embedding models, and where the job's cancel was
+    ends: behind the last embed, behind the link without the embedding model, and where the job's cancel was
     asked for. The link has its last embed made whatever it proposed: with nothing due, that ends at once.
     An attempt after one that made the next finds that job, ended or not, and makes no second; LeaseLost
     where the job is another attempt's by now."""
     payload: dict[str, Any] = {"document_id": str(document_id), "made_by": str(job.id)}
-    if after == RUN_KIND and settings.embedding_model_list:
+    if after == RUN_KIND and settings.embeds:
         kind, key = EMBED_KIND, interpretation_key(document_id, EMBED_KIND)
         payload["then_link"] = True
     elif after == RUN_KIND or (after == EMBED_KIND and job.payload.get("then_link") is True):
         kind, key = LINK_KIND, interpretation_key(document_id, LINK_KIND)
-    elif after == LINK_KIND and settings.embedding_model_list:
+    elif after == LINK_KIND and settings.embeds:
         kind, key = EMBED_KIND, _last_embed_key(document_id)
         payload["then_link"] = False
     else:

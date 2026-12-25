@@ -67,7 +67,9 @@ async def test_a_known_label_is_linked_without_a_model(
         {
             "part": "link", "answered": False, "empty": [], "cut": [], "unformed": [], "too_long": [],
             "asked": 0, "made": 3,
-            "competencies": 0, "dropped": 0, "reasons": {}, "counts": NONE | {"known": 2, "nameless": 1},
+            "competencies": 0, "areas": 0, "occupations": 0, "occupations_open": 0, "dropped": 0,
+            "reasons": {},
+            "counts": NONE | {"known": 2, "nameless": 1},
         },
     )  # fmt: skip
     assert await rows(connection, "SELECT count(*) FROM llm_usage") == [(0,)]

@@ -42,9 +42,15 @@ build_child = run_child  # the child's target (a test starts another)
     responses={
         200: {
             "content": {"text/turtle": {"schema": {"type": "string", "format": "binary"}}},
-            "description": "The decompositions and the confirmed links to confirmed concepts, as a download; "
-            f"counted in {GENERATED_HEADER} (generated=3; unreviewed=2; links=1; unreviewed-links=4): the "
-            "generated decompositions, those of them nobody reviewed, the links, those left out unreviewed",
+            "description": "The decompositions and the confirmed links to confirmed concepts, as a download, "
+            "with these concepts' confirmed alignments to Wikidata, the GND and ESCO, and the confirmed "
+            "occupations of its specifications with the KldB's code and theirs to ESCO; "
+            f"counted in {GENERATED_HEADER} (generated=3; unreviewed=2; links=1; unreviewed-links=4; "
+            "alignments=2; unreviewed-alignments=1; exact-as-close=0; occupations=1; "
+            "unreviewed-occupations=0): the generated decompositions, those of them nobody reviewed, the "
+            "links, those left out unreviewed, the alignments, those left out unreviewed, the exact matches "
+            "told as close ones, as a merge brought two of a system together, the occupations, those left "
+            "out unreviewed",
         },
         403: {
             "model": ErrorBody,

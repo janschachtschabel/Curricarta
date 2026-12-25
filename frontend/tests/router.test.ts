@@ -135,16 +135,19 @@ describe("the guards", () => {
     }
   });
 
-  it("the review of concepts is not reachable without the role", async () => {
+  it.each([
+    ["concepts", "/konzepte"],
+    ["alignments", "/verknuepfungen"],
+  ])("the review of %s is not reachable without the role", async (review, path) => {
     setToken("curricarta_token");
 
     for (const [roles, page] of [
       [["nutzer"], "start"],
-      [["redaktion"], "concepts"],
-      [["admin"], "concepts"],
+      [["redaktion"], review],
+      [["admin"], review],
     ] as const) {
       setSession({ id: "0190-a", name: "Konto", roles: [...roles] });
-      await router.push("/konzepte");
+      await router.push(path);
       expect(router.currentRoute.value.name, roles.join()).toBe(page);
       await router.push("/");
     }

@@ -45,6 +45,8 @@ onBeforeUnmount(() => observer?.disconnect());
       {{ open ? t("conceptReview.said.less") : t("conceptReview.said.whole") }}
     </button>
     <a v-if="link" class="section-link" href="#concept-decisions">{{ t("conceptReview.said.toDecisions") }}</a>
+    <!-- what a page offers beside it, as the way back -->
+    <slot v-if="said" />
   </div>
 </template>
 

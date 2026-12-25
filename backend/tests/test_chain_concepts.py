@@ -2,10 +2,13 @@
 statements decomposed, their objects embedded, linked to concepts the model proposes, those embedded too -, an
 editor confirms the concepts and what links to them, and the download of the concepts holds both under the
 IRIs the freeze and the confirmation gave. Each step through the public API, each job by the worker's own step
-with the real handlers; a model stands in, and for the embedding models one that reckons a vector of a text's
+with the real handlers; a model stands in, and for the embedding model one that reckons a vector of a text's
 trigrams, in the child process they run in."""
 
 import re
+from collections.abc import Mapping
+from functools import partial
+from types import MappingProxyType
 from typing import Any
 
 import psycopg
@@ -17,7 +20,7 @@ from rdflib import RDF, Graph, Literal, URIRef
 
 from app.api.app import create_app
 from app.core.settings import Settings
-from app.embedding.base import EMBEDDERS
+from app.embedding.job import embed_document
 from app.exports.kern_rdf import CUR
 from tests.db.concept_rows import OP
 from tests.embedding.support import standing_in
@@ -48,16 +51,17 @@ _WORDING = re.compile(r"^(a\d+) \| .*\nWortlaut: (.*)$", re.M)
 
 class Interpreting(Quoting):
     """Beside the questions of the extraction it answers those of the interpretation: each statement asks to
-    analyse ``OBJECT``, which names the concept ``CONTENT``; a title names none."""
+    analyse each of ``contents``, objects by the concept they name; a title names none."""
 
-    def __init__(self) -> None:
+    def __init__(self, contents: Mapping[str, str] = MappingProxyType({OBJECT: CONTENT})) -> None:
         super().__init__()
+        self.contents = contents
         self.decomposing: list[str] = []  # the wordings asked about
         self.linking = Chooser(self.chosen)
 
-    @staticmethod
-    def chosen(asked: Asked) -> Any:
-        return new_label(asked) | {"newLabel": CONTENT} if asked.text == OBJECT else choice(asked)
+    def chosen(self, asked: Asked) -> Any:
+        content = self.contents.get(asked.text)
+        return choice(asked) if content is None else new_label(asked) | {"newLabel": content}
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> Any:
         prompt = prompt_of(messages)
@@ -65,18 +69,17 @@ class Interpreting(Quoting):
             return self.linking(messages, info)
         if wordings := _WORDING.findall(prompt):
             self.decomposing += [wording for _, wording in wordings]
-            made = [entry(key, "analysieren", OBJECT) for key, _ in wordings]
+            made = [entry(key, "analysieren", named) for key, _ in wordings for named in self.contents]
             return answered({"decompositions": made}, info)
         return super().__call__(messages, info)
 
 
 def test_the_chain_ends_at_the_concepts(chain_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = chain_settings.model_copy(
-        update={"interpretation_enabled": True, "embedding_models": "m2v,moz"}
-    )
-    monkeypatch.setattr("app.embedding.base.installed", lambda *_: True)
-    monkeypatch.setitem(EMBEDDERS, "m2v", standing_in())
-    monkeypatch.setitem(EMBEDDERS, "moz", standing_in(encoder=2))
+    settings = chain_settings.model_copy(update={"interpretation_enabled": True, "embedding_models": "moz"})
+    monkeypatch.setattr("app.embedding.base.installed", lambda: True)
+    trigrams = standing_in()
+    monkeypatch.setattr("app.embedding.job.embed_document", partial(embed_document, model=trigrams))
+    monkeypatch.setattr("app.pipeline.n1_link_batches.MOZ", trigrams)
     model = Interpreting()
     with selector_client(create_app(settings), base_url=PUBLIC) as client:
         editor = an_editor(client, settings)
@@ -106,7 +109,7 @@ def test_the_chain_ends_at_the_concepts(chain_settings: Settings, monkeypatch: p
         unreviewed = client.get(f"{path}/concepts.ttl", headers=editor)
         assert " links=0;" in unreviewed.headers["curricarta-generated"]
         assert CONTENT not in unreviewed.text
-        assert vectors_of(settings, content) == {"m2v", "moz"}  # by the last embed
+        assert vectors_of(settings, content) == {"moz"}  # by the last embed
 
         # confirmed: the concepts first, then what each statement was read to say, with its links
         confirmed = [

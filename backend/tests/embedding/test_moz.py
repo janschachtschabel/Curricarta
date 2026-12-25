@@ -13,14 +13,14 @@ from typing import Any
 import pytest
 
 from app.embedding import child
-from app.embedding.base import EMBEDDERS, EmbedderModel
+from app.embedding.base import MOZ, EmbedderModel
 from app.embedding.child import embed_in_child
 from app.embedding.models import model_folder
 from app.embedding.moz import Moz
 from tests.embedding import dwarfs
 from tests.support import make_settings
 
-dwarfs.need("numpy", "tokenizers", "safetensors", "torch", "transformers")
+dwarfs.need("tokenizers", "safetensors", "torch", "transformers")
 
 WIDTH = 8  # of the BERT; the linear layer makes 256 of it, as of the pinned one's 384
 DIMENSIONS = 256
@@ -32,7 +32,7 @@ START, END = 2, 3
 
 @pytest.fixture(scope="module")
 def models(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The folder of all models, a dwarf of moz's kind in its place: BERT over pieces of words, and
+    """The folder of the models, a dwarf of moz's kind in its place: BERT over pieces of words, and
     a linear layer in a folder of its own."""
     import torch
     from safetensors.torch import save_file
@@ -40,7 +40,7 @@ def models(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from transformers import BertConfig, BertModel
 
     directory: Path = tmp_path_factory.mktemp("models")
-    folder = model_folder("moz", directory)
+    folder = model_folder(directory)
     tokenizer = dwarfs.piece_tokenizer(folder, PIECES)
     tokenizer.post_processor = processors.TemplateProcessing(
         single="<s> $A </s>", special_tokens=[("<s>", START), ("</s>", END)]
@@ -67,7 +67,7 @@ def models(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def folder(models: Path) -> Path:
-    return model_folder("moz", models)
+    return model_folder(models)
 
 
 @pytest.fixture(scope="module")
@@ -160,8 +160,8 @@ def test_the_vectors_are_plain_numbers_of_length_1(moz: Moz) -> None:
     assert math.hypot(*vector) == pytest.approx(1, abs=1e-6)
 
 
-def test_it_is_the_model_the_table_pins(moz: Moz) -> None:
-    assert (moz.name, moz.version, moz.dimensions) == ("moz", EMBEDDERS["moz"].version, 256)
+def test_it_is_the_model_that_is_pinned(moz: Moz) -> None:
+    assert (moz.name, moz.version, moz.dimensions) == (MOZ.name, MOZ.version, 256)
 
 
 def rewritten(
@@ -250,9 +250,9 @@ async def test_a_child_embeds_with_it_and_says_nothing_but_its_peak(
     models: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(child, "MODELS_DIR", models)
-    dwarf = EmbedderModel("0" * 40, 1, DIMENSIONS, EMBEDDERS["moz"].source)
+    dwarf = EmbedderModel("moz", "0" * 40, 1, DIMENSIONS, MOZ.source)
 
-    made = await embed_in_child(make_settings(), "moz", ["strom", "§"], models={"moz": dwarf})
+    made = await embed_in_child(make_settings(), ["strom", "§"], model=dwarf)
 
     assert [vector is None for vector in made] == [False, True]
     # no progress bar of the library, no report of its load in the service's log

@@ -256,7 +256,7 @@ def test_a_document_asked_beside_another_made_meanwhile_is_led_to_that_one(
             )
         await admit(*args, **kwargs)
 
-    monkeypatch.setattr("app.api.documents.admit_model_start", first_one_commits_meanwhile)
+    monkeypatch.setattr("app.api.limits.admit_model_start", first_one_commits_meanwhile)
 
     again = client.post("/api/v1/documents", headers=header, json=asked(made))
 

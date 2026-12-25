@@ -19,6 +19,7 @@ from app.exports.kern_rdf import CUR
 from tests.api.test_documents import PUBLIC, an_account, client, hidden_from_its_owner, url
 from tests.api.test_exports import DOC, an_import
 from tests.api.test_kern_export import kern, one_a_minute
+from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.concept_rows import add_concept
 from tests.db.interpretation_rows import add_decomposition, add_link
 from tests.exports import kern_children
@@ -26,6 +27,8 @@ from tests.support import make_settings, selector_client
 
 pytestmark = pytest.mark.pg
 CV = "https://w3id.org/wlo/curriculum/vocab#"
+TRAINED = "occupations=0; unreviewed-occupations=0"  # no occupation to count
+NONE = f"alignments=0; unreviewed-alignments=0; exact-as-close=0; {TRAINED}"  # and no alignment
 __all__ = ["client", "one_a_minute", "url"]  # the fixtures, shared with test_documents and test_kern_export
 
 
@@ -33,10 +36,10 @@ def concepts(client: TestClient, document: str, header: dict[str, str]) -> Any:
     return client.get(f"/api/v1/documents/{document}/concepts.ttl", headers=header)
 
 
-def interpreted(url: str, owner: UUID) -> tuple[str, UUID]:
-    """A frozen document, its statement decomposed and linked to a confirmed concept, nothing reviewed yet;
-    its id and the link's."""
-    document = UUID(an_import(url, owner))
+def interpreted(url: str, owner: UUID, made: str | None = None) -> tuple[str, UUID]:
+    """A frozen document, an import unless one is ``made``, its statement decomposed and linked to a confirmed
+    concept, nothing reviewed yet; its id and the link's."""
+    document = UUID(made or an_import(url, owner))
     with psycopg.connect(url, autocommit=True) as connection:
         found = connection.execute("SELECT id FROM statement WHERE document_id = %s", (document,)).fetchone()
         assert found is not None
@@ -55,17 +58,28 @@ def test_the_export_is_made_anew_after_a_review(client: TestClient, url: str) ->
         connection.execute(
             "UPDATE concept_link SET review_status_iri = %s WHERE id = %s", (CV + "rev_confirmed", link)
         )
+        row = connection.execute("SELECT concept_id FROM concept_link WHERE id = %s", (link,)).fetchone()
+        assert row is not None
+        add_alignment(connection, row[0], review_status_iri=CV + "rev_confirmed")
     after = concepts(client, document, header)
 
     assert before.status_code == 200, before.text
     assert before.headers["content-type"] == "text/turtle; charset=utf-8"
     assert before.headers["content-disposition"] == f'attachment; filename="concepts-{document}-r1.ttl"'
     assert before.headers["cache-control"] == "private, no-store"
-    assert before.headers["curricarta-generated"] == "generated=1; unreviewed=1; links=0; unreviewed-links=1"
-    assert after.headers["curricarta-generated"] == "generated=1; unreviewed=1; links=1; unreviewed-links=0"
+    assert (
+        before.headers["curricarta-generated"]
+        == f"generated=1; unreviewed=1; links=0; unreviewed-links=1; {NONE}"
+    )
+    assert (
+        after.headers["curricarta-generated"]
+        == "generated=1; unreviewed=1; links=1; unreviewed-links=0; alignments=1; "
+        f"unreviewed-alignments=0; exact-as-close=0; {TRAINED}"
+    )
     graph = Graph().parse(data=after.content, format="turtle")
     assert list(graph.objects(None, CUR.decomposes)) == [URIRef(DOC + "/1/s-1")]
     assert len(list(graph.subjects(RDF.type, CUR.ContentConcept))) == 1
+    assert list(graph.objects(None, CUR.target)) == [URIRef(ITEM)]
     assert "urn:uuid:" not in after.text
 
 
@@ -84,7 +98,10 @@ def test_a_document_nobody_interpreted_gives_an_empty_graph(client: TestClient, 
     answer = concepts(client, document, header)
 
     assert answer.status_code == 200, answer.text
-    assert answer.headers["curricarta-generated"] == "generated=0; unreviewed=0; links=0; unreviewed-links=0"
+    assert (
+        answer.headers["curricarta-generated"]
+        == f"generated=0; unreviewed=0; links=0; unreviewed-links=0; {NONE}"
+    )
     assert len(Graph().parse(data=answer.content, format="turtle")) == 0
 
 

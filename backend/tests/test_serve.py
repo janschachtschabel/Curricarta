@@ -218,37 +218,39 @@ def test_the_server_trusts_forwarded_headers_from_the_configured_proxies_only(re
     assert server.config.proxy_headers is True
 
 
-def cap_of(server: Any) -> int:
-    """The cap on a model's answer the server's API holds the repair's offer to."""
+def model_of(server: Any) -> tuple[str, int]:
+    """The model and the cap on its answer by which the server's API tells what a job would ask."""
     app = server.config.app
     assert isinstance(app, FastAPI)
-    cap: int = app.state.output_cap
-    return cap
+    return app.state.model, app.state.output_cap
 
 
-def test_the_server_s_api_knows_the_cap_on_a_model_s_answer(restore_logging: None) -> None:
-    # the repair's offer and start hold back what a repair under the workers' cap would not ask
+def test_the_server_s_api_knows_the_workers_model_and_cap(restore_logging: None) -> None:
+    # the repair's offer and start hold back what a repair under the workers' cap would not ask; a case of an
+    # alignment is asked once a model
     configure_logging("INFO", "json", stream=io.StringIO())
     public_port, internal_port = two_free_ports()
     settings = make_settings(host="127.0.0.1", public_port=public_port, internal_port=internal_port)
 
-    server, sockets = build_server(settings, llm_settings(llm_max_output_tokens=32_000))
+    server, sockets = build_server(
+        settings, llm_settings(openai_model="gpt-6-luna-pro", llm_max_output_tokens=32_000)
+    )
     for sock in sockets:
         sock.close()
 
-    assert cap_of(server) == 32_000
+    assert model_of(server) == ("gpt-6-luna-pro", 32_000)
 
 
-def test_main_hands_the_environment_s_cap_on_to_the_api(
+def test_main_hands_the_environment_s_model_and_cap_on_to_the_api(
     restore_logging: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    caps: list[int] = []
+    models: list[tuple[str, int]] = []
 
     def built(settings: Settings, *args: Any, **kwargs: Any) -> Any:
         server, sockets = build_server(settings, *args, **kwargs)
         for sock in sockets:
             sock.close()
-        caps.append(cap_of(server))
+        models.append(model_of(server))
         raise SystemExit(STARTUP_FAILURE)  # not served: only what it was built with counts
 
     monkeypatch.setattr(serve, "build_server", built)
@@ -260,12 +262,13 @@ def test_main_hands_the_environment_s_cap_on_to_the_api(
             "API_KEY_PEPPER": FAKE_PEPPER,
             "PUBLIC_PORT": str(public_port),
             "INTERNAL_PORT": str(internal_port),
+            "OPENAI_MODEL": "gpt-6-luna-pro",
             "LLM_MAX_OUTPUT_TOKENS": "32000",
         }
         with mock.patch.dict(os.environ, invented), pytest.raises(SystemExit):
             main()
 
-    assert caps == [32_000]
+    assert models == [("gpt-6-luna-pro", 32_000)]
 
 
 def test_what_the_start_loaded_is_kept_out_of_the_garbage_collector_s_runs(

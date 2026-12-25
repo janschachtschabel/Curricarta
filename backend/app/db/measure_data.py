@@ -3,7 +3,7 @@ concepts (app/db/measure_words.py) with their labels and vectors, the texts of o
 beside them the vectors and the proposals of other documents, which the search passes over only once an index
 has led to them; written into a database of its own in one transaction (``fill``).
 
-A vector is the mean of its words' vectors, as the small models reckon a text: what shares words lies near.
+A vector is the mean of its words' vectors, as a small model reckons a text: what shares words lies near.
 The words' vectors are drawn of the seed, so two runs of one seed search the same.
 """
 
@@ -21,9 +21,9 @@ from app.db.candidates import Sought
 from app.db.embeddings import halfvec_literal
 from app.db.measure_words import Label, Words
 from app.domain.concepts import label_key
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 
-VECTORS_A_DOCUMENT: Final = 1000  # of another document, of each model
+VECTORS_A_DOCUMENT: Final = 1000  # of another document
 _NEEDED: Final = [
     CV + name for name in ("sec_school", "orig_human", "meth_manual", "rev_proposed", "rev_confirmed")
 ]
@@ -54,14 +54,13 @@ SELECT id, %(source)s, %(conversion)s, %(owner)s, 'urn:uuid:' || id, %(sectors)s
 FROM unnest(%(ids)s::uuid[]) AS id
 """
 _KEPT_FOR_NOW = """
-CREATE TEMP TABLE word_vector (model text, word integer, vector halfvec, PRIMARY KEY (model, word))
-    ON COMMIT DROP;
+CREATE TEMP TABLE word_vector (word integer PRIMARY KEY, vector halfvec) ON COMMIT DROP;
 CREATE TEMP TABLE said (subject uuid, home uuid, text_hash text, words integer[]) ON COMMIT DROP
 """
 _EMBED = """
 INSERT INTO embedding (subject_id, document_id, model, model_version, dimensions, text_hash, vector)
 SELECT s.subject, s.home, %(model)s, %(version)s, %(dimensions)s, s.text_hash, (
-    SELECT avg(w.vector) FROM word_vector w WHERE w.model = %(model)s AND w.word = ANY(s.words)
+    SELECT avg(w.vector) FROM word_vector w WHERE w.word = ANY(s.words)
 ) FROM said s
 """
 
@@ -103,8 +102,8 @@ async def check_empty(connection: psycopg.AsyncConnection, name: str) -> None:
 
 
 async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, seed: int) -> Filled:
-    """Write it all - ``others`` vectors of each model for the texts of other documents -, then VACUUM
-    ANALYZE: the planner knows the tables from then on, and an index is read without the table beside it."""
+    """Write it all - ``others`` vectors for the texts of other documents -, then VACUUM ANALYZE: the planner
+    knows the tables from then on, and an index is read without the table beside it."""
     chance = random.Random(seed)  # noqa: S311 - to be drawn alike again, not to be secret
 
     def ids(count: int) -> list[uuid.UUID]:
@@ -128,9 +127,9 @@ async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, s
         ))  # fmt: skip
         await _concepts(connection, named)
         await connection.execute(_KEPT_FOR_NOW)
-        await _copy(connection, "word_vector (model, word, vector)", (
-            (model, word, halfvec_literal([round(chance.gauss(), 4) for _ in range(known.dimensions)]))
-            for model, known in EMBEDDERS.items() for word in range(len(words.words))
+        await _copy(connection, "word_vector (word, vector)", (
+            (word, halfvec_literal([round(chance.gauss(), 4) for _ in range(MOZ.dimensions)]))
+            for word in range(len(words.words))
         ))  # fmt: skip
         await _copy(connection, "said (subject, home, text_hash, words)", (
             *((id_, home, _hash(label.text), list(label.words)) for id_, home, label, _ in named),
@@ -139,9 +138,8 @@ async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, s
                [chance.randrange(len(words.words)) for _ in range(3)]) for place, id_ in enumerate(strange)),
         ))  # fmt: skip
         await connection.execute("ANALYZE word_vector")
-        for model, known in EMBEDDERS.items():
-            values = {"model": model, "version": known.version, "dimensions": known.dimensions}
-            await connection.execute(_EMBED, values)
+        values = {"model": MOZ.name, "version": MOZ.version, "dimensions": MOZ.dimensions}
+        await connection.execute(_EMBED, values)
     await connection.execute(f"VACUUM ANALYZE {', '.join(_TABLES)}")
     asked: dict[str, list[Target]] = {kind: [] for kind in words.asked}
     for id_, kind, each in texts:

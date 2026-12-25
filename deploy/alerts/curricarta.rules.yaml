@@ -12,7 +12,9 @@
 # (2 x QUEUE_READ_EVERY_S, backend/app/api/internal.py). timestamp() is the scrape's own time, so the
 # bound holds whatever the scrape interval; it assumes the clocks of pods and Prometheus agree
 # within seconds. CurricartaQueueUnread names the replica that fails; CurricartaQueueUnseen fires when
-# no replica has fresh values at all.
+# no replica has fresh values at all. The authority data's gauges are read right after the queue, and alike.
+# But where their read alone keeps failing, the queue's timestamp moves on and their last values pass for
+# fresh: no alert tells, the API's log does ("could not read the authority data for the metrics").
 #
 # These rules see only what the service exports. A replica that is down, or every one, exports
 # nothing: the operator's own alert on up (up == 0 for the API's and the workers' targets) stays
@@ -34,7 +36,7 @@ groups:
             Look whether the workers of this kind run and stay live (WORKER_KINDS, their /health and
             logs); a worker that cannot claim logs "could not claim a job". Scale the workers or
             restart a stuck one; the jobs keep their place in the queue. embed.run is the embedder's alone
-            (where EMBEDDING_MODELS names models), source.convert_docling the converter's: neither starts
+            (where EMBEDDING_MODELS names a model), source.convert_docling the converter's: neither starts
             without its model files, and its log says which are missing.
 
       - alert: CurricartaQueueUnseen
@@ -147,3 +149,38 @@ groups:
             The queue's gauges stand at their last values. The database did not answer within the
             probe's deadline: look at /ready of the replica, the database's load and its locks on the
             table job; the API logs "could not read the queue for the metrics".
+
+      - alert: CurricartaAuthorityStale
+        expr: >-
+          time() - max by (source) (curricarta_authority_released_timestamp_seconds{source=~"wikidata|gnd"}
+            and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
+          ) > 400 * 86400
+          or time() - max by (source) (curricarta_authority_released_timestamp_seconds{source="esco"}
+            and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
+          ) > 900 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The authority data of one source (label source) is old: over 400 days, ESCO's over 900"
+          description: >-
+            Counted from the day the source made its files, not from the load; the KldB has no such
+            bound, its editions are many years apart. Look whether the source has a newer version: a
+            release of Curricarta brings it (backend/app/authority/files.py), then app.authority.fetch and
+            app.authority.load are run. What is loaded stays in use.
+
+      - alert: CurricartaAuthorityLoadFailed
+        expr: >-
+          max by (source) (curricarta_authority_last_load_failed
+            and on (instance) (timestamp(curricarta_queue_read_timestamp_seconds) - curricarta_queue_read_timestamp_seconds < 30)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The last load of one source's authority data (label source) failed"
+          description: >-
+            The release before stays in use, if there was one. The log of app.authority.load names the
+            cause: a file that is absent or not as pinned (also where the files were deleted after a good
+            load and it ran again), one it cannot read, or far fewer entries than before. The alert ends
+            with the next load that is loaded, unchanged or kept.

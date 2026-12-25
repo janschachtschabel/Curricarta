@@ -15,6 +15,7 @@ from app.api.app import job_kinds
 from app.api.internal import QUEUE_READ_EVERY_S
 from app.conversion.job import DOCLING_KIND
 from app.core import metrics
+from app.db.authority import Source
 from app.pipeline.interpretation import EMBED_KIND
 from tests.deploy.files import HELM, ROOT
 
@@ -33,6 +34,7 @@ SET_BY_THE_CODE = {
     ("curricarta_llm_requests_total", "outcome"): set(get_args(metrics.LLMOutcome)),
     ("curricarta_http_requests_total", "status"): {str(code) for code in range(100, 600)},
     ("curricarta_queue_jobs", "status"): set(metrics.QUEUE_STATUSES),
+    ("curricarta_authority_released_timestamp_seconds", "source"): set(get_args(Source)),
 }
 
 
@@ -97,33 +99,39 @@ READ_AT = "curricarta_queue_read_timestamp_seconds"
 FRESH = f"and on (instance) (timestamp({READ_AT}) - {READ_AT} < {2 * QUEUE_READ_EVERY_S:g})"
 
 
-def queue_gauges() -> set[str]:
-    """The gauges every API replica reads alike from the job table."""
+def shared_gauges(*parts: str) -> set[str]:
+    """The gauges every API replica reads alike from the database: the queue's, the authority data's."""
     exported_gauges = {name for name, kind in exported().items() if kind == "gauge"}
-    return {name for name in exported_gauges if "_queue_" in name} - {READ_AT}
+    named = parts or ("queue", "authority")
+    return {name for name in exported_gauges if any(f"_{part}_" in name for part in named)} - {READ_AT}
 
 
 def test_a_gauge_every_replica_reports_is_read_as_one_value() -> None:
-    # every API replica reads the queue from the same table: a sum would count it once per replica
-    assert queue_gauges() == {"curricarta_queue_jobs", "curricarta_queue_oldest_waiting_seconds"}
+    # every API replica reads the same tables: a sum would count them once per replica
+    assert shared_gauges() == {
+        "curricarta_queue_jobs",
+        "curricarta_queue_oldest_waiting_seconds",
+        "curricarta_authority_released_timestamp_seconds",
+        "curricarta_authority_last_load_failed",
+    }
 
     for rule in RULES:
         expr = rule["expr"]
         for found in METRIC.finditer(expr):
-            if found.group(0) in queue_gauges():
+            if found.group(0) in shared_gauges():
                 before = expr[: found.start()]
                 assert re.search(r"\bmax(\s+by\s*\([^)]*\))?\s*\(\s*$", before), rule["alert"]
 
 
-def test_a_replica_whose_queue_values_are_stale_is_left_out() -> None:
-    reading = [rule for rule in RULES if set(METRIC.findall(rule["expr"])) & queue_gauges()]
+def test_a_replica_whose_values_are_stale_is_left_out() -> None:
+    reading = [rule for rule in RULES if set(METRIC.findall(rule["expr"])) & shared_gauges()]
     assert reading
 
     for rule in reading:
         # inside the max: the gauge, then the condition on the same replica
         expr = " ".join(rule["expr"].split())
         inside = (
-            r"\bmax(\s+by\s*\([^)]*\))?\s*\(\s*curricarta_queue_[a-z_]+(\{[^}]*\})? "
+            r"\bmax(\s+by\s*\([^)]*\))?\s*\(\s*curricarta_(queue|authority)_[a-z_]+(\{[^}]*\})? "
             + re.escape(FRESH)
             + r"\s*\)"
         )
@@ -144,12 +152,30 @@ def test_a_job_waiting_for_an_embedder_is_alerted() -> None:
     assert DOCLING_KIND in rule["annotations"]["description"]
 
 
+def test_authority_data_is_stale_by_its_source_s_pace_and_a_failed_load_is_told_by_source() -> None:
+    # by source, and by comparison alone: a source never loaded has no series, so neither finds one of it
+    rules = {rule["alert"]: rule for rule in RULES}
+    stale, failed = (
+        " ".join(rules[name]["expr"].split())
+        for name in ("CurricartaAuthorityStale", "CurricartaAuthorityLoadFailed")
+    )
+
+    def older_than(days: int, matcher: str) -> str:
+        gauge = f"curricarta_authority_released_timestamp_seconds{{{matcher}}}"
+        return f"time() - max by (source) ({gauge} {FRESH} ) > {days} * 86400"
+
+    # Wikidata and GND come every few months, ESCO's versions years apart, the KldB's a decade: no age of it
+    # says that a newer one is there
+    assert stale == f"{older_than(400, 'source=~"wikidata|gnd"')} or {older_than(900, 'source="esco"')}"
+    assert re.fullmatch(r"max by \(source\) \(curricarta_authority_last_load_failed .*\) > 0", failed)
+
+
 def test_a_queue_no_replica_reports_is_an_alert_of_its_own() -> None:
     # labelled gauges render nothing before their first read: with no replica reading the queue,
     # every rule on it would stay silent
     absent = [rule for rule in RULES if rule["expr"].lstrip().startswith("absent(")]
     assert len(absent) == 1
-    assert set(METRIC.findall(absent[0]["expr"])) & queue_gauges()
+    assert set(METRIC.findall(absent[0]["expr"])) & shared_gauges("queue")
     assert absent[0]["for"] == "10m"
     # a replica that is down exports nothing at all: that is the operator's alert on up
     assert re.search(r"\bup\b", HEADER)

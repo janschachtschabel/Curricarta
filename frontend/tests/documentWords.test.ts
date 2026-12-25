@@ -54,13 +54,13 @@ function severities(): string[] {
   return [...literal.matchAll(/"([^"]+)"/g)].map(([, value]) => value).sort();
 }
 
-/** The stages the backend starts runs of, wherever a job begins or ends one (app/pipeline, app/sources). */
+/** The stages the backend starts a document's runs of, wherever a job begins or ends one (app/pipeline,
+ *  app/sources). An alignment's run is of no document, and in no document's list. */
 function stagesRun(): string[] {
   const app = join(process.cwd(), "..", "backend", "app");
   const files = ["pipeline", "sources"].flatMap((part) => sourceFiles(join(app, part), /\.py$/));
-  const named = files.flatMap((file) => [
-    ...readFileSync(file, "utf8").matchAll(/(?:\bended\(\s*context,\s*run_id,|\bRunStart\([^"()]*)\s*"([A-Z0-9]+)"/g),
-  ]);
+  const run = /(?:\bended\(\s*context,\s*run_id,|\bRunStart\([^"()]*)\s*"([A-Z0-9]+)"(?![^)]*\bend=end_alignment_run\b)/g;
+  const named = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(run)]);
   return [...new Set(named.map(([, stage]) => stage))].sort();
 }
 

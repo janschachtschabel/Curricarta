@@ -23,6 +23,10 @@ ProgressCode = Literal[
     "interpret_decompose",
     "interpret_embed",
     "interpret_link",
+    # align.run (app/pipeline/alignment.py)
+    "align_concepts",
+    # align.choose (app/pipeline/n2_write.py)
+    "align_choose",
 ]
 
 

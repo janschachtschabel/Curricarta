@@ -299,6 +299,50 @@ describe("a document's interpretation", () => {
   });
 });
 
+describe("what the page is told of", () => {
+  const LINK = { kind: "interpret.link", status: "running" } as const;
+  const ended = (wrapper: VueWrapper) => (wrapper.emitted("ended") ?? []).length;
+  let refresh = 0;
+  const again = async (wrapper: VueWrapper) => {
+    await wrapper.setProps({ refresh: ++refresh });
+    await flushPromises();
+  };
+  beforeEach(() => {
+    refresh = 0;
+    vi.spyOn(api, "getJob").mockImplementation(() => new Promise(() => {}));
+  });
+
+  it("is a step that ended, by the state read: the last one, or one the next has followed", async () => {
+    reading(
+      { step: stepOf(LINK) },
+      { step: stepOf({ kind: "embed.run", status: "queued", created_at: "2026-12-24T10:05:00Z" }) },
+      { step: stepOf({ kind: "embed.run", status: "running", created_at: "2026-12-24T10:05:00Z" }) },
+      { step: stepOf({ kind: "embed.run", status: "failed", created_at: "2026-12-24T10:05:00Z" }) },
+      { step: stepOf({ kind: "embed.run", status: "failed", created_at: "2026-12-24T10:05:00Z" }) },
+    );
+    const wrapper = await open();
+    const told = [ended(wrapper)];
+    for (let reads = 0; reads < 4; reads += 1) {
+      await again(wrapper);
+      told.push(ended(wrapper));
+    }
+
+    expect(told).toEqual([0, 1, 1, 2, 2]);
+  });
+
+  it("is a run begun and ended between two readings, not one begun", async () => {
+    reading({ step: null }, { step: stepOf({ status: "queued" }) }, { step: stepOf({ status: "done" }) }, { step: stepOf({ status: "done", created_at: "2026-12-25T10:00:00Z" }) });
+    const wrapper = await open();
+    const told: number[] = [];
+    for (let reads = 0; reads < 3; reads += 1) {
+      await again(wrapper);
+      told.push(ended(wrapper));
+    }
+
+    expect(told).toEqual([0, 1, 2]);
+  });
+});
+
 describe("how the statements stand", () => {
   const counts = (key: string, count: number) => t(`interpretation.counts.${key}`, { count });
 

@@ -23,11 +23,12 @@ env:                          # for every container of the service
   LOG_FORMAT: json
   LOG_LEVEL: INFO
   PUBLIC_ACCESS: "off"
-  IRI_BASE: <https base of the IRIs a frozen document gets, ending in />   # fixed before the first freeze
+  IRI_BASE: <https base of the IRIs of frozen documents, confirmed concepts and occupations, ending in />   # fixed before the first
   FETCH_USER_AGENT: "Curricarta (+<the operators' contact: a public page or a mailbox>)"
-  # LLM_MAX_OUTPUT_TOKENS: "16000"   # for API and worker alike, here and never under one of them
+  # OPENAI_MODEL: gpt-6-luna         # for API and worker alike, here and never under one of them
+  # LLM_MAX_OUTPUT_TOKENS: "16000"   # as OPENAI_MODEL
   # INTERPRETATION_ENABLED: "true"   # the interpretation, off by default: here for API, workers and embedder
-  # EMBEDDING_MODELS: m2v,moz        # alike; the models only with the embedder enabled and its models fetched
+  # EMBEDDING_MODELS: moz            # alike; the model only with the embedder enabled and its model fetched
   # RETENTION_JOBS_DAYS: "90"        # here or under retention, never under the API or the worker alone:
   # RETENTION_AUDIT_DAYS: "365"      # the sweep reads them (0 keeps everything)
   # RETENTION_RAW_ANSWERS_DAYS: "30"
@@ -37,6 +38,8 @@ podSpec:
 podSecurityContext:           # Pod Security Standard "restricted"; the API image's user (web: below)
   runAsUser: 10001
   runAsGroup: 10001
+  fsGroup: 10001              # a claim is mounted as it is, often as root's: so the fetches may write theirs
+  fsGroupChangePolicy: OnRootMismatch
   runAsNonRoot: true
   seccompProfile: { type: RuntimeDefault }
 containerSecurityContext:
@@ -97,7 +100,7 @@ worker:
     limits: { cpu: "1", memory: 1Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
-    WORKER_KINDS: source.fetch,source.mem_catalog,extract.mem_import,extract.run,extract.repair,extract.check,interpret.run,interpret.link
+    WORKER_KINDS: source.fetch,source.mem_catalog,extract.mem_import,extract.run,extract.repair,extract.check,interpret.run,interpret.link,align.run,align.choose
   secrets:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, API_KEY_PEPPER, S3_ACCESS_KEY, S3_SECRET_KEY, OPENAI_API_KEY]
@@ -153,7 +156,7 @@ converter:
     requests: { cpu: "2", memory: 3Gi }
     limits: { cpu: "4", memory: 6Gi }
   tmpEmptyDir: { mountPath: /tmp, sizeLimit: 1Gi }   # in place of the pods' 256Mi: the file, EasyOCR's folder
-  volumes:                    # the models (~600 MB, the embedder's ~220 MB beside them), written by the fetches alone
+  volumes:                    # the models (~600 MB, the embedder's ~125 MB beside them), written by the fetches alone
     models: { mountPath: /models, readOnly: true, existingClaim: curricarta-models, size: 2Gi }
   env:
     JOB_SHUTDOWN_GRACE_S: "20"
@@ -165,7 +168,7 @@ converter:
     keys: [DATABASE_URL, S3_ACCESS_KEY, S3_SECRET_KEY]
 
 # The interpretation's vectors (embed.run), in convertImage: on together with INTERPRETATION_ENABLED and
-# EMBEDDING_MODELS (env above), once embeddingModelsFetch has run. It does not start while a file of its models
+# EMBEDDING_MODELS (env above), once embeddingModelsFetch has run. It does not start while a file of its model
 # is missing or not as pinned. A claim that is ReadWriteOnce holds it to the converter's node. No pepper, no
 # model's key.
 embedder:
@@ -175,7 +178,7 @@ embedder:
   podLabels: { curricarta/role: worker }
   command: [python, -m, app.jobs.worker]
   probes:
-    # up to 15 min for its start: it reads the models' files whole (~220 MB) and compares their hashes before
+    # up to 15 min for its start: it reads the model's files whole (~125 MB) and compares their hashes before
     # /health answers. Liveness counts from the first answer on
     startup: { port: 9000, path: /health, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 90 }
     liveness: { port: 9000, path: /health, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
@@ -211,14 +214,14 @@ modelsFetch:
   resources:                  # not measured
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "1", memory: 1Gi }
-# The same for the embedder's models, started by hand: before the embedder is enabled, and again when an image
-# brings other revisions - then scale the embedder to 0, fetch, scale it up: it compares the files at its
+# The same for the embedder's model, started by hand: before the embedder is enabled, and again when an image
+# brings another revision - then scale the embedder to 0, fetch, scale it up: it compares the files at its
 # start alone. The converter may run on where the claim can be mounted beside it.
 embeddingModelsFetch:
   image: convertImage
   backoffLimit: 0
   activeDeadlineSeconds: 1800
-  command: [python, -m, app.embedding.fetch_models, /models, m2v, moz]
+  command: [python, -m, app.embedding.fetch_models, /models]
   env:                        # as modelsFetch
     HF_HUB_OFFLINE: "0"
     HF_HOME: /tmp/huggingface
@@ -275,6 +278,57 @@ retention:
     existingSecret: curricarta-secrets
     keys: [DATABASE_URL, S3_ACCESS_KEY, S3_SECRET_KEY]
 
+# The authority data (Wikidata, GND, ESCO, KldB; README, "Normdaten"): the files fetched into the claim and
+# checked, then loaded from it. A CronJob that stays suspended: started by hand at a quiet time (a load is one
+# long transaction), one at a time - Forbid does not hold jobs made by hand apart, a second load ends with 3:
+#   kubectl create job --from=cronjob/<name> <name>-<date>
+# Both commands name the sources that are wanted, the same in both: where the files of one are not complete, the
+# fetch ends with 1 and none is loaded. The service has no metric of that: alert on failed jobs.
+# ESCO's files are copied by hand; only then esco is added to both. A helper pod with this image, the
+# podSecurityContext and the containerSecurityContext above and the command [sleep, "3600"] mounts the claim at
+# /authority, writable; then for each file, under its path in backend/app/authority/files.py, and the pod is
+# deleted afterwards (kubectl cp makes no folder):
+#   kubectl exec <pod> -- mkdir -p /authority/<folder>
+#   kubectl cp <file> <pod>:/authority/<path>
+# Another edition than the pinned one (README, "Normdaten"): the list goes into a ConfigMap,
+#   kubectl create configmap curricarta-authority-pins --from-file=pins.json
+# mounted read-only at /pins in both containers, and both commands end with: --pins, /pins/pins.json
+# Never in the claim: the fetch writes there, and the list says what the load trusts.
+# The list stays in the job as long as it is needed, until the pinned edition is a newer one. Without it the
+# load keeps a newer release that is loaded, with a warning and exit 0. That holds for the load alone: the
+# fetch before it ends with 1, and the job with it, where the pinned files are neither in the claim nor at
+# their address any more; then no source is loaded.
+# Where a timer is wanted, suspend goes to false: files that are unchanged are only checked. A direct
+# connection to PostgreSQL, never a pooler's transaction mode (it holds a session's lock).
+# The secret is the load's alone. The net is not: a pod's containers share it, and Kubernetes cannot part it
+# within one - the fetch could reach the database (without a password), the load the public net. Whoever needs
+# them apart copies the files into the claim and leaves the init container out, and with it the 443 of the
+# pod's network policy.
+authorityLoad:
+  suspend: true
+  schedule: "43 1 1 * *"      # in force only with suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600   # else a CronJob that is resumed makes up a missed run at once
+  backoffLimit: 0
+  activeDeadlineSeconds: 14400   # some 500 MB fetched, then loaded: 10 minutes with a whole CPU
+  volumes:                    # kept after a load: the next one compares the files, and fails without them
+    authority: { mountPath: /authority, readOnly: true, existingClaim: curricarta-authority, size: 2Gi }
+  initContainer:
+    name: fetch
+    command: [python, -m, app.authority.fetch, /authority, wikidata, gnd, kldb]
+    volumes:
+      authority: { mountPath: /authority, readOnly: false, existingClaim: curricarta-authority }
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  command: [python, -m, app.authority.load, /authority, wikidata, gnd, kldb]
+  resources:                  # 778 MB at the peak, reading Wikidata's dump of December 2026
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: 500m, memory: 1Gi }
+  secrets:
+    existingSecret: curricarta-secrets
+    keys: [DATABASE_URL]
+
 web:
   replicas: 2
   port: 8080                  # nginx-unprivileged; serves the SPA only, /api goes through the ingress
@@ -328,6 +382,10 @@ networkPolicy:
     migrate: [dns, postgresql]          # the migration and the vocabularies write the database alone
     vocab: [dns, postgresql]
     retention: [dns, postgresql, object-store]   # without the store it never empties what it noted
+    authorityLoad:                      # one policy for the pod: its fetch and its load share the net
+      - dns
+      - postgresql
+      - "443 to Wikimedia, DNB and BA (dumps.wikimedia.org, data.dnb.de, statistik.arbeitsagentur.de)"
     worker:
       - dns
       - postgresql

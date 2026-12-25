@@ -18,7 +18,7 @@ TEXT = (DEPLOY / "docker-compose.yml").read_text(encoding="utf-8")
 SERVICES: dict[str, Any] = COMPOSE["services"]
 # The services the converter's file lays over this one (its api adds to the base file's)
 OVERLAY: dict[str, Any] = CONVERTER["services"]
-APP = ["bucket", "migrate", "vocab", "api", "worker", "retention"]
+APP = ["bucket", "migrate", "vocab", "api", "worker", "retention", "authority-load"]
 # The services that run on; the one-off steps end, and a restart would run them again
 LASTING = ["postgres", "minio", "api", "worker", "web"]
 # A second beside a stopping worker's own waits, for the process to end after them
@@ -70,7 +70,7 @@ def test_only_the_web_server_is_published_and_only_on_loopback() -> None:
     assert published == {"web": ["127.0.0.1:18080:8080"]}
 
 
-@pytest.mark.parametrize("name", [*APP, "web"])
+@pytest.mark.parametrize("name", [*APP, "authority-fetch", "web"])
 def test_a_service_of_ours_runs_without_privileges_on_a_read_only_root(name: str) -> None:
     service = SERVICES[name]
 
@@ -128,13 +128,14 @@ def test_the_api_alone_cancels_a_statement_past_a_minute() -> None:
     assert all("DB_STATEMENT_TIMEOUT_S" not in service.get("environment", {}) for service in others)
 
 
+@pytest.mark.parametrize("setting", ["OPENAI_MODEL", "LLM_MAX_OUTPUT_TOKENS"])
 @pytest.mark.parametrize("name", ["api", "worker"])
-def test_the_answer_limit_is_set_for_api_and_worker_alike(name: str) -> None:
-    # the API offers a repair only where the workers would ask under the same limit: a value for one
-    # of them alone leaves the page offering none, or one that asks nothing
+def test_the_model_and_its_limit_are_set_for_api_and_worker_alike(name: str, setting: str) -> None:
+    # the API offers a repair, or the model's choice among entries, only where the workers would ask: a value
+    # for one of them alone leaves the page offering none, or one that asks nothing
     shared = COMPOSE["x-app"]["environment"]
 
-    assert SERVICES[name]["environment"].get("LLM_MAX_OUTPUT_TOKENS") == shared.get("LLM_MAX_OUTPUT_TOKENS")
+    assert SERVICES[name]["environment"].get(setting) == shared.get(setting)
 
 
 def test_the_database_counts_as_healthy_once_it_listens_on_tcp() -> None:
@@ -225,3 +226,46 @@ def test_the_times_of_the_retention_reach_the_sweep() -> None:
     }
 
     assert {name: sweep.get(name) for name in elsewhere} == elsewhere
+
+
+AUTHORITY = "/authority"
+
+
+def test_the_authority_data_is_fetched_and_loaded_only_when_asked() -> None:
+    # `run --rm authority-fetch`, then `run --rm authority-load`: `up` starts neither (their profile)
+    fetch, load = SERVICES["authority-fetch"], SERVICES["authority-load"]
+
+    assert fetch["command"] == ["python", "-m", "app.authority.fetch", AUTHORITY]
+    assert load["command"] == ["python", "-m", "app.authority.load", AUTHORITY]
+    for service in (fetch, load):
+        assert service["profiles"] == ["authority"]
+        assert service["image"] == SERVICES["api"]["image"]
+        assert service["healthcheck"] == {"disable": True}
+        assert "restart" not in service and "replicas" not in service.get("deploy", {})
+    # beside the running service: never the migration or the bucket's step again
+    assert set(load["depends_on"]) == {"postgres"}
+    assert "depends_on" not in fetch
+
+
+def test_the_authority_data_s_fetch_holds_no_secret_and_its_load_the_database_s_alone() -> None:
+    # the anchor's list and variables would hand both the pepper and the store's keys
+    fetch, load = SERVICES["authority-fetch"], SERVICES["authority-load"]
+
+    assert (fetch["secrets"], fetch["environment"]) == ([], {})
+    assert load["secrets"] == ["database_url"]
+    assert [name for name in load["environment"] if name.endswith("_FILE")] == ["DATABASE_URL_FILE"]
+
+
+def test_the_authority_data_s_fetch_alone_writes_the_volume() -> None:
+    mounts = {
+        name: volume
+        for name, service in SERVICES.items()
+        for volume in service.get("volumes", [])
+        if volume.startswith("authority:")
+    }
+
+    assert "authority" in COMPOSE["volumes"]
+    assert mounts == {
+        "authority-fetch": f"authority:{AUTHORITY}",
+        "authority-load": f"authority:{AUTHORITY}:ro",
+    }

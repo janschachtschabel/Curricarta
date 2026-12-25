@@ -23,7 +23,7 @@ from app.db.retention import (
     take_lock,
 )
 from app.jobs.queue import last_jobs
-from tests.db.l1 import add_conversion, add_document, seed_vocabulary
+from tests.db.l1 import add_conversion, add_document, add_entity, seed_vocabulary
 from tests.db.retention_rows import (
     add_ended_run,
     add_job,
@@ -229,6 +229,35 @@ async def test_more_runs_than_a_batch_are_all_noted(
     assert await mark_old_raw_answers(connection, 30, batch=2) == 5
     assert noted(setup) == sorted(f"runs/{run}/x4/" for run in runs)
     assert await garbage(connection, batch=2) == sorted(f"runs/{run}/x4/" for run in runs)[:2]
+
+
+async def test_old_raw_answers_of_an_alignment_go(
+    setup: psycopg.Connection, connection: psycopg.AsyncConnection, made: dict[str, Any]
+) -> None:
+    def aligned(days: int, *, outcome: str | None = "done", job: Any = None) -> Any:
+        run = add_entity(setup, "alignment_run")
+        setup.execute(
+            "INSERT INTO alignment_run (id, model, prompt_version, raw_response_key, outcome, job_id,"
+            " started_at, finished_at) VALUES (%(id)s, 'modell', 'n2/1', 'runs/' || %(id)s || '/n2',"
+            " %(outcome)s, %(job)s, now() - make_interval(days => %(days)s + 1),"
+            " CASE WHEN %(outcome)s::text IS NOT NULL THEN now() - make_interval(days => %(days)s) END)",
+            {"id": run, "outcome": outcome, "job": job, "days": days},
+        )
+        return run
+
+    extracted = add_ended_run(setup, made["document"], ended_days_ago=31)
+    old = [aligned(31) for _ in range(3)]
+    # cancelled with its attempt, it never ends: its start counts, unless its job still runs
+    left = aligned(40, outcome=None, job=add_job(setup))
+    aligned(40, outcome=None, job=add_job(setup, status="running"))
+    aligned(29)
+
+    assert await mark_old_raw_answers(connection, 30, batch=2) == 5  # of both kinds together
+
+    gone = [*old, left]
+    assert noted(setup) == sorted([f"runs/{extracted}/x4/", *(f"runs/{run}/n2/" for run in gone)])
+    kept = setup.execute("SELECT count(*) FROM alignment_run WHERE raw_response_key IS NOT NULL").fetchone()
+    assert kept == (2,)
 
 
 async def test_a_run_left_unended_loses_its_raw_answers_once_its_job_is_over(

@@ -21,6 +21,7 @@ from app.db.statement_editing import edit_statement
 from app.domain.wording import text_hash
 from app.exports import concepts_rows
 from app.exports.concepts_rows import ConceptExportRows, read_concepts
+from tests.db.alignment_rows import add_alignment
 from tests.db.concept_rows import add_competency, add_concept, merge
 from tests.db.interpretation_rows import add_link
 from tests.db.l1 import add_conversion, add_document
@@ -92,7 +93,7 @@ async def test_an_unreviewed_link_is_not_exported_but_counted(
 
     rows = await read_concepts(connection, document.id)
 
-    assert rows.links == ((DOC + "/lf-1", iri(told)),)
+    assert rows.links == ((DOC + "/lf-1", "mentions", iri(told)),)
     assert [row.links for row in rows.decompositions] == [(), ()]
     assert (labels(rows), rows.unreviewed_links) == (["Licht"], 3)
 
@@ -114,7 +115,7 @@ async def test_a_merged_concept_is_named_by_its_target(
 
     rows = await read_concepts(connection, document.id)
 
-    assert rows.links == ((DOC + "/lf-1", iri(target)),)
+    assert rows.links == ((DOC + "/lf-1", "mentions", iri(target)),)
     # a confirmed competency keeps the content it was confirmed with; what that was merged into is named
     [competency] = [concept for concept in rows.concepts if concept.concept_class == "competency"]
     assert competency.content == iri(target)
@@ -177,7 +178,8 @@ async def test_a_statement_s_own_link_is_named_by_the_statement(
     concept = add_concept(sync, None, "Licht")
     linked(sync, document, "statement_id", await statement_id(connection, document.id, WORDING), concept)
 
-    assert (await read_concepts(connection, document.id)).links == ((DOC + "/lf-1/s-1", iri(concept)),)
+    rows = await read_concepts(connection, document.id)
+    assert rows.links == ((DOC + "/lf-1/s-1", "mentions", iri(concept)),)
 
 
 async def test_what_is_broader_is_followed_up_and_no_proposal_is_named(
@@ -251,10 +253,15 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
     top = await frozen(connection, document)
     concept = add_concept(sync, None, "Licht")
     link = linked(sync, document, "node_id", top, concept, "Optik", review_status_iri=PROPOSED)
+    # an alignment too, of a concept that is linked already
+    known = add_concept(sync, None, "Farbe")
+    linked(sync, document, "node_id", top, known, "Optik")
+    alignment = add_alignment(sync, known)
     original = concepts_rows.interpreted
 
     async def reviewed_meanwhile(*args: Any) -> AsyncIterator[Any]:
         sync.execute("UPDATE concept_link SET review_status_iri = %s WHERE id = %s", (CONFIRMED, link))
+        sync.execute("UPDATE alignment SET review_status_iri = %s WHERE id = %s", (CONFIRMED, alignment))
         async for row in original(*args):
             yield row
 
@@ -263,8 +270,10 @@ async def test_the_rows_and_their_counts_are_of_one_snapshot(
         before = await read_concepts(connection, document.id)
     after = await read_concepts(connection, document.id)
 
-    assert (before.links, before.concepts, before.unreviewed_links) == ((), (), 1)
-    assert (len(after.links), labels(after), after.unreviewed_links) == (1, ["Licht"], 0)
+    assert (len(before.links), labels(before), before.unreviewed_links) == (1, ["Farbe"], 1)
+    assert (before.alignments.stated, before.alignments.unreviewed) == ((), 1)
+    assert (len(after.links), labels(after), after.unreviewed_links) == (2, ["Farbe", "Licht"], 0)
+    assert (len(after.alignments.stated), after.alignments.unreviewed) == (1, 0)
 
 
 async def test_a_large_document_is_read_in_batches_between_which_the_loop_turns(

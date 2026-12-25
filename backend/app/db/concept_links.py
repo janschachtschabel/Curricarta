@@ -1,6 +1,6 @@
 """The links of a document's nodes, statements and decompositions to the concepts (plan M3b B2; migration
-interpretation; cur:mentions, cur:expresses), written where their text still reads as it did when it was
-linked (``add_links``). Read back in app/db/interpretations.py.
+interpretation; cur:mentions, cur:expresses, and of a node cur:inArea), written where their text still reads
+as it did when it was linked (``add_links``). Read back in app/db/interpretations.py.
 """
 
 from collections.abc import Collection, Sequence
@@ -19,7 +19,7 @@ from app.db.nodes import lock_tree
 from app.domain.interpretation import DECOMPOSED_KINDS
 from app.domain.wording import text_hash
 
-Relation = Literal["mentions", "expresses"]
+Relation = Literal["mentions", "expresses", "inArea"]
 HolderKind = Literal["node", "statement", "decomposition"]
 LEARNERS: Final = CV + "addr_learner"  # alone express competencies (cur-shapes.ttl, DecompositionShape)
 

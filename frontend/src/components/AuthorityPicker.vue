@@ -1,0 +1,49 @@
+<script setup lang="ts">
+/**
+ * An entry of the authority data to choose by its name (plan M3c D4; SearchPicker), in the system a concept is to be
+ * aligned in. Entries of one name are told apart by their description and id; what it is linked with is the caller's,
+ * and so are the words where it keeps them (`v-model`): found again as the search opens.
+ */
+import { computed, onMounted } from "vue";
+
+import { MOST_ENTRIES, findEntries, type AlignedClass, type AlignmentSystem, type AuthorityEntry } from "@/api";
+import SearchPicker from "@/components/SearchPicker.vue";
+import { t } from "@/i18n/de";
+import { useWordSearch } from "@/wordSearch";
+
+const props = defineProps<{ system: AlignmentSystem; /** Of what is to be aligned. */ conceptClass: AlignedClass }>();
+const emit = defineEmits<{ choose: [entry: AuthorityEntry]; cancel: [] }>();
+
+const words = defineModel<string>({ default: "" });
+const { hits, searching, failure, ask } = useWordSearch(words, (asked) => findEntries(props.system, asked, props.conceptClass), t("alignments.picker.failed"));
+const status = computed(() => {
+  const count = hits.value?.length;
+  if (count === undefined) return "";
+  if (!count) return t("alignments.picker.foundNone");
+  return t(count < MOST_ENTRIES ? "alignments.picker.found" : "alignments.picker.foundMost", { count });
+});
+onMounted(() => void (words.value && ask()));
+/** An id a person can read; that of ESCO is an address. */
+const shownId = (entry: AuthorityEntry) => entry.code ?? (props.system === "esco" ? null : entry.id);
+</script>
+
+<template>
+  <SearchPicker
+    v-slot="{ hit }"
+    v-model="words"
+    :label="t('alignments.picker.label', { system: t(`alignments.systems.${system}`) })"
+    :list-label="t('alignments.picker.list')"
+    :hits="hits"
+    :status="status"
+    :searching="searching"
+    :failure="failure"
+    @choose="emit('choose', $event)"
+    @cancel="emit('cancel')"
+    @again="ask()"
+  >
+    <bdi>{{ hit.label }}</bdi>
+    <bdi v-if="hit.description" class="search-picker__fact">{{ hit.description }}</bdi>
+    <span v-if="hit.ambiguous" class="search-picker__fact">{{ t("alignments.picker.ambiguous") }}</span>
+    <bdi v-if="shownId(hit)" class="search-picker__fact">{{ shownId(hit) }}</bdi>
+  </SearchPicker>
+</template>

@@ -10,7 +10,7 @@ shows fewer.
 """
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
@@ -21,7 +21,7 @@ from app.core.settings import Settings
 from app.db.candidates import Candidate, Sought, candidates_for
 from app.db.link_work import Unlinked
 from app.domain.concepts import label_key
-from app.embedding.base import EMBEDDERS
+from app.embedding.base import MOZ
 from app.llm.budget import count_tokens
 from app.llm.settings import LLMSettings
 from app.pipeline.n1_batches import packed, room_beside
@@ -69,24 +69,24 @@ def batches_of(entries: Sequence[LinkEntry], llm: LLMSettings) -> tuple[list[Seq
     return packed(said, room_beside(link_task([]), llm), llm, ENTRIES_PER_REQUEST)
 
 
-def versions_of(settings: Settings) -> dict[str, str]:
-    """The version of each embedding model configured, by its name."""
-    return {name: EMBEDDERS[name].version for name in settings.embedding_model_list}
+def version_of(settings: Settings) -> str | None:
+    """The version of the embedding model, None where none is configured."""
+    return MOZ.version if settings.embeds else None
 
 
 async def candidates_of(
     connection: psycopg.AsyncConnection,
     entries: Sequence[LinkEntry],
     document_id: UUID,
-    versions: Mapping[str, str],
+    version: str | None,
 ) -> list[list[Candidate]]:
-    """The candidates the search finds for each entry now; by its words alone without ``versions``."""
+    """The candidates the search finds for each entry now; by its words alone without a ``version``."""
     return await candidates_for(
         connection,
         [Sought(entry.said_by[0].holder.id, entry.text) for entry in entries],
         document_id=document_id,
-        versions=versions,
-        variant="text_m2v_moz",  # a model without a version is left out
+        version=version,
+        variant="text_moz",
         limit=MOST_CANDIDATES,
     )
 

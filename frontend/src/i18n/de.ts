@@ -14,6 +14,7 @@ export const messages = {
       start: "Start",
       sources: "Quellen",
       concepts: "Konzepte",
+      alignments: "Verknüpfungen",
       lexicon: "Lexikon",
     },
     // What each page is called in the browser's title bar, its tabs and
@@ -27,6 +28,7 @@ export const messages = {
       document: "Dokument",
       documentTree: "Baum des Dokuments",
       concepts: "Konzepte prüfen",
+      alignments: "Verknüpfungen prüfen",
       lexicon: "Lexikon prüfen",
     },
     roles: {
@@ -571,6 +573,13 @@ export const messages = {
         "Die Texte werden für die Suche nach ähnlichen Konzepten vorbereitet: {done} von {total} {total|Text|Texten} fertig.",
       interpret_link:
         "Den Texten des Dokuments werden Konzepte zugeordnet: {done} von {total} {total|Text|Texten} fertig.",
+      // confirmed concepts looked up in Wikidata, the GND and ESCO by rule: one look-up a concept and source,
+      // whose number is not known before (a new item has the GND looked up again)
+      align_concepts:
+        "Die bestätigten Konzepte werden in den Normdaten nachgeschlagen: bisher {done} {done|Abfrage|Abfragen}.",
+      // the cases the rules left open: the model chooses among the entries found, or none
+      align_choose:
+        "Das Sprachmodell wählt für offene Fälle passende Einträge der Normdaten: {done} von {total} {total|Konzept|Konzepten} fertig.",
     },
     trouble: "Der Server antwortet gerade nicht; der Stand wird weiter abgefragt.",
     // why there is nothing left to ask (jobWatch.ts, JobGone); for a fetch and the seed's check alike
@@ -653,15 +662,18 @@ export const messages = {
       result_not_storable: "Das Ergebnis ließ sich nicht speichern. Melde das bitte der Administration.",
       lease_lost: "Der Auftrag wurde unterbrochen, weil sein Dienst ausfiel. Versuch es noch einmal.",
       // extract.run, interpret.run and interpret.link (backend app/pipeline/run.py, asking.py, unit_question.py)
-      // charged to the document's owner, whoever started it; a new start goes on from the last stage done
+      // charged to the document's owner, whoever started it, and align.choose to who starts it (backend
+      // app/pipeline/n2_choose.py); a new start goes on from the last stage done
       budget_exhausted:
-        "Das Token-Budget des Kontos, dem das Dokument gehört, ist aufgebraucht; der Auftrag ist beendet. " +
+        "Das Token-Budget des Kontos, auf das der Auftrag gebucht wird (bei einem Dokument das seines " +
+        "Eigentümers), ist aufgebraucht; der Auftrag ist beendet. " +
         "Was schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget.",
       // the watch after X2 and before the interpretation asks (backend app/pipeline/watch.py, n1_reckoned.py):
       // nothing of the rest was asked or charged
       run_over_budget:
-        "Das restliche Token-Budget des Kontos, dem das Dokument gehört, reicht voraussichtlich nicht für den " +
+        "Das restliche Token-Budget des Kontos, auf das der Auftrag gebucht wird (bei einem Dokument das seines " +
+        "Eigentümers), reicht voraussichtlich nicht für den " +
         "Rest des Auftrags. Er wurde deshalb beendet, bevor das Sprachmodell weiter gefragt wurde. Was " +
         "schon fertig war, bleibt erhalten: Mit mehr Budget setzt ein neuer Start dort fort, wo er endete. " +
         "Bitte die Administration um mehr Budget, oder warte, bis laufende Aufträge fertig sind.",
@@ -680,10 +692,11 @@ export const messages = {
         "aufgebrauchtes Guthaben beim Anbieter). Das kann nur die Administration beheben; ein neuer Start " +
         "hilft nicht.",
       // not even one section beside the title pages and the frame fits the model's context (extract.run), nor
-      // any statement or text due beside the question (interpret.run, interpret.link)
+      // any statement or text due beside the question (interpret.run, interpret.link), nor any concept
+      // (align.choose, a job without a document)
       prefix_too_long:
-        "Ein Abschnitt oder eine Aussage des Dokuments ist zu lang, als dass das Sprachmodell den Text zusammen " +
-        "mit dem Rest der Anfrage lesen könnte. Teile das Dokument auf, oder melde es der Administration.",
+        "Ein Text ist zu lang, als dass ihn das Sprachmodell zusammen mit dem Rest der Anfrage lesen könnte. " +
+        "Melde es der Administration; geht es um ein Dokument, hilft es auch, das Dokument aufzuteilen.",
       document_gone: "Das Dokument gibt es nicht mehr; der Auftrag ist entfallen.",
       // a repair needs the extraction to have come to its check (X5), the interpretation a check of the
       // document as it stands
@@ -702,6 +715,15 @@ export const messages = {
       not_interpretable:
         "Ein aus MEM-Schule übernommener Lehrplan wird nicht gedeutet: Sein Wortlaut geht nicht an den Anbieter " +
         "des Sprachmodells.",
+      // no release of Wikidata, the GND or ESCO: the operators load them (backend app/authority/load.py)
+      authority_not_loaded:
+        "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO); es wurde nichts verknüpft. " +
+        "Laden kann sie nur die Administration.",
+      // the worker's model is not the one the API counted the open cases for (backend app/pipeline/n2_choose.py)
+      other_model:
+        "Für API und Worker sind verschiedene Sprachmodelle eingestellt; es wurde nichts gefragt und nichts gebucht. " +
+        "Die Administration muss OPENAI_MODEL für beide auf denselben Wert setzen und beide neu starten; danach " +
+        "starte den Auftrag noch einmal.",
       // the catalogue of MEM-Schule's plans: the other graphs were read, the job names the refused ones
       mem_refused:
         "Der MEM-Endpunkt hat eine Antwort gegeben, die sich nicht lesen ließ; Näheres steht in der " +
@@ -744,7 +766,7 @@ export const messages = {
   conceptReview: {
     heading: "Konzepte prüfen",
     intro:
-      "Ein Konzept steht für einen Inhalt oder eine Kompetenz, von der Lehrpläne sprechen. Die Deutung der Dokumente " +
+      "Ein Konzept steht für einen Inhalt, eine Kompetenz oder einen Bereich in Lehrplänen. Die Deutung der Dokumente " +
       "schlägt Konzepte vor; hier entscheidest du darüber.",
     means:
       "Bestätigst du einen Vorschlag, gilt das Konzept für alle Dokumente und bekommt eine dauerhafte Adresse. " +
@@ -946,6 +968,170 @@ export const messages = {
         "und entscheide dann noch einmal.",
     },
   },
+  // the editors' review of concepts linked to authority data (plan M3c D4; AlignmentReviewView.vue)
+  alignments: {
+    heading: "Verknüpfungen prüfen",
+    intro:
+      "Bestätigte Konzepte lassen sich mit Einträgen aus Normdaten verknüpfen: Inhalte mit Wikidata und der GND, " +
+      "Kompetenzen und die Berufe beruflicher Dokumente mit ESCO. Ein Lauf schlägt Einträge vor; hier entscheidest du darüber.",
+    means: "Nur bestätigte Verknüpfungen gelten und stehen in Exporten.",
+    systems: { wikidata: "Wikidata", gnd: "GND", esco: "ESCO", kldb: "Klassifikation der Berufe (KldB)" },
+    // the dumps loaded, the start of a run and how far it is (AlignmentRun.vue)
+    run: {
+      heading: "Einträge suchen",
+      loading: "Der Stand der Normdaten wird geladen …",
+      loadFailed: "Der Stand der Normdaten wurde nicht geladen.",
+      releases: "Geladene Abzüge",
+      release: "Fassung {version} vom {day}, geladen am {moment}",
+      notLoaded: "nicht geladen",
+      kinds: { rule: "Nach Regeln verknüpfen", model: "Auswahl durch das Modell" },
+      ruleStart: "Nach Regeln verknüpfen",
+      ruleHint: "Schlägt Einträge vor, wo der Name eindeutig ist. Das fragt kein Sprachmodell und kostet nichts.",
+      due: "Zurzeit {count|steht|stehen} {count} {count|Abfrage|Abfragen} an.",
+      modelStart: "Offene Fälle dem Modell vorlegen",
+      modelHint:
+        "Das Sprachmodell wählt unter den gefundenen Einträgen, oder keinen davon. Das kostet Token deines Kontos.",
+      // counted with it are cases a run asks nothing about: the number need not fall to 0
+      toAsk:
+        "{count} {count|Fall|Fälle} {count|kann|können} dem Modell noch vorgelegt werden. Mitgezählt sind Fälle ohne " +
+        "gefundenen Eintrag und solche mit zu langem Text: Sie bleiben nach dem Lauf übrig und kosten nichts. Fälle der " +
+        "GND bekommt das Modell nicht.",
+      nothingToAsk: "Zurzeit gibt es keinen Fall, den das Sprachmodell noch entscheiden könnte.",
+      countsFailed: "Wie viel zu tun ist, wurde nicht geladen.",
+      startFailed: "Der Lauf wurde nicht gestartet.",
+      foundRunning: "Auf den Start kam keine Antwort, aber es läuft ein Lauf ({kind}).",
+      startUnknown: "Auf den Start kam keine Antwort. Wird hier kein laufender Lauf gezeigt, starte ihn einfach noch einmal.",
+      started: { rule: "Die Konzepte werden jetzt nach Regeln verknüpft.", model: "Die offenen Fälle werden jetzt dem Modell vorgelegt." },
+      // a start answered with the run that was open already
+      already: "Es läuft schon ein Lauf ({kind}). Ein weiterer wurde nicht gestartet; das geht, sobald dieser zu Ende ist.",
+      state: "{kind}: {status}",
+      last: "Zuletzt: {line}, {moment}",
+      following: "Der Lauf gehört einem anderen Konto. Sein Stand wird hier laufend nachgeladen.",
+    },
+    list: {
+      heading: "Zu entscheiden",
+      loading: "Die Vorschläge und offenen Fälle werden geladen …",
+      loadFailed: "Die Vorschläge und offenen Fälle wurden nicht geladen.",
+      reloadFailed: "Die Liste wurde nicht neu geladen und ist vielleicht veraltet.",
+      moreFailed: "Weitere Einträge der Liste wurden nicht geladen.",
+      noneTitle: "Nichts zu entscheiden",
+      noneBody: "Zurzeit wartet kein Vorschlag und kein offener Fall. Neue kommen dazu, wenn ein Lauf weitere Konzepte nachschlägt.",
+      shown: "{count} {count|Zeile|Zeilen} angezeigt.",
+      more: "Weitere laden",
+      // how much waits in all, of each kind there is
+      unreviewed: "{count} {count|Vorschlag wartet|Vorschläge warten} auf deine Entscheidung.",
+      open: "{count} {count|Fall hat|Fälle haben} keinen Vorschlag. Den passenden Eintrag suchst du dort selbst.",
+      targetGone:
+        "{count} bestätigte {count|Verknüpfung führt|Verknüpfungen führen} zu einem Eintrag, den der geladene Abzug nicht mehr kennt.",
+    },
+    // asked before the page is left (title and buttons are those of the concepts' review)
+    leave: {
+      chosen: "Deine Auswahl ist noch nicht gespeichert. Gehst du weiter, geht sie verloren.",
+      sending: "Eine Entscheidung wird gerade gespeichert. Gehst du jetzt, siehst du nicht mehr, ob das geklappt hat.",
+      unknown: "Bei einer Entscheidung ist nicht bekannt, ob sie gespeichert wurde. Gehst du jetzt, kannst du hier nicht mehr nachsehen.",
+      decided: "Was du hier entschieden hast, gilt. Zurücknehmen kannst du es nur, solange du auf dieser Seite bist.",
+    },
+    // one proposal or open case (AlignmentItem.vue)
+    item: {
+      machine: "Maschinell vorgeschlagen",
+      proposed: "Vorgeschlagener Eintrag",
+      linked: "Verknüpfter Eintrag",
+      rejected: "Verworfener Eintrag",
+      version: "{system}, Fassung {version}",
+      newTab: "(neuer Tab)",
+      open: "Noch offen: Es fand sich kein eindeutiger Eintrag, oder ein Vorschlag wurde verworfen.",
+      gone: "Nicht mehr im Abzug",
+      goneHint: "Der geladene Abzug kennt diesen Eintrag nicht mehr. Eine bestätigte Verknüpfung gilt trotzdem weiter, bis du sie verwirfst.",
+      relation: "Beziehung zum Eintrag (Ziel)",
+      confirm: "Bestätigen",
+      reject: "Verwerfen",
+      other: "Anderen Eintrag wählen",
+      choose: "Eintrag wählen",
+      noneFits: "Kein Eintrag passt",
+      twins: "Als gleichwertig vorgesehen ist hier auch {names}.",
+      oneExact: "Nur einer kann gleichwertig sein.",
+    },
+    // asked before a case is closed: nothing takes that back
+    close: {
+      title: "Passt wirklich kein Eintrag?",
+      message:
+        "Der Fall „{name}“ ({system}) verschwindet dann aus der Liste, und du kannst das nicht zurücknehmen. Er kommt erst " +
+        "wieder, wenn der Name geändert oder ein neuer Abzug geladen wird.",
+      confirm: "Kein Eintrag passt",
+    },
+    // an entry looked up and linked by hand (AuthorityPicker.vue, AlignmentChoice.vue)
+    picker: {
+      label: "Eintrag in {system} suchen",
+      list: "Gefundene Einträge",
+      found: "{count} {count|Eintrag|Einträge} gefunden.",
+      foundMost: "Mindestens {count} {count|Eintrag|Einträge} gefunden. Die besten stehen in der Liste; tippe mehr, um sie einzugrenzen.",
+      foundNone: "Kein Eintrag gefunden. Versuch es mit einem anderen Wort.",
+      failed: "Die Suche hat nicht geklappt.",
+      ambiguous: "Begriffsklärung: Die Seite listet nur auf, was das Wort heißen kann.",
+      chosen: "Gewählter Eintrag",
+      submit: "Verknüpfen",
+      again: "Anderen suchen",
+      cancel: "Abbrechen",
+    },
+    // the other entry that is the same as the concept already (AlignmentRival.vue)
+    rival: {
+      loading: "Die andere Verknüpfung wird geladen …",
+      loadFailed: "Die andere Verknüpfung wurde nicht geladen.",
+      heading: "Schon gleichwertig verknüpft",
+      gone: "Die andere Verknüpfung besteht nicht mehr. Versuch es noch einmal.",
+      reject: "Diese Verknüpfung verwerfen",
+    },
+    // what was decided on this visit, each with the way back (AlignmentDecisions.vue)
+    decisions: {
+      heading: "Deine Entscheidungen",
+      intro: "Was du entschieden hast, seit du auf dieser Seite bist. Verlässt du sie, ist die Liste weg.",
+      confirmed: "verknüpft mit",
+      set: "verknüpft mit",
+      rejected: "nicht verknüpft, verworfen:",
+      closed: "kein Eintrag passt",
+      undone: "zurückgenommen",
+      elsewhere: "inzwischen von jemand anderem geändert",
+      undo: "Zurücknehmen",
+      show: "Deine Entscheidungen ansehen",
+      showBoth: "Ansehen oder zurücknehmen",
+    },
+    said: {
+      linked: "„{name}“ ist mit „{target}“ verknüpft.",
+      // another entry chosen in place of the one proposed: that one rejected with it, or not
+      linkedInstead: "„{name}“ ist mit „{target}“ verknüpft, „{other}“ ist verworfen.",
+      linkedBeside:
+        "„{name}“ ist mit „{target}“ verknüpft. „{other}“ ließ sich nicht verwerfen und wartet weiter auf deine Entscheidung.",
+      linkedUnsure:
+        "„{name}“ ist mit „{target}“ verknüpft. Ob „{other}“ verworfen ist, ist nicht bekannt: Es kam keine Antwort. Steht " +
+        "der Eintrag noch in der Liste, wartet er weiter auf deine Entscheidung.",
+      rejected: "„{target}“ ist für „{name}“ verworfen.",
+      // the old link went first, as it stood in the way, and the new one was refused
+      rejectedAlone: "„{target}“ ist für „{name}“ verworfen, ein neuer Eintrag ist aber noch nicht verknüpft.",
+      closed: "Für „{name}“ passt kein Eintrag ({system}). Der Fall ist geschlossen.",
+      undone: "Die Entscheidung zu „{name}“ und „{target}“ ist zurückgenommen.",
+      // a link set by hand: the server keeps the entry, as a proposal
+      setUndone: "Die Verknüpfung von „{name}“ ist zurückgenommen. „{target}“ steht jetzt als Vorschlag in der Liste.",
+      gone: "„{name}“ steht so nicht mehr in der Liste: Jemand anderes oder ein Lauf hat das inzwischen geändert.",
+    },
+    failed: {
+      confirm: "Die Verknüpfung wurde nicht bestätigt.",
+      reject: "Die Verknüpfung wurde nicht verworfen.",
+      set: "Der Eintrag wurde nicht verknüpft.",
+      close: "Der Fall wurde nicht geschlossen.",
+      // set and close, whose answer was lost: sent once more they do nothing twice
+      noAnswer: "Es kam keine Antwort. Ob das gespeichert wurde, ist nicht bekannt. Versuch es noch einmal: Doppelt gespeichert wird nichts.",
+      undo: "Das wurde nicht zurückgenommen.",
+    },
+    // where the data come from; ESCO asks for its sentence in just these words
+    sources: {
+      heading: "Quellen der Normdaten",
+      esco: "Dieser Dienst nutzt die Klassifikation ESCO der Europäischen Kommission. Im vorgeschriebenen Wortlaut:",
+      escoNotice: "This service uses the ESCO classification of the European Commission.",
+      gnd: "Gemeinsame Normdatei (GND) der Deutschen Nationalbibliothek, CC0 1.0.",
+      wikidata: "Wikidata, CC0 1.0.",
+      kldb: "Klassifikation der Berufe (KldB): © Statistik der Bundesagentur für Arbeit.",
+    },
+  },
   refusals: {
     forbidden: "Dafür fehlt deinem Konto die nötige Rolle. Rollen vergibt die Administration.",
     // the backend's code for every 503, not only the database's
@@ -1024,7 +1210,7 @@ export const messages = {
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
       "(beide mit mindestens einem lateinischen Buchstaben oder einer Ziffer).",
     no_iri_base: "Der Dienst hat keine IRI-Basis (IRI_BASE). Ohne sie lässt sich nichts festschreiben und " +
-      "kein Konzept bestätigen. Bitte die Administration, sie zu setzen.",
+      "kein Konzept und kein Beruf bestätigen. Bitte die Administration, sie zu setzen.",
     check_owed:
       "Die Prüfung steht aus: Das Dokument wurde noch nicht geprüft, nicht seit den letzten Änderungen " +
       "oder nicht seit die Prüfung erweitert wurde. " +
@@ -1112,6 +1298,72 @@ export const messages = {
     broader_ring: "So stünde das Konzept über sich selbst. Wähle einen anderen Oberbegriff.",
     broader_unfit:
       "Ein Vorschlag kann nur unter einem bestätigten Konzept stehen oder unter einem aus demselben Dokument.",
+    // the alignments of concepts to authority data
+    authority_not_loaded:
+      "Auf diesem Server sind noch keine Normdaten geladen (Wikidata, GND, ESCO). Laden kann sie nur die " +
+      "Administration.",
+    no_alignment: "Diese Verknüpfung gibt es nicht mehr.",
+    concept_not_confirmed:
+      "Nur bestätigte Konzepte lassen sich mit Normdaten verknüpfen. Dieses ist noch offen, verworfen oder in " +
+      "einem anderen aufgegangen.",
+    no_such_target:
+      "Diesen Eintrag gibt es im geladenen Abzug nicht, oder er lässt sich nicht verknüpfen. Wähle einen anderen.",
+    exact_match_exists:
+      "Hier ist schon ein anderer Eintrag als gleichwertig verknüpft, und nur einer kann gleichwertig " +
+      "sein. Wähle eine andere Beziehung, oder verwirf zuerst die andere Verknüpfung.",
+    occupations_unavailable:
+      "Das Vergleichen der Berufe hat zu lange gedauert. Versuch es in einer halben Minute noch einmal, oder such den " +
+      "Beruf selbst.",
+    no_open_case: "Hier ist kein Fall mehr offen.",
+    proposal_waiting: "Hier wartet noch ein Vorschlag auf dein Urteil. Entscheide zuerst über ihn.",
+    nothing_to_ask:
+      "Für das Sprachmodell ist kein Fall offen. Neue Fälle findet der Lauf „Nach Regeln verknüpfen“, wenn Konzepte dazukommen.",
+  },
+  // the occupation a vocational document trains for (plan M3c F2; DocumentOccupation.vue and what stands in it)
+  occupations: {
+    heading: "Beruf",
+    intro: "Der Beruf, für den das Dokument ausbildet. Nur ein bestätigter Beruf steht in Exporten.",
+    loading: "Der Beruf wird geladen …",
+    loadFailed: "Der Beruf wurde nicht geladen.",
+    noneTitle: "Noch kein Beruf",
+    noneBody: "Das Dokument hat noch keine Spezifikation, zu der ein Beruf gehört. Die Extraktion legt sie an.",
+    noLink: "Noch kein Beruf zugeordnet.",
+    // to who is no editor, of one the document does not say in its own words: its code follows
+    unnamed: "Im Dokument nicht wörtlich genannt",
+    release: "KldB {code}, Fassung {version}",
+    code: "KldB {code}",
+    nameAndCode: "{name} ({code})",
+    linkedWith: "Verknüpft mit",
+    confirm: "Bestätigen",
+    reject: "Verwerfen",
+    takeBack: "Zurücknehmen",
+    other: "Anderen Beruf wählen",
+    choose: "Beruf wählen",
+    oneMore: "Weiteren Beruf wählen",
+    // names the text may mean, each a button that chooses it
+    open: "Der Text sagt nicht eindeutig, welcher Beruf gemeint ist. Infrage kommen zum Beispiel:",
+    comparing: "Es wird nachgesehen, welche Berufe infrage kommen …",
+    openFailed: "Welche Berufe infrage kommen, wurde nicht geladen.",
+    notLoaded:
+      "Das Verzeichnis der Berufe (KldB) ist auf diesem Server nicht geladen. Wählen lässt sich deshalb zurzeit kein Beruf. " +
+      "Laden kann es nur die Administration.",
+    source: "Benennungen und Codes der Klassifikation der Berufe (KldB): © Statistik der Bundesagentur für Arbeit.",
+    picker: {
+      label: "Beruf suchen",
+      list: "Gefundene Berufe",
+      found: "{count} {count|Benennung|Benennungen} gefunden.",
+      foundMost: "Mindestens {count} {count|Benennung|Benennungen} gefunden. Tippe mehr, um sie einzugrenzen.",
+      foundNone: "Kein Beruf gefunden. Versuch es mit einem anderen Wort.",
+      saving: "Der Beruf wird gespeichert …",
+    },
+    said: {
+      confirmed: "„{name}“ ist als Beruf bestätigt.",
+      rejected: "„{name}“ ist als Beruf verworfen.",
+      proposed: "Die Entscheidung zu „{name}“ ist zurückgenommen.",
+      set: "„{name}“ ist als Beruf gewählt und damit bestätigt.",
+    },
+    failed: "Das wurde nicht gespeichert.",
+    noSuchName: "Das Verzeichnis der Berufe hat diese Benennung nicht mehr. Such noch einmal.",
   },
   // A document's interpretation (plan M3b H1): how far it has come on the document's page (DocumentInterpretation.vue),
   // what was read of a statement or a title in the row's panel (RowInterpretation.vue), a concept chosen by hand
@@ -1288,7 +1540,7 @@ export const messages = {
     concepts: {
       heading: "Konzepte",
       // a link's concept by its class and by how it stands itself
-      classes: { content: "Inhalt", competency: "Kompetenz", area: "Bereich" },
+      classes: { content: "Inhalt", competency: "Kompetenz", area: "Bereich", occupation: "Beruf" },
       states: {
         proposed: "Vorschlag aus diesem Dokument",
         confirmed: "bestätigtes Konzept",
@@ -1297,6 +1549,7 @@ export const messages = {
       },
       // at a link to one of these
       rejected: "Die Redaktion hat dieses Konzept verworfen. Wähle ein anderes, oder verwirf die Verknüpfung.",
+      rejectedArea: "Die Redaktion hat diesen Bereich verworfen. Verwirf auch die Verknüpfung.",
       facts: "{kind}, {state}",
       named: "{label} ({qualifier})",
       mention: "Im Text: „{words}“",
@@ -2947,6 +3200,9 @@ type Messages = typeof messages;
 
 /** The locale the UI formats its numbers, plural forms and dates in. */
 export const LOCALE = "de-DE";
+
+/** A day the server names without a time ("01.12.2026"): the same day in every time zone. */
+export const dayFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeZone: "UTC" });
 
 /** A moment as the pages show it, date and time ("22.10.2026, 23:07"): one format wherever it shows. */
 export const momentFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });

@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /**
- * What stands beside each decomposition and each link of an interpretation (plan M3b H1): in words whether a machine
+ * What stands beside each decomposition and each link of an interpretation (plan M3b H1), and each occupation: in words whether a machine
  * made it and a person checked it, whether it is outdated, and how sure the machine was. The icon and the tones only
  * underline the words.
  */
 import { computed } from "vue";
 
-import type { ConceptLink, Decomposition } from "@/api";
+import type { ConceptLink } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import { t } from "@/i18n/de";
 import { byPerson, madeWords } from "@/interpretationWords";
 import { REVIEW_TONES, statusOf } from "@/reviewStatus";
 
-const props = defineProps<{ row: Decomposition | ConceptLink }>();
+const props = defineProps<{ row: Pick<ConceptLink, "origin" | "review_status" | "confidence"> & { stale?: boolean } }>();
 
 const tone = computed(() => REVIEW_TONES[statusOf(props.row.review_status) ?? "proposed"]);
 </script>

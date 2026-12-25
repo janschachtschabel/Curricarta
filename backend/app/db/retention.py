@@ -10,6 +10,7 @@ and taking one away would fill it up. One sweep at a time, under a session's adv
 (``take_lock``): a direct connection, never a pooler's transaction mode."""
 
 from collections.abc import Sequence
+from typing import Final, LiteralString
 
 import psycopg
 
@@ -46,9 +47,9 @@ DELETE FROM audit_log WHERE id IN (
 # A run's answers count from its end; a run left unended (cancelled with its attempt) from its start, once
 # its job no longer runs: a keeper may still be writing beside a running one. A frozen document's runs lose
 # theirs like any, by design: its statements stay as they were frozen
-_RAW = """
+_RAW: Final[LiteralString] = """
 WITH chosen AS (
-    SELECT r.id, r.raw_response_key FROM extraction_run r
+    SELECT r.id, r.raw_response_key FROM {runs} r
     WHERE r.raw_response_key IS NOT NULL
         AND coalesce(r.finished_at, r.started_at) < now() - make_interval(days => %(days)s)
         AND (r.finished_at IS NOT NULL OR NOT EXISTS (
@@ -57,13 +58,14 @@ WITH chosen AS (
     ORDER BY r.started_at LIMIT %(batch)s
     FOR UPDATE OF r SKIP LOCKED
 ), cleared AS (
-    UPDATE extraction_run r SET raw_response_key = NULL FROM chosen WHERE r.id = chosen.id
+    UPDATE {runs} r SET raw_response_key = NULL FROM chosen WHERE r.id = chosen.id
     RETURNING chosen.raw_response_key || '/' AS prefix
 ), noted AS (
     INSERT INTO storage_garbage (prefix) SELECT prefix FROM cleared ON CONFLICT (prefix) DO NOTHING
 )
 SELECT count(*) FROM cleared
 """
+_RAW_OF: Final = tuple(_RAW.replace("{runs}", table) for table in ("extraction_run", "alignment_run"))
 
 
 async def take_lock(connection: psycopg.AsyncConnection) -> bool:
@@ -106,19 +108,21 @@ async def drop_old_audit(connection: psycopg.AsyncConnection, days: int, *, batc
 
 async def mark_old_raw_answers(connection: psycopg.AsyncConnection, days: int, *, batch: int = BATCH) -> int:
     """Clear the raw answers' key of the runs past ``days`` days and note its place for the store
-    (``runs/<run>/<stage>/``), in one statement a batch; how many runs. The objects stay until the sweep
-    empties the place (``garbage``) - a sweep broken in between leaves the note for the next."""
+    (``runs/<run>/<stage>/``), in one statement a batch; how many runs, those of documents and of
+    alignments together. The objects stay until the sweep empties the place (``garbage``) - a sweep broken in
+    between leaves the note for the next."""
     if not days:
         return 0
     marked = 0
-    while True:
-        async with connection.transaction():
-            cursor = await connection.execute(_RAW, {"days": days, "batch": batch})
-            found = await cursor.fetchone()
-        count = int(found[0]) if found else 0
-        marked += count
-        if count < batch:
-            return marked
+    for query in _RAW_OF:
+        count = batch
+        while count == batch:
+            async with connection.transaction():
+                cursor = await connection.execute(query, {"days": days, "batch": batch})
+                found = await cursor.fetchone()
+            count = int(found[0]) if found else 0
+            marked += count
+    return marked
 
 
 async def garbage(

@@ -1,6 +1,6 @@
 # Sicherung, Wiederherstellung, Rollback
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 24.12.2026
+[Antworten für das IT-Team](anforderungen.md) · Stand 25.12.2026
 
 Curricarta hält keinen Zustand im Prozess: Was zählt, liegt in PostgreSQL und im Objektspeicher,
 dazu in den Geheimnissen, mit denen der Dienst beides liest. Diese Seite sagt, was davon zu sichern
@@ -33,6 +33,20 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
 - **Vektoren** (`embedding`) sind aus den Texten berechnet. Fehlen sie, rechnet der Job `embed.run`
   sie im nächsten Lauf der Deutung neu, selbst ohne Sprachmodell; bis dahin findet die Suche nach
   Konzepten nur über die Wörter. Ihr Verlust kostet Rechenzeit, kein Geld.
+
+Entfallen dürfen die Normdaten (`authority_*`: Wikidata, GND, ESCO, KldB). Sie entstehen aus den Dateien neu,
+und keine andere Tabelle zeigt auf sie. `pg_dump` lässt ihre Zeilen mit
+`--exclude-table-data='authority_*'` weg, die leeren Tabellen kommen mit; das Skript unten nimmt sie mit, wer
+sie auslassen will, ergänzt dort die Option. Nach dem Zurückspielen erst `python -m app.authority.fetch`,
+dann `python -m app.authority.load` (README, „Normdaten“): Auf einem neuen Rechner ist das Volume mit den Dateien
+leer, und die von ESCO kommen vorher wieder von Hand hinein. Bis dahin findet die Verknüpfung keine Ziele, und ihre Alarme schweigen. Eine
+Basissicherung mit WAL-Archiv (unten, „Cluster“) enthält sie immer. Das Volume mit ihren Dateien (`authority`)
+ist nicht zu sichern, solange die Quellen sie noch anbieten: Ältere Abzüge verschwinden dort nach Monaten, und
+die Dateien von ESCO sind von Hand kopiert; wer sie nicht noch einmal holen will, hebt sie auf.
+
+Die Verknüpfungen selbst (`alignment`, mit `alignment_lookup` und `alignment_run`) gehören in **jede**
+Sicherung: In ihnen stehen die Entscheidungen der Redaktion, und kein Laden bringt sie zurück.
+Ebenso die Berufe (`occupation`) mit ihren IRIs und die Bezüge der Dokumente zu ihnen (`occupation_link`).
 
 Nicht zu sichern: das Volume mit den Modellen des Konverters und des Einbetters (ein Lauf von
 `app.conversion.fetch_models` und einer von `app.embedding.fetch_models` holen und prüfen sie neu) und `/tmp` der Container (ein `tmpfs`, das
@@ -82,11 +96,37 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
 ## Rollback
 
 - **Migrationen laufen nur vorwärts**; es gibt keine Rücknahme einer Migration. Jede Migration
-  ergänzt erst und entfernt erst in einem späteren Release, was das Release davor noch las.
+  ergänzt erst und entfernt erst in einem späteren Release, was das Release davor noch las. Ausnahme
+  ist 0047: Sie löscht die Vektoren von `m2v`, mit denen das Release davor noch sucht. Sie lassen sich
+  neu rechnen, und ohne sie sucht es über die Wörter weiter; dafür entfällt ein zweites Release nur zum
+  Aufräumen. Im Rolling Update beruhen neue Verknüpfungen so lange allein auf der Wortsuche, bis kein
+  alter Worker mehr läuft; am besten läuft dabei keine Deutung.
 - **Ein Image zurücknehmen** heißt: das vorige Image starten, die Datenbank bleibt. Das vorige Image
   läuft gegen das neuere Schema, denn `/ready` nimmt eine Datenbank, die voraus ist, als bereit an;
   nur ein fehlender Stand macht es unbereit. Im Rolling Update ist das ohnehin der Zustand, solange
   alte Pods noch bedienen.
+- **Verknüpfungen mit Bereichen (Migration 0046) vor einem Rollback löschen.** Ein Image davor schreibt weiter, kann aber
+  Verknüpfungen eines Knotens mit einem Bereich (`inArea`) nicht lesen: Der Abschnitt „Deutung“ eines solchen
+  Knotens bleibt mit einem Fehler stehen, und der Export der Konzepte nennt einen bestätigten Bereich ohne
+  Warnung als `cur:mentions`. Im Rolling Update geht das vorüber; bis kein alter Pod mehr bedient, die
+  Konzepte nicht exportieren. Vor einem Rollback auf ein solches Image die Dienste `api` und `worker`
+  stoppen, sichern (unten) und dann in der Datenbank `DELETE FROM concept_link WHERE relation = 'inArea'` ausführen.
+  Damit gehen auch die Prüfentscheidungen an diesen Verknüpfungen; die Konzepte der Bereiche
+  bleiben. Nach der Rückkehr zum neueren Image legt der nächste Lauf der Deutung die Verknüpfungen neu an,
+  als Vorschläge.
+- **Einbettungsmodell nach Migration 0047.** Sie löscht die Vektoren von `m2v`. Ein Image davor nimmt `moz` allein
+  nicht an: Beim Rollback `EMBEDDING_MODELS` dort wieder auf `m2v,moz` setzen, wenn der Ordner
+  `/models/embedding/m2v` noch da ist; ohne dessen Dateien startet sein Einbetter nicht, dann `EMBEDDING_MODELS`
+  leer lassen und ohne das Profil `interpretation` starten (in Compose nennt der Dienst `embedder` die Modelle
+  noch einmal selbst). Den Ordner deshalb erst löschen, wenn kein Weg zurück mehr gewünscht ist. Die Suche dieses Images
+  findet Kandidaten über die Wörter, bis sein Einbetter die Vektoren von `m2v` neu gerechnet hat, je Dokument
+  beim nächsten Lauf der Deutung; mit leerem `EMBEDDING_MODELS` bleibt es dabei.
+  Was ein solches Image nach 0047 an Vektoren von `m2v` schreibt, bleibt stehen und stört nicht: Das neuere
+  vergleicht sie nie, und kein Aufräumen nimmt sie. Läuft kein altes Image mehr, löscht sie
+  `DELETE FROM embedding WHERE model = 'm2v'` in der Datenbank.
+- **Berufe (Migration 0048)** stören ein Image davor nicht: Es liest und schreibt ihre Tabellen nicht. Ihre
+  Verknüpfungen mit ESCO zählt es unter den Normdaten mit, zeigt sie aber nicht in der Liste; entscheiden lassen
+  sie sich erst wieder mit dem neueren Image. Zu löschen ist nichts.
 - **Daten zurück** gibt es nur per Wiederherstellung aus der Sicherung, mit allem, was seitdem
   geschrieben wurde, verloren.
 - **Migrationen auf großen Tabellen:** Der Runner gibt jeder Datei eine Transaktion. Baut eine
@@ -149,6 +189,7 @@ docker compose -f deploy/docker-compose.yml up -d --wait postgres
 docker compose -f deploy/docker-compose.yml create minio
 docker run --rm -i -v curricarta_miniodata:/data pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f tar --numeric-owner -xf - -C /data < "$dir/objects.tar"
 docker compose -f deploy/docker-compose.yml exec -T postgres pg_restore -U curricarta --clean --if-exists -d curricarta < "$dir/db.dump"
+docker compose -f deploy/docker-compose.yml exec -T postgres psql -U curricarta -d curricarta -c "ANALYZE"
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
@@ -161,6 +202,9 @@ die Rolle `curricarta` sie. Die Datenbank, in die zurückgespielt wird, braucht 
 Version der gesicherten: Der Abzug nennt keine Version, angelegt wird die, die der Server mitbringt, und
 eine ältere als 0.7.0 kennt den Typ der Vektoren (`halfvec`) nicht. Die Rolle selbst legt der Container beim ersten Start mit `db_password`
 an, daher müssen die Geheimnisse aus `deploy/secrets/` dieselben sein wie bei der Sicherung.
+`ANALYZE` erhebt die Statistiken der Tabellen neu, die der Abzug nicht enthält. Ohne sie liest PostgreSQL große
+Tabellen womöglich ganz, bis es sie von selbst nachholt. Am ehesten trifft das den Job `align.choose`: 10.000
+offene Fälle zu lesen dauerte ohne sie 108 s, mit ihnen unter 1 s.
 
 ## Cluster
 
@@ -168,7 +212,9 @@ Im Cluster sichert der Betrieb mit seinen eigenen Mitteln, in derselben Reihenfo
 
 - PostgreSQL mit Point-in-Time-Recovery (Basissicherung und WAL-Archiv) oder dem Verfahren des
   Datenbankdienstes; `pg_restore` mit Erweiterungen braucht dort die Rechte des DBA, und pgvector muss
-  mindestens so neu sein wie in der gesicherten Datenbank.
+  mindestens so neu sein wie in der gesicherten Datenbank. Nach `pg_restore` einmal `ANALYZE` ausführen (oben),
+  als Eigentümer der Tabellen oder als Superuser: Jede andere Rolle bekommt nur Warnungen, und der Befehl endet
+  trotzdem mit 0. Eine Basissicherung bringt die Statistiken mit.
 - Den Bucket mit Versionierung (und einer Lebenszeit für alte Versionen), sodass ein Stand zu einem
   Zeitpunkt zurückgeholt werden kann, der zu dem der Datenbank passt: Objekte zum selben oder einem
   späteren Zeitpunkt als die Datenbank, nie zu einem früheren.
@@ -185,7 +231,7 @@ aus derselben Datei, mit eigenen Volumes:
 2. sichert erst die Datenbank, dann die Objekte nach `data/backup/<Zeitstempel>/` (`db.dump`,
    `objects.tar`) und entfernt das Projekt samt Volumes;
 3. startet nur PostgreSQL, legt MinIOs Container und Volume an, ohne MinIO zu starten, spielt erst
-   die Objekte, dann die Datenbank zurück und startet alles;
+   die Objekte, dann die Datenbank zurück, führt `ANALYZE` aus und startet alles;
 4. prüft `/ready` an jeder API-Replica, dass das alte Token sich anmeldet, dass die Datei mit
    demselben SHA-256 zurückkommt und dass `source`, `source_file`, `audit_log` und
    `schema_migration` so viele Zeilen haben wie vor der Sicherung;
@@ -230,7 +276,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Reservierungen: `usage_reservation` | sobald gebucht oder zurückgegeben | Worker | – |
 | Zähler: `rate_event`, `auth_failure` | beim Schreiben, was aus dem Zeitfenster gefallen ist | selbst | – |
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
-| Deutung eines Dokuments: `decomposition`, `concept_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
+| Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
 | Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |
@@ -241,6 +287,9 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Saat und Prüfungen: `source_seed`, `access_note`, `url_check`, `host_throttle` | bleiben: je Eintrag, Adresse oder Host eine Zeile, ein neuer Import oder eine neue Prüfung überschreibt sie | – | – |
 | Konten: `account`, `role_grant`, `api_key`, `quota` | bleiben; ein Admin sperrt Konten und widerruft Schlüssel | – | – |
 | Vokabulare, Lexikon, Katalog: `vocab_release`, `vocab_scheme`, `vocab_concept`, `terminology_profile`, `lexical_cue`, `cue_review`, `term_review`, `mem_plan` | bleiben; ein neuer Stand ersetzt oder zieht zurück | – | – |
+| Berufe: `occupation` | bleiben, auch ohne Dokument: Name und Code stammen aus dem öffentlichen Verzeichnis der KldB, und ein bestätigter behält seine IRI | – | – |
+| Verknüpfungen der Konzepte und Berufe mit Normdaten: `alignment`, `alignment_lookup`, `alignment_run` | bleiben wie das bestätigte Konzept oder der Beruf, auch abgelehnte: Sie werden nicht wieder vorgeschlagen. Ein neuer Lauf ersetzt nur Vorschläge, die niemand geprüft hat: zu einer früheren Bezeichnung, und wo Regel oder Modell inzwischen anders entscheiden | Worker | – |
+| Normdaten: `authority_release`, `authority_source`, `authority_entry`, `authority_label`, `authority_relation` | ein Stand, sobald ein neuer seinen Platz genommen hat; der jetzige bleibt. Jederzeit aus den Dateien neu zu laden | Laden | – |
 | `entity`, `work`, `job_lane` | bleiben: klein und Ziel fremder Schlüssel; eine gelöschte Spur ließe das Einreihen ihres nächsten Jobs scheitern | – | – |
 
 Der Lauf wird vom Zeitgeber des Betreibers gestartet, einmal am Tag: im Cluster als CronJob

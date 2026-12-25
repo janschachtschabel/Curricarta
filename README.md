@@ -17,10 +17,16 @@ What works today:
 - **validation** with SHACL, findings stored row by row; an **editor** with review states; **frozen
   revisions** with stable identifiers;
 - **MEM-Schule**: import of a plan from its SPARQL endpoint into a document, export as RDF in the
-  Lehrplan ontology of FWU, the KMK's educational standards included.
+  Lehrplan ontology of FWU, the KMK's educational standards included;
+- **interpretation** (off by default): statements taken apart into what learners do and with what, and
+  linked to concepts, by the language model and a search by words and, computed on the operator's own CPU, by
+  vectors; editors confirm, rename and merge the concepts; export as RDF;
+- **links to authority data** the operator loads: confirmed concepts to Wikidata, the GND and the skills of
+  ESCO, vocational curricula to the occupations of the KldB and of ESCO. Rules propose, the language model
+  chooses among candidates where it is asked to, and only what editors confirmed is exported.
 
-Not there yet: public read access, linking to competence frameworks and norm data, the knowledge map
-across curricula, released images.
+Not there yet: public read access, competence frameworks other than ESCO, the knowledge map across
+curricula, released images.
 
 Good to know:
 
@@ -32,6 +38,8 @@ Good to know:
   others (the Lehrplan ontology of FWU under CC BY-SA 4.0, the seed, the tokenizer encoding) carry their
   own licences; NOTICE lists them by path. The repository holds **no curriculum texts of third parties
   and no data of MEM-Schule** - the application fetches them at run time, the tests use synthetic plans.
+  Nor does it, or an image, hold authority data (Wikidata, GND, ESCO, KldB): operators load it
+  ("Normdaten" below, sources and terms in NOTICE).
 - The ontology lives in [`ontology/`](ontology/) (core, vocabularies, profiles, shapes); its IRIs are
   provisional until the namespace is registered.
 - Comments cite the project's design notes as "plan M1 ...", "Gesamtplan ..." or "audit ...". These
@@ -301,16 +309,30 @@ ungültig.
   - **Zerlegungen** (`cur:Decomposition`, leere Knoten) stehen darin, geprüft oder nicht, jede mit Herkunft,
     Prüfstatus und Konfidenz; verworfene fehlen, ebenso solche, zu denen der Wortlaut oder die Art der Aussage
     nicht mehr passt.
-  - **Bezüge** (`cur:mentions`, `cur:expresses`) stehen darin nur, wenn der Bezug und sein Konzept bestätigt
+  - **Bezüge** (`cur:mentions`, `cur:expresses`, an Knoten auch `cur:inArea`) stehen darin nur, wenn der Bezug und sein Konzept bestätigt
     sind, denn die Kante selbst kann keinen Prüfstatus tragen. Ein zusammengelegtes Konzept erscheint als das,
     in dem es aufging.
   - **Konzepte:** die verknüpften, dazu ihre Oberbegriffe und der Inhalt einer Kompetenz, mit Bezeichnung,
     Alternativen (`skos:altLabel`), Körnung und dem Zusatz bei Homonymen (`skos:scopeNote`). Vorschläge und
     verborgene Bezeichnungen (darunter die vor einer Umbenennung) gehen nicht hinaus.
+  - **Normdaten:** zu jedem genannten Konzept die bestätigten Verknüpfungen mit Wikidata, GND und ESCO
+    (`cur:Alignment` mit eigener IRI, dazu die Kurzform am Konzept, etwa `skos:closeMatch`), auch die der darin
+    aufgegangenen Konzepte. Vom Ziel stehen IRI, System und Fassung darin, nie Bezeichnung oder Beschreibung.
+    Brachte eine Zusammenlegung zwei bestätigte `exactMatch` desselben Systems zusammen, kann nur einer gelten:
+    Die Datei gibt beide als `closeMatch` aus, gespeichert bleiben sie, wie sie sind. Nennt die Datei Einträge
+    aus ESCO, steht deren Pflichtsatz in den Kommentarzeilen und als `dcterms:source` am Schema der Konzepte
+    (führt ein Beruf dorthin, an diesem).
+  - **Berufe:** die bestätigten Berufe der Spezifikationen (`cur:occupation`, `cur:Occupation`) mit dem Code der
+    KldB (`beruf:kldbCode`) und den Worten des Dokuments als `rdfs:label`, je Beruf eines: Nennen ihn mehrere
+    Spezifikationen verschieden, gilt die erste nach ihrem Schlüssel; nennt ihn das Dokument nicht wörtlich,
+    fehlt es. Die Benennung der Bundesagentur steht nie darin, ihre Quelle in den Kommentarzeilen und als `dcterms:source` am Beruf. Bestätigte Verknüpfungen eines Berufs mit ESCO stehen
+    darin wie die der Konzepte.
   - **Zählung:** Der Kopf `Curricarta-Generated` und die Kommentarzeilen der Datei nennen die erzeugten
-    Zerlegungen, die ungeprüften davon, die Bezüge und die als ungeprüft ausgelassenen
-    (`generated=3; unreviewed=2; links=1; unreviewed-links=4`). Ein nie gedeutetes Dokument gibt einen leeren
-    Graphen mit Nullen.
+    Zerlegungen, die ungeprüften davon, die Bezüge, die als ungeprüft ausgelassenen, ebenso die Verknüpfungen
+    und die ausgelassenen davon, dazu die als `closeMatch` ausgegebenen `exactMatch`, die Berufe und die
+    ausgelassenen davon (`generated=3; unreviewed=2; links=1; unreviewed-links=4; alignments=2;
+    unreviewed-alignments=1; exact-as-close=0; occupations=1; unreviewed-occupations=0`). Ein nie gedeutetes
+    Dokument gibt einen leeren Graphen mit Nullen.
   - **Bau:** bei jeder Anfrage neu aus einem Schnappschuss der Datenbank, ohne Ablage, da jede Prüfung den
     Inhalt ändert; in den Kindprozessen und der Zeit des Kern-Exports, davon höchstens einer, damit dieser den
     anderen findet. Auch mit `INTERPRETATION_ENABLED=false` gibt die Route aus, was da ist: Sie fragt kein
@@ -446,6 +468,26 @@ ungültig.
   `unreviewed` zählt Verknüpfungen nicht mit, deren Konzept die Redaktion verworfen hat: Dort ist ein anderes zu
   wählen. In der Oberfläche startet der Abschnitt „Deutung“ auf der Seite des Dokuments die Deutung und zeigt ihren
   Stand; geprüft wird im Baum, im Abschnitt „Deutung“ der gewählten Zeile.
+- Berufe: `GET /api/v1/documents/{id}/occupations` nennt zu jeder Spezifikation eines Dokuments die Berufe, für die
+  sie ausbildet, mit dem Code der KldB, den Worten des Dokuments, Prüfstand und den bestätigten Verknüpfungen mit
+  ESCO, auch Vorschläge und verworfene; lesen darf das, wer das Dokument mit Inhalt lesen darf. Die Benennung der
+  KldB (`occupation.name`) bekommen nur Redaktion/Admin, alle anderen `null`.
+  Alles Weitere dürfen nur Redaktion/Admin (sonst 403 `not_editor`), auch am festgeschriebenen Dokument.
+  `POST /api/v1/documents/{id}/occupations/{link_id}/review` bestätigt, verwirft oder nimmt zurück.
+  `PUT /api/v1/documents/{id}/occupations` setzt einen Beruf aus dem Verzeichnis (`code` und `name`) und bestätigt
+  ihn im selben Schritt; mit `replaces` verwirft das den bisherigen. `seen` nennt alle gezeigten Verknüpfungen der
+  Spezifikation mit ihrer Revision. Verworfen ist immer nur dieser eine Beruf; ein anderer wird weiter
+  vorgeschlagen. Abgelehnt wird mit 404 `no_specification`, 409 `stale_revision`, `no_such_target` (das Verzeichnis
+  hat die Benennung nicht unter diesem Code) und `no_iri_base`.
+  `GET /api/v1/occupations?q=` sucht Benennungen im Verzeichnis (höchstens 20).
+  `GET /api/v1/documents/{id}/occupations/open` nennt die Spezifikationen, deren Text einen Beruf nennt, aber nicht
+  eindeutig, mit den infrage kommenden Benennungen (höchstens zehn). Das wird jedes Mal neu verglichen, bei vielen
+  Benennungen in einem Kindprozess, je Prozess der API höchstens zwei Vergleiche zugleich; reicht die Zeit nicht, 503
+  `occupations_unavailable` mit `Retry-After`. In der Oberfläche steht das im Abschnitt „Beruf“ auf der Seite eines
+  Dokuments der beruflichen Bildung.
+  Wer den Dienst betreibt, prüft vor dem Laden der KldB die Nutzungsbedingungen der Bundesagentur für Arbeit: Das
+  Verzeichnis wird nicht mitgeliefert. Wo Benennungen oder Codes daraus erscheinen, nennt der Dienst die Quelle:
+  „© Statistik der Bundesagentur für Arbeit“.
 - Konzepte: `GET /api/v1/concepts?q=` findet bestätigte Konzepte am Wortanfang und nach Wörtern (höchstens 500
   Zeichen), mit `document_id` auch die Vorschläge dieses Dokuments; `GET /api/v1/concepts/{id}` liest eines mit
   seinen Namen. Einen Vorschlag sieht nur, wer sein Dokument mit Inhalt lesen darf (sonst 404 `no_concept`).
@@ -463,6 +505,37 @@ ungültig.
   `content_not_confirmed`, `merge_ring` oder `no_iri_base`. Das Audit-Protokoll hält IDs fest, keine Wortlaute.
   In der Oberfläche prüft die Redaktion die Vorschläge auf der Seite „Konzepte prüfen“ (`/konzepte`); zurücknehmen
   lässt sich eine Entscheidung dort, bis die Seite verlassen wird.
+- Verknüpfungen mit Normdaten: `GET /api/v1/concepts/{id}` nennt unter `alignments` die bestätigten Verknüpfungen
+  eines Konzepts mit Wikidata, GND und ESCO; Redaktion/Admin sehen dort auch die Vorschläge. Alles Weitere dürfen
+  nur Redaktion/Admin (sonst 403 `not_editor`), und nichts davon fragt das Netz: Gelesen werden die geladenen
+  Abzüge. `POST /api/v1/alignments/run` mit `{"model": false}` startet den Lauf nach Regeln über alle fälligen
+  Konzepte (202), ohne Budget oder Zulassung eines Modells; mit `{"model": true}` wählt das Sprachmodell in den
+  Fällen, die die Regeln offen ließen, als Modelljob auf Kosten dessen, der ihn startet (403 `no_budget`, 429
+  `too_many_jobs`, `too_many_starts`). Wartet oder läuft schon ein Lauf der einen oder anderen Art, gleich
+  wessen, kommt dieser zurück (200). Abgelehnt wird mit 409 `interpretation_locked`, `authority_not_loaded` (für
+  das Modell zählen nur Wikidata und ESCO) oder, mit Modell, `nothing_to_ask`: Kein Fall ist offen, zu dem es
+  nicht schon gefragt wurde.
+  `GET /api/v1/alignments/run` nennt Schalter, offenen oder letzten Lauf und jede Quelle mit Fassung und Stand; die
+  Nummer des Auftrags (`job_id`, auch in der Antwort auf den Start) erfährt nur, wer ihn gestartet hat, und Admins.
+  `GET /api/v1/alignments/counts` zählt je System, was fällig (`due`), offen (`open`), ungeprüft (`unreviewed`),
+  nicht mehr im Abzug (`target_gone`) und das Modell noch zu fragen (`to_ask`) ist; das liest alle Verknüpfungen und gehört nicht in eine laufende Abfrage.
+  `GET /api/v1/alignments/review` listet, was zu entscheiden ist (`system`, weiter mit `after`),
+  `GET /api/v1/authority/{system}?q=` sucht Einträge in `wikidata`, `gnd`, `esco` oder `kldb` (höchstens 20;
+  mit `kind` nur eine Art; bei ESCO lassen sich Kompetenzen nur mit `skill` verknüpfen, Berufe nur mit
+  `occupation`).
+  `GET /api/v1/concepts/{id}/alignments` liest zu einem Konzept oder einem Beruf, wie sie heißen und womit sie
+  verknüpft sind (404 `no_concept`),
+  `POST /api/v1/alignments/{id}/review` bestätigt, verwirft oder nimmt zurück,
+  `POST /api/v1/concepts/{id}/alignments` verknüpft von Hand (201; 200, wenn es die Verknüpfung schon gab),
+  `POST /api/v1/concepts/{id}/alignments/close` schließt einen offenen Fall, zu dem kein Eintrag passt (204).
+  Bestätigen, Verknüpfen und Schließen nennen auch die gelesene Revision des Konzepts. Abgelehnt wird mit 409
+  `stale_revision`, `concept_not_confirmed`, `no_such_target`, `no_open_case`, `proposal_waiting`
+  (`details.alignment_id`) oder `exact_match_exists`: `details.alignment_id` ist die Verknüpfung, die schon als
+  gleichwertig gilt, `details.concept_id` das Konzept, bei dem sie zu lesen ist, auch wenn sie nach einem
+  Zusammenführen sonst verborgen ist.
+  In der Oberfläche startet die Redaktion den Lauf auf der Seite „Verknüpfungen prüfen“ (`/verknuepfungen`) und
+  entscheidet dort über Vorschläge und offene Fälle; zurücknehmen lässt sich das, bis die Seite verlassen wird,
+  nur das Schließen eines Falls nicht.
 - Baum: `GET /api/v1/documents/{id}/tree` liest die Knoten und Aussagen eines Dokuments, wie der Editor sie
   zeigt (wer das Dokument lesen darf, in einem Snapshot): je Zeile die Felder des Formulars unter dessen
   Schlüsseln, Herkunft, Prüfstand, Revision, `iri` (sobald das Dokument festgeschrieben wurde, sonst `null`;
@@ -951,7 +1024,7 @@ ein Abbruch zurückgibt.
 Sprachmodell (OpenAI-kompatibel): `OPENAI_API_KEY` (auch `OPENAI_API_KEY_FILE`; nur sichtbare
 ASCII-Zeichen), `OPENAI_BASE_URL` (Standard `https://api.openai.com/v1`; `http(s)://Host[:Port][/Pfad]`
 ohne Nutzer, Query oder Fragment, `http` für ein Gateway im Cluster), `OPENAI_MODEL` (Standard
-`gpt-6-luna`), `LLM_PROVIDER` (`openai` spricht die Responses-API, `openai-compatible` Chat
+`gpt-6-luna`; für API und Worker derselbe Wert), `LLM_PROVIDER` (`openai` spricht die Responses-API, `openai-compatible` Chat
 Completions), `OPENAI_REASONING_EFFORT` und `OPENAI_TEXT_VERBOSITY` (Standard `low`). Nimmt das
 Modell den Aufwand laut seinem Profil nicht an (gpt-6-luna kein `minimal`), starten API und
 Worker nicht. Ohne Schlüssel starten beide, nur Aufrufe des Modells scheitern.
@@ -1078,33 +1151,45 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   `MAX_JOBS_IN_FLIGHT` (Standard 20) dürfen warten oder laufen, sonst 429 `too_many_jobs` mit
   `Retry-After: 60`. Höchstens `MODEL_STARTS_PER_MINUTE` (Standard 10) Starts je Minute, sonst 429
   `too_many_starts`.
-- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run` und `interpret.link`. Endet ein Versuch
-  eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
+- Modelljobs sind `extract.run`, `extract.repair`, `interpret.run`, `interpret.link` und `align.choose`.
+  Endet ein Versuch eines Jobs (fertig, gescheitert, abgebrochen, zurückgegeben), bucht dieselbe Transaktion seine offenen Reservierungen als geschätzten
   Verbrauch. Starb ein Worker oder verlor er die Lease, bucht sie die Prüfung abgelaufener Leases:
   die Reservierungen jedes Jobs, der gerade nicht läuft.
 - Deutung: Aussagen in Handlungen und Gegenstände zerlegen und mit Konzepten verknüpfen, auch an einem
   festgeschriebenen Dokument. Sie steht neben dem Dokument und ändert weder dessen Inhalt noch den Kern-Export.
   - **Schalter:** `INTERPRETATION_ENABLED` (Standard `false`), für API und alle Worker gleich. Ist er aus,
     startet nichts, und ein schon wartender Job endet mit `interpretation_locked`, sobald ein Worker ihn nimmt;
-    Lesen, Prüfen und Export gehen weiter. `EMBEDDING_MODELS` nennt die Einbettungsmodelle, kommagetrennt (`m2v`
-    und `moz`; `moz` nur zusammen mit `m2v`). Leer (Standard) braucht die Deutung nur den Schalter: Kandidaten
-    findet dann allein die Wortsuche. Mit Modellen braucht sie den Einbetter, einen Worker des Konverter-Images
-    für `embed.run`, und seine Modelldateien („Compose“); ohne ihn wartet der Schritt, und das Dokument lässt
+    Lesen, Prüfen und Export gehen weiter. `EMBEDDING_MODELS` nennt das Einbettungsmodell; es gibt eines,
+    `moz`. Leer (Standard) braucht die Deutung nur den Schalter: Kandidaten findet dann allein die Wortsuche.
+    Mit dem Modell braucht sie den Einbetter, einen Worker des Konverter-Images für `embed.run`, und die
+    Modelldateien („Compose“); ohne ihn wartet der Schritt, und das Dokument lässt
     sich nicht löschen, bis jemand den Job abbricht oder ein Einbetter läuft. Konzepte bestätigen lassen sich
     nur mit `IRI_BASE`.
   - **Kette:** `interpret.run` zerlegt, `embed.run` rechnet Vektoren, `interpret.link` verknüpft, ein letztes
     `embed.run` nimmt neue Konzepte auf. Jeder Schritt reiht den nächsten selbst ein; ohne
-    Einbettungsmodelle entfallen beide `embed.run`.
+    Einbettungsmodell entfallen beide `embed.run`.
   - **Zerlegen:** höchstens 25 Aussagen je Anfrage, jedes Paket sofort geschrieben. Eine Aussage, deren
     Antwort auch allein an `LLM_MAX_OUTPUT_TOKENS` abgeschnitten wird, wird erst unter einer höheren Grenze
     wieder gefragt.
   - **Verknüpfen:** die Gegenstände der Zerlegungen, die Titel der Themenknoten und die Inhaltsaussagen.
     Benennt ein Text genau ein bekanntes Konzept, geschieht das ohne Sprachmodell. Sonst wählt das Modell aus
-    höchstens 40 Kandidaten (bestätigte Konzepte und die Vorschläge desselben Dokuments) oder schlägt ein
+    höchstens 40 Kandidaten (bestätigte Konzepte und die Vorschläge desselben Dokuments; Wörter und Vektoren
+    finden sie gemeinsam) oder schlägt ein
     neues Konzept vor: zehn Texte je Anfrage, eine Anfrage nach der anderen, jede Antwort sofort geschrieben.
     Aus dem Operator und dem Inhalt einer Zerlegung, die sich an Lernende richtet, entsteht per Regel eine
     Kompetenz, auch wenn ein Mensch den Inhalt gewählt hat. Setzt jemand einen anderen Inhalt, ersetzt der
     nächste Lauf die Verknüpfung mit der alten Kompetenz; deren Vorschlag bleibt zur Prüfung stehen.
+    Ein Bereichsknoten, dessen Titel im Dokument mindestens zweimal steht oder einen bestätigten Bereich
+    benennt, wird vorab und ohne Sprachmodell mit diesem Bereich verknüpft (`cur:inArea`); eine
+    Abschnittsnummer vor dem Titel („2.1“) zählt nicht mit.
+  - **Berufe:** In Dokumenten der beruflichen Bildung liest `interpret.link` aus Fach und Titel jeder Spezifikation
+    den Beruf, ohne Sprachmodell und nur mit geladener KldB: die längste Berufsbenennung des Verzeichnisses, die
+    dort als ganze Wörter steht, gleich in welcher Form (männlich, weiblich oder beides wie „…er/-in“, „…frau/…mann“). Nennt die
+    Stelle mehrere Berufe oder steht neben der Benennung ein Feld oder Wort, das sie nicht hat („… für Geräte“), bleibt
+    sie offen; Wörter wie „Rahmenlehrplan“, „Klasse“ oder „Hessen“ zählen dabei nicht. Die Zahl
+    steht im Protokoll des Workers und als `occupations_open` im Ergebnis des Laufs. Der Bezug ist ein
+    Vorschlag; mit der ersten Bestätigung bekommt der Beruf seine IRI und wird dann wie ein Konzept mit ESCO
+    verknüpft: mit einem Beruf aus den ISCO-Gruppen, zu denen der Schlüssel der KldB führt.
   - **Neuer Start:** Er fragt nur, was noch offen ist. Was Menschen entschieden haben, bleibt; was sie
     abgelehnt haben, kommt nicht wieder. Ob ein Text noch derselbe ist, sagt ein Hash, der Schreibweisen
     zusammenfasst (Groß- und Kleinschreibung, Umbrüche, Nummern davor) und auch „Maße“ und „Masse“: Wer das eine
@@ -1130,6 +1215,13 @@ Kosten des Modells: Ein Konto ohne Quote darf nichts verbrauchen, auch ein Admin
   - **Vorschläge** des Modells sieht, wer ihr Dokument mit Inhalt lesen darf, die Redaktion alle; für alle
     sichtbar wird ein Konzept erst mit der Bestätigung. Was die Deutung dem Modellanbieter schickt und was
     nie, steht in `docs/uebergabe/anforderungen.md`, „Deutung einschalten“.
+- Offene Fälle der Normdaten: `align.choose` lässt das Sprachmodell dort wählen, wo die Regeln von `align.run`
+  in Wikidata oder ESCO Kandidaten, aber keinen eindeutigen Eintrag fanden; jede Wahl ist ein Vorschlag. Er fragt je Fall, Modell und
+  Fassung der Frage einmal, zehn Fälle je Anfrage, und bucht auf das Konto, das ihn startet (Zweck `n2.choose`,
+  Rohantworten unter `runs/<Lauf>/n2/`). Vorher rechnet `docker compose -f deploy/docker-compose.yml exec -T
+  worker python -m app.pipeline.n2_reckoned <Konto-ID>`, was er fragen wird: Das Konto braucht `left_needed`
+  übrig, sonst endet der Job vor der ersten Anfrage mit `run_over_budget`. Nennt `OPENAI_MODEL` des Workers ein
+  anderes Modell als das der API, endet er ungefragt mit `other_model`.
 - Metriken: `curricarta_llm_requests_total`, `curricarta_llm_tokens_total`, `curricarta_usage_reservations_total`.
 
 Objektspeicher: `STORAGE_BACKEND` (`fs` | `s3`, Standard `fs`). Mit `fs` braucht der Speicher
@@ -1258,7 +1350,25 @@ lautende Texte eines Dokuments zählen einmal; ein Dokument zusammen mit seiner 
 ab. Dazu kommen die Verben, zu denen kein Operator-Lemma bekannt ist, mit ihrer
 Häufigkeit; anderen Wortlaut gibt er nicht aus.
 
-Wie lange die Suche dauert, misst ein zweiter Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
+Wie gut die Verknüpfungen mit Wikidata, GND und ESCO vor der Redaktion bestanden, wie oft die Suche die von Hand
+gesetzten Ziele findet und wie viele Konzepte verknüpft sind, sagt über den ganzen Bestand
+`python -m app.quality.alignment_report`, ebenso im Container `worker`. Er liest nur und gibt allein Zählwerte
+und Raten aus.
+
+Ob die Suche in ESCO Vektoren braucht, sagt erst eine Stichprobe, die jemand von Hand verknüpft; wann sie zu ziehen
+ist, steht unter dem Bericht. `python -m app.quality.alignment_report --sample 80` zieht sie: 80 Kompetenzen, zufällig aus
+denen, die in ESCO offen sind (`open`, auch mit wartendem Vorschlag; den zu bestätigen zählt nicht als von Hand
+gesetzt) oder keinen Kandidaten haben (`without`), Berufe nicht. Ausgegeben werden
+als JSON nur ihre Nummern (`concepts`), die Größe beider Gruppen (`frame`) und der Startwert (`seed`), kein
+Wortlaut. Mit `--seed <Startwert>` kommt dieselbe Stichprobe wieder, solange die Gruppen dieselben sind, und eine
+größere beginnt mit der kleineren.
+
+Die Oberfläche öffnet kein Konzept über seine Nummer, und eines ohne Kandidaten steht auch nicht auf der Seite
+„Verknüpfungen prüfen“. Die Redaktion verknüpft die Stichprobe daher über die API:
+`GET /api/v1/concepts/{id}/alignments` nennt Bezeichnung und Revision des Konzepts,
+`GET /api/v1/authority/esco?q=…&kind=skill` sucht den Eintrag, `POST /api/v1/concepts/{id}/alignments` setzt ihn.
+
+Wie lange die Suche nach Konzepten dauert, misst ein weiterer Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
 braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
 Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält oder
 anders heißt als genannt. Er räumt nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`,
@@ -1294,13 +1404,14 @@ Repository, für alle Nutzer des Rechners lesbar, weil die Container unter ander
 laufen; nur für Entwicklung). Ein vorhandenes Geheimnis bleibt stehen. Der erste Admin:
 `docker compose -f deploy/docker-compose.yml run --rm migrate python -m app.bootstrap NAME`.
 `down` hält die Daten, `down -v` löscht Datenbank und Objekte dieses Projekts (`curricarta`).
+Liegen im Volume `curricarta_authority` von Hand kopierte Dateien (ESCO, „Normdaten“ unten), diese vorher sichern.
 `.github/workflows/release.yml` veröffentlicht die Images nach `ghcr.io/<owner>/curricarta`, `…-web` und
 `…-convert`: je Versions-Tag `vX.Y.Z` eines Commits von main unter `X.Y.Z`, je Lauf unter
 `sha-<12 Zeichen des Commits>`, nie unter `latest`.
 
 Jeder Dienst hat Grenzen (`tests/deploy/test_compose_limits.py`): Arbeitsspeicher (`mem_limit`: API 768m,
-Worker 1g, Konverter 6g, Einbetter 3g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
-der Modelle je 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
+Worker 1g, Konverter 6g, Einbetter 2g, PostgreSQL 1g, MinIO 512m, Webserver 256m, die einmaligen Schritte 512m, das Holen
+der Modelle je 1g, das Laden der Normdaten 1g), Prozesse und Threads (`pids_limit` 256, Konverter und Einbetter 512), `/tmp` als tmpfs mit fester Größe
 (API, Worker und Einbetter 256m, Webserver 192m, Konverter 1g, sonst 64m) und rotierte Logs (`json-file`, 10 MB × 3).
 Das tmpfs zählt zum Arbeitsspeicher des Containers: Die API hält dort die Uploads, die sie gleichzeitig
 annimmt (`MAX_CONCURRENT_UPLOADS` × (`MAX_UPLOAD_MB` + 1) MiB), der Webserver puffert dort jeden Body ganz,
@@ -1398,8 +1509,8 @@ Die Docling-Tests (`tests/conversion/test_docling_e2e.py`) laufen nur, wo Doclin
 und werden sonst übersprungen – mit `CURRICARTA_REQUIRE_DOCLING=1` scheitern sie stattdessen.
 Der Workflow `.github/workflows/converter.yml` baut das Image, holt die Modelle und startet den Dienst mit
 dem Konverter wie unten beschrieben (der Block wörtlich) und führt diese Tests im Image aus, ohne Netz und
-mit schreibgeschützter Wurzel, dazu die der Einbettungsmodelle (`tests/embedding/test_m2v.py`, `test_moz.py`) an
-Zwergmodellen, die sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
+mit schreibgeschützter Wurzel, dazu die des Einbettungsmodells (`tests/embedding/test_moz.py`) an einem
+Zwergmodell, das sie selbst erzeugen. Er läuft auf main und in Pull Requests, wo sich ändert, woraus der Konverter
 gebaut wird oder was er ausführt (Pfadfilter in der Datei), sonst von Hand; jeder Lauf lädt rund 2 GB
 Pakete und 600 MB Modelle.
 
@@ -1431,8 +1542,8 @@ er nicht, und nichts ändert sich. Zum Einschalten:
 1. Erst den Konverter einrichten wie oben, samt `run --rm models`: `up` startet auch ihn, und die API wartet auf ihn.
 2. In `deploy/docker-compose.yml` unter `x-app` die beiden Zeilen `INTERPRETATION_ENABLED` und `EMBEDDING_MODELS`
    einkommentieren. Sie gelten für API und Worker; der Einbetter hat dieselben Werte in seiner Datei.
-3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal die Modelle `m2v` und `moz` holen
-   (rund 220 MB, nach `/models/embedding` im selben Volume) und mit dem Profil starten:
+3. Das Konverter-Image neu bauen (ein älteres kennt die Einbettung nicht), einmal das Modell `moz` holen
+   (rund 125 MB, nach `/models/embedding/moz` im selben Volume) und mit dem Profil starten:
 
 ```bash
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml build converter
@@ -1440,14 +1551,9 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.y
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d
 ```
 
-Das Repository von `m2v` (`JanSchachtschabel/m2v-gte-256-int8-edu`) antwortete am 24.12.2026 ohne Anmeldung mit
-401. Solange es nicht öffentlich ist, endet der Abruf mit 1; dann die drei Dateien `config.json`,
-`model.safetensors` und `tokenizer.json` nach `/models/embedding/m2v` im Volume legen und ihn wiederholen: Er
-prüft sie, ohne das Netz zu fragen.
-
 `moz` ist [Mozilla/moz-embeddings-de-en](https://huggingface.co/Mozilla/moz-embeddings-de-en) (Lizenz MIT, rund
 125 MB, 256 Dimensionen). Es kennt nur Deutsch und Englisch; für Texte in anderen Sprachen sagen seine Vektoren
-wenig. Es liest von einem Text höchstens 256 Token, was darüber hinausgeht, wird abgeschnitten (bei `m2v` nach 512).
+wenig. Es liest von einem Text höchstens 256 Token, was darüber hinausgeht, wird abgeschnitten.
 
 Von da an braucht jedes `up`, `stop` und `down` das Profil: Ein `up` ohne es lässt einen alten Einbetter
 weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interpretation` in der Shell oder in
@@ -1455,7 +1561,7 @@ weiterlaufen. Wer es nicht jedes Mal nennen will, setzt `COMPOSE_PROFILES=interp
 
 Beim Start liest der Einbetter alle Modelldateien und vergleicht ihre SHA-256, bevor `/health` antwortet; fehlt
 eine oder weicht sie ab, endet er und nennt sie im Log. Der Ordner trägt keine Version, und verglichen wird nur
-dann. Bringt ein neuer Stand andere Modelle, in dieser Reihenfolge – das alte Image bestätigte sonst die alten
+dann. Bringt ein neuer Stand ein anderes Modell, in dieser Reihenfolge – das alte Image bestätigte sonst die alten
 Dateien, und `start` statt `up` nähme den alten Container mit dem alten Image:
 
 ```bash
@@ -1465,12 +1571,147 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.y
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.converter.yml --profile interpretation up -d --build
 ```
 
-Neue Modelle heißen neue Vektoren: Verglichen wird nur innerhalb einer Version, die alten zählen nicht mehr.
+Ein neues Modell heißt neue Vektoren: Verglichen wird nur innerhalb einer Version, die alten zählen nicht mehr.
 Der nächste Start der Deutung eines Dokuments rechnet seine Texte und alle Konzepte neu, ohne das Sprachmodell
 dafür zu fragen; bis dahin findet die Wortsuche die Kandidaten. Die Vektoren der alten Version nimmt
 `python -m app.retention`, sobald der neue Einbetter gerechnet hat und der alte sieben Tage nichts mehr.
 
+Ältere Stände hatten ein zweites Modell, `m2v`. Wer es noch in `EMBEDDING_MODELS` nennt, setzt zusammen mit dem
+neuen Stand überall `moz` (API, Worker, Einbetter): Mit `m2v` startet dort keiner davon, und der alte Stand nimmt
+`moz` allein nicht an. Fehlen die Dateien von `moz`, holt sie der Ablauf oben. Migration 0047 löscht die Vektoren
+von `m2v`; Bezüge und Vorschläge bleiben. Wo noch keine von `moz` stehen, findet die Wortsuche die Kandidaten, bis
+die Deutung des Dokuments wieder läuft. Den Ordner `/models/embedding/m2v` im Volume liest der neue Stand nicht mehr.
+Von Hand löschen erst, wenn kein Weg zurück mehr gewünscht ist: Der Einbetter des alten Stands startet mit `m2v` nur,
+wenn dessen Dateien da sind. Ohne sie bleibt `EMBEDDING_MODELS` auf dem Weg zurück leer
+(`docs/uebergabe/sicherung.md`, „Rollback“).
+
 Zum Ausschalten den Einbetter anhalten und die beiden Zeilen wieder auskommentieren, dann `up -d` ohne das Profil.
 Ein wartender `embed.run` bleibt dabei offen, und sein Dokument lässt sich nicht löschen, bis jemand den Job
 abbricht. Gemessen im Image mit zwei Kernen: 1.000 lange Texte
-brauchen mit `moz` 296 s, 1.000 übliche 68 s, mit `m2v` 4 s; der Kindprozess belegt höchstens 778 MiB.
+brauchen 296 s, 1.000 übliche 68 s; der Kindprozess belegt höchstens 778 MiB.
+
+### Normdaten
+
+Von den Abzügen bis zur bestätigten Verknüpfung, in dieser Reihenfolge:
+
+1. `INTERPRETATION_ENABLED: "true"` und `IRI_BASE` setzen; ohne die Basis lassen sich Konzepte und Berufe nicht bestätigen.
+2. Die Normdaten holen und laden (unten). Die KldB muss geladen sein, **bevor** ein Dokument der beruflichen Bildung
+   gedeutet wird; sonst danach die Deutung noch einmal starten.
+3. Das Dokument deuten: auf seiner Seite, Abschnitt „Deutung“.
+4. Konzepte bestätigen („Konzepte prüfen“, `/konzepte`), den Beruf im Abschnitt „Beruf“ auf der Seite des Dokuments.
+5. Unter „Verknüpfungen prüfen“ (`/verknuepfungen`) den Lauf nach Regeln starten und über die Vorschläge entscheiden. Was erst
+   nach einem Lauf bestätigt wird, auch ein Beruf für ESCO, braucht einen weiteren.
+
+Wikidata, GND, ESCO und KldB liegen als geprüfte Abzüge in der eigenen Datenbank; zur Anfragezeit fragt der Dienst
+keine der Quellen. Zwei Befehle bringen sie dorthin, beide vom Betreiber gestartet, nie von `up`:
+
+- `python -m app.authority.fetch <Ordner> [wikidata] [gnd] [esco] [kldb]` holt die Dateien, die
+  `backend/app/authority/files.py` festlegt, und prüft Größe und SHA-256; mit Netz, ohne Datenbank und ohne
+  Geheimnis. Was schon stimmt, holt er nicht noch einmal. Exit-Code 0, 1 bei einer Datei, die fehlt oder
+  abweicht, 2 bei falschem Aufruf.
+- `python -m app.authority.load <Ordner> [wikidata] [gnd] [esco] [kldb]` liest sie in die Datenbank und tauscht den
+  Stand je Quelle in einer Transaktion; ohne Netz. Scheitert eine Quelle, bleibt ihr alter Stand, und die übrigen
+  laden. Ausgabe: eine JSON-Zeile mit Zählwerten; Exit-Code 0, 1 bei einem Fehler, 2 bei falschem Aufruf, 3, wenn
+  schon ein Laden läuft.
+
+Festgelegt sind Wikidata (Abzug der deutschen Wikipedia vom 01.12.2026), GND (13.10.2026) und KldB (Fassung 2020,
+Berufsbenennungen vom 01.01.2026), zusammen rund 500 MB; ESCO noch nicht. Die Adressen gelten nicht für immer:
+Wikimedia hält einen Abzug rund acht Monate, DNB und BA nur die jeweils jüngste Fassung. Danach scheitert der Abruf,
+mit 404 oder, wo die Adresse keine Fassung nennt (BA), weil die Datei dort eine andere ist als die festgelegte. Darum
+die festgelegten Dateien aufheben (Volume `authority`), denn von Hand kopiert zählen nur genau diese. Wer sie nicht
+mehr hat, nennt in beiden Befehlen nur die übrigen Quellen oder legt eine neuere Fassung selbst fest (`--pins`, unten).
+
+Platz: neben den Dateien braucht PostgreSQL für diese drei Quellen 1,7 GB, ab dem ersten Tausch dauerhaft 3,4 GB, dazu
+während des Ladens bis zu 1 GB WAL.
+
+Beide nennen die Quellen, die man will, und dieselben; ohne Namen gelten alle, die `files.py` festlegt. Eine
+genannte, aber nicht festgelegte Quelle endet mit 1, ohne Alarm; eine festgelegte, deren Dateien beim Laden fehlen,
+gilt als gescheitert und schlägt Alarm. Wer etwa ohne ESCO auskommt, nennt es also nicht:
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-fetch python -m app.authority.fetch /authority wikidata gnd kldb
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T authority-load python -m app.authority.load /authority wikidata gnd kldb
+```
+
+Das API-Image muss dafür aktuell sein (`build api`): Ein älteres kennt die Befehle nicht, und ein
+Volume, das es zuerst einhängte, gehört root: Der Abruf darf dann nicht schreiben (`PermissionError`). Dann das
+Image neu bauen, das leere Volume entfernen (`docker volume rm curricarta_authority`) und noch einmal abrufen.
+
+ESCO gibt seine Dateien nur nach einer Anmeldung per E-Mail heraus; mit `esco` aufgerufen, nennt der Abruf sie und
+endet mit 1, solange sie fehlen. Sie kommen von Hand in das Volume, unter den Namen aus `files.py`, danach läuft der Abruf
+noch einmal und prüft sie (unter Git Bash vorher `export MSYS_NO_PATHCONV=1`):
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Ordner, absolut>:/mnt:ro" authority-fetch cp -r /mnt/. /authority/
+```
+
+Danach steht `esco` in beiden Befehlen mit. Ebenso kommen alle Dateien ohne Netz hinein.
+
+**Eine andere Fassung festlegen, ohne ein neues Release:** Beide Befehle nehmen `--pins <Datei.json>`. Eine Quelle darin
+ersetzt die aus `files.py` ganz, die übrigen bleiben. Das Beispiel ist erfunden:
+
+```json
+{
+  "gnd": {
+    "version": "20261117",
+    "released_on": "2026-11-17",
+    "files": [
+      {
+        "path": "gnd-20261117/sachbegriff.ttl.gz",
+        "size": 1234567,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "url": "https://dumps.example.org/sachbegriff_20261117.ttl.gz"
+      },
+      {
+        "path": "gnd-20261117/geografikum.ttl.gz",
+        "size": 2345678,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "url": "https://dumps.example.org/geografikum_20261117.ttl.gz"
+      }
+    ]
+  }
+}
+```
+
+- Alle Felder sind Pflicht, nur `url` nicht: Ohne sie kommt die Datei von Hand. Größe in Bytes, SHA-256 klein geschrieben,
+  Adresse mit `https://`, `released_on` kein Tag in der Zukunft. Stimmt etwas nicht, enden beide Befehle
+  mit 2 und nennen das Feld, bevor etwas geholt oder gelesen wird.
+- Am Dateinamen erkennt der Leser die Datei: Er enthält `-page_props.` und `-page.` (Wikidata), `sachbegriff` und
+  `geografikum` (GND), oder er lautet `systematic.xlsx`, `names.xlsx`, `key-isco08.xlsx` (KldB). Ein eigener Ordner je
+  Fassung lässt die alten Dateien stehen.
+- Die Liste bestimmt, was das Laden für echt hält. Sie liegt darum außerhalb des Volumes, in das der Abruf schreibt, und
+  wird nur lesend eingehängt. Beide Befehle bekommen dieselbe, auch bei jedem späteren Lauf, bis `files.py` eine
+  neuere Fassung nennt. Fehlt sie dem Laden, bleibt der neuere Stand in der Datenbank: Warnung, Ausgang `kept`,
+  Exit-Code 0; zurück zum älteren führt nur `--again` mit dem Namen der Quelle. Einen anderen Stand mit
+  demselben Tag ersetzt das Laden ohne Warnung. Der Abruf kennt die Datenbank nicht: Er holt ohne die Liste die
+  älteren Dateien, oder er endet mit 1, wenn es sie nicht mehr gibt. Unter Git Bash vorher
+  `export MSYS_NO_PATHCONV=1`; in Helm: `deploy/helm-values.example.yaml`:
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Datei, absolut>:/pins.json:ro" authority-fetch python -m app.authority.fetch /authority wikidata gnd kldb --pins /pins.json
+docker compose -f deploy/docker-compose.yml --profile authority run --rm -T -v "<Datei, absolut>:/pins.json:ro" authority-load python -m app.authority.load /authority wikidata gnd kldb --pins /pins.json
+```
+
+Woher Größe und Prüfsumme je Quelle kommen: `docs/uebergabe/anforderungen.md`, „Normdaten“. Nach dem Laden einer neuen KldB sagt
+das Log, wie viele Blätter jeder Datei gelesen wurden: Weniger als gedacht heißt, dass ein Blatt einen anderen Tabellenkopf hat.
+
+- **Zu ruhiger Zeit laden:** Je Quelle ist es eine lange Transaktion; bis sie endet, gibt VACUUM nichts frei,
+  was inzwischen gelöscht oder überschrieben wurde. Es braucht eine direkte Verbindung zu PostgreSQL, keinen Pooler
+  im Transaktionsmodus (`docs/uebergabe/konfiguration.md`).
+- **Die Dateien behalten:** Auch ein Laden, das nichts ändert, vergleicht sie. Sind sie gelöscht, endet es mit
+  `failed`, und `CurricartaAuthorityLoadFailed` schlägt an, obwohl der Stand gut ist. Wer den Platz braucht, löscht
+  sie und startet das Laden bis zur nächsten Fassung nicht mehr.
+- **Dieselben Dateien neu laden**, etwa nach einem Update mit verbessertem Leser: `--again` mit dem Namen der Quelle
+  (`… python -m app.authority.load /authority --again gnd`); ohne einen Namen ist der Aufruf falsch. Eine geänderte
+  Fassung oder ein geändertes Datum in `files.py` lädt von selbst neu, ein früheres
+  Datum als das des geladenen Standes nicht.
+- **Verschwindet der Rechner** eines Ladens, bleibt die Sperre rund 60 s, bis der Server es bemerkt; so lange endet
+  jedes weitere mit 3. Bricht nur die Verbindung zur Datenbank ab, steht `failed` im Exit-Code und im Log, nicht
+  in der Datenbank, und kein Alarm meldet es.
+
+Alarme, Volumes und der CronJob für den Cluster: `docs/uebergabe/anforderungen.md`; was eine Sicherung auslassen darf:
+`docs/uebergabe/sicherung.md`.
+
+Quellen: „This service uses the ESCO classification of the European Commission.“ KldB: © Statistik der Bundesagentur
+für Arbeit, <https://statistik.arbeitsagentur.de/>. GND (Deutsche Nationalbibliothek) und Wikidata: CC0 1.0. Keine
+dieser Daten liegt im Repository oder in einem Image; Bedingungen und Adressen nennt [NOTICE](NOTICE).
