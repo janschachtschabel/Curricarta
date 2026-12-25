@@ -5,11 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import { REFUSAL_CODES, refusalText } from "@/refusals";
 
-const API = join(process.cwd(), "..", "backend", "app", "api");
+const APP = join(process.cwd(), "..", "backend", "app");
+const API = join(APP, "api");
+// what a route and the beat of the batches start alike: refused by a code the route passes on
+const STARTS = ["sources/convert_start.py", "sources/fetch_start.py"];
 
 /**
  * The codes the backend answers with: the table of app/api/errors.py and its own
- * one, and every route's own - a Refusal's, and a rate limit's (within_limit, app/api/limits.py).
+ * one, every route's own - a Refusal's, and a rate limit's (within_limit, too_many, app/api/limits.py) -,
+ * and those of the starts a route calls.
  */
 function backendCodes(): Set<string> {
   const source = readFileSync(join(API, "errors.py"), "utf8");
@@ -21,8 +25,11 @@ function backendCodes(): Set<string> {
     .join("\n");
   const refused = [...routes.matchAll(/Refusal\(\s*\d{3},\s*"([a-z_]+)"/g)].map(([, code]) => code);
   const limited = [...routes.matchAll(/\bwithin_limit\([^)]*?"([a-z_]+)"\s*\)/g)].map(([, code]) => code);
+  const passed = [...routes.matchAll(/\btoo_many\("([a-z_]+)"/g)].map(([, code]) => code);
+  const starts = STARTS.map((name) => readFileSync(join(APP, name), "utf8")).join("\n");
+  const begun = [...starts.matchAll(/Refused\(\s*"([a-z_]+)"/g)].map(([, code]) => code);
   const tabled = [...table.matchAll(/:\s*"([a-z_]+)"/g)].map(([, code]) => code);
-  return new Set([...tabled, ...own, ...refused, ...limited]);
+  return new Set([...tabled, ...own, ...refused, ...limited, ...passed, ...begun]);
 }
 
 describe("the refusals the page says in its own words", () => {
