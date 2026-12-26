@@ -1475,6 +1475,7 @@ export const messages = {
       "wie sie sind.",
     no_work: "Dieses Werk gibt es nicht.",
     work_changed: "Jemand hat inzwischen ein anderes Werk gesetzt. Sieh dir das Dokument noch einmal an.",
+    work_exists: "Ein Werk mit diesem Land und Kurztitel gibt es schon. Wähle es aus oder ändere den Kurztitel.",
     metadata_changed: "Jemand hat die Angaben inzwischen geändert. Sieh dir das Dokument noch einmal an.",
     incomplete:
       "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +

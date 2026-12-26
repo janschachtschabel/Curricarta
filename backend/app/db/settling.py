@@ -23,7 +23,8 @@ from psycopg.rows import class_row, dict_row
 from app.db.access import DOCUMENT_EDITABLE
 from app.db.editing import CV
 from app.db.facets import Facet, facets_told, read_together
-from app.db.publications import entry_theirs
+from app.db.publications import LISTS_DOCUMENT as _SEEN
+from app.db.publications import LISTS_WORK
 from app.db.runs import stage_iri
 from app.db.source_queries import Reader
 from app.db.standing import standings
@@ -31,7 +32,6 @@ from app.domain.settling import OF_THE_WORK, Draft, KnownWork, Proposal, Works, 
 from app.domain.standing import LISTED, Listed, Missing, Standing, missing_of, state_of
 from app.pipeline.extraction import CHECK_KIND, KEY
 
-_SEEN = f"(d.mem_iri IS NULL AND {entry_theirs('s')})"
 _LISTED = f"""{DOCUMENT_EDITABLE} AND {_SEEN} AND d.id NOT IN (SELECT p.document_id FROM publication p)
     AND (d.frozen_at IS NOT NULL OR d.copy_of IS NOT NULL OR last.started_at IS NOT NULL)"""  # noqa: S608
 _ROWS = """
@@ -54,9 +54,7 @@ SELECT w.id, w.title, w.region, w.short_title,
             FROM specification p WHERE p.document_id = d.id) said (text)
         WHERE d.work_id = w.id AND {_SEEN} AND said.text IS NOT NULL) AS titles
 FROM work w
-WHERE w.region = ANY(%(regions)s) AND (
-    w.id NOT IN (SELECT d.work_id FROM document d WHERE d.work_id IS NOT NULL)
-    OR w.id IN (SELECT d.work_id FROM document d JOIN source s ON s.id = d.source_id WHERE {_SEEN}))
+WHERE w.region = ANY(%(regions)s) AND {LISTS_WORK}
 ORDER BY w.title, w.id
 """  # noqa: S608 - fixed parts
 # what the other documents of the same file say

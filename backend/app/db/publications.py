@@ -34,6 +34,14 @@ def entry_theirs(alias: str) -> str:
     return f"({alias}.owner_id IS NULL OR {alias}.owner_id = %(me)s)"
 
 
+# whether the editors' lists tell of the document ``d`` of the entry ``s`` (app/db/settling.py), and of the
+# work ``w``: known by such a document, or by none at all. Never NULL. Binds: Reader.binds()
+LISTS_DOCUMENT = f"(d.mem_iri IS NULL AND {entry_theirs('s')})"
+LISTS_WORK = f"""(w.id NOT IN (SELECT d.work_id FROM document d WHERE d.work_id IS NOT NULL)
+    OR w.id IN (SELECT d.work_id FROM document d JOIN source s ON s.id = d.source_id
+        WHERE d.work_id IS NOT NULL AND {LISTS_DOCUMENT}))"""  # noqa: S608 - fixed parts
+
+
 _PUBLISH = f"""
 WITH asked AS MATERIALIZED (
     SELECT d.id, s.rights_status AS rights, {entry_theirs("s")} AS theirs,
