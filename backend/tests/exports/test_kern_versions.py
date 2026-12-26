@@ -86,11 +86,11 @@ GRAPH_DIGESTS = {
     # no change of the Kern check: the module names the MEM shapes too, and two came with 1.0.0rc7
     11: "243b64b7e4ebfb69a5aa9c6dff7aa7ba00dd61408989e9897338c979b72f64ad",
     # no change of X5's graph: its rows are read as its reader is told them, the service all (plan M4v A2, A3,
-    # A6). 12 is on no main and in no installation yet - main has 11 - and is taken once for the whole of the
-    # plan's group A: its later tasks pin their digest here again, in place of this one, until 12 is merged
+    # A6)
     12: "3c13973f5a618bb8d105aa70a3c3de0539233cb94bd185a9ab6b264d601de4f7",
     # no change of X5's graph: the rule for one reader's rows is also written for many documents, and the
-    # nodes shown tell their depth (plan M4 A1, A3)
+    # nodes shown tell their depth (plan M4 A1, A3). 13 is on no main yet - main has 12 -: until it is merged
+    # a further change pins its digest here again, in place of this one
     13: "b4966c5df7bddb7c023a5173d48dbe0e448b3288d6078517413d46bf2d945541",
 }
 # what the kept file is made of beside the graph: its head, its blank nodes' labels, the frozen naming
