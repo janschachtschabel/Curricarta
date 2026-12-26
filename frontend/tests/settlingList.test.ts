@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("the editors' list as it is read", () => {
-  it("holds each state's rows with their number, proposals asked for gaps and for what is ready", async () => {
+  it("holds each state's rows with their number, proposals asked for what lacks something, is ready or has violations", async () => {
     await open();
 
     expect(ids(list.group("ready"))).toEqual(["r1", "r2"]);
@@ -37,8 +37,7 @@ describe("the editors' list as it is read", () => {
     const asked = vi.mocked(api.listSettling).mock.calls.map(([one]) => [one?.state, one?.proposals]);
     expect(asked).toContainEqual(["gaps", true]);
     // with them comes which other editions of its work would count beside a row
-    expect(asked).toContainEqual(["ready", true]);
-    expect(asked.filter(([, proposals]) => proposals)).toHaveLength(2);
+    expect(asked.filter(([, proposals]) => proposals).map(([state]) => state).sort()).toEqual(["gaps", "ready", "violations"]);
   });
 
   it("has nothing chosen", async () => {
@@ -241,12 +240,20 @@ describe("a row beside another edition of its work", () => {
     expect(list.moved.value.get("r1")).toEqual(["editions"]);
   });
 
-  it("is told so as soon as its check is through, though others are still checked", async () => {
-    kept.rows = [rowOf("r1", { state: "checking" }), rowOf("r2", { state: "checking" })];
+  it("is told so with violations too: it is frozen on its own page, which does not say it", async () => {
+    kept.rows = [rowOf("v1", { state: "violations", violations: 2, other_editions: [beside("x", true)] })];
     await open();
-    kept.rows = [rowOf("r1", { other_editions: [beside("x")] }), kept.rows[1]];
+    expect(list.group("violations")[0].other_editions).toHaveLength(1);
+  });
+
+  it("is told so as soon as its check is through, though others are still checked", async () => {
+    kept.rows = [rowOf("r1", { state: "checking" }), rowOf("r2", { state: "checking" }), rowOf("r3", { state: "checking" })];
+    await open();
+    const other_editions = [beside("x")];
+    kept.rows = [rowOf("r1", { other_editions }), kept.rows[1], rowOf("r3", { state: "violations", violations: 1, other_editions })];
     await vi.advanceTimersByTimeAsync(5000);
     expect(list.group("ready")[0].other_editions).toHaveLength(1);
+    expect(list.group("violations")[0].other_editions).toHaveLength(1);
   });
 });
 

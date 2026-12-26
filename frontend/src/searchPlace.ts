@@ -1,6 +1,7 @@
 // The search in the wording as it was left (plan M4 A5; SearchView.vue): what was searched for stands in the
 // browser's history with the page's own entry, so the way back and a reload find it - and in no address, which may be
-// shared and which servers write down. Told to the account alone that searched: another may sign in in the same tab.
+// shared and which servers write down. One exception: the link to "Lehrpläne" after an answer without a hit
+// (SearchView.vue) carries the words, as that page's own search does. Told to the account alone that searched: another may sign in in the same tab.
 import type { Sector } from "@/api";
 import { SECTORS } from "@/curriculumFilters";
 import { SCHOOL_STAGES, SUBJECT_LINES } from "@/holdingsFilters";

@@ -127,6 +127,8 @@ describe("the words of the editors' list", () => {
     expect(one).toContain(`Nach der Freigabe gelten zwei Ausgaben dieses Werks als aktuell: diese und ${isolate("Plan alt (2009)")}.`);
     expect(one).toContain("trag sie vorher auf seiner Seite unter „Werk und Ausgabe“ als „Ersetzte Ausgabe“ ein");
     expect(one).not.toContain("zuerst nur die ältere");
+    // an older draft beside a newer one that is frozen
+    expect(one).toContain("Ist dieser Lehrplan der ältere, dann schreib ihn zuerst fest.");
     const [other] = said(draft);
     expect(other).toContain(isolate("Plan neu"));
     expect(other).toContain("schreib zuerst nur die ältere fest");

@@ -110,6 +110,7 @@ async function ask(): Promise<void> {
     busy.value = true;
     await lookAtCheck(); // it may have been checked since
     busy.value = false;
+    if (checkOwed.value === null) return refuseWith(t("documents.page.freeze.checkUnread"), false);
     if (!checkOwed.value) emit("changed"); // the check it has by now is not the one shown
     return refuse(checkOwed.value ? "check_owed" : "changed_since");
   }

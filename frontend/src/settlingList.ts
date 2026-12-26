@@ -27,8 +27,9 @@ const none = (): Record<SettlingState, number> => ({ gaps: 0, check_owed: 0, che
 /** What lacks something, and what has a work of another country, are proposed one. */
 const isProposedFor = ({ state, at_odds }: SettlingRow): boolean => state === "gaps" || at_odds.length > 0;
 
+const TOLD_EDITIONS: readonly SettlingState[] = ["ready", "violations"]; // that go on to their freeze: with other_editions
 /** What a reading without proposals leaves out of the row: without, no doubt shows. */
-const isBare = (row: SettlingRow): boolean => (isProposedFor(row) && !row.proposal) || (row.state === "ready" && row.other_editions === null);
+const isBare = (row: SettlingRow): boolean => (isProposedFor(row) && !row.proposal) || (TOLD_EDITIONS.includes(row.state) && row.other_editions === null);
 
 /** `before`: what the page held of its rows when an ended sign-in took it away. */
 export function useSettlingList(filters: () => SettlingFilters, before: SettlingKept | null = null) {
@@ -191,7 +192,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
   }
 
   async function asOf(state: SettlingState, limit: number, offset = 0): Promise<SettlingPage> {
-    const proposals = state === "gaps" || state === "ready"; // isBare
+    const proposals = state === "gaps" || TOLD_EDITIONS.includes(state); // isBare
     const page = await listSettling({ ...filters(), state, proposals, limit, offset });
     return proposals ? page : withProposals(page);
   }
@@ -230,7 +231,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
       if (left || mine !== generation) return;
       const now = [...found.values()];
       count(group("checking").map((row) => [row.id, found.get(row.id)?.state ?? "checking"]));
-      const moved = own.letGo(changesOf(now, (row) => isProposedFor(row) || row.state === "ready"));
+      const moved = own.letGo(changesOf(now, (row) => isProposedFor(row) || TOLD_EDITIONS.includes(row.state)));
       const gone = letGone([...own.chosen.value].filter((id) => !found.has(id)));
       rows.value = now;
       totals.value = none();

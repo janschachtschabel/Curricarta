@@ -468,15 +468,33 @@ describe("the form of another work than the document has", () => {
     expect(fields(several)).toEqual(["Lehrplan Physik", "", "klp-physik"]);
   });
 
-  it("asks for another short title where the new work would have that of the work it has", async () => {
-    const sent = vi.spyOn(api, "setWork");
+  // This refused every new work of the present one's Land and short title: a slip in the title could be put right by
+  // another short title alone, which the IRI keeps for good. The server takes it, so only the wholly same is refused.
+  it("sends a work that differs by its title alone, and refuses the wholly same one", async () => {
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
     const wrapper = await form({ work: OLD });
     await control(wrapper, t("documents.page.edition.workNew")).setValue(true);
-    await control(wrapper, t("documents.page.edition.workTitle")).setValue("Lehrplan Physik neu");
+    const title = control(wrapper, t("documents.page.edition.workTitle"));
+    await title.setValue("Lehrplan Physik ");
     (wrapper.get("button[type=submit]").element as HTMLElement).focus();
     await save(wrapper);
     expect(sent).not.toHaveBeenCalled();
-    expect(errorAt(wrapper, control(wrapper, t("documents.page.edition.workShortTitle")))).toContain("Diesen Kurztitel hat in diesem Land schon das jetzige Werk.");
+    expect(errorAt(wrapper, title)).toContain("So steht das jetzige Werk schon da.");
+
+    await title.setValue("Lehrplan Physik neu");
+    await save(wrapper);
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", { title: "Lehrplan Physik neu", region: "DE-BY", short_title: "klp-physik" }, "w0");
+  });
+
+  it("says that the title stays where others hold the work it has, and does not offer that", async () => {
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists.", { work: OLD }));
+    const wrapper = await form({ work: OLD });
+    await control(wrapper, t("documents.page.edition.workNew")).setValue(true);
+    await control(wrapper, t("documents.page.edition.workTitle")).setValue("Lehrplan Physik neu");
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain("sein Titel bleibt darum, wie er ist");
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
   });
 
   it("does not send the work the document has", async () => {

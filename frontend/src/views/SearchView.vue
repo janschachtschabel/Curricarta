@@ -3,7 +3,8 @@
  * The search in the wording of curricula, for every account (plan M4 A5): the sections in which all words stand, by
  * curriculum. It searches as it is sent, and again as a filter changes. How it searches stands under it, and of
  * how many curricula it read the wording, of how many the headings alone, above what it found. What was searched
- * for stands in the history's entry, not in the address (searchPlace.ts).
+ * for stands in the history's entry, not in the address (searchPlace.ts) - but where nothing was found the link to
+ * "Lehrpläne" carries the words, as that page's own search does.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { RouterLink } from "vue-router";

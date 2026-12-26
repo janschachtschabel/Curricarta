@@ -2284,7 +2284,7 @@ export const messages = {
       // of a work with other editions that count (backend other_editions); by what these are, how one takes another's place
       editions: "Nach der Freigabe gelten {count|zwei|mehrere} Ausgaben dieses Werks als aktuell: diese und {editions}.",
       edition: "{title} ({edition})",
-      editionsFrozen: "Ersetzt dieser Lehrplan eine festgeschriebene, dann trag sie vorher auf seiner Seite unter „Werk und Ausgabe“ als „Ersetzte Ausgabe“ ein.",
+      editionsFrozen: "Ersetzt dieser Lehrplan eine festgeschriebene, dann trag sie vorher auf seiner Seite unter „Werk und Ausgabe“ als „Ersetzte Ausgabe“ ein. Ist dieser Lehrplan der ältere, dann schreib ihn zuerst fest. Leg danach von der neueren eine Entwurfskopie an, trag ihn dort als „Ersetzte Ausgabe“ ein, schreib die Kopie fest und gib sie frei.",
       editionsOpen: "Ersetzt einer der Entwürfe den anderen, dann schreib zuerst nur die ältere fest und trag sie danach bei der neueren als „Ersetzte Ausgabe“ ein.",
       sameWork: "Dasselbe Werk ist auch vorgeschlagen für: {titles}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
       maybeSame: "Vielleicht dasselbe Werk: {titles}. Ist es zweimal derselbe Lehrplan, dann wähle nur einen davon.",
@@ -3487,6 +3487,7 @@ export const messages = {
         toTree: "Zum Baum: dort „Erneut prüfen“",
         failed: "Das Dokument wurde nicht festgeschrieben.",
         // an API of the image before the page's, during an update (DocumentFreeze.vue)
+        checkUnread: "Ob die Prüfung noch gilt, war gerade nicht zu erfahren. Versuch es gleich noch einmal.",
         checkUntold: "Der Server sagt gerade nicht, ob das Dokument geprüft ist. Versuch es in ein paar Minuten noch einmal.",
         // what its IRI still lacks, item by item (backend details.missing)
         missing: {
@@ -3902,7 +3903,8 @@ export const messages = {
         // another in the place of the one it has
         workChange: "Werk ändern",
         workCancel: "Abbrechen",
-        workSameName: "Diesen Kurztitel hat in diesem Land schon das jetzige Werk. Gib dem neuen einen anderen.",
+        workUnchanged: "So steht das jetzige Werk schon da. Ändere, was nicht stimmt, oder brich ab.",
+        workHeld: "Zum jetzigen Werk gehören noch andere Lehrpläne, oder es ist schon festgeschrieben: sein Titel bleibt darum, wie er ist. Ein anderes Werk braucht einen anderen Kurztitel.",
         workSame: "Dieses Werk hat das Dokument schon. Wähle ein anderes.",
         // what goes with it (WorkLetGo.vue)
         workOwesCheck: "Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.",

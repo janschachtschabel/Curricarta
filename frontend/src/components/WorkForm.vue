@@ -6,9 +6,8 @@
  * title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot take is said at
  * its field before anything is sent - the keyboard taken there from the button or from nothing, else the problem said
  * where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the
- * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at that
- * field; the work there is already in the place of a new one is offered; a document named or frozen meanwhile is said
- * and read again (`changed`), another refusal said.
+ * work, the section says it, and nothing more is sent meanwhile; the server's problem with a field stands at it; the
+ * work there is already in the place of a new one is offered; a document closed meanwhile is read again (`changed`).
  */
 import { nextTick, onMounted, ref, useId } from "vue";
 
@@ -17,7 +16,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
 import WorkLetGo from "@/components/WorkLetGo.vue";
-import { newWorkFor, sameName, saveWork, shortTitleOk, workWords } from "@/documentMeta";
+import { newWorkFor, sameWork, saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { requiredLabel } from "@/formWords";
 import { useFieldFaults, type Fault } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
@@ -43,7 +42,6 @@ const status = ref("");
 const submit = ref<HTMLElement | null>(null);
 const first = ref<HTMLElement | null>(null);
 onMounted(() => props.document.work && first.value?.focus()); // the button that opened it went
-// one of the whole form, above the button; a field's problem stands at the field (faults below)
 const failure = ref<Notice | null>(null);
 // the work there is in the place of the new one, to be chosen by the editor
 const existing = ref<DocumentWork | null>(null);
@@ -90,7 +88,7 @@ function unready(): Fault<Field>[] {
   if (!fresh.value.title.trim()) found.push(["title", t("documents.tree.problems.required")]);
   if (!fresh.value.region) found.push(["region", t("documents.page.edition.workRegionChoose")]);
   if (!shortTitleOk(fresh.value.short_title)) found.push(["short_title", t("documents.page.edition.workShortTitleBad")]);
-  else if (sameName(fresh.value, props.document.work)) found.push(["short_title", t("documents.page.edition.workSameName")]);
+  else if (sameWork(fresh.value, props.document.work)) found.push(["title", t("documents.page.edition.workUnchanged")]);
   return found;
 }
 
@@ -118,6 +116,8 @@ async function onSubmit(): Promise<void> {
     else failure.value = { text: done.problem, failed: true };
   } else if (done.outcome === "failed") {
     failure.value = done.problem;
+  } else if (done.outcome === "exists" && done.work && done.work.id === props.document.work?.id) {
+    failure.value = { text: t("documents.page.edition.workHeld"), failed: true }; // its own, by another title
   } else {
     failure.value = { text: refusalText(done.code) ?? t("documents.page.edition.workFailed"), failed: true };
     if (done.outcome === "exists") existing.value = done.work;

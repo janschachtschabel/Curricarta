@@ -1009,7 +1009,9 @@ ungültig.
   als Wortanfang; in zusammengesetzten Wörtern wird nicht gesucht. 422 `only_stop_words`, wenn kein Wort bleibt,
   nach dem sich suchen lässt; 429 `too_many_searches` nach 30 Suchen in der Minute;
   503 `search_too_long`, wenn eine Suche länger als 10 s braucht. Die Suchwörter stehen im Körper der
-  Anfrage, in keiner Adresse, keinem Log der App und keinem Audit.
+  Anfrage, in keiner Adresse, keinem Log der App und keinem Audit. Eine Ausnahme: Folgt jemand nach einer Suche ohne
+  Treffer dem Link, der dieselben Wörter unter „Lehrpläne“ sucht, stehen sie wie bei der Suche dort in der Adresse,
+  also im Verlauf des Browsers und im Zugriffslog des Webservers.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
   Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region` (wie bei den Lehrplänen

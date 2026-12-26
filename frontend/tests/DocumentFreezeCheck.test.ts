@@ -95,6 +95,16 @@ describe("the check before a freeze", () => {
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
+  it("is told as not known where the list cannot be read at the press, and not as another's change", async () => {
+    stands("check_owed");
+    const wrapper = await section();
+    vi.mocked(api.listSettling).mockRejectedValue(new Error("weg"));
+    await press(wrapper);
+    expect(wrapper.get("[role=alert]").text()).toContain("Ob die Prüfung noch gilt, war gerade nicht zu erfahren.");
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.emitted("changed")).toBeUndefined();
+  });
+
   it("is asked for by nobody but an editor, and of no frozen document", async () => {
     await section({ ...DOCUMENT, frozen_at: "2026-10-31T10:00:00Z" });
     shown?.unmount();

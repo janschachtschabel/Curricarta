@@ -1,5 +1,6 @@
 // The search in the wording of curricula (backend app/api/search.py; plan M4 A5). The term goes in the body, into no
-// address, so no log of a server on the way holds it.
+// address, so no log of a server on the way holds it - but where somebody follows the link to "Lehrpläne" after an
+// answer without a hit, which searches titles by an address (SearchView.vue).
 import type { Outdated } from "./documents";
 import { apiFetch } from "./http";
 

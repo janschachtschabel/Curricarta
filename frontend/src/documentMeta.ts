@@ -72,9 +72,9 @@ export function newWorkFor({ work, at_odds, regions }: CurriculumDocument): NewW
   return { title: work?.title ?? "", region: elsewhere ?? work?.region ?? "", short_title: work?.short_title ?? "" };
 }
 
-/** Whether a new work would have the Land and short title of this one: there is only one of them. */
-export const sameName = (one: NewWork, work: DocumentWork | null): boolean =>
-  work !== null && one.region === work.region && one.short_title === work.short_title;
+/** Whether a new work would be this one over again; with another title the server puts it right where no other holds it. */
+export const sameWork = (one: NewWork, work: DocumentWork | null): boolean =>
+  work !== null && one.title.trim() === work.title && one.region === work.region && one.short_title === work.short_title;
 
 /** A work in words: its title, then its land and short title where it has them. */
 export function workWords(work: DocumentWork): string {
