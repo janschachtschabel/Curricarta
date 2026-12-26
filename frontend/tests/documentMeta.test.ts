@@ -17,8 +17,8 @@ describe("a document's title, issuer and edition to save", () => {
   it("are the ones changed, an emptied one as none and each trimmed", () => {
     const document = documentOf({ title: "Lehrplan Physik", issuer: "MSB", edition: null });
 
-    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "" })).toEqual({});
-    expect(metaChanges(document, { title: " Kernlehrplan Physik ", issuer: "  ", edition: "2019" })).toEqual({
+    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "", regions: document.regions })).toEqual({});
+    expect(metaChanges(document, { title: " Kernlehrplan Physik ", issuer: "  ", edition: "2019", regions: document.regions })).toEqual({
       title: "Kernlehrplan Physik",
       issuer: null,
       edition: "2019",
@@ -30,13 +30,13 @@ describe("a document's stored values against the draft", () => {
   it("are trimmed alike: a value stored with a space at its end is no change", () => {
     const document = documentOf({ title: "Lehrplan Physik", issuer: "MSB ", edition: " 2019" });
 
-    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "2019" })).toEqual({});
+    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "2019", regions: document.regions })).toEqual({});
   });
 
   it("leave the issuer and the edition out once the document has its IRI: they stand as they are", () => {
     const named = documentOf({ iri: "https://example.org/kk/doc/x", issuer: "MSB", edition: "2019" });
 
-    expect(metaChanges(named, { title: "Neu", issuer: "Anders", edition: "" })).toEqual({ title: "Neu" });
+    expect(metaChanges(named, { title: "Neu", issuer: "Anders", edition: "", regions: named.regions })).toEqual({ title: "Neu" });
   });
 });
 

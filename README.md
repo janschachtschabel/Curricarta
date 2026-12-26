@@ -868,7 +868,9 @@ ungültig.
   ein neues (`title`, `region` wie `DE-NW`, `short_title` als Slug wie `lp-physik`) –, nur durch
   Redaktion/Admin (sonst 403 `not_editor`); 404 `no_work` für ein Werk, das es nicht gibt. Ein anderes Werk
   schuldet wie jede Bearbeitung eine neue X5-Prüfung. Metadaten: `PATCH /api/v1/documents/{id}` setzt
-  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert) und `supersedes`, die
+  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert), `regions`, die Länder,
+  in denen der Bestand das Dokument zählt (`null` oder leer: das Land des Werks; auch unter einer IRI zu ändern,
+  ein festgeschriebenes über seine Entwurfskopie), und `supersedes`, die
   Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
   festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
   lesbar und ohne Kreis über die Revisionen, sonst 422 `invalid_field` (`details.field` `supersedes`,

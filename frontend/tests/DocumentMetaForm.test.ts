@@ -260,3 +260,26 @@ describe("the form of a document's title, issuer and edition", () => {
     expect([issuer(wrapper).element.value, edition(wrapper).element.value]).toEqual(["Ministerium", "2020"]);
   });
 });
+
+describe("the countries of a document", () => {
+  it("are put right by hand, also under an IRI, and sent as they are ticked", async () => {
+    const saved = documentOf({ iri: "https://example.org/doc/a", regions: ["DE-BY"] });
+    const sent = vi.spyOn(api, "editDocument").mockResolvedValue(saved);
+    const wrapper = mount(DocumentMetaForm, { props: { document: { ...saved, regions: ["DE-NW"] } }, attachTo: document.body });
+    const box = (code: string) => wrapper.get<HTMLInputElement>(`input[value="${code}"]`);
+    expect([box("DE-NW").element.checked, box("DE-BY").element.checked]).toEqual([true, false]);
+
+    await box("DE-BY").setValue(true);
+    await box("DE-NW").setValue(false);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(sent).toHaveBeenCalledWith("d1", { regions: ["DE-BY"] });
+    expect(box("DE-BY").element.checked).toBe(true);
+    // read again with another's change: what was not touched takes it
+    await wrapper.setProps({ document: { ...saved, regions: ["DE-HE"] } });
+    expect(box("DE-HE").element.checked).toBe(true);
+    expect(wrapper.text()).toContain("Ohne Auswahl zählt das Land des Werks.");
+    wrapper.unmount();
+  });
+});

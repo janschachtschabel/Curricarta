@@ -1,4 +1,4 @@
-// A document's title, issuer and edition and its work (plan M1 9.10, Paket 9d1 N5; backend app/api/document_meta.py):
+// A document's title, issuer, edition and countries and its work (plan M1 9.10, Paket 9d1 N5; backend app/api/document_meta.py):
 // only the fields changed are sent, an emptied one as none; a work is one there is, looked up by its title
 // (WorkForm.vue), or a new one, its short title checked before it is sent. A field's
 // problem goes to its field; a document closed to the change (frozen, or its IRI holding the issuer and the edition)
@@ -17,12 +17,16 @@ import { failureNotice, type Notice } from "@/notice";
 import { word } from "@/registerWords";
 import { problemText } from "@/rowRefusals";
 
-/** The three fields as the form holds them, a text each. */
+/** The fields as the form holds them: a text each, and the countries. */
 export interface MetaDraft {
   title: string;
   issuer: string;
   edition: string;
+  regions: string[];
 }
+
+export const sameRegions = (one: readonly string[], other: readonly string[]): boolean =>
+  one.length === other.length && one.every((region) => other.includes(region));
 
 export type MetaOutcome =
   | { outcome: "saved"; document: CurriculumDocument }
@@ -47,6 +51,8 @@ export function metaChanges(document: CurriculumDocument, draft: MetaDraft): Met
     const value = draft[key].trim() || null;
     if (value !== (document[key]?.trim() || null)) changes[key] = value;
   }
+  // no IRI is made of them
+  if (!sameRegions(draft.regions, document.regions)) changes.regions = draft.regions;
   return changes;
 }
 

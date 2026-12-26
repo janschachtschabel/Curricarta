@@ -3475,6 +3475,7 @@ export const messages = {
         // the title, issuer and edition (DocumentMetaForm.vue)
         metaHeading: "Titel, Herausgeber und Fassung",
         title: "Titel",
+        regionsHint: "In diesen Ländern zählt der Bestand den Lehrplan. Ohne Auswahl zählt das Land des Werks. Die IRI bleibt gleich.",
         titleHint: "Wie der Lehrplan sich selbst nennt.",
         issuer: "Herausgeber",
         issuerHint: "Wer den Lehrplan herausgibt, etwa das Ministerium. Daraus entsteht beim Festschreiben die IRI.",
