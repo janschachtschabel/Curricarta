@@ -264,5 +264,5 @@ def test_the_list_is_read_without_its_proposals(client: TestClient, pile: Pile, 
     [row] = listed(client, editor)["entries"]
 
     assert row["proposal"]["work"] is not None
-    assert polled == row | {"proposal": None}
+    assert polled == row | {"proposal": None, "other_editions": None}
     assert polled["id"] == document

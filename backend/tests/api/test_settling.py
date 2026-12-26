@@ -173,7 +173,8 @@ def test_a_row_says_what_the_page_sends_back(
         "id": document, "source_id": source, "title": "Kernlehrplan Physik", "sector": "school",
         "regions": ["DE-NW"], "state": "gaps", "missing": ["work", "edition"], "violations": 0,
         "rights_status": "amtlich", "named": False, "revision": 1, "work": None, "issuer": "Amt",
-        "edition": None, "disagrees": [], "at_odds": [], "valid_from": None, "issued": "2019",
+        "edition": None, "disagrees": [], "at_odds": [], "other_editions": [],
+        "valid_from": None, "issued": "2019",
         "checked_run": checked, "check_failed": None, "statements": {"looked_at": 0, "all": 0},
         "later_revision": None, "withdrawn_at": None,
         "proposal": {
