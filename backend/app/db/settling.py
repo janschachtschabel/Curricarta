@@ -25,6 +25,7 @@ from app.db.access import DOCUMENT_EDITABLE
 from app.db.countries import countries_of
 from app.db.editing import CV
 from app.db.facets import Facet, as_written, facets_told, read_together
+from app.db.other_editions import OtherEdition, other_editions
 from app.db.publications import LISTS_DOCUMENT as _SEEN
 from app.db.publications import LISTS_WORK
 from app.db.runs import stage_iri
@@ -140,6 +141,7 @@ class SettlingRow:
     # was not asked for
     proposal: Proposal | None
     past: Past
+    other_editions: list[OtherEdition] | None  # that would count beside the draft; None: not asked, as above
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,8 @@ async def settling_page(
         short_of_issuer = [each for each, missing in lacking.items() if "issuer" in missing]
         issuers = await _issuers(connection, reader, short_of_issuer)
         past = await _past(connection, [row.id for row in shown])
+        of_works = {work for row in shown if (work := found[row.id].work_id) is not None}
+        beside = await other_editions(connection, reader, of_works, states) if proposals else {}
     lacks = {row.id: row for row in rows if row.id in lacking}
     counted = Counter(states[row.id] for row in of_any_state)
 
@@ -223,7 +227,7 @@ async def settling_page(
             SettlingRow(row, found[row.id], states[row.id], missing_of(found[row.id]), at_odds[row.id],
                         # of a frozen one what the map counts it by
                         as_written(facets[row.id]) if found[row.id].frozen else facets[row.id],
-                        proposed.get(row.id), past[row.id])
+                        proposed.get(row.id), past[row.id], beside.get(row.id, []) if proposals else None)
             for row in shown
         ],
         total=len(fitting),

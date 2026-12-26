@@ -3,6 +3,7 @@ each is from its freeze, what it lacks and what is proposed for that. It changes
 row on by the routes a single document has (…/work, …/facets, …/check, …/freeze, …/publication). Included
 before the documents' routes (app/api/app.py): ``settling`` is no document's id."""
 
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -63,6 +64,13 @@ class ProposedOut(BaseModel):
     same_work: list[OtherDraftOut]
 
 
+class OtherEditionOut(BaseModel):
+    id: UUID
+    title: str | None
+    edition: str | None
+    frozen: bool  # else a draft of the list
+
+
 class LookedAtOut(BaseModel):
     """The statements a person has decided on, of all: said, and in the way of nothing."""
 
@@ -99,6 +107,9 @@ class ToSettleOut(BaseModel):
     # "work_region": it is for countries its work's is none of, which its IRI would name for good. To be
     # looked at too; nothing is refused for it, and a work is proposed as if it had none
     at_odds: list[AtOdds]
+    # of a draft the other editions of its work that would count as current beside it, as neither supersedes
+    # the other: to be looked at as well, and refused for nothing. Null with ``proposals=false``
+    other_editions: list[OtherEditionOut] | None
     # null where nothing is lacking or at odds, it is named, or none is asked for
     proposal: ProposedOut | None
 
@@ -186,6 +197,9 @@ def _row(row: SettlingRow, page: SettlingPage) -> ToSettleOut:
         issued=told.issued, facets=[facets_out(facet) for facet in row.facets],
         disagrees=sorted({fact for facet in row.facets for fact in facet.facets.disagrees}),
         at_odds=list(row.at_odds),
+        other_editions=None if row.other_editions is None else [
+            OtherEditionOut(**asdict(other)) for other in row.other_editions
+        ],
         proposal=None if row.proposal is None else _proposal(row.proposal, page),
     )  # fmt: skip
 
