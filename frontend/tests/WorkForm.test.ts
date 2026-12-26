@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type DocumentWork } from "@/api";
+import { ApiError, type CurriculumDocument, type DocumentWork } from "@/api";
 import WorkForm from "@/components/WorkForm.vue";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
@@ -34,8 +34,8 @@ async function choose(wrapper: VueWrapper): Promise<void> {
   await wrapper.get("[role=combobox]").trigger("keydown", { key: "Enter" });
 }
 
-async function form(): Promise<VueWrapper> {
-  shown = mount(WorkForm, { props: { document: documentOf() }, attachTo: document.body });
+async function form(changes: Partial<CurriculumDocument> = {}): Promise<VueWrapper> {
+  shown = mount(WorkForm, { props: { document: documentOf(changes) }, attachTo: document.body });
   await flushPromises();
   return shown;
 }
@@ -169,7 +169,7 @@ describe("the form of a document's work", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" });
+    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" }, null);
     expect(wrapper.emitted("saved")).toHaveLength(1); // said where the form goes with it (DocumentEdition)
   });
 
@@ -193,7 +193,7 @@ describe("the form of a document's work", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { title: "Kernlehrplan Physik", region: "DE-NW", short_title: "klp-physik" });
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Kernlehrplan Physik", region: "DE-NW", short_title: "klp-physik" }, null);
     expect(wrapper.emitted("saved")).toHaveLength(1);
   });
 
@@ -229,6 +229,52 @@ describe("the form of a document's work", () => {
         problem: t("documents.page.edition.workShortTitleBad"),
       }),
     );
+  });
+
+  it("offers the work there is already of that name, and sets it only once it is chosen and sent", async () => {
+    const sent = vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists.", { work: KLP }));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_exists"));
+    const offer = wrapper.get("[data-test=work-exists]");
+    expect(offer.text()).toContain("Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)");
+    const html = wrapper.html();
+
+    await offer.get("button").trigger("click");
+    await flushPromises();
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(globalThis.document.activeElement).toBe(wrapper.get("[role=combobox]").element);
+    expect(wrapper.text()).toContain("Gewählt: Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)");
+
+    sent.mockResolvedValue(documentOf({ work: KLP }));
+    await save(wrapper);
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, null);
+    expect(await violations(html)).toEqual([]);
+  });
+
+  it("offers it no more once the next answer is another", async () => {
+    const sent = vi.spyOn(api, "setWork").mockRejectedValueOnce(new ApiError("server", 409, "work_exists", "Exists.", { work: KLP }));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    sent.mockRejectedValue(new ApiError("server", 409, "job_open", "Open."));
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
+  });
+
+  it("offers none where the server names none", async () => {
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists."));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_exists"));
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
   });
 
   it("sets nothing more once the work is set: the form goes with it", async () => {
@@ -360,5 +406,123 @@ describe("the form of a document's work", () => {
     expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.picker.failed"));
     expect(control(wrapper, t("documents.page.edition.workNew")).attributes("type")).toBe("radio");
     expect(await violations(wrapper.html())).toEqual([]);
+  });
+});
+
+describe("the form of another work than the document has", () => {
+  const OLD: DocumentWork = { ...KLP, id: "w0", title: "Lehrplan Physik", region: "DE-BY" };
+
+  it("says before it is sent what goes with the work, and sends the work shown", async () => {
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
+    const wrapper = await form({ work: OLD, supersedes: { id: "b1", iri: "https://example.org/doc/b", edition: "2014" } });
+    const submit = wrapper.get("button[type=submit]");
+    const told = globalThis.document.getElementById(submit.attributes("aria-describedby")!)!.textContent;
+    expect(told).toContain("Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.");
+    expect(told).toContain("Die ersetzte Ausgabe „2014 (https://example.org/doc/b)“ entfällt");
+    expect(globalThis.document.activeElement).toBe(wrapper.get("input[type=radio]").element); // opened by a button
+
+    await choose(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", { work_id: "w1" }, "w0");
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+    // on its way no more: closed now, nothing would be said of it
+    await wrapper.get("[data-test=work-cancel]").trigger("click");
+    expect(wrapper.emitted("cancel")).toBeUndefined();
+  });
+
+  it("says nothing of an edition where it supersedes none, nor of either where the document has no work", async () => {
+    const wrapper = await form({ work: OLD });
+    expect(wrapper.text()).toContain("eine neue Prüfung");
+    expect(wrapper.text()).not.toContain("ersetzte Ausgabe");
+    const html = wrapper.html();
+    await wrapper.get("[data-test=work-cancel]").trigger("click");
+    expect(wrapper.emitted("cancel")).toHaveLength(1);
+    wrapper.unmount();
+
+    const first = await form();
+    expect(first.text()).not.toContain("eine neue Prüfung");
+    expect(first.find("[data-test=work-cancel]").exists()).toBe(false);
+    expect(await violations(html)).toEqual([]);
+  });
+
+  it("begins a new one from the work it has, of the document's own Land where the two do not fit", async () => {
+    const fields = (wrapper: VueWrapper) =>
+      ["workTitle", "workRegion", "workShortTitle"].map((label) => control(wrapper, t(`documents.page.edition.${label}`)).element.value);
+    const slip = await form({ work: OLD, regions: ["DE-BY"] });
+    await control(slip, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(slip)).toEqual(["Lehrplan Physik", "DE-BY", "klp-physik"]);
+    slip.unmount();
+
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
+    const elsewhere = await form({ work: OLD, regions: ["DE-HE"], at_odds: ["work_region"] });
+    await control(elsewhere, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(elsewhere)).toEqual(["Lehrplan Physik", "DE-HE", "klp-physik"]);
+    await save(elsewhere);
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Lehrplan Physik", region: "DE-HE", short_title: "klp-physik" }, "w0");
+    elsewhere.unmount();
+
+    // of several Länder none is the one
+    const several = await form({ work: OLD, regions: ["DE-HE", "DE-NW"], at_odds: ["work_region"] });
+    await control(several, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(several)).toEqual(["Lehrplan Physik", "", "klp-physik"]);
+  });
+
+  // This refused every new work of the present one's Land and short title: a slip in the title could be put right by
+  // another short title alone, which the IRI keeps for good. The server takes it, so only the wholly same is refused.
+  it("sends a work that differs by its title alone, and refuses the wholly same one", async () => {
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
+    const wrapper = await form({ work: OLD });
+    await control(wrapper, t("documents.page.edition.workNew")).setValue(true);
+    const title = control(wrapper, t("documents.page.edition.workTitle"));
+    await title.setValue("Lehrplan Physik ");
+    (wrapper.get("button[type=submit]").element as HTMLElement).focus();
+    await save(wrapper);
+    expect(sent).not.toHaveBeenCalled();
+    expect(errorAt(wrapper, title)).toContain("So steht das jetzige Werk schon da.");
+
+    await title.setValue("Lehrplan Physik neu");
+    await save(wrapper);
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", { title: "Lehrplan Physik neu", region: "DE-BY", short_title: "klp-physik" }, "w0");
+  });
+
+  it("says that the title stays where others hold the work it has, and does not offer that", async () => {
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists.", { work: OLD }));
+    const wrapper = await form({ work: OLD });
+    await control(wrapper, t("documents.page.edition.workNew")).setValue(true);
+    await control(wrapper, t("documents.page.edition.workTitle")).setValue("Lehrplan Physik neu");
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain("sein Titel bleibt darum, wie er ist");
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
+  });
+
+  it("does not send the work the document has", async () => {
+    const sent = vi.spyOn(api, "setWork");
+    const wrapper = await form({ work: KLP });
+
+    await choose(wrapper);
+    (wrapper.get("button[type=submit]").element as HTMLElement).focus();
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(errorAt(wrapper, wrapper.get("[role=combobox]"))).toContain("Dieses Werk hat das Dokument schon.");
+  });
+
+  it("says a work another set meanwhile, has it read, keeps the choice and sends it against the one read", async () => {
+    const other = { ...KLP, id: "w5", title: "Anderes Werk" };
+    const sent = vi.spyOn(api, "setWork").mockRejectedValueOnce(new ApiError("server", 409, "work_changed", "Changed.", { work: other }));
+    const wrapper = await form({ work: OLD });
+    await choose(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_changed"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+
+    await wrapper.setProps({ document: documentOf({ work: other }) });
+    sent.mockResolvedValue(documentOf({ work: KLP }));
+    await save(wrapper);
+    await flushPromises();
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, "w5");
   });
 });

@@ -23,17 +23,21 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 # A statement's anchor checks its wording, a node's its heading's title; the blocks in reading order. A MEM
 # import wrote every statement of its document (and of its draft copies) but those an editor added: no
 # stage extracts one beside it, and an edit, a draft copy or a MEM IRI the tables do not take change nothing
-_UNCHECKED = """
+# - UNCHECKED_ROWS and UNCHECKED are asked of many documents too, which only counts them (app/db/standing.py)
+UNCHECKED_ROWS = """FROM anchor a
+LEFT JOIN statement s ON s.id = a.statement_id
+LEFT JOIN node n ON n.id = a.node_id"""
+UNCHECKED = f"""(a.match_kind_iri IS NULL AND coalesce(s.verbatim, n.original_title) IS NOT NULL
+    AND (n.rule_id IS NULL OR NOT n.rule_id = ANY(%(rule_titles)s))
+    AND s.review_status_iri IS DISTINCT FROM '{CV}rev_rejected')"""
+_UNCHECKED = f"""
 SELECT a.id, coalesce(a.statement_id, a.node_id), coalesce(s.verbatim, n.original_title),
     array_agg(b.text ORDER BY b.seq), coalesce(d.mem_iri IS NOT NULL AND NOT s.by_hand, false)
-FROM anchor a
+{UNCHECKED_ROWS}
 JOIN document d ON d.id = a.document_id
-LEFT JOIN statement s ON s.id = a.statement_id
-LEFT JOIN node n ON n.id = a.node_id
 JOIN anchor_block ab ON ab.anchor_id = a.id
 JOIN document_block b ON b.conversion_id = ab.conversion_id AND b.block_id = ab.block_id
-WHERE a.document_id = %s AND a.match_kind_iri IS NULL AND coalesce(s.verbatim, n.original_title) IS NOT NULL
-    AND (n.rule_id IS NULL OR NOT n.rule_id = ANY(%s)) AND s.review_status_iri IS DISTINCT FROM 'https://w3id.org/wlo/curriculum/vocab#rev_rejected'
+WHERE a.document_id = %(document)s AND {UNCHECKED}
 GROUP BY a.id, s.verbatim, n.original_title, d.mem_iri, s.by_hand
 ORDER BY a.id
 """
@@ -146,7 +150,7 @@ async def unchecked_anchors(
 ) -> list[UncheckedAnchor]:
     """The document's anchors of a statement or a node's heading that have no match kind yet - but for
     the nodes of ``rule_titles``, the rules that title a node from no wording of its blocks."""
-    cursor = await connection.execute(_UNCHECKED, (document_id, list(rule_titles)))
+    cursor = await connection.execute(_UNCHECKED, {"document": document_id, "rule_titles": list(rule_titles)})
     return [
         UncheckedAnchor(found, owner, wording, tuple(texts), mem)
         for found, owner, wording, texts, mem in await cursor.fetchall()

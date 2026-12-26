@@ -23,6 +23,7 @@ import { CV, LABELS, REGION, cueDecision, newTerm, nodeType, reviewCue, termDeci
 import { documentOf } from "./documentFixtures";
 import { detail } from "./registerEntries";
 import { ruleOf, rulesOf } from "./ruleFixtures";
+import { foundDocument, searchPage } from "./searchFixtures";
 import { SCOPE_FORM, specificationsOf, valuedSpecification } from "./scopeFixtures";
 import { CV as TREE_CV, LVL, NO_VALUES_FORM, form_, node_, noValues, tree_ } from "./treeFixtures";
 
@@ -577,6 +578,27 @@ describe("accessibility of the pages", () => {
     vi.spyOn(api, "pageDocuments").mockImplementation(answer);
     const wrapper = await show("/dokumente");
     expect(wrapper.get("[aria-current=page]").text()).toBe(t("app.nav.documents"));
+
+    const found = await pageViolations();
+
+    expect(found, describeViolations(found)).toEqual([]);
+  });
+
+  it.each([
+    ["full", () => Promise.resolve(searchPage([foundDocument("d1"), foundDocument("d2", null, { state: "draft", superseded: true })], { total_documents: 9 }))],
+    ["empty", () => Promise.resolve(searchPage())],
+    ["failed", () => Promise.reject(new api.ApiError("network", 0))],
+    ["refused", () => Promise.reject(new api.ApiError("server", 422, "only_stop_words"))],
+    ["loading", () => new Promise<api.SearchPage>(() => undefined)],
+  ])("the search in the wording has none: %s", async (_state, answer) => {
+    api.setToken("curricarta_token");
+    setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+    vi.spyOn(api, "searchWording").mockImplementation(answer);
+    const wrapper = await show("/suche");
+    expect(wrapper.get("[aria-current=page]").text()).toBe(t("app.nav.search"));
+    await wrapper.get("main input[type=search]").setValue("Optik");
+    await wrapper.get("main form").trigger("submit");
+    await flushPromises();
 
     const found = await pageViolations();
 

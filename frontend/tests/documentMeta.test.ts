@@ -17,8 +17,8 @@ describe("a document's title, issuer and edition to save", () => {
   it("are the ones changed, an emptied one as none and each trimmed", () => {
     const document = documentOf({ title: "Lehrplan Physik", issuer: "MSB", edition: null });
 
-    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "" })).toEqual({});
-    expect(metaChanges(document, { title: " Kernlehrplan Physik ", issuer: "  ", edition: "2019" })).toEqual({
+    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "", regions: document.regions })).toEqual({});
+    expect(metaChanges(document, { title: " Kernlehrplan Physik ", issuer: "  ", edition: "2019", regions: document.regions })).toEqual({
       title: "Kernlehrplan Physik",
       issuer: null,
       edition: "2019",
@@ -30,13 +30,13 @@ describe("a document's stored values against the draft", () => {
   it("are trimmed alike: a value stored with a space at its end is no change", () => {
     const document = documentOf({ title: "Lehrplan Physik", issuer: "MSB ", edition: " 2019" });
 
-    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "2019" })).toEqual({});
+    expect(metaChanges(document, { title: "Lehrplan Physik", issuer: "MSB", edition: "2019", regions: document.regions })).toEqual({});
   });
 
   it("leave the issuer and the edition out once the document has its IRI: they stand as they are", () => {
     const named = documentOf({ iri: "https://example.org/kk/doc/x", issuer: "MSB", edition: "2019" });
 
-    expect(metaChanges(named, { title: "Neu", issuer: "Anders", edition: "" })).toEqual({ title: "Neu" });
+    expect(metaChanges(named, { title: "Neu", issuer: "Anders", edition: "", regions: named.regions })).toEqual({ title: "Neu" });
   });
 });
 
@@ -63,6 +63,16 @@ describe("saving the title, issuer and edition", () => {
 
     expect(await saveMeta("d1", { issuer: "MSB" })).toEqual({ outcome: "saved", document: saved });
     expect(sent).toHaveBeenCalledWith("d1", { issuer: "MSB" });
+  });
+
+  it("sends with each field changed, and no other, what was shown there", async () => {
+    const shown = documentOf({ title: "Lehrplan", issuer: null, edition: "2019", regions: ["DE-NW"] });
+    const sent = vi.spyOn(api, "editDocument").mockResolvedValue(shown);
+
+    await saveMeta("d1", { title: "Neu", issuer: "MSB" }, shown);
+    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neu", issuer: "MSB" }, { title: "Lehrplan", issuer: null });
+    await saveMeta("d1", { edition: null, regions: ["DE-BY"] }, shown);
+    expect(sent).toHaveBeenLastCalledWith("d1", { edition: null, regions: ["DE-BY"] }, { edition: "2019", regions: ["DE-NW"] });
   });
 
   it("says a field's problem at its field", async () => {
@@ -110,8 +120,21 @@ describe("setting the work", () => {
     const saved = documentOf({ work: work("w1", "Kernlehrplan") });
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(saved);
 
-    expect(await saveWork("d1", { work_id: "w1" })).toEqual({ outcome: "saved", document: saved });
-    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" });
+    expect(await saveWork("d1", { work_id: "w1" }, null)).toEqual({ outcome: "saved" });
+    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" }, null);
+    await saveWork("d1", { work_id: "w1" }, work("w0", "Lehrplan"));
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, "w0");
+  });
+
+  it("tells a work another set meanwhile from the one asked for, set though its answer was lost", async () => {
+    const now = { ...work("w7", "Kernlehrplan"), short_title: "klp" };
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_changed", "Changed.", { work: now }));
+
+    expect(await saveWork("d1", { title: " Kernlehrplan ", region: "DE-NW", short_title: "klp" }, null)).toEqual({ outcome: "saved" });
+    expect(await saveWork("d1", { title: "Kernlehrplan", region: "DE-NW", short_title: "klp-physik" }, null)).toEqual({
+      outcome: "closed",
+      code: "work_changed",
+    });
   });
 
   it("says a field's problem at its field, and a work gone or a caller who is no editor as refused", async () => {
@@ -122,14 +145,14 @@ describe("setting the work", () => {
       .mockRejectedValueOnce(new ApiError("network", 0));
     const asked = { title: "Kernlehrplan", region: "DE-XX", short_title: "klp" };
 
-    expect(await saveWork("d1", asked)).toEqual({
+    expect(await saveWork("d1", asked, null)).toEqual({
       outcome: "invalid",
       field: "region",
       problem: t("documents.tree.problems.not_offered"),
     });
-    expect(await saveWork("d1", asked)).toEqual({ outcome: "refused", code: "no_work" });
-    expect(await saveWork("d1", asked)).toEqual({ outcome: "refused", code: "not_editor" });
-    expect(await saveWork("d1", asked)).toMatchObject({
+    expect(await saveWork("d1", asked, null)).toEqual({ outcome: "refused", code: "no_work" });
+    expect(await saveWork("d1", asked, null)).toEqual({ outcome: "refused", code: "not_editor" });
+    expect(await saveWork("d1", asked, null)).toMatchObject({
       outcome: "failed",
       problem: { text: t("documents.page.edition.workFailed") },
     });

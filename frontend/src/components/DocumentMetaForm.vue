@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * A document's title, issuer and edition (plan M1 9.10, Paket 9d1 N5; documentMeta.ts), by its owner or an editor:
+ * A document's title, issuer, edition and countries (plan M1 9.10, Paket 9d1 N5; documentMeta.ts), by its owner or an editor:
  * only what changed is sent, an emptied field as none. Once the document has its IRI the issuer and the edition it
- * is made of stand as they are, the title still to change. Saved, it says so and the page reads the document again
+ * is made of stand as they are, the title and the countries still to change. Saved, it says so and the page reads the document again
  * (`changed`); a field's problem stands at the field, the entry kept - the keyboard taken there from the button or
  * from nothing, else the problem said where the keyboard rests -; a document closed to the change meanwhile is said and
  * read again, another refusal said. Read again, each field the user left as it was takes the value read - the
@@ -14,7 +14,8 @@ import { computed, ref, useId, watch } from "vue";
 import type { CurriculumDocument, MetaFields } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { metaChanges, saveMeta, type MetaDraft } from "@/documentMeta";
+import RegionBoxes from "@/components/RegionBoxes.vue";
+import { metaChanges, sameRegions, saveMeta, type MetaDraft } from "@/documentMeta";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -24,7 +25,7 @@ import { refusalText } from "@/refusals";
 const props = defineProps<{ document: CurriculumDocument }>();
 const emit = defineEmits<{ changed: [] }>();
 
-type Field = keyof MetaDraft;
+type Field = Exclude<keyof MetaDraft, "regions">;
 const FIELDS: readonly Field[] = ["title", "issuer", "edition"];
 
 const id = useId();
@@ -32,6 +33,7 @@ const draftOf = (document: CurriculumDocument): MetaDraft => ({
   title: document.title ?? "",
   issuer: document.issuer ?? "",
   edition: document.edition ?? "",
+  regions: [...document.regions],
 });
 // what the draft began from: the document as read, or as a save gave it back
 const base = ref(props.document);
@@ -43,6 +45,7 @@ const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
 
 const named = computed(() => props.document.iri !== null);
+const regionsHint = computed(() => [t("documents.page.edition.regionsHint"), named.value ? t("documents.page.edition.regionsKeepIri") : ""].filter(Boolean).join(" "));
 // each field as the form shows it; with an IRI the issuer and the edition only to read
 const inputs = computed(() => [
   {
@@ -80,6 +83,7 @@ function rebase(now: CurriculumDocument, sent: MetaFields = {}): void {
     const held = key in sent ? (sent[key] ?? "") : was[key];
     if (draft.value[key].trim() === held.trim()) draft.value[key] = next[key];
   }
+  if (sameRegions(draft.value.regions, sent.regions ?? was.regions)) draft.value.regions = next.regions;
   base.value = now;
 }
 
@@ -120,7 +124,7 @@ async function onSubmit(): Promise<void> {
   }
   status.value = "";
   busy.value = true;
-  const done = await saveMeta(props.document.id, changes);
+  const done = await saveMeta(props.document.id, changes, base.value);
   busy.value = false;
   if (done.outcome === "saved") {
     rebase(done.document, changes);
@@ -159,6 +163,7 @@ async function onSubmit(): Promise<void> {
       </p>
       <p :id="`${id}-${input.key}-hint`" class="field__hint">{{ input.hint }}</p>
     </div>
+    <RegionBoxes v-model="draft.regions" class="meta-form__regions" :hint="regionsHint" />
     <p v-if="failure" class="field__error meta-form__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
     </p>
@@ -179,7 +184,8 @@ async function onSubmit(): Promise<void> {
   max-width: var(--reading-width);
 }
 
-.meta-form .field {
+.meta-form .field,
+.meta-form__regions {
   justify-self: stretch;
 }
 

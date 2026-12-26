@@ -27,6 +27,7 @@ WORDING: Final = _of({
     "Cell": "text",
     "ContextOut": "institution_text target_group_text",
     "DecompositionOut": "action_text condition_text development_qualifier object_text quality_criterion",
+    "ExcerptPieceOut": "text",  # of a section found (plan M4 A5)
     "OccupationLinkOut": "mention_text",
     "RuleOut": "option_texts verbatim",
     "SpecificationOut": "field_text",
@@ -47,8 +48,10 @@ WORDING: Final = _of({
     "conversion": "markdown",
     "decomposition": "action_text condition_text development_qualifier object_text quality_criterion",
     "document_block": "cells text",
+    "document_measure": "key",  # of a marker, as the document writes it (plan M4 A3)
     "frame_part": "content",
     "occupation_link": "mention_text",
+    "section_words": "words",  # the stems of a section's wording (plan M4 A5)
     "specification": "field_text",
     "statement": "details lead_in text_hash verbatim",
 })  # fmt: skip
@@ -69,17 +72,24 @@ STRUCTURE: Final = _of({
     "ContextOut": "formality origin review_status sector",
     "ContinuedOut": "id",
     "ConversionOut": "printed_pages",
+    "CoverageCell": "region",
+    "CoverageLine": "subject",
+    "CoverageOut": "sector",
+    "CurrentOut": "edition iri",
     "DecompositionOut": "autonomy competence_dimension knowledge_type operator_iri origin review_status",
     "DocumentOccupationsOut": "directory",
     "DocumentOut": "document_type_iri edition iri issuer origin_url regions sector title",
     "DocumentPageOut": "printed_page",
     "EntryOut": "code description id kind label version",
+    "FacetsOut": "school_forms subject",
     "FieldOut": "key",
     "FormOut": "groups profile sector",
+    "FoundDocumentOut": "edition issuer regions sector title",
     "FoundNameOut": "code name version",
     "Info": "name version",
     "IntroductionOut": "license license_url text title url",  # of an article, never of a document
     "KindOut": "iri label",
+    "KnownPlan": "country subjects title url",  # an entry of no account, as in the register
     "LevelOut": "competence_dimension dimension level level_to origin relation review_status",
     "LevelRuleOut": "dimensions unless",
     "MemPlanOut": "attribution class_iri graph iri land_iri licence region school_types subjects title",
@@ -102,6 +112,7 @@ STRUCTURE: Final = _of({
     "StatementOut": "iri origin review_status",
     "SupersededOut": "edition iri",
     "TimeSpanOut": "origin review_status time_kind time_relation",
+    "TitlePieceOut": "text",  # of a section's title
     "TrainedSpecificationOut": "title",
     "ValueOut": "alt_labels broader definition delimitation dimension examples group iri label notation note",
     "VariantOut": "key label variant_kind",
@@ -146,6 +157,7 @@ STRUCTURE: Final = _of({
         competence_dimension_iri dimension_iri dimension_scheme kind level_iri level_to_iri origin_iri
         origin_scheme relation_iri relation_scheme review_status_iri review_status_scheme
     """,
+    "document_measure": "measure",
     "node": """
         code extraction_depth_iri extraction_depth_scheme function_iri function_scheme iri kind
         node_type_iri obligation_iri obligation_scheme origin_iri origin_scheme original_title
@@ -160,7 +172,10 @@ STRUCTURE: Final = _of({
     """,
     "publication": "audience",
     "rule_link": "role",
+    "section_words": "title_words",
     "specification": "iri key kind spec_kind title",
+    # values of our own lists, whatever words they were told from: no quotation (plan M4, V5)
+    "specification_facet": "school_forms stages subject_key",
     "statement": """
         iri kind language obligation_iri obligation_scheme origin_iri origin_scheme review_status_iri
         review_status_scheme statement_kind_iri statement_kind_scheme subkind_iri
@@ -196,11 +211,15 @@ WORKING_STATE: Final = _of({
     "MemOrigin": "attribution licence plan_iri",
     "NameOut": "code name",
     "OccupationOut": "name",
+    "OtherDraftOut": "title",
+    "OtherEditionOut": "edition title",
     "PartRunOut": "counts",
     "PassageOut": "action_text object_text",
     "PlaceOut": "block function title",
     "Progress": "code params",
     "ProposalGroupOut": "label operator_iri",
+    "ProposedOut": "edition issuer",
+    "ProposedWorkOut": "region short_title title",
     "ProposalPageOut": "documents granularities labels next",
     "ReviewCountsOut": "nodes statements",
     "ReviewCueOut": """
@@ -212,9 +231,11 @@ WORKING_STATE: Final = _of({
     "RunJobOut": "error_code kind",
     "StepOut": "error_code kind",
     "StratumOut": "regions sector",
+    "ToSettleOut": "check_failed edition issued issuer regions rights_status sector title valid_from",
     "TermDecisionOut": "content decided_by maps_to note regions role sector term",
     "TermOut": "functions regions sector term",
     "TermsOut": "labels",
+    "UnfinishedWorkOut": "short_title title",
     "UnitOut": "key path",
     "batch_answers.ProposalOut": "price",
     "concept_proposals.ProposalOut": "granularity label language origin qualifier",
@@ -245,6 +266,9 @@ WORKING_STATE: Final = _of({
     "occupation_link": "rule_id",
     "placement": "rule_id",
     "specification": "applicability",
+    "specification_facet": """
+        disagrees forms_basis grades_basis stages_basis subject_basis
+    """,  # what it was told from, and that the sources differ: the editors' to settle
     "statement": "layout_markers mem_classes mem_iri mem_properties rule_id",
     "time_span": "rule_id",
     "validation_finding": "details message path rule severity",

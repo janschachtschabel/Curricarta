@@ -8,7 +8,8 @@ its own: specifications and their variants, frame parts, nodes (``applies_to`` a
 followed), statements, addressees, anchors (their owner followed) and their blocks, the profile, the values
 - workloads, time spans, levels, applicability contexts - at their holders (followed as an anchor's owner),
 the links of rules (their rule and target followed),
-the assessments with what they assess (plan M3a J), the placements of nodes with what they name (plan M3a K).
+the assessments with what they assess (plan M3a J), the placements of nodes with what they name (plan M3a K),
+what was set by hand of the specifications' place on the map (plan M4 A1).
 IRIs, origins, review statuses, revisions, positions and found anchors are taken along as they are; no run is
 (``run_id`` none: the runs and their findings are the frozen revision's), so X5 owes the copy a check.
 Of the latest revision of an IRI alone (``not_latest``), not of a draft (``not_frozen``), and one draft at
@@ -28,6 +29,7 @@ from app.core.ids import new_id
 from app.db.anchors import new_entity
 from app.db.documents import DocumentError
 from app.db.draft_copy_rows import ENTITIES, ROWS
+from app.db.nodes import lock_tree
 
 CopyCode = Literal["not_frozen", "not_latest", "draft_open", "vocabulary_changed"]
 # where a check is a trigger's (migrations l1_documents, l1_nodes), the error names its function alone
@@ -60,6 +62,8 @@ async def copy_document(connection: psycopg.AsyncConnection, document_id: UUID) 
     """The draft copy of the frozen document ``document_id``, made as above; its id. CopyRefused, or
     DocumentError for no such document, and then nothing is made."""
     async with connection.transaction():
+        # what is told of a frozen document may change still, as its curricula's facts: not while it is copied
+        await lock_tree(connection, document_id)
         cursor = await connection.execute(
             "SELECT iri, revision, frozen_at IS NOT NULL FROM document WHERE id = %s", (document_id,)
         )

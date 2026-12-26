@@ -1,6 +1,6 @@
 # Sicherung, Wiederherstellung, Rollback
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 25.12.2026
+[Antworten für das IT-Team](anforderungen.md) · Stand 26.12.2026
 
 Curricarta hält keinen Zustand im Prozess: Was zählt, liegt in PostgreSQL und im Objektspeicher,
 dazu in den Geheimnissen, mit denen der Dienst beides liest. Diese Seite sagt, was davon zu sichern
@@ -29,7 +29,10 @@ zurückzuspielen. Was davon verloren ginge, wiegt verschieden:
   umbenannt, abgelehnt oder zusammengelegt hat, mit den IRIs der bestätigten, und welche Zerlegungen und
   Bezüge sie geprüft hat. Ebenso, was Menschen in ihren Dokumenten von Hand gesetzt haben: Konzepte, die sie
   selbst vorgeschlagen, und Bezüge, die sie gesetzt haben. All das steht nur in der Datenbank; ein neuer Lauf
-  ersetzt es nicht.
+  ersetzt es nicht. Das gilt auch für Fach, Jahrgänge, Stufe und Schulform, die jemand von Hand gesetzt hat
+  (`specification_facet`), und für die Freigaben (`publication`).
+- **Was die Landkarte zählt und die Suche vergleicht** (`document_measure`, `section_words`, die übrigen Angaben in
+  `specification_facet`), schreibt `python -m app.db.map_rules` jederzeit neu, ohne Sprachmodell.
 - **Vorschläge des Sprachmodells** entstehen in einem neuen Lauf der Deutung neu. Er kostet Token und kann
   anders ausfallen.
 - **Vektoren** (`embedding`) sind aus den Texten berechnet. Fehlen sie, rechnet der Job `embed.run`
@@ -146,6 +149,12 @@ Die Übung unten spielt die Schritte 1 bis 3 durch.
   (`0051_batch.sql`) legt auch je einen Index auf das Kostenbuch (`llm_usage`) und auf die Dokumente (`document`) an: Bis beide
   stehen, warten die Buchungen laufender Auslesungen und jedes Anlegen, Ändern und Löschen eines Dokuments; gelesen wird
   weiter. Bei einem großen Kostenbuch oder vielen Dokumenten das Update in eine ruhige Zeit legen.
+- **Bestand, Suche und Freigabe in Reihe (Migrationen 0052 bis 0056)** stören ein Image davor nicht: Es kennt ihre
+  Tabellen nicht, und zu löschen ist nichts. Was es festschreibt, zählt nicht für die Landkarte, und nimmt es eine
+  Freigabe zurück, nennt die Liste der Redaktion später den Zeitpunkt nicht. Nach der Rückkehr zum neueren Image, sobald keine
+  ältere Replica mehr läuft, einmal `python -m app.db.map_rules`; was von Hand gesetzt war, ist noch da. 0053 und 0055 bauen je einen Index
+  auf Fundstellen und Knoten; bis er steht, wartet dort, wer schreibt (Dauer: [konfiguration.md](konfiguration.md),
+  „Reihenfolge beim Update“).
 - **Datei von einem Eintrag ohne Konto genommen** (`DELETE /api/v1/sources/{id}/file`): Ein Image, das diese Route
   noch nicht kennt, räumt danach falsch auf. Sein täglicher Lauf `python -m app.retention` endet jede Nacht mit
   Exit-Code 1 (ForeignKeyViolation), denn die Zeile der Datei bleibt für den Vermerk des Erwerbs. Dabei vergisst
@@ -308,7 +317,11 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Zähler: `rate_event`, `auth_failure` | beim Schreiben, was aus dem Zeitfenster gefallen ist | selbst | – |
 | Dokument: `document` mit `document_profile`, `specification`, `variant`, `extraction_run`, `node`, `statement`, `statement_addressee`, `frame_part`, `anchor`, `anchor_block`, `validation_finding`, `extraction_unit`, `workload`, `time_span`, `level_assignment`, `applicability_context`, `rule_link`, `assessment`, `assessment_target`, `placement` | mit dem Dokument (Eigentümer, Redaktion, Admin); nie ein festgeschriebenes, nie neben seinem wartenden oder laufenden Job | `DELETE /api/v1/documents/{id}` | – |
 | Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
+| Fach, Jahrgänge, Stufe, Schulform je Spezifikation: `specification_facet` | mit dem Dokument; ein neuer Regelstand ersetzt, was nicht von Hand gesetzt ist | `DELETE /api/v1/documents/{id}` | – |
+| Zahlen eines festgeschriebenen Dokuments für die Landkarte: `document_measure` | mit dem Dokument; ein neuer Regelstand ersetzt sie (`python -m app.db.map_rules`), sie lassen sich jederzeit neu zählen | – | – |
+| Wörter je Abschnitt eines festgeschriebenen Dokuments für die Suche: `section_words` | mit dem Dokument; ein neuer Regelstand ersetzt sie (`python -m app.db.map_rules`), sie lassen sich jederzeit neu schreiben. Sie sind aus dem Wortlaut gebildet und so zu schützen wie er | – | – |
 | Freigabe eines Dokuments: `publication` | wenn die Redaktion oder das Konto, dem der Eintrag gehört, sie zurücknimmt; sonst bleibt sie, wie das festgeschriebene Dokument | Rücknahme der Freigabe | – |
+| Zeitpunkt der letzten Rücknahme: `publication_withdrawn` | mit dem Dokument; sonst bleibt er, damit die Liste der Redaktion ihn auch nach der Frist des Audit-Logs nennt | – | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |
 | Vektoren: `embedding` | die eines Dokuments und seiner Vorschläge mit ihm; die der bestätigten Konzepte bleiben. Beim Lauf die von Stellen, die es nicht mehr gibt, und die einer früheren Modellversion, sobald die jetzige gerechnet hat und die frühere sieben Tage nicht mehr. Jederzeit neu zu berechnen | `DELETE /api/v1/documents/{id}`; Lauf | – |
 | Goldstandard: `gold_sample`, `gold_item`, `gold_judgement` | mit ihrem Dokument; keine eigene Frist | `DELETE /api/v1/documents/{id}` | – |

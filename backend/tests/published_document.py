@@ -13,11 +13,13 @@ from psycopg.types.json import Jsonb
 from app.core.storage import FileSystemStorage
 from app.db.concept_standing import CONFIRMED
 from app.db.decompositions import PROPOSED, REJECTED
+from app.db.section_words import as_searched
 from app.domain.l1 import WORDING_FIELDS
 from app.domain.wording import text_hash
 from tests.api.whole_document import ADDRESS, Whole, a_whole_document
 from tests.db.alignment_rows import ITEM, add_alignment
 from tests.db.l1 import publish
+from tests.db.searched_plans import write_words
 from tests.filled_document import FROZEN, fill
 from tests.reading_routes import a_batch
 from tests.wording_fields import WORDING
@@ -72,7 +74,11 @@ ENTRY, FILE, RECEIVED = "Eintrag-erfunden", "Datei-erfunden.pdf", "Empfangen-erf
 DETOUR = "https://example.org/umweg-erfunden"
 DIGEST = "01" * 32  # tests/api/test_documents.py, ``a_conversion``
 # columns no route reads, and a row whose passage is told to who edits alone (app/exports/kern_rows.py)
-NO_ROUTE_READS = {"conversion.markdown", "frame_part.content.unbekannt"}
+# (a marker's count is told, never the marker: plan M4 A3)
+MARKER = "document_measure.key"
+# the words a section is searched by: a search tells the sections, never the words (plan M4 A5)
+STEMS = "section_words.words"
+NO_ROUTE_READS = {"conversion.markdown", "frame_part.content.unbekannt", MARKER, STEMS}
 THE_EDITORS = {"anchor of rule"}
 INTERPRETATION = {"decomposition", "concept_link", "occupation_link"}
 # confirmed, but of a decomposition that is not told, of a title or a wording before, or to a proposed concept
@@ -128,8 +134,11 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
             connection.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         connection.execute("UPDATE document SET rights_status = 'amtlich' WHERE id = %s", (whole.document,))
         _a_table(connection, whole)
-        marks = [mark for column in sorted(WORDING) if column.islower()
+        marks = [mark for column in sorted(WORDING - {MARKER, STEMS}) if column.islower()
                  for mark in _marked(connection, whole, column)]  # fmt: skip
+        marks.append(_a_counted_marker(connection, whole.document))
+        write_words(connection, whole.document)  # as they stand now, the marks among them
+        marks.append(_a_searched_word(connection, whole.rows["node"]))
         for table in FROZEN:
             connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
         _the_entry(connection, whole, private=private)
@@ -146,6 +155,46 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
         "provenance": "upload", "system": "wikidata", "page": "1", "q": "Strom", "kind": "unreviewed",
         "title": "Ganz", "batch_id": batch,
     }, tuple(marks), private)  # fmt: skip
+
+
+def reworded(url: str, made: Published) -> list[Mark]:
+    """Every wording of the document written anew with ``MARK`` as it is now, and what the map keeps of it,
+    with one marker more; the marks as they stand then, without the file's."""
+    whole = made.whole
+    with psycopg.connect(url, autocommit=True) as connection:
+        for table in FROZEN:
+            connection.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        marks = [mark for column in sorted(WORDING - {MARKER, STEMS}) if column.islower()
+                 for mark in _marked(connection, whole, column)]  # fmt: skip
+        for table in FROZEN:
+            connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+        marks.append(_a_counted_marker(connection, whole.document))
+        write_words(connection, whole.document)
+        marks.append(_a_searched_word(connection, whole.rows["node"]))
+    return marks
+
+
+def _a_counted_marker(connection: psycopg.Connection, document: UUID) -> Mark:
+    """A marker the map counts of the document, its key a mark."""
+    mark = Mark(MARKER, "marker", None, _text(MARKER, "marker"))
+    connection.execute(
+        "INSERT INTO document_measure (document_id, measure, key, value, rule_version)"
+        " VALUES (%s, 'marker', %s, 1, 1) ON CONFLICT DO NOTHING",
+        (document, mark.text),
+    )
+    return mark
+
+
+def _a_searched_word(connection: psycopg.Connection, node: UUID) -> Mark:
+    """A word a section is found by that stands in no text of it."""
+    mark = Mark(STEMS, "searched word", None, _text(STEMS, "searched word"))
+    word = as_searched("%(word)s::text")
+    connection.execute(
+        f"UPDATE section_words SET words = words || strip(to_tsvector('german', {word}))"  # noqa: S608 - fixed
+        " WHERE node_id = %(node)s",
+        {"word": mark.text, "node": node},
+    )
+    return mark
 
 
 def _the_entry(connection: psycopg.Connection, whole: Whole, *, private: bool) -> None:

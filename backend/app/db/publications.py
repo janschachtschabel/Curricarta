@@ -9,8 +9,9 @@ What may never be published - a draft, an import from MEM-Schule - the database 
 Who may publish at all is the API's to ask (app/api/publication.py).
 
 To take it back is any editor's, and without that role the owner's of its entry, whoever made the document: it
-is their file that is shown. Asked in the statement that takes the row, the entry held as above
-(``NotTheirs``).
+is their file that is shown. That it was taken back, and when, stays noted for the editors' list (table
+publication_withdrawn): the audit log is deleted after its time. Asked in the statement that takes the row,
+the entry held as above (``NotTheirs``).
 """
 
 from typing import Literal
@@ -26,9 +27,24 @@ from app.sources.register import RightsStatus
 _UNFIT: dict[str | None, Literal["not_frozen", "mem_import"]] = {
     "not_frozen": "not_frozen", "mem_import": "mem_import",
 }  # fmt: skip
-_PUBLISH = """
+
+
+def entry_theirs(alias: str) -> str:
+    """Whether the entry ``alias`` is one a document of which the reader may publish. Never NULL."""
+    return f"({alias}.owner_id IS NULL OR {alias}.owner_id = %(me)s)"
+
+
+# whether the editors' lists tell of the document ``d`` of the entry ``s`` (app/db/settling.py), and of the
+# work ``w``: known by such a document, or by none at all. Never NULL. Binds: Reader.binds()
+LISTS_DOCUMENT = f"(d.mem_iri IS NULL AND {entry_theirs('s')})"
+LISTS_WORK = f"""(w.id NOT IN (SELECT d.work_id FROM document d WHERE d.work_id IS NOT NULL)
+    OR w.id IN (SELECT d.work_id FROM document d JOIN source s ON s.id = d.source_id
+        WHERE d.work_id IS NOT NULL AND {LISTS_DOCUMENT}))"""  # noqa: S608 - fixed parts
+
+
+_PUBLISH = f"""
 WITH asked AS MATERIALIZED (
-    SELECT d.id, s.rights_status AS rights, (s.owner_id IS NULL OR s.owner_id = %(me)s) AS theirs,
+    SELECT d.id, s.rights_status AS rights, {entry_theirs("s")} AS theirs,
         (%(seen)s::text IS NULL OR s.rights_status = %(seen)s) AS as_seen
     FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
 ), made AS (
@@ -37,7 +53,7 @@ WITH asked AS MATERIALIZED (
     ON CONFLICT (document_id) DO NOTHING RETURNING document_id
 )
 SELECT a.theirs, a.as_seen, a.rights, EXISTS (SELECT FROM made) FROM asked a
-"""
+"""  # noqa: S608 - fixed parts
 # whose it is to take the publication of a document of the entry ``s`` back: asked by the statement
 # that does, and told of a document to who reads it (app/db/documents.py)
 WITHDRAWABLE = "(%(all)s OR coalesce(s.owner_id = %(me)s, false))"
@@ -47,6 +63,9 @@ WITH asked AS MATERIALIZED (
     FROM document d JOIN source s ON s.id = d.source_id WHERE d.id = %(document)s FOR SHARE OF s
 ), gone AS (
     DELETE FROM publication p USING asked a WHERE p.document_id = a.id AND a.theirs RETURNING p.document_id
+), noted AS (
+    INSERT INTO publication_withdrawn (document_id) SELECT document_id FROM gone
+    ON CONFLICT (document_id) DO UPDATE SET withdrawn_at = excluded.withdrawn_at
 )
 SELECT a.theirs, a.rights, EXISTS (SELECT FROM gone) FROM asked a
 """  # noqa: S608 - fixed parts

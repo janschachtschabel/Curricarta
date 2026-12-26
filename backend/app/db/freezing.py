@@ -5,16 +5,18 @@ Under the tree's lock, in this order, each refused with its own reason and nothi
 (DocumentFrozen), beside its open job (JobOpen), its tree not all there (NotExtracted: X4 has not read every
 package, and it is no draft copy), short of its work, the work's country or short title, its issuer or
 edition, or one with nothing to name the IRI by (``incomplete``), no base to name it under (``no_iri_base``),
-X5 not done on it (a draft copy runs none until its check job), owing it a check or an anchor X5 has not
-checked (``check_owed``), violations among its findings the editors have not accepted (``has_violations``).
-Then the work gets its IRI where it has none, the document its own - the work's country, issuer, the work's
-short title, edition (app/domain/iris.py) - where it has none, its specifications, variants, nodes and
-statements theirs, its rules theirs - numbered on past every number its revisions gave (``document.serials``,
-and what they hold) - (app/domain/naming.py), its assessments and placements by the document's counters
-(app/db/counted_names.py); an IRI another work or document holds, committed before or while
-this one waited, refuses (``iri_taken``). The document is frozen last: after that, the triggers refuse every
-change. A freeze shares the lock python -m app.db.name_frozen holds alone (``NAMING_LOCK``): what one
-revision names by key, the other reads.
+checked again since the caller was shown it (``changed_since``: whoever changes a document checks it again,
+and the run of X5 is another), X5 not done on it (a draft copy runs none until its check job), owing it a
+check or an anchor X5 has not checked (``check_owed``), violations among its findings the editors have not
+accepted (``has_violations``). Then the work gets its IRI where it has none, the document its own - the work's
+country, issuer, the work's short title, edition (app/domain/iris.py) - where it has none, its specifications,
+variants, nodes and statements theirs, its rules theirs - numbered on past every number its revisions gave
+(``document.serials``, and what they hold) - (app/domain/naming.py), its assessments and placements by the
+document's counters (app/db/counted_names.py), and the map its rows of it (app/db/map_writing.py); an IRI
+another work or document holds, committed before or while this one waited, refuses (``iri_taken``). The
+document is frozen last: after that, the triggers refuse every change; the map's rows are none of its own. A
+freeze shares the lock python -m app.db.name_frozen holds alone (``NAMING_LOCK``): what one revision names by
+key, the other reads.
 """
 
 from collections.abc import Mapping
@@ -25,15 +27,15 @@ from uuid import UUID
 import psycopg
 from psycopg import errors
 
-from app.db.anchors import unchecked_anchors
 from app.db.assessment_rows import name_assessments
 from app.db.counted_names import given_under
 from app.db.documents import DocumentError
-from app.db.editing import CV, DocumentFrozen, JobOpen, NotExtracted, extracted, frozen
+from app.db.editing import CV, DocumentFrozen, JobOpen, NotExtracted
+from app.db.map_writing import write_map
 from app.db.nodes import lock_tree
 from app.db.placement_rows import name_placements
-from app.db.runs import done_stages, x5_owed
-from app.domain.iris import document_iri, slug, work_iri
+from app.db.standing import standing_of
+from app.domain.iris import document_iri, work_iri
 from app.domain.naming import (
     GivenByKey,
     Named,
@@ -44,14 +46,8 @@ from app.domain.naming import (
     VariantRow,
     name_rows,
 )
-from app.jobs.queue import open_job
-from app.pipeline.extraction import unique_key
-from app.pipeline.x4_unit import UNIT_WITHOUT_NODE
+from app.domain.standing import Standing, missing_of, state_of
 
-_DOCUMENT = """
-SELECT d.iri, d.revision, d.issuer, d.edition, d.work_id, w.iri, w.region, w.short_title
-FROM document d LEFT JOIN work w ON w.id = d.work_id WHERE d.id = %s
-"""
 _NODES = """
 SELECT id, parent_id, position, code, code_assigned, iri, statement_serial FROM node WHERE document_id = %s
 """
@@ -100,12 +96,13 @@ SELECT greatest(
      JOIN document d ON d.id = f.document_id WHERE d.iri = %(iri)s),
     0)
 """
-_VIOLATIONS = "SELECT count(*) FROM validation_finding WHERE document_id = %s AND severity = 'violation'"
 
 
 NAMING_LOCK = 0x6B6B_612D_6E61_6D65  # "curricarta-name": shared by each freeze, held alone by name_frozen
 
-FreezeCode = Literal["incomplete", "no_iri_base", "check_owed", "has_violations", "iri_taken"]
+FreezeCode = Literal[
+    "incomplete", "no_iri_base", "check_owed", "changed_since", "has_violations", "iri_taken"
+]
 
 
 class FreezeRefused(Exception):
@@ -129,45 +126,30 @@ class Frozen:
 
 
 async def freeze(
-    connection: psycopg.AsyncConnection, document_id: UUID, base: str | None, *, accept_violations: bool
+    connection: psycopg.AsyncConnection,
+    document_id: UUID,
+    base: str | None,
+    *,
+    accept_violations: bool,
+    checked_run: UUID | None = None,
 ) -> Frozen:
-    """Freeze the document under ``base`` (IRI_BASE) as above; DocumentError for none."""
+    """Freeze the document under ``base`` (IRI_BASE) as above; DocumentError for none. ``checked_run``: the
+    last check the caller was shown; None where they name none."""
     async with connection.transaction():
         await lock_tree(connection, document_id)
         await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (NAMING_LOCK,))
-        if await frozen(connection, document_id):
-            raise DocumentFrozen(f"the document {document_id} is frozen")
-        if (job := await open_job(connection, unique_key(document_id))) is not None:
-            raise JobOpen(job)
-        if not await extracted(connection, document_id):
-            raise NotExtracted(f"X4 has not read every package of the document {document_id}")
-        cursor = await connection.execute(_DOCUMENT, (document_id,))
-        row = await cursor.fetchone()
-        if row is None:
+        standing = await standing_of(connection, document_id)
+        if standing is None:
             raise DocumentError(f"no document {document_id}")
-        iri, revision, issuer, edition, work_id, work, region, short_title = row
-        missing = [name for name, lacking in (
-            ("work", work_id is None), ("region", work_id is not None and region is None),
-            ("short_title", work_id is not None and short_title is None),
-            ("issuer", not _names(issuer)), ("edition", not _names(edition)),
-        ) if lacking]  # fmt: skip
-        if missing:
-            raise FreezeRefused("incomplete", f"the document lacks {missing}", {"missing": missing})
-        if base is None:
-            raise FreezeRefused("no_iri_base", "the service names no IRI base (IRI_BASE)")
-        unchecked = len(await unchecked_anchors(connection, document_id, rule_titles=(UNIT_WITHOUT_NODE,)))
-        never = "X5" not in await done_stages(connection, document_id)
-        if unchecked or never or await x5_owed(connection, document_id):
-            raise FreezeRefused("check_owed", "X5 owes the document a check", {"unchecked": unchecked})
-        cursor = await connection.execute(_VIOLATIONS, (document_id,))
-        violations = int((await cursor.fetchone() or (0,))[0])
-        if violations and not accept_violations:
-            raise FreezeRefused("has_violations", "violations not accepted", {"violations": violations})
-        if work is None:
+        base = _held(standing, document_id, base, accept_violations=accept_violations, shown=checked_run)
+        # what an IRI is made of is there: the document lacks nothing
+        region, short_title = str(standing.region), str(standing.short_title)
+        if standing.work_iri is None:
             work = work_iri(base, region, short_title)
-            await _give(connection, "UPDATE work SET iri = %s WHERE id = %s", work, work_id)
+            await _give(connection, "UPDATE work SET iri = %s WHERE id = %s", work, standing.work_id)
+        iri = standing.iri
         if iri is None:
-            iri = document_iri(base, region, issuer, short_title, edition)
+            iri = document_iri(base, region, str(standing.issuer), short_title, str(standing.edition))
         named = await name_document(connection, document_id, iri)
         await write_names(connection, named)
         for name, serial in named.document_serials.items():
@@ -179,22 +161,45 @@ async def freeze(
         await name_placements(connection, document_id, iri)  # <document>/placement-<n> (plan M3a K)
         frozen_now = "UPDATE document SET iri = %s, frozen_at = now(), updated_at = now() WHERE id = %s"
         await _give(connection, frozen_now, iri, document_id)
+        await write_map(connection, document_id)
         counts = (len(named.nodes), len(named.statements), len(named.specifications), len(named.variants))
-        return Frozen(iri, revision, *counts, violations)
+        return Frozen(iri, standing.revision, *counts, standing.violations)
 
 
-def _names(text: str | None) -> bool:
-    """Whether ``text`` names a part of the document's IRI: a Greek letter or a bullet names none."""
-    if text is None:
-        return False
-    try:
-        slug(text)
-    except ValueError:
-        return False
-    return True
+def _held(
+    standing: Standing, document_id: UUID, base: str | None, *, accept_violations: bool, shown: UUID | None
+) -> str:
+    """The base to name the document under, or the exception of what holds its freeze up. A missing base goes
+    before a check that is owed: no check would lead to a freeze. Another check than the one ``shown`` goes
+    before what that one found: nobody has accepted it."""
+    state = state_of(standing)
+    match state:
+        case "frozen":
+            raise DocumentFrozen(f"the document {document_id} is frozen")
+        case "checking":
+            assert standing.job is not None  # noqa: S101 - as the state says
+            raise JobOpen(standing.job)
+        case "unread":
+            raise NotExtracted(f"X4 has not read every package of the document {document_id}")
+        case "gaps":
+            missing = list(missing_of(standing))
+            raise FreezeRefused("incomplete", f"the document lacks {missing}", {"missing": missing})
+    if base is None:
+        raise FreezeRefused("no_iri_base", "the service names no IRI base (IRI_BASE)")
+    details: dict[str, Any]
+    if shown is not None and standing.checked_run != shown:
+        details = {"checked_run": None if standing.checked_run is None else str(standing.checked_run)}
+        raise FreezeRefused("changed_since", "it was checked again since it was shown", details)
+    if state == "check_owed":
+        details = {"unchecked": standing.unchecked}
+        raise FreezeRefused("check_owed", "X5 owes the document a check", details)
+    if state == "violations" and not accept_violations:
+        details = {"violations": standing.violations}
+        raise FreezeRefused("has_violations", "violations not accepted", details)
+    return base
 
 
-async def _give(connection: psycopg.AsyncConnection, query: str, iri: str, row: UUID) -> None:
+async def _give(connection: psycopg.AsyncConnection, query: str, iri: str, row: UUID | None) -> None:
     """Give the row ``iri`` by ``query``; an IRI another work or document holds - committed before, or
     while this one waited for the unique key - refuses, and the refusal takes back all the freeze wrote."""
     try:

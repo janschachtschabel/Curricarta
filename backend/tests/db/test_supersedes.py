@@ -44,7 +44,7 @@ async def an_edition(
     other = await another(connection, document)
     await extracted(connection, other)
     if freezing:
-        await ready(connection, other)  # a work of its own, set to the first's below
+        await ready(connection, other, f"lp-{edition}")  # a work of its own, set to the first's below
     await connection.execute(
         "UPDATE document SET work_id = (SELECT work_id FROM document WHERE id = %s),"
         " issuer = 'Ministerium für Schule', edition = %s WHERE id = %s",
@@ -69,18 +69,7 @@ async def test_only_a_frozen_document_of_the_same_work_is_superseded(
     draft = await an_edition(connection, document, "2031", freezing=False)
     elsewhere = await another(connection, document)
     await extracted(connection, elsewhere)
-    await set_work(
-        connection, owner(document), elsewhere.id, NewWork("Lehrplan Chemie", "DE-NW", "lp-chemie")
-    )
-    await connection.execute(
-        "UPDATE document SET issuer = 'Ministerium', edition = '2024' WHERE id = %s", (elsewhere.id,)
-    )
-    await ready(connection, elsewhere)
-    await connection.execute(
-        "UPDATE document SET work_id = (SELECT id FROM work WHERE short_title = 'lp-chemie') WHERE id = %s",
-        (elsewhere.id,),
-    )
-    await checked(connection, elsewhere)
+    await ready(connection, elsewhere, "lp-andere")  # with a work of its own
     await freeze(connection, elsewhere.id, BASE, accept_violations=False)
     workless = await another(connection, document)
     await extracted(connection, workless)
@@ -194,7 +183,7 @@ async def test_a_work_changed_lets_go_of_the_edition_it_superseded(
 ) -> None:
     # chosen in its work, it is none of another's: frozen after, the document supersedes nothing
     newer = await an_edition(connection, document, "2030", freezing=False)
-    await ready(connection, newer)  # a work of its own: the first's again below
+    await ready(connection, newer, "lp-eigen")  # a work of its own: the first's again below
     work = (await one(connection, "SELECT work_id FROM document WHERE id = %s", document.id))[0]
     await connection.execute(
         "UPDATE document SET work_id = %s, edition = '2030' WHERE id = %s", (work, newer.id)

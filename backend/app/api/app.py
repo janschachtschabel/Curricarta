@@ -19,6 +19,7 @@ from app.api import (
     concepts,
     concepts_export,
     conversions,
+    coverage,
     deleting,
     document_blocks,
     document_check,
@@ -28,6 +29,7 @@ from app.api import (
     document_tree,
     documents,
     exports,
+    facets,
     freeze,
     internal,
     interpretation,
@@ -46,6 +48,8 @@ from app.api import (
     publication,
     review,
     rules,
+    search,
+    settling,
     source_checks,
     source_fetch,
     source_register,
@@ -97,6 +101,7 @@ TAGS = [
     {"name": "interpretation", "description": "What the model read of a document's statements, reviewed."},
     {"name": "concepts", "description": "What documents speak of: concepts looked up, proposed, decided on."},
     {"name": "alignments", "description": "Concepts linked to Wikidata, GND and ESCO: run, decided on."},
+    {"name": "map", "description": "What the map tells of all published curricula: which are held here."},
     {"name": "profiles", "description": "A sector's profile as the editor offers it: its form and values."},
     {"name": "lexicon", "description": "The editors' review of the research cues: a sample, the decisions."},
 ]
@@ -182,6 +187,7 @@ def create_app(
     app.include_router(concepts_export.router)
     app.include_router(conversions.router)
     app.include_router(document_page.router)  # before documents: /documents/page is no document's id
+    app.include_router(settling.router)  # as /documents/settling is none
     app.include_router(documents.router)
     app.include_router(document_findings.router)
     app.include_router(document_check.router)
@@ -194,6 +200,8 @@ def create_app(
     app.include_router(assessments.router)
     app.include_router(review.router)
     app.include_router(document_meta.router)
+    app.include_router(facets.router)
+    app.include_router(coverage.router)
     app.include_router(freeze.router)
     app.include_router(publication.router)
     app.include_router(works.router)
@@ -212,6 +220,7 @@ def create_app(
     app.include_router(lexicon_review.router)
     app.include_router(lexicon_terms.router)
     app.include_router(rules.router)
+    app.include_router(search.router)
     app.include_router(placements.router)
     app.add_middleware(internal.InternalOnly, port=settings.internal_port)
     # an upload takes a file and the form around it; every other body is JSON

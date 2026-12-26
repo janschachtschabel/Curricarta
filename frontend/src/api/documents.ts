@@ -5,6 +5,7 @@
 import { apiFetch } from "./http";
 import type { Job, JobStatus } from "./jobs";
 import type { MemOrigin } from "./mem";
+import type { SettlingAtOdds } from "./settling";
 import type { RightsStatus } from "./sources";
 
 /** A notation of cv:EducationSectors (backend ontology/ontologie/cur-vokabular.ttl). */
@@ -33,7 +34,23 @@ export interface SupersededEdition {
   edition: string | null;
 }
 
-export interface CurriculumDocument {
+/** The one that counts in another's place: published. */
+export interface CurrentDocument {
+  id: string;
+  iri: string;
+  edition: string | null;
+  revision: number;
+}
+
+/** Whether another took its place, by what is published alone; an API of the image before does not say it. */
+export interface Outdated {
+  /** Another edition did. */
+  superseded: boolean;
+  /** The last published revision of its IRI, where that is later than this one. */
+  newer_revision: number | null;
+}
+
+export interface CurriculumDocument extends Outdated {
   id: string;
   source_id: string;
   conversion_id: string;
@@ -57,6 +74,8 @@ export interface CurriculumDocument {
   issuer: string | null;
   edition: string | null;
   work: DocumentWork | null;
+  /** What of a draft is to be looked at before its freeze, as the editors' list has it of a row; an API of the image before does not say it. */
+  at_odds: SettlingAtOdds[];
   /** Given at the first freeze; a draft copy carries its frozen original's. */
   iri: string | null;
   /** 1 for the first, one up for each draft copy. */
@@ -70,10 +89,14 @@ export interface CurriculumDocument {
   copy_of: string | null;
   /** The edition of its work it supersedes (cur:supersedes), set before it is frozen. */
   supersedes: SupersededEdition | null;
+  /** The one to go to instead; null where it is the one, or none counts. */
+  current: CurrentDocument | null;
   created_at: string;
   /** The latest extraction job, whatever became of it; its id only for who may follow it - the
    * owner, an admin - null for an editor, who reads the status; why it failed, for every reader. */
   extraction: { job_id: string | null; kind: string; status: JobStatus; error_code: string | null } | null;
+  /** Its last check, for who edits it: sent with the freeze, which takes no other. Null before one. */
+  checked_run: string | null;
   /** The MEM-Schule plan an import was made of; null for an extracted document. */
   mem: MemOrigin | null;
 }
@@ -202,6 +225,8 @@ export interface MetaFields {
   title?: string | null;
   issuer?: string | null;
   edition?: string | null;
+  /** The countries it is for; none: its work's. */
+  regions?: string[];
   supersedes?: string | null;
 }
 
@@ -213,35 +238,50 @@ export interface NewWork {
 }
 
 /**
- * Changes the document's title, issuer or edition, or the edition it supersedes, by its owner or an editor
+ * Changes the document's title, issuer, edition or countries, or the edition it supersedes, by its owner or an editor
  * (backend app/api/document_meta.py). 422 `invalid_field` (`details.field`, `problem`; `supersedes` where the
  * edition is no frozen one of the same work under another IRI the caller reads); 409 `frozen`, `job_open`,
- * `not_extracted`, `named` (an IRI holds the issuer and the edition).
+ * `not_extracted`, `named` (an IRI holds the issuer and the edition), `metadata_changed` (`details.now`) where one
+ * of `insteadOf`, the values the page showed, is another by now.
  */
-export function editDocument(documentId: string, fields: MetaFields): Promise<CurriculumDocument> {
-  return apiFetch<CurriculumDocument>(documentPath(documentId), { method: "PATCH", body: JSON.stringify(fields) });
+export function editDocument(
+  documentId: string,
+  fields: MetaFields,
+  insteadOf?: MetaFields,
+): Promise<CurriculumDocument> {
+  return apiFetch<CurriculumDocument>(documentPath(documentId), {
+    method: "PATCH",
+    body: JSON.stringify({ ...fields, instead_of: insteadOf }),
+  });
 }
 
 /**
  * Sets the document's work, a new one or one there is, by an editor. 403 `not_editor`; 422 `invalid_field`;
- * 409 `frozen`, `job_open`, `named`; 404 `no_work`.
+ * 409 `work_exists` for a new one of a country and short title there is one of (`details.work`, where it may be told);
+ * `frozen`, `job_open`, `named`, `work_changed` (`details.work`) where the work is another by now than
+ * `insteadOf`, the one the page showed, null for none; 404 `no_work`.
  */
-export function setWork(documentId: string, work: NewWork | { work_id: string }): Promise<CurriculumDocument> {
+export function setWork(
+  documentId: string,
+  work: NewWork | { work_id: string },
+  insteadOf?: string | null,
+): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/work`, {
     method: "PATCH",
-    body: JSON.stringify(work),
+    body: JSON.stringify({ ...work, instead_of: insteadOf }),
   });
 }
 
 /**
  * Freezes the document, by an editor: its rows get their IRIs and change no more. Its violations are taken only
- * when `acceptViolations` says so. 409 `frozen`, `job_open`, `not_extracted`, `incomplete` (`details.missing`),
- * `no_iri_base`, `check_owed`, `has_violations` (`details.violations`), `iri_taken`; 403 `not_editor`.
+ * when `acceptViolations` says so, and it is frozen only as `checkedRun`, the check it was shown with, found it. 409
+ * `frozen`, `job_open`, `not_extracted`, `incomplete` (`details.missing`), `no_iri_base`, `changed_since`,
+ * `check_owed`, `has_violations` (`details.violations`), `iri_taken` (`details.iri`); 403 `not_editor`.
  */
-export function freezeDocument(documentId: string, acceptViolations: boolean): Promise<CurriculumDocument> {
+export function freezeDocument(documentId: string, acceptViolations: boolean, checkedRun: string): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(`${documentPath(documentId)}/freeze`, {
     method: "POST",
-    ...(acceptViolations ? { body: JSON.stringify({ accept_violations: true }) } : {}),
+    body: JSON.stringify({ accept_violations: acceptViolations, checked_run: checkedRun }),
   });
 }
 
@@ -266,6 +306,14 @@ export interface DocumentFilters {
   sector?: string;
   /** Only published ones, or only those that are not. */
   published?: boolean;
+  /** What a cell of the map counts (map.ts): its country may be the work's then, and the four below go with it alone. */
+  mapped?: boolean;
+  /** A line of the map, "none" for those without a subject. */
+  subject?: string;
+  stage?: string;
+  school_form?: string;
+  /** With the editions another took the place of. */
+  superseded?: boolean;
 }
 
 /** A page of the documents the caller may read, newest first. */

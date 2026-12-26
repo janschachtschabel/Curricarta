@@ -1,6 +1,6 @@
 # Konfiguration
 
-[Antworten für das IT-Team](anforderungen.md) · Stand 25.12.2026 (Deutung, Verknüpfung mit Normdaten)
+[Antworten für das IT-Team](anforderungen.md) · Stand 26.12.2026 (Deutung, Verknüpfung mit Normdaten, Bestand und Suche)
 
 Der Dienst liest seine Einstellungen beim Start aus Umgebungsvariablen; API und Worker lesen
 dieselben. Ein Geheimnis kann stattdessen aus der Datei kommen, die `<NAME>_FILE` nennt
@@ -288,7 +288,8 @@ ein Test schlägt an, wenn sie veraltet.
   antwortet dann 500; ein Job-Schritt endet mit `handler_error` und wird wiederholt, und seine Anfragen an
   das Sprachmodell können dabei ein zweites Mal kosten. Eine Anweisung, die länger als
   `DB_STATEMENT_TIMEOUT_S` läuft (Standard aus; Compose und die Helm-Werte setzen 60 s für die API), bricht
-  er ab, das Warten auf eine Sperre eingeschlossen: Die Anfrage antwortet 500. Im Worker gilt diese Frist
+  er ab, das Warten auf eine Sperre eingeschlossen: Die Anfrage antwortet 500. Eine Suche im Wortlaut hat für alle ihre
+  Anweisungen zusammen 10 s, oder diese Frist, wo sie kürzer ist, und antwortet dann 503 `search_too_long`. Im Worker gilt diese Frist
   nie, auch wenn die Variable dort gesetzt ist: Sie bräche einen Herzschlag ab, der hinter der Lease
   wartet, und eine Buchung, die auf die Zeile der Quote wartet - jedes Mal ein bezahlter neuer Versuch.
   Solange eine der beiden Fristen gilt, kommen die Keepalives des Servers dazu (`tcp_keepalives_idle=30`,
@@ -320,6 +321,8 @@ ein Test schlägt an, wenn sie veraltet.
   Server zählt also kaum noch, seine Rechenleistung schon. Bevor man den 60 s traut: langsame
   Anweisungen der Rolle der API beobachten (`log_min_duration_statement` oder `pg_stat_statements`), 500er
   mit `QueryCanceled` (57014) im Log der API und Jobs, die nach `IdleInTransactionSessionTimeout` wiederholt werden.
+  `log_min_duration_statement` schreibt auch die Werte einer Anweisung ins Log der Datenbank, darunter Suchwörter
+  und Wortlaut: dazu `log_parameter_max_length = 0` setzen. `pg_stat_statements` hält keine Werte.
   Hinter einem Pooler wie PgBouncer, der `options` beim Verbindungsaufbau ablehnt („unsupported startup
   parameter“): beide Fristen auf 0 setzen, dann schickt der Dienst keine `options` (die Keepalives des
   Clients bleiben), und dieselben Werte an der Datenbank festlegen:
@@ -373,6 +376,14 @@ ein Test schlägt an, wenn sie veraltet.
   erst, wenn keine Replica des vorigen Images mehr läuft. Hat eine solche nach der Migration noch
   festgeschrieben, den Lauf wiederholen (gefahrlos: ein zweiter Lauf ändert nur, was fehlt); bis dahin
   verweigert die festgeschriebene Benennung des Kern-Graphen solche Dokumente.
+- Die Landkarte zählt Dokumente, wie sie beim Festschreiben gezählt wurden, und die Suche findet sie mit den Wörtern,
+  die dabei geschrieben wurden. Nach den Migrationen 0052 bis 0056 und nach jedem
+  Update, das den Regelstand hebt, einmal
+  `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.map_rules` (im Cluster als
+  einmaliger Job mit dem Image der API): zählt neu, was fehlt oder nach älteren Regeln gezählt ist – erst, wenn
+  keine Replica des vorigen Images mehr läuft. Von Hand Gesetztes bleibt; bis zum Lauf behält jedes Dokument seinen
+  Platz, und die Suche nennt eines ohne Wörter als noch nicht durchsuchbar. Exit-Code 1 heißt, dass ein Dokument scheiterte (seine ID steht im Log, die übrigen sind geschrieben)
+  oder der Lauf selbst; ein weiterer Lauf ist gefahrlos.
 - `THIRD_PARTY_MARKDOWN=public` gibt die Dateien der Einträge ohne Eigentümer (Saat, Recherche:
   Texte Dritter) jedem Besucher ohne Token aus, sobald `PUBLIC_ACCESS` nicht `off` ist. Nur setzen, wo
   die Rechte an diesen Texten eine öffentliche Weitergabe erlauben; der Standard `hidden` gibt sie nur
@@ -408,6 +419,7 @@ freigibt. Was sie von seinem Wortlaut sehen, entscheidet der Rechtestatus der Qu
 | Gliederung: Titel der Knoten, Codes, Art, Niveaus, Zeiten, Verwendungen | ja | ja |
 | Deutung, nur Bestätigtes: Zerlegungen, Konzepte, Berufe | ja | ohne Wortlaut: Operator, Stufe, Verknüpfungen, Prüfstand |
 | Aussagen, Einleitungssätze, Zitate der Fundstellen, Texte der Regeln, Prüfungen und Geltung, Fachangaben | ja | nein; die Seite sagt es |
+| Treffer der Suche | im Wortlaut, mit Ausschnitt | nur in Titeln der Gliederung; ein Wort des Wortlauts bleibt ohne Treffer wie ein unbekanntes |
 | Blöcke der Umwandlung | nur wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist, sonst 403 `file_hidden` | 403 `wording_hidden` |
 | `kern.ttl`, `concepts.ttl` | ja, mit dem, was die Seite demselben Konto zeigt | 403 `wording_hidden` |
 | Zählwerte und Befunde im Baum, Stand der Extraktion | leer | leer |
@@ -458,3 +470,31 @@ antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort 
 Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den
 Status eines Dokuments nennt ihr Export so, wie er beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Was
 sofort gesperrt sein muss, sperrt bis dahin `THIRD_PARTY_MARKDOWN=hidden`.
+
+**Bestand, Suche und Freigabe in Reihe (Migrationen 0052 bis 0056)** kommen mit demselben Update und in derselben
+Reihenfolge; einzustellen ist nichts. Dazu gehört:
+
+1. **Migrationen einspielen.** 0053 baut einen Index auf den Fundstellen (`anchor`), 0055 einen auf den Knoten (`node`); so
+   lange wartet, wer dort schreibt. Gemessen bei 500.000 Aussagen mit je einer Fundstelle: unter 1 s.
+2. **Alle Replicas der API austauschen.** Ein Image davor schreibt beim Festschreiben nichts für die Landkarte.
+3. **Dann einmal `python -m app.db.map_rules`** (Befehl oben), nach `python -m app.db.name_frozen`, wo das noch aussteht.
+   Gemessen bei erfundenen Lehrplänen: 735 mit zusammen 450.000 Aussagen in 46 s auf einem sonst ruhigen
+   Rechner. Der Dienst läuft weiter; gesperrt ist nur das Dokument, das gerade geschrieben wird. Bis dahin führt der Bestand ein früher
+   freigegebenes Dokument unter „ohne Fach“ (`not_counted` zählt es), und die Suche nennt es als noch nicht durchsuchbar.
+4. **Entwürfe einmal neu prüfen lassen,** sobald auch alle Worker das neue Image fahren: Sie prüfen, und eine Prüfung
+   durch einen Worker des vorigen Images zählt nicht. Die Version des Kern-Graphen steigt von 12 auf 13:
+   Jeder Entwurf schuldet danach eine neue Prüfung (ohne Modell, keine Kosten), bevor er sich festschreiben lässt. Die Liste „Freigabe in Reihe“ zeigt
+   sie, wo sonst nichts fehlt, als `check_owed` und prüft viele nacheinander. Aufbewahrte Kern-Dateien festgeschriebener Dokumente baut der Dienst
+   beim nächsten Abruf neu; der erste dauert so lange wie ein erster Export.
+   Ihr Kopf nennt dann zwei Versionen: geprüft unter 12 (oder früher), gebaut mit 13. Das bleibt so und ist kein Fehler.
+5. **Platz einplanen:** rund 100 KB je festgeschriebenem Lehrplan, 70 MB für 735 davon, bei erfundenen Lehrplänen
+   gemessen, echte können abweichen (Wörter der Suche, Tabelle `section_words`); die übrigen neuen
+   Tabellen und Indizes brauchen zusammen rund 1 MB.
+
+Wer was damit tun kann, steht in [anforderungen.md](anforderungen.md); was ein Rollback bedeutet, in
+[sicherung.md](sicherung.md).
+
+**Offene Seiten nach dem Update neu laden**, das gilt für alle, die in der Oberfläche arbeiten: Eine Seite aus dem vorigen
+Image schreibt fest, ohne zu nennen, welche Prüfung sie gezeigt hat, und überschreibt Angaben, die jemand anders inzwischen
+geändert hat. Umgekehrt nennt eine API des vorigen Images der neuen Seite keine Prüfung; dann schreibt die Seite nichts fest
+und bittet, es später noch einmal zu versuchen.

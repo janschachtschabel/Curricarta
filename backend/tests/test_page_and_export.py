@@ -62,9 +62,13 @@ STATED_OTHERWISE = {
 # fields of the pages that hold nothing in the document asked, and why none can
 EMPTY_FIELDS = {
     "Document.copy_of": "of a draft alone",
+    "Document.at_odds": "the same",
+    "Document.newer_revision": "of one another took the place of, as the map has it: test_outdated.py",
+    "Document.current": "the same",
     "Document.origin_url": "of an entry nobody owns: test_a_private_import_s_address_is_told_to_nobody_else",
     "Document.supersedes": "once that is published: test_an_edition_superseded_is_named_once_it_is_published",
     "Document.extraction": "the editors' working state",
+    "Document.checked_run": "the same: test_who_edits_a_document_is_told_its_last_check",
     "Tree.counts": "the same",
     "Node.findings": "the same",
     "Alignment.target_gone": "the same",
@@ -95,6 +99,7 @@ ON_THE_PAGE_ALONE = {
         Concept.labels
         Target.kind Target.label Decomposition.stale Decomposition.applies Link.stale Link.applies
     """,
+    "how it stands among those published later: a file is of its document": "Document.superseded",
     "an import's from MEM-Schule, of which none can be published (migration publication)": "Document.mem",
     "for who reviews: the words of it that are not the statement's": "Decomposition.checks",
     "said by the row it names": """

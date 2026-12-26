@@ -6,15 +6,21 @@
  * them. Frozen, the document goes to the page (`frozen`), which reads it and says so. What is missing for its IRI is
  * named item by item; a check owed is said with the way to the tree, where it is checked; a document closed
  * meanwhile is said and read again (`changed`); another refusal said. While it freezes nothing more is asked.
+ *
+ * It is frozen only as it was shown: the check the first question was asked with goes with both answers, and one
+ * checked again since is said and read again. Without a check to send nothing is asked; an API of
+ * the image before does not name it at all, which is said as that.
  */
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { getDocument, type CurriculumDocument } from "@/api";
+import { useCheckOwed } from "@/checkOwed";
 import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FreezeDialog from "@/components/FreezeDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
+import { elsewhereText } from "@/documentMeta";
 import { freeze, freezeParts, missingParts, missingWords, partState, type IriPart } from "@/documentRevision";
 import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -38,10 +44,14 @@ const busy = ref(false);
 const problem = ref<Notice | null>(null);
 // a check owed: the way to the tree goes with the words
 const owed = ref(false);
+// the check the question was asked with: the page may read another while it stands
+let shown = "";
 
 const offered = computed(() => isEditor() && props.document.frozen_at === null);
 // what its IRI is made of, as the document shows it: what is missing is said on pressing, not asked about
 const parts = computed(() => freezeParts(props.document));
+// what the server would refuse after the question is said with them
+const { owed: checkOwed, look: lookAtCheck } = useCheckOwed(() => props.document);
 // The words of a press are of the parts in the state they were said of - the document read again, or as the server
 // found it -: once the page shows the parts otherwise, they go. The page reading it as they were said keeps them.
 const stateOf = (list: readonly { part: IriPart; set: boolean }[]) => list.map(({ part, set }) => `${part}:${set}`).join(" ");
@@ -69,13 +79,20 @@ function incomplete(missing: readonly string[]): Notice {
 async function ask(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
   let missing = missingParts(props.document);
-  if (missing.length) {
+  const unchecked = !props.document.checked_run;
+  let checkedMeanwhile = false;
+  let untold = props.document.checked_run === undefined;
+  if (missing.length || unchecked) {
     busy.value = true;
     const fresh = await getDocument(props.document.id).catch(() => null);
     busy.value = false;
-    if (fresh) missing = missingParts(fresh);
+    if (fresh) {
+      missing = missingParts(fresh);
+      untold = fresh.checked_run === undefined;
+    }
+    checkedMeanwhile = unchecked && Boolean(fresh?.checked_run);
     saidOf = stateOf(freezeParts(fresh ?? props.document));
-    if (fresh && saidOf !== stateOf(parts.value)) emit("changed");
+    if (checkedMeanwhile || (fresh && saidOf !== stateOf(parts.value))) emit("changed");
   }
   if (missing.length) {
     owed.value = false;
@@ -84,7 +101,29 @@ async function ask(): Promise<void> {
     problem.value = { ...words, text: sayAnew(problem.value?.text ?? "", words.text) };
     return;
   }
+  if (!props.document.checked_run) {
+    if (untold) return refuseWith(t("documents.page.freeze.checkUntold"), false);
+    return refuse(checkedMeanwhile ? "changed_since" : "check_owed");
+  }
+  shown = props.document.checked_run;
+  if (checkOwed.value) {
+    busy.value = true;
+    await lookAtCheck(); // it may have been checked since
+    busy.value = false;
+    if (checkOwed.value === null) return refuseWith(t("documents.page.freeze.checkUnread"), false);
+    if (!checkOwed.value) emit("changed"); // the check it has by now is not the one shown
+    return refuse(checkOwed.value ? "check_owed" : "changed_since");
+  }
   asking.value = props.drafts.length ? "drafts" : "freeze";
+}
+
+function refuse(code: string): void {
+  refuseWith(refusalText(code) ?? t("documents.page.freeze.failed"), code === "check_owed");
+}
+
+function refuseWith(words: string, checkOwed: boolean): void {
+  owed.value = checkOwed;
+  problem.value = { text: sayAnew(problem.value?.text ?? "", words), failed: true };
 }
 
 async function run(acceptViolations: boolean): Promise<void> {
@@ -93,7 +132,7 @@ async function run(acceptViolations: boolean): Promise<void> {
   problem.value = null;
   owed.value = false;
   saidOf = stateOf(parts.value);
-  const done = await freeze(props.document.id, acceptViolations);
+  const done = await freeze(props.document.id, acceptViolations, shown);
   busy.value = false;
   switch (done.outcome) {
     case "frozen":
@@ -110,14 +149,13 @@ async function run(acceptViolations: boolean): Promise<void> {
       if (saidOf !== stateOf(parts.value)) emit("changed");
       return;
     case "owed":
-      owed.value = true;
-      problem.value = { text: refusalText("check_owed") ?? t("documents.page.freeze.failed"), failed: true };
+      refuse("check_owed");
       return;
     case "failed":
       problem.value = done.problem;
       return;
     default:
-      problem.value = { text: refusalText(done.code) ?? t("documents.page.freeze.failed"), failed: true };
+      refuse(done.code);
       if (done.outcome === "closed") emit("changed");
   }
 }
@@ -130,6 +168,10 @@ async function run(acceptViolations: boolean): Promise<void> {
     <ul class="freeze__checks" :aria-label="t('documents.page.freeze.checks')">
       <li v-for="item in parts" :key="item.part" data-test="freeze-check" :class="{ 'freeze__check--missing': !item.set }">
         <AppIcon :name="item.set ? 'check' : 'warning'" /> {{ partState(item) }}
+      </li>
+      <li v-if="checkOwed !== null" data-test="freeze-check" :class="{ 'freeze__check--missing': checkOwed }">
+        <AppIcon :name="checkOwed ? 'warning' : 'check'" />
+        {{ checkOwed ? t("documents.page.freeze.check.owed") : t("documents.page.freeze.check.holds") }}
       </li>
     </ul>
     <p v-if="problem" class="field__error freeze__problem" role="alert">
@@ -158,6 +200,7 @@ async function run(acceptViolations: boolean): Promise<void> {
       v-if="asking === 'freeze'"
       :title="document.title || t('documents.untitled')"
       :revision="document.revision"
+      :doubt="document.at_odds?.length ? elsewhereText(document.regions, document.work, 'page') : undefined"
       @confirm="run(false)"
       @cancel="asking = null"
     />

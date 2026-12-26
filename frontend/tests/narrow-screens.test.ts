@@ -12,7 +12,7 @@ import { SRC, cssRules, stylesOf } from "./sources";
 const source = (path: string) => readFileSync(join(SRC, ...path.split("/")), "utf8");
 
 /** Where a table is stacked: at 40rem, that of the curricula, one column wider, at 50rem already (second look, N3). */
-const widthOf = (file: string) => (file.includes("CurriculumTable") ? "50rem" : "40rem");
+const widthOf = (file: string) => (/CurriculumTable|CoverageTable/.test(file) ? "50rem" : "40rem");
 
 /** The body of the rule for `selector` where the file's table is stacked. */
 function narrowRule(file: string, selector: string): string | undefined {
@@ -48,6 +48,20 @@ describe("a table of prose on a narrow screen", () => {
     const tags = [...source(file).matchAll(/<(table|thead|tbody|tr|th|td)(?![\w-])((?:[^>"']|"[^"]*"|'[^']*')*)>/g)];
     expect(tags.length).toBeGreaterThan(6);
     for (const [, tag, attributes] of tags) expect(attributes, `<${tag}>`).toContain(`role="${roles[tag]}"`);
+  });
+
+  it("lists the countries with something to tell for each subject, and speaks of the others together: the holdings", () => {
+    const file = "components/CoverageTable.vue";
+    expect(narrowRule(file, ".coverage tr")).toMatch(/display:\s*block/);
+    expect(narrowRule(file, ".coverage td")).toMatch(/display:\s*block/);
+    expect(narrowRule(file, ".coverage td[data-label]::before")).toMatch(/content:\s*attr\(data-label\)/);
+    expect(narrowRule(file, ".coverage td.coverage__nothing")).toMatch(/display:\s*none/);
+    expect(narrowRule(file, ".coverage__rest")).toMatch(/display:\s*block/);
+    // wide, the head and the subjects stay: a cell the keyboard comes to is not under them (WCAG 2.4.11)
+    expect(cssRules(stylesOf(source(file))).find(({ selectors }) => selectors.includes(".coverage__scroll"))?.body).toMatch(/scroll-padding:/);
+    // display: block drops a table's roles in some engines, and the subject heads its row
+    for (const role of ["table", "rowgroup", "row", "columnheader", "rowheader", "cell"]) expect(source(file)).toContain(`role="${role}"`);
+    expect(source(file)).toContain('class="visually-hidden-medium"');
   });
 
   it.each([
@@ -93,6 +107,20 @@ describe("a batch's long titles on a narrow screen", () => {
     ["views/BatchesView.vue", ".batches__title"],
     ["components/BatchStart.vue", ".batch-start__failure ul"],
   ])("break anywhere: %s", (file, selector) => {
+    const body = cssRules(stylesOf(source(file))).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
+    expect(body).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
+// seen in a browser: one long word in a row's title widened the page to 557 px at 320
+describe("a curriculum of the editors' list on a narrow screen", () => {
+  it.each([
+    ["components/SettlingRow.vue", ".settling-row h4 a"],
+    ["components/SettlingResults.vue", ".settling-results"],
+    ["components/SettlingFreeze.vue", ".asked"],
+    ["components/SettlingTwice.vue", ".twice"],
+    ["components/SettlingRunning.vue", ".settling-running"],
+  ])("breaks its title anywhere: %s", (file, selector) => {
     const body = cssRules(stylesOf(source(file))).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(" ");
     expect(body).toMatch(/overflow-wrap:\s*anywhere/);
   });
@@ -213,6 +241,15 @@ describe("an entry of a row's values on a narrow screen", () => {
       expect(of(file, prose), file).toMatch(/overflow-wrap:\s*anywhere/);
     }
     expect(of("components/ConceptGroupFacts.vue", ".proposal-facts__heading")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  // a long word of a title widened its link's box, and the page with it (seen at 320 px, plan M4 A5)
+  it("keeps what a search found to the page's width, a long word breaking anywhere", () => {
+    const rules = cssRules(stylesOf(source("components/HitList.vue")));
+    const of = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join(";");
+    for (const list of [".hits", ".hits__sections"]) expect(of(list), list).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const text of [".hits__item", ".hits__title"]) expect(of(text), text).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(of(".hits__facts")).toMatch(/flex-wrap:\s*wrap/);
   });
 
   it("keeps the review of alignments to the page's width, a long word breaking anywhere", () => {

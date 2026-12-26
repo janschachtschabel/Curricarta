@@ -13,9 +13,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from app.api.internal import INTERNAL_PATHS
+from tests.answer_models import SEARCH as SEARCHED
 from tests.api.reading import Header, opened
 from tests.api.test_documents import PUBLIC
-from tests.published_document import Published
+from tests.published_document import Mark, Published
 from tests.reading_routes import DOCUMENT, INTERNAL, query_parameters, reading_routes, until_ready
 
 KERN, CONCEPTS = f"{DOCUMENT}/kern.ttl", f"{DOCUMENT}/concepts.ttl"
@@ -25,6 +26,16 @@ SOURCE = "/api/v1/sources/{source_id}"
 REGISTER = "/api/v1/sources?status&provenance&country&q={title}&candidates=false"
 LIST = "/api/v1/documents/page?q={title}&region&sector"
 PUBLISHED, DRAFTS = (f"/api/v1/documents/page?published={each}" for each in ("true", "false"))
+SETTLING = "/api/v1/documents/settling"
+SETTLING_ONE = f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}"
+# a cell of the map with its list and what the register knows of it: the document is on the map, its entry
+# in the register where it is of no account
+COVERAGE, KNOWN = "/api/v1/coverage", "/api/v1/coverage/register"
+FILTERED = "sector&stage=none&school_form=none"
+CELL = f"{COVERAGE}?{FILTERED}&superseded=true"
+MAPPED = "/api/v1/documents/page?mapped=true&region&superseded=true"
+BEHIND = f"/api/v1/documents/page?mapped=true&subject=none&{FILTERED}"
+KNOWN_OF = f"{KNOWN}?region&subject=none&{FILTERED}"
 SEARCH = "/api/v1/concepts?q&concept_class=content"
 NO_TOKEN = "401 unauthorized"  # noqa: S105 - an answer
 # what another account and a visitor are answered, and by which routes: "closed | open", where the rights of
@@ -35,6 +46,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/me", "/api/v1/me/usage", "/api/v1/profiles/{sector}/form",
         "/api/v1/sources", REGISTER, SOURCE,
         "/api/v1/documents/page", LIST, PUBLISHED, DRAFTS, "/api/v1/documents",
+        MAPPED, BEHIND, COVERAGE, CELL, KNOWN, KNOWN_OF, f"{DOCUMENT}/facets",
         "/api/v1/documents?source_id", "/api/v1/documents?work_id", "/api/v1/works", "/api/v1/works?q=Werk",
         DOCUMENT, f"{DOCUMENT}/tree", f"{DOCUMENT}/specifications", f"{DOCUMENT}/assessments",
         f"{DOCUMENT}/rules", f"{DOCUMENT}/occupations", STATEMENT, NODE,
@@ -55,7 +67,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/concepts/review?concept_class=content", "/api/v1/concepts/{concept_id}/alignments",
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
-        "/api/v1/lexicon/review", "/api/v1/lexicon/terms",
+        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING, SETTLING_ONE,
         # what sources are read together, and what for: the editors' work and the payer's money
         "/api/v1/batches", "/api/v1/batches/{batch_id}?state=waiting",
     ],
@@ -69,7 +81,7 @@ ANSWERS = {asked: answers for answers, each in ASKED.items() for asked in each}
 # parameters that only cut an answer short or say where it goes on, by the routes that have them
 CUTTING = {
     **dict.fromkeys(("/api/v1/accounts", "/api/v1/sources", "/api/v1/mem/plans", "/api/v1/documents/page",
-                     "/api/v1/batches", "/api/v1/batches/{batch_id}"),
+                     "/api/v1/batches", "/api/v1/batches/{batch_id}", SETTLING, KNOWN),
                     frozenset({"limit", "offset"})),
     **dict.fromkeys(("/api/v1/works", "/api/v1/concepts"), frozenset({"limit"})),
     **dict.fromkeys(("/api/v1/concepts/review", "/api/v1/alignments/review"), frozenset({"after", "limit"})),
@@ -79,6 +91,7 @@ CUTTING = {
 NAMES = {
     "/api/v1/sources": "source", REGISTER: "source", SOURCE: "source",
     "/api/v1/documents/page": "document", LIST: "document", PUBLISHED: "document",
+    MAPPED: "document", BEHIND: "document", f"{DOCUMENT}/facets": "specification",
     "/api/v1/documents": "document",
     "/api/v1/documents?source_id": "document", "/api/v1/documents?work_id": "document",
     "/api/v1/works": "work", "/api/v1/works?q=Werk": "work", DOCUMENT: "document",
@@ -97,6 +110,10 @@ OF_NO_DOCUMENT = {
     "/api/v1/me": "the caller's own account",
     "/api/v1/me/usage": "the caller's own usage",
     "/api/v1/profiles/{sector}/form": "the fields of a sector's form, from the vocabularies",
+    COVERAGE: "how many published curricula there are, the same for every account",
+    CELL: "how many of them a filter lets through",
+    KNOWN: "addresses of the register's entries of no account, which every account sees there",
+    KNOWN_OF: "those of one cell",
     DRAFTS: "what is not published, listed to who edits it: a page with nothing on it",
 }
 # the searches, and their answers where nothing fits
@@ -140,6 +157,8 @@ def ask(client: Any, asked: str, values: dict[str, str], header: Header) -> Answ
     )
     is_json = answer.headers.get("content-type", "").startswith("application/json")
     body = answer.json() if is_json else answer.text
+    if isinstance(body, dict):
+        body.pop("as_of", None)  # when it was read
     refused = "" if answer.status_code == 200 else f" {body['code']}"
     heads = answer.headers.multi_items()
     sent = "\n".join(f"{name}: {value}" for name, value in heads)
@@ -212,3 +231,13 @@ def asks_for_hidden_rows(made: Published, client: Any, stranger: Header) -> None
         assert [ask(client, path, asked, header).status for header in (stranger, {})] == [none, NO_TOKEN], (
             name
         )
+
+
+def searched_by(client: Any, marks: Iterable[Mark], header: Header) -> dict[Mark, Answer]:
+    """What a search for each mark's own text answers (POST /api/v1/search, plan M4 A5)."""
+    answers = {}
+    for mark in marks:
+        answer = client.post(f"{PUBLIC}{SEARCHED}", headers=header, json={"q": mark.text})
+        heads = answer.headers.multi_items()
+        answers[mark] = Answer(str(answer.status_code), answer.text, heads, answer.json())
+    return answers

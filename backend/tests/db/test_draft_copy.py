@@ -44,17 +44,19 @@ LEFT_OUT = {
     "workload": {"kind"}, "time_span": {"kind"}, "level_assignment": {"kind"},
     "applicability_context": {"kind"}, "rule_link": set(),
     "assessment": {"kind"}, "assessment_target": set(),
-    "placement": {"kind"},
+    "placement": {"kind"}, "specification_facet": set(),
 }  # fmt: skip
 # The tables naming a document or a row the copy takes whose own rows it does not take: the runs, their
 # units and findings; the gold standard's samples, drawn of the revision they name; the concepts proposed in
 # it and what N1 read of its statements - no rows of the document but of the interpretation beside it (plan
 # M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py); the vectors
-# of its texts, reckoned anew; its publication, which is that revision's: a draft is nobody else's to read;
-# the item of a batch that led to it
+# of its texts, reckoned anew; its publication, which is that revision's, and when that was taken back: a
+# draft is nobody else's to read; the item of a batch that led to it; its numbers
+# on the map and the words it is searched by, which are told as the copy is frozen
 NOT_COPIED = {
     "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
-    "concept_link", "occupation_link", "embedding", "publication", "batch_item",
+    "concept_link", "occupation_link", "embedding", "publication",
+    "publication_withdrawn", "batch_item", "document_measure", "section_words",
 }  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"
@@ -570,7 +572,7 @@ async def test_the_copy_takes_every_column_and_table_but_those_it_leaves_by_desi
 async def test_of_two_copies_made_at_once_the_second_is_told_of_the_first(
     url: str, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
-    # neither sees the other's draft before it commits: the index of one draft by IRI decides
+    # neither sees the other's draft before it commits: the second waits for the lock of what is copied
     await filled(connection, document)
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
@@ -581,7 +583,7 @@ async def test_of_two_copies_made_at_once_the_second_is_told_of_the_first(
             async with other.transaction():
                 first = await copy_document(other, document.id)
                 waiting = asyncio.create_task(copy_document(connection, document.id))
-                await waiting_for_a_lock(watcher, connection.info.backend_pid, "transactionid")
+                await waiting_for_a_lock(watcher, connection.info.backend_pid)
         finally:
             with pytest.raises(CopyRefused) as raced:
                 if waiting is not None:

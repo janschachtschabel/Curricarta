@@ -85,13 +85,29 @@ describe("freezing a document", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("says before the question is answered that its work is of another country", async () => {
+    const words = "Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.";
+    const wrapper = section({ ...DOCUMENT, regions: ["DE-BY"], at_odds: ["work_region"] });
+    await freezeButton(wrapper).trigger("click");
+    const described = dialog(wrapper).attributes("aria-describedby")!.split(" ").map((id) => globalThis.document.getElementById(id)?.textContent);
+    expect(described.join(" ")).toContain(words);
+    expect(described.join(" ")).toContain("ändere vorher unter „Werk und Ausgabe“ das Werk oder die Länder.");
+    expect(await violations(wrapper.html())).toEqual([]);
+    shown?.unmount();
+
+    // the server decides it: where it says nothing, nor does the question
+    const quiet = section({ ...DOCUMENT, regions: ["DE-BY"], at_odds: [] });
+    await freezeButton(quiet).trigger("click");
+    expect(dialog(quiet).text()).not.toContain("Der Lehrplan nennt");
+  });
+
   it("freezes on yes and hands the frozen document to the page", async () => {
     const sent = vi.spyOn(api, "freezeDocument").mockResolvedValue(FROZEN);
     const wrapper = section();
 
     await confirmFreeze(wrapper);
 
-    expect(sent).toHaveBeenCalledWith("d1", false);
+    expect(sent).toHaveBeenCalledWith("d1", false, "x5-1");
     expect(wrapper.emitted("frozen")).toEqual([[FROZEN]]);
   });
 
@@ -108,7 +124,7 @@ describe("freezing a document", () => {
     await wrapper.get("[data-test=confirm]").trigger("click");
     await flushPromises();
 
-    expect(sent).toHaveBeenLastCalledWith("d1", true);
+    expect(sent).toHaveBeenLastCalledWith("d1", true, "x5-1");
     expect(wrapper.emitted("frozen")).toEqual([[FROZEN]]);
   });
 
@@ -126,7 +142,7 @@ describe("freezing a document", () => {
     expect(wrapper.find("[role=dialog]").exists()).toBe(false);
   });
 
-  // the irreversible dialog opened with Werk, Herausgeber and Fassung unset (UI review m5)
+  // the irreversible dialog opened with work, issuer and edition unset (UI review m5)
   it("lists what its IRI is made of, each with whether it is set", () => {
     const wrapper = section({ ...DOCUMENT, issuer: "  ", edition: null });
 
@@ -298,6 +314,82 @@ describe("freezing a document", () => {
 
     expect(wrapper.get("[role=alert]").text()).toContain(refusalText("no_iri_base"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  // another editor changed it and had it checked, while this page stood open: what is frozen is what was shown
+  it("says a document checked again since it was shown, has it read again and freezes nothing by itself", async () => {
+    const sent = vi.spyOn(api, "freezeDocument").mockRejectedValue(new ApiError("server", 409, "changed_since", "Changed.", { checked_run: "x5-2" }));
+    const wrapper = section();
+
+    await confirmFreeze(wrapper);
+
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("changed_since"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the check it was asked with, though the page reads another while the question stands", async () => {
+    const sent = vi
+      .spyOn(api, "freezeDocument")
+      .mockRejectedValueOnce(new ApiError("server", 409, "has_violations", "Violations.", { violations: 3 }))
+      .mockResolvedValue(FROZEN);
+    const wrapper = section();
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    await wrapper.setProps({ document: { ...DOCUMENT, checked_run: "x5-2" } });
+    await wrapper.get("[data-test=confirm]").trigger("click");
+    await flushPromises();
+    await wrapper.setProps({ document: { ...DOCUMENT, checked_run: "x5-3" } });
+    await wrapper.get("[data-test=confirm]").trigger("click");
+    await flushPromises();
+
+    expect(sent.mock.calls).toEqual([["d1", false, "x5-1"], ["d1", true, "x5-1"]]);
+  });
+
+  // no check to send: the server would compare nothing, and take one made meanwhile
+  it("asks nothing of a document the page knows no check of, and says the check owed", async () => {
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve({ ...DOCUMENT, checked_run: null }));
+    const wrapper = section({ ...DOCUMENT, checked_run: null });
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("check_owed"));
+    expect(wrapper.find("[data-test=freeze-tree]").exists()).toBe(true);
+    expect(wrapper.emitted("changed")).toBeUndefined();
+  });
+
+  it("has the page read a document checked for the first time meanwhile, before it asks", async () => {
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve({ ...DOCUMENT }));
+    const wrapper = section({ ...DOCUMENT, checked_run: null });
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("changed_since"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  // an API of the image before does not name the check: undefined is no check to send
+  it.each([
+    ["the API names one by now", "x5-2", () => refusalText("changed_since")],
+    ["there is none", null, () => refusalText("check_owed")],
+    ["the API still names none", undefined, () => t("documents.page.freeze.checkUntold")],
+  ])("reads a document again that names no check at all, and asks nothing: %s", async (_what, now, words) => {
+    const told = (checked_run?: string | null) => ({ ...DOCUMENT, checked_run }) as CurriculumDocument;
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(told(now)));
+    const wrapper = section(told());
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(words());
+    expect(wrapper.find("[data-test=freeze-tree]").exists()).toBe(now === null);
   });
 
   it("says another failure as one", async () => {

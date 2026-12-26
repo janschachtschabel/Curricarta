@@ -36,6 +36,8 @@ THE_SERVICE_READS = {
 READERS_ARE_MADE = {
     "app.api.source_content.reader",
     "app.api.source_content.viewer",  # who sees it, not what is told
+    # the measure of the map's queries: of an empty database it fills with invented curricula, no other
+    "app.db.measure_map._asking",
     "app.db.source_queries",  # SERVICE
     "app.db.source_queries.any_other",  # what a file made for others is read as: no rights at all
 }
@@ -44,7 +46,8 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _HOLDERS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 TEXT_COLUMNS = """
 SELECT c.table_name || '.' || c.column_name FROM information_schema.columns c
-WHERE c.table_schema = 'public' AND (c.data_type IN ('text', 'jsonb') OR c.udt_name = '_text') AND (
+WHERE c.table_schema = 'public' AND (
+    c.data_type IN ('text', 'jsonb', 'tsvector') OR c.udt_name = '_text') AND (
     c.table_name IN ('document', 'document_block', 'conversion', 'variant') OR EXISTS (
         SELECT FROM information_schema.columns o
         WHERE o.table_schema = 'public' AND o.table_name = c.table_name AND o.column_name = 'document_id'

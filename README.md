@@ -143,6 +143,16 @@ weiterer Lauf nötig und gefahrlos. Im
 Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.name_frozen`.
 Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `specifications`, `variants`, `rules`), ein
 Fehler endet mit einer Logzeile und Exit-Code 1, ohne dass etwas benannt ist.
+`python -m app.db.map_rules` schreibt für jedes festgeschriebene Dokument, dem auf der Landkarte etwas fehlt oder
+das nach einem älteren Regelstand gezählt ist, Fach, Jahrgänge, Stufe, Schulform, seine Zahlen und die Wörter, mit
+denen die Suche es findet, neu: einmal nach dem Update auf die Migrationen 0052 bis 0056 und nach jedem, das den
+Regelstand hebt (`MAP_RULES`; Reihenfolge und Dauer: `docs/uebergabe/konfiguration.md`, „Reihenfolge beim Update“). Bis dahin nennt die Suche solche Dokumente als noch nicht durchsuchbar. Er läuft, wenn keine
+Replica des vorigen Images mehr festschreibt; hat eine solche inzwischen festgeschrieben, ist ein weiterer Lauf
+nötig und gefahrlos. Was von Hand gesetzt ist, bleibt. Bis dahin behält ein Dokument seinen Platz. Jedes Dokument
+wird für sich geschrieben: Scheitert eines, nennt das Log seine ID, die übrigen sind geschrieben. Im
+Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.map_rules`.
+Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `failed`), Exit-Code 1 heißt, dass eines oder der
+Lauf selbst scheiterte.
 Migration 0035 legt Niveau, Zeit und Umfang als eigene Tabellen an (`level_assignment`, `time_span`,
 `workload`); eine Entwurfskopie, die eine Replica des vorigen Images während des Updates anlegt, übernimmt
 sie nicht: Die Kopie eines mit Werten festgeschriebenen Dokuments kommt dann ohne sie. Darum alle Replicas
@@ -330,7 +340,7 @@ ungültig.
     gespeichert; Verletzungen stehen als Tabelle, mit Links auf die Zeilen im Baum, wo sie eine Zeile treffen.
 - Kern-Export: `GET /api/v1/documents/{id}/kern.ttl` gibt jedes festgeschriebene Dokument – extrahiert oder
   aus MEM-Schule importiert – als RDF nach dem Curriculum-Kern 1.0 aus (Turtle, als Download), unter den IRIs,
-  die es beim Festschreiben bekam: Werk (`cur:versionOf`), Revision (`owl:versionInfo`), ersetzte Fassung,
+  die es beim Festschreiben bekam: Werk (`cur:versionOf`), Revision (`owl:versionInfo`), ersetzte Ausgabe,
   Spezifikationen mit ihren Geltungskontexten (`cur:applicability`), Varianten, Knoten und Aussagen mit ihren
   Niveaus, Zeiträumen und Umfängen (`cur:levelAssignment`, `cur:timeSpan`, `cur:workload`/`cur:totalWorkload`),
   Regeln (`<dokument>/rule-<n>`), Prüfungen mit ihren Niveaus (`<dokument>/assessment-<n>`) und Verwendungen
@@ -342,12 +352,12 @@ ungültig.
   keine Lizenz eigener Angaben. Ein Import nennt dazu wie sein MEM-Export den MEM-Plan als Quelle und Herkunft
   (`prov:wasDerivedFrom`), die Namensnennung und, wo eingetragen, die Lizenz der MEM-Daten am Plan. Die Zahl der
   beim Festschreiben angenommenen Verstöße steht im Kopf `Curricarta-Accepted-Violations` und als
-  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 12) steigt mit jeder Änderung
+  Kommentarzeile am Anfang der Datei. Die Version des Kern-Graphen (heute 13) steigt mit jeder Änderung
   dessen, was der Graph aus denselben Zeilen macht, oder wie X5 ihn prüft (Formen, Modell, pyshacl); jeder
   Lauf von X5 merkt sich die, unter der er prüfte.
   Hat X5 das Dokument unter einer anderen Version des Kern-Graphen geprüft, als die API jetzt baut – oder
   vor Migration 0036, dann `unknown` –, nennt der Kopf
-  `Curricarta-Graph-Version` beide (`checked=unknown; built=12`), ebenso eine Kommentarzeile; festgeschrieben
+  `Curricarta-Graph-Version` beide (`checked=unknown; built=13`), ebenso eine Kommentarzeile; festgeschrieben
   wird es nicht neu geprüft, die Zahl der angenommenen Verstöße bleibt die beim Festschreiben.
   - **Bau:** ein Kindprozess je Export, höchstens zwei je Prozess, innerhalb von `KERN_EXPORT_TIMEOUT_S`
     (30 s), ohne erneute SHACL-Prüfung (X5 hat denselben Graphen unter Entwurfsnamen geprüft). Das Ergebnis
@@ -368,7 +378,7 @@ ungültig.
     `THIRD_PARTY_VERBATIM` den Wortlaut ganz freigeben (sonst 403 `wording_hidden`; ein nicht freigegebenes ist
     ihm 404 `no_document`), und zwar das, was ihm auch die Seiten zeigen: keine verworfene Zeile und nichts
     unter einem verworfenen Knoten, an jeder Zeile und jedem Wert den Prüfstatus. Es fehlen die Adresse eines
-    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Fassung und was die Seiten anderen nicht
+    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Ausgabe und was die Seiten anderen nicht
     nennen (etwa Rechtsform und Geltungsdauer, Layout, Zeichenstellen). Die Kommentarzeilen sagen, dass die
     Datei nicht das ganze Dokument ist und nach welchem Rechtestatus sie den Wortlaut enthält; von der Prüfung
     durch X5 sagt sie nichts, und beide Köpfe fehlen. Auch diese Datei wird aufgehoben, unter
@@ -859,28 +869,40 @@ ungültig.
   ein neues (`title`, `region` wie `DE-NW`, `short_title` als Slug wie `lp-physik`) –, nur durch
   Redaktion/Admin (sonst 403 `not_editor`); 404 `no_work` für ein Werk, das es nicht gibt. Ein anderes Werk
   schuldet wie jede Bearbeitung eine neue X5-Prüfung. Metadaten: `PATCH /api/v1/documents/{id}` setzt
-  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert) und `supersedes`, die
-  Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
+  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert), `regions`, die Länder,
+  in denen der Bestand das Dokument zählt (`null` oder leer: das Land des Werks; auch unter einer IRI zu ändern,
+  ein festgeschriebenes über seine Entwurfskopie), und `supersedes`, die
+  Ausgabe, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
   festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
   lesbar und ohne Kreis über die Revisionen, sonst 422 `invalid_field` (`details.field` `supersedes`,
   auch für ein Dokument, das er nicht sieht); die Antwort nennt sie als `supersedes` (`id`, `iri`,
   `edition`; ein Wechsel des Werks über `PATCH …/work` lässt sie fallen) jedem, der das Dokument lesen darf,
-  auch wo er die ersetzte Fassung selbst nicht sieht – der Kern-Graph nennt ihre IRI ohnehin –, der
+  auch wo er die ersetzte Ausgabe selbst nicht sieht – der Kern-Graph nennt ihre IRI ohnehin –, der
   Kern-Graph mit ihrer IRI, eine Entwurfskopie übernimmt sie –
   durch Eigentümer und Redaktion/Admin, 422 `invalid_field` wie beim Bearbeiten; eine Änderung
   schuldet X5 eine Prüfung; erst wenn X4 fertig ist, wie jede Bearbeitung des Baums (409 `not_extracted`;
   vor X1 überschriebe eine Extraktion sie mit dem, was X1 liest), ein neues Werk mit speicherbarem Titel und
   einem Land des Regionenvokabulars (422 `invalid_field`). Beide nicht neben einem offenen Job und nicht
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
-  Herausgeber und Fassung, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
-  die Antwort ist das Dokument.
-- Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`), nur
+  Herausgeber und Ausgabe, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
+  die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
+  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger
+  Folge – und `supersedes`, der ID oder `null`), überschreibt nichts, was inzwischen jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
+  `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
+  Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
+  festschreiben ließe; `details.work` nennt das vorhandene – das mit IRI, sonst das älteste –, es fehlt, wo nur
+  Dokumente es kennen, von denen der Aufrufer nichts erfährt. Das Werk, das ein Dokument dabei verlässt, geht mit
+  ihm, wenn es keine IRI und kein anderes Dokument hat (im Audit `deleted`): So lässt sich ein Tippfehler im Titel
+  berichtigen, indem man das Werk unter demselben Land und Kurztitel neu anlegt.
+- Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`; `checked_run`, freiwillig), nur
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
-  Herausgeber oder Fassung, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
-  IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), X5 lief nie (eine Kopie:
-  vor ihrem Prüfjob), schuldet eine Prüfung oder eine Fundstelle ist ungeprüft (`check_owed`,
-  `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht), Verstöße unter den Befunden ohne
+  Herausgeber oder Ausgabe, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
+  IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), `checked_run` nennt eine
+  andere als die jetzt letzte fertige Prüfung (`changed_since`, `details.checked_run`: jemand hat seit der
+  Anzeige neu geprüft), X5 lief nie (eine Kopie: vor ihrem Prüfjob), schuldet eine Prüfung oder eine
+  Fundstelle ist ungeprüft (`check_owed`, `details.unchecked`; Fundstellen verworfener Aussagen zählen nicht),
+  Verstöße unter den Befunden ohne
   `accept_violations` (`has_violations`, `details.violations`). Dann bekommen Werk
   (`…/work/<land>/<kurztitel>`), Dokument (`…/doc/<land des Werks>/<herausgeber>/<kurztitel des
   Werks>/<fassung>`), Spezifikationen und Varianten (`<dokument>/spec/<schlüssel>`,
@@ -900,20 +922,56 @@ ungültig.
   eine Zeile passt nicht mehr zum heutigen Vokabular, etwa ein Knotentyp, den eine spätere Ladung unter
   seiner Funktion herausnahm (`vocabulary_changed`, `details.check`: die Prüfung, an der sie scheitert).
   Audit `document.copy`.
-  In der Oberfläche nennt die Dokumentseite unter „Werk und Fassung“ Herausgeber, Fassung, Werk, IRI,
-  Revision und die ersetzte Fassung; bis zum Festschreiben ändern Eigentümer und Redaktion dort Titel, Herausgeber und Fassung (mit IRI
-  nur noch den Titel) sowie die ersetzte Fassung – zur Wahl stehen die festgeschriebenen Fassungen des
+  In der Oberfläche nennt die Dokumentseite unter „Werk und Ausgabe“ Herausgeber, Ausgabe, Werk, IRI,
+  Revision und die ersetzte Ausgabe; bis zum Festschreiben ändern Eigentümer und Redaktion dort Titel, Herausgeber und Ausgabe (mit IRI
+  nur noch den Titel) sowie die ersetzte Ausgabe – zur Wahl stehen die festgeschriebenen Ausgaben des
   Werks, die sie lesen dürfen (`GET …/documents?work_id=…`), je IRI die neueste Revision –, und die
-  Redaktion setzt das Werk, solange es keines hat – ein bekanntes aus den
-  Dokumenten, die sie sieht, oder ein neues mit Titel, Land und Kurztitel; ein Wechsel geht nur über `PATCH
-  …/work`. Festgeschrieben wird, was gespeichert ist; ein ungespeicherter Eintrag geht verloren.
+  Redaktion setzt das Werk oder ändert es – ein bekanntes aus den
+  Dokumenten, die sie sieht, oder ein neues mit Titel, Land und Kurztitel.
+  Festgeschrieben wird, was gespeichert ist; ein ungespeicherter Eintrag geht verloren.
   „Festschreiben“ (Redaktion) fragt vorher, mit den Folgen; nennen die Befunde Verstöße, fragt es noch einmal
   mit ihrer Zahl. Was der IRI fehlt, nennt es einzeln, eine ausstehende Prüfung mit dem Weg zum Baum.
   Festgeschrieben steht oben, wann und als welche Revision, dazu für die Redaktion „Als Entwurf kopieren“, das
   die Seite der Kopie öffnet; eine Entwurfskopie nennt ihre Vorlage. Extraktion und Reparatur bietet die Seite
   dort nicht mehr an. Unter „Herkunft“ nennt die Seite Herkunft, Rechte, Lizenz und Quelltyp des Eintrags und wie
-  seine Datei geholt wurde; unter „Werk und Fassung“ die übrigen Revisionen derselben IRI. Ein Befund an einem
+  seine Datei geholt wurde; unter „Werk und Ausgabe“ die übrigen Revisionen derselben IRI. Ein Befund an einem
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
+- Fach, Jahrgänge, Stufe, Schulform: Danach zählt die Landkarte einen Lehrplan. Regeln leiten sie ohne Modell je
+  Spezifikation ab, jede Angabe für sich, in dieser Reihenfolge: von Hand, ein bestätigter Wert der zweiten
+  Schicht, der Wortlaut der Spezifikation, das Register. Was im Zweifel steht, bleibt leer. Geschrieben werden
+  sie beim Festschreiben. Greift eine Regel fehl, setzt `PUT
+  /api/v1/documents/{id}/facets/{specification_id}` (nur Redaktion/Admin, sonst 403 `not_editor`; Entwurf wie
+  festgeschriebenes Dokument) die Angabe von Hand: `subject`, `grades` (`grade_from`, `grade_to`), `stages`,
+  `school_forms`. Was der Körper nennt, gilt von Hand, `"none"` bei Fach und Jahrgängen (bei den Listen `[]`)
+  heißt: von Hand keins, `null` geht an die Regel zurück, der Rest bleibt. Das Fach kann feiner sein als die
+  Zeile der Landkarte (`politik` steht bei `politik-wirtschaft`). Die Stufe folgt den Jahrgängen, auch denen
+  von Hand; wo keine bekannt sind, sagen sie die Wörter („Sekundarstufe I“, „gymnasiale Oberstufe“) oder die
+  Grundschule als einzige Schulform. `revision` ist die gelesene, `null`, wo es noch keine Zeile gibt; sonst 409 `stale_revision` mit
+  dem heutigen Stand. Die Antwort sagt, was heute gilt; die Landkarte zählt, was gespeichert ist, und bei
+  einem festgeschriebenen Dokument geht beides nach einem neuen Register oder einem neuen Regelstand
+  auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
+  `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit; was
+  danach am festgeschriebenen Dokument gesetzt oder an die Regel zurückgegeben wird, gilt auch in ihr und
+  in deren Kopie, solange sie nicht freigegeben sind (auch festgeschrieben), wenn sie es nicht selbst von Hand
+  anders sagen. Je Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
+  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten. `GET
+  /api/v1/documents/{id}/facets` nennt sie jedem, der das Dokument lesen darf: bei einem festgeschriebenen, was
+  die Landkarte zählt, bei einem Entwurf, was das Festschreiben schriebe; `disagrees` nur, wer es bearbeitet.
+- Bestand: `GET /api/v1/coverage` sagt jedem Konto dasselbe: wie viele freigegebene Lehrpläne eines Bereichs
+  hier liegen (`sector`, Standard `school`), in der Schule je Fach und Land, sonst je Land. Je Zelle nennt sie
+  `here`, `older` (Ausgaben, die eine freigegebene neue abgelöst hat; sie zählen erst mit `superseded=true` in
+  `here` mit) und `register`: `known`, wo das Register dort eine Adresse kennt, sonst `none`, nie eine Zahl.
+  Eine Zelle, die fehlt, heißt: Hier liegt nichts, nicht: Es gibt nichts. Von einer Ausgabe zählt ihre höchste
+  freigegebene Revision; ein Lehrplan für zwei Länder steht in beiden Zellen und zählt in der Zeile einmal.
+  `stage` und `school_form` filtern (`none`: nicht bekannt), `without_stage` und `without_school_form` sagen, wie
+  viele deshalb fehlen, weil niemand die Angabe kennt, `without_subject`, bei wie vielen das Fach ganz
+  oder für einen Lehrplan darin fehlt. `not_counted`
+  sind Dokumente des Bereichs, für die noch nichts geschrieben ist, `older_rules` solche nach einem früheren
+  Regelstand (beides behebt `python -m app.db.map_rules`). Hinter einer Zahl steht `GET
+  /api/v1/documents/page?mapped=true` mit `sector`, `region`, `subject` und denselben Filtern: dieselbe
+  Bedingung, also gleich viele. Hinter `known` steht `GET /api/v1/coverage/register` mit denselben Filtern, jede
+  Adresse einmal (`limit`, `offset`): nur Einträge ohne Konto, nie den Upload eines anderen, auch nicht für die
+  Redaktion. Ein Eintrag der Länderrecherche hat sein Fach aus dem Titel, sonst steht er unter `none`.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
   /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion
@@ -931,10 +989,62 @@ ungültig.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
   freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
-  stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
+  stören nicht), `region` (wie `DE-NW`: ein Land des Dokuments oder, wo es keines nennt, das seines Werks), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  Jedes Dokument, hier wie einzeln, sagt, ob ein anderes seinen Platz hat, und zwar allein nach dem, was
+  freigegeben ist: `superseded` (eine andere Ausgabe ersetzt es), `newer_revision` (die letzte freigegebene
+  Revision seiner IRI, wenn sie später ist) und `current` (`id`, `iri`, `edition`, `revision`), das Dokument, das
+  jetzt gilt, auch über mehrere Ausgaben hinweg; die Suche nennt die ersten beiden ebenso.
+  Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
+- Suche im Wortlaut: `POST /api/v1/search` (`q` höchstens 200 Zeichen; `sector`, `region`, `subject` (auch mit den
+  Fächern, die im Bestand in seiner Zeile stehen), `stage`,
+  `mine`, `limit` höchstens 50, Standard 20, `offset`) findet für jedes Konto die Abschnitte der freigegebenen und
+  der eigenen Dokumente, in denen alle Wörter stehen: im Wortlaut, wo die Rechte ihn zeigen lassen
+  (`wording_searched`), sonst nur in den Titeln der Abschnitte. Je Dokument kommen die Zahl der Abschnitte und die
+  ersten drei mit Ausschnitt, als Textstücke mit `hit`, nie als HTML. `searched_whole`, `searched_titles`,
+  `not_searchable` und `drafts_left_out` sagen, was durchsucht wurde: von den eigenen Entwürfen die zehn zuletzt
+  geänderten, zusammen bis zu 3 MB Text. Ein Wort gilt mit seinem Wortstamm („Schüler“ findet auch „Schule“), das letzte ab drei Zeichen auch
+  als Wortanfang; in zusammengesetzten Wörtern wird nicht gesucht. 422 `only_stop_words`, wenn kein Wort bleibt,
+  nach dem sich suchen lässt; 429 `too_many_searches` nach 30 Suchen in der Minute;
+  503 `search_too_long`, wenn eine Suche länger als 10 s braucht. Die Suchwörter stehen im Körper der
+  Anfrage, in keiner Adresse, keinem Log der App und keinem Audit. Eine Ausnahme: Folgt jemand nach einer Suche ohne
+  Treffer dem Link, der dieselben Wörter unter „Lehrpläne“ sucht, stehen sie wie bei der Suche dort in der Adresse,
+  also im Verlauf des Browsers und im Zugriffslog des Webservers.
+- Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
+  die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
+  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region` (wie bei den Lehrplänen
+  auch das Land des Werks), `sector`, `state`,
+  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt.
+  `counts` zählt je Stand, was zu `region` und `sector` passt, gleich welcher `state` gefragt ist, und ist
+  `null` mit `document` oder `proposals=false`. `document` (mehrfach,
+  höchstens 200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der
+  Liste steht, fehlt in der Antwort. `state` sagt, woran ein Festschreiben jetzt scheitert, nach denselben
+  Regeln wie dieses: `checking` (ein Job läuft oder wartet), `gaps` (`missing` nennt, was fehlt),
+  `check_owed`, `violations`, sonst `ready`; `frozen` fehlt nur die Freigabe. `iri_base` ist `false`, wo der
+  Dienst mangels `IRI_BASE` nichts festschreibt; ob die IRI schon vergeben ist, zeigt erst das Festschreiben
+  (409 `iri_taken`). `proposal` schlägt Werk, Herausgeber und Ausgabe vor, soweit sie sicher sind, und
+  ändert nichts: Ein Werk entsteht aus Land, Fach, Schulform und Jahrgängen – wo keine bekannt sind, der
+  Schulstufe („Sekundarstufe I“, `…-sek-i`) –, aber nur, wo die Titel von Dokument, Ausgabe und Lehrplan
+  nichts sagen, was dieses Werk nicht sagt (Konfession, zweite Fremdsprache, Leistungskurs,
+  Förderschwerpunkt, „Teil 2“ …: `unsure` `variant`; `unfinished_work` ist dann ein Titel mit Kurztitel zum
+  Ergänzen, kein Vorschlag), und wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines
+  vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten, `same_work` andere Entwürfe der Liste
+  mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu Fach, Jahrgängen, Stufe oder Schulform
+  widersprechen; `at_odds`, auch am einzelnen Dokument, nennt `work_region`, wo ein Dokument ohne IRI Länder
+  angibt und das Land seines Werks nicht darunter ist: Die IRI nennte es für immer (mehrere Länder mit einem
+  Werk für ganz Deutschland, `DE`, passen: Ein Werk nennt nur ein Land). Abgewiesen wird deshalb nichts, `proposal` schlägt ein
+  Werk vor, als hätte es keines. `other_editions` nennt bei einem Entwurf die anderen Ausgaben seines Werks
+  (`id`, `title`, `edition`, `frozen`), die neben ihm als geltend zählen würden: festgeschriebene und Entwürfe der
+  Liste, von denen keine die andere ersetzt (`supersedes`); auch das sperrt nichts. `proposals=false` lässt die Vorschläge und
+  `other_editions` weg (`null`), für eine Seite, die nur den Stand verfolgt.
+  `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
+  /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie
+  scheiterte, oder `cancelled`, wenn sie abgebrochen wurde, `statements` zählt, wie viele Aussagen (`all`)
+  schon jemand entschieden hat (`looked_at`), ohne etwas zu sperren; `later_revision` und `withdrawn_at`
+  nennen eine später festgeschriebene Revision und wann die Freigabe zurückgenommen wurde. Geändert,
+  geprüft, festgeschrieben und freigegeben wird jede Zeile über die Routen des einzelnen Dokuments.
 - Löschen: `DELETE /api/v1/documents/{id}` (Eigentümer, Redaktion, Admin; 204) nimmt einen Entwurf mit
   allem, was er hält – Baum, Läufe, Befunde, Einheiten, Goldstandard –, und die Rohantworten seiner Läufe aus
   dem Speicher; Eintrag, Konvertierung, Jobs und das Kostenbuch bleiben. Abgewiesen: ein festgeschriebenes
@@ -1519,8 +1629,8 @@ Stichprobe daher über ihre Nummer (`/konzepte/<Nummer>`) und verknüpft sie dor
 
 Wie lange die Suche nach Konzepten dauert, misst ein weiterer Befehl mit erfundenen Konzepten, Texten und Vektoren. Er
 braucht eine eigene, neue Datenbank auf einem Testserver, mit Migration (`python -m app.db.migrate`) und
-Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte oder Konten hält oder
-anders heißt als genannt. Er räumt nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`,
+Vokabular (`python -m app.vocab.load`), und weist jede ab, die Dokumente, Konzepte, Konten oder
+Quellen hält oder anders heißt als genannt. Er räumt nicht auf: Die Datenbank wird danach gelöscht. Aus `backend/`,
 `DATABASE_URL` auf diese Datenbank:
 
 ```sh
@@ -1532,6 +1642,20 @@ ein Fünftel davon): für einen kurzen Text, einen von rund 30 und einen von run
 zehn gemischte zugleich. Daneben liegen Vorschläge und Vektoren anderer Dokumente (`--proposals`, `--others`,
 Standard je das Doppelte der Konzepte). `--hnsw` baut dort danach einen Näherungsindex und vergleicht ihn mit
 der exakten Suche; der Dienst selbst hat keinen.
+
+Dasselbe für den Bestand, die Listen dahinter, die Suche im Wortlaut und die Freigabe in Reihe, mit erfundenen
+Lehrplänen und unter denselben Bedingungen (eigene, neue Datenbank mit Migration und Vokabular, danach löschen):
+
+```sh
+python -m app.db.measure_map <Datenbank> --statements 100000
+```
+
+Ein Lehrplan hat 612 Aussagen in 60 Abschnitten; ein Fünftel ist nicht freigegeben, die Hälfte mit gesperrtem Wortlaut.
+Der erste Schub von rund 20.000 Aussagen sagt im Log, wie lange der Rest dauert. Ausgegeben werden p50 und p95
+je Abfrage, mit einer und mit acht Verbindungen zugleich (`--searches`, Standard 200, je Zeile), und der Platz der
+Tabellen für die Landkarte. Liest die Suche für ein häufiges Wort mehr oder weniger Abschnitte als für ein
+unbekanntes, endet der Befehl mit Exit-Code 1: Die Dauer verriete sonst, dass ein Wort an einer Stelle steht, die
+jemand nicht lesen darf. Gemessene Werte: `docs/uebergabe/anforderungen.md`, „Deployment und Betrieb“.
 
 ### Compose
 

@@ -13,6 +13,7 @@ from app.db.documents import Document
 KIND = "extract.run"
 REPAIR_KIND = "extract.repair"
 CHECK_KIND = "extract.check"
+KEY = f"{KIND}:"  # of a document's jobs, before its id
 # extract.run for a batch of sources (plan M4v B3): the same work under the same key. A kind of its own, so
 # that a worker of an older image, which knows no cap, never takes it
 BATCH_KIND = "batch.extract"
@@ -20,7 +21,7 @@ BATCH_KIND = "batch.extract"
 
 def unique_key(document_id: UUID) -> str:
     """The key of the document's extraction job, an extraction's, a repair's or a check's."""
-    return f"{KIND}:{document_id}"
+    return f"{KEY}{document_id}"
 
 
 def checkable(document: Document, done: Set[str]) -> bool:

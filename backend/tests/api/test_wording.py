@@ -45,11 +45,15 @@ def test_an_unclear_wording_is_not_told_but_the_outline_is(
     others, sent = reading(client, whole, stranger)
 
     # the document has a word in each field of its wording, so what is not told is not merely not there
-    assert WORDING & text_fields(client.app) - owners.keys() == {"Block.text", "Cell.text"}  # type: ignore[arg-type]
+    # - but for the blocks', and an excerpt's, asked by its own page (tests/test_third_party_reading.py)
+    untold = {"Block.text", "Cell.text", "ExcerptPieceOut.text"}
+    assert WORDING & text_fields(client.app) - owners.keys() == untold  # type: ignore[arg-type]
     assert others.keys() & WORDING == TITLES_TOO
     assert "Wortlaut" not in sent
     # but the address of a private entry and an edition that is not published, as further below
+    # - and what counts in that one's place, which is told of it alone
     kept = {"DocumentOut.origin_url", "SupersededOut.iri", "SupersededOut.edition"}
+    kept |= {"CurrentOut.iri", "CurrentOut.edition"}
     assert (owners.keys() & STRUCTURE) - others.keys() == kept
     for path in OUTLINE[1:]:
         assert client.get(at(whole, path), headers=stranger).json()["wording"] == level, path

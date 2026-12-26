@@ -15,9 +15,12 @@ import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
 import DocumentsView from "@/views/DocumentsView.vue";
+import HoldingsView from "@/views/HoldingsView.vue";
 import LexiconReviewView from "@/views/LexiconReviewView.vue";
 import LoginView from "@/views/LoginView.vue";
+import SearchView from "@/views/SearchView.vue";
 import SourceDetailView from "@/views/SourceDetailView.vue";
+import SettlingView from "@/views/SettlingView.vue";
 import SourcesView from "@/views/SourcesView.vue";
 import StartView from "@/views/StartView.vue";
 
@@ -84,11 +87,26 @@ export const router = createRouter({
       meta: { title: "app.titles.batch", requiresRoles: ["redaktion", "admin"], section: "batches" },
     },
     {
+      // the filter in the query (?land=&bereich=, SettlingView)
+      path: "/freigabe",
+      name: "settling",
+      component: SettlingView,
+      // the editors' (backend EDITORS): an admin is one of them
+      meta: { title: "app.titles.settling", requiresRoles: ["redaktion", "admin"] },
+    },
+    {
       // the filter in the query (?suche=&land=&bereich=, curriculumFilters.ts)
       path: "/dokumente",
       name: "documents",
       component: DocumentsView,
       meta: { title: "app.titles.documents", requiresAuth: true },
+    },
+    {
+      // the filter and the cell looked at in the query (?bereich=&stufe=&schulform=&fach=&land=, holdingsFilters.ts)
+      path: "/bestand",
+      name: "holdings",
+      component: HoldingsView,
+      meta: { title: "app.titles.holdings", requiresAuth: true },
     },
     {
       path: "/dokumente/:id",
@@ -106,6 +124,13 @@ export const router = createRouter({
       props: true,
       // its own name once the document is loaded; it is reached from the document's page
       meta: { title: "app.titles.documentTree", requiresAuth: true, section: "documents" },
+    },
+    {
+      // the term and the filters in the history's entry, never in the address (searchPlace.ts)
+      path: "/suche",
+      name: "search",
+      component: SearchView,
+      meta: { title: "app.titles.search", requiresAuth: true },
     },
     {
       // where the list begins in the query (?ab=<key>), so a reload finds the place again

@@ -16,9 +16,10 @@ from app.api.errors import ErrorBody, Refusal
 from app.core.auth import Principal
 from app.core.logging import current_request_id
 from app.db.accounts import record_audit
-from app.db.document_meta import DocumentNamed
+from app.db.document_meta import ChangedSince, DocumentNamed
 from app.db.documents import DocumentError
 from app.db.editing import DocumentFrozen, JobOpen, NotExtracted
+from app.db.works import WorkExists
 from app.vocab.form_values import FieldError
 
 MOST_FIELDS = 50  # a form's fields, and room
@@ -28,7 +29,9 @@ FieldIn = str | Annotated[list[str], Field(max_length=MOST_VALUES)] | None
 FieldKey = Annotated[str, StringConstraints(max_length=40, pattern=r"^[a-z][a-zA-Z_]*$")]
 Fields = Annotated[dict[FieldKey, FieldIn], Field(max_length=MOST_FIELDS)]
 # what a change may meet besides a stale revision, which answers with the row as it stands
-REFUSED = (FieldError, JobOpen, DocumentFrozen, NotExtracted, DocumentNamed, DocumentError)
+REFUSED = (
+    FieldError, JobOpen, DocumentFrozen, NotExtracted, DocumentNamed, DocumentError, ChangedSince, WorkExists,
+)  # fmt: skip
 Responses = dict[int | str, dict[str, Any]]
 # the document closed to changes now
 _CLOSED = (
@@ -105,6 +108,15 @@ async def refusal_of(
         return Refusal(409, "not_extracted", "The extraction has not read every work package yet.")
     if isinstance(error, DocumentNamed):
         return Refusal(409, "named", "The document is named by its IRI: its work, issuer and edition stay.")
+    if isinstance(error, ChangedSince):
+        if error.code == "work_changed":
+            return Refusal(409, "work_changed", "The document has another work by now.", details=error.now)
+        return Refusal(409, "metadata_changed", "The metadata were changed meanwhile.", details=error.now)
+    if isinstance(error, WorkExists):
+        details = {"work": error.work} if error.work else None
+        return Refusal(
+            409, "work_exists", "There is a work of this country and short title.", details=details
+        )
     if isinstance(error, DocumentError) and error.code == "no_form":
         return Refusal(409, "no_form", "The document's sector has no form to edit it with.")
     return Refusal(404, "no_document", "No such document.")

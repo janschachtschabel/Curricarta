@@ -33,8 +33,9 @@ repaired (409 ``not_extractable``), as a draft copy is not.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
@@ -66,7 +67,9 @@ from app.db.documents import (
     documents_of,
 )
 from app.db.nodes import lock_tree
-from app.db.runs import RunState, done_stages, runs_of
+from app.db.outdated import Outdated, outdated
+from app.db.runs import RunState, done_stages, last_checks, runs_of
+from app.domain.standing import AtOdds, at_odds_of
 from app.jobs.queue import JobStatus, OpenJob, account_lane, last_jobs
 from app.jobs.state import job_state
 from app.pipeline.extraction import REPAIR_KIND, unique_key
@@ -137,6 +140,15 @@ class SupersededOut(BaseModel):
     edition: str | None
 
 
+class CurrentOut(BaseModel):
+    """The document that counts in another's place: published, so the caller reads it."""
+
+    id: UUID
+    iri: str
+    edition: str | None
+    revision: int
+
+
 class MemOrigin(BaseModel):
     """The MEM-Schule plan an import was made of (plan M2, E1/E14): its attribution and the data's licence
     as recorded at the import - none where no licence was checked yet."""
@@ -161,6 +173,7 @@ class DocumentOut(BaseModel):
     issuer: str | None
     edition: str | None
     work: WorkOut | None  # the work it is a version of, the editors set it (PATCH …/work)
+    at_odds: list[AtOdds]  # what of a draft to look at before its freeze: its work is of another country
     iri: str | None  # given when it was first frozen; a draft copy carries its revision's
     revision: int  # of its edition: a draft copy is the next one
     frozen_at: datetime | None
@@ -169,11 +182,17 @@ class DocumentOut(BaseModel):
     copy_of: UUID | None  # the frozen revision a draft copy copies, where the caller reads that too
     # the edition of its work it supersedes (PATCH, plan M3a B2), where the caller reads that too
     supersedes: SupersededOut | None
+    # what took its place, of what is published alone (app/db/outdated.py), as the search says it
+    superseded: bool  # another edition did
+    newer_revision: int | None  # the last revision of its IRI, where that is later than this one
+    current: CurrentOut | None  # the one to go to instead; null where it is the one, or nothing counts
     # where its file was fetched: null too where it is another account's own entry
     origin_url: str | None
     created_at: datetime
     # the latest extraction job, whatever became of it; of a published document to who edits it alone
     extraction: ExtractionRef | None
+    # its last check, to who edits it: sent with the freeze, which takes no other (POST …/freeze)
+    checked_run: UUID | None
     mem: MemOrigin | None  # an import's plan; none for an extracted document
 
 
@@ -457,12 +476,13 @@ async def document_out(
 async def documents_out(
     connection: psycopg.AsyncConnection, documents: list[Document], who: Principal
 ) -> list[DocumentOut]:
-    """The documents, read for the caller, as the API gives them, in four queries however many they are."""
+    """The documents, read for the caller, as the API gives them, in six queries however many they are."""
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     sectors = await notations_by_iri(connection, {document.sector_iri for document in documents})
     # a job is working state: of a published document nobody else is told of it
     watched = [document for document in documents if document.may_edit or not document.published]
     found = await last_jobs(connection, [unique_key(document.id) for document in watched])
+    checks = await last_checks(connection, [document.id for document in documents if document.may_edit])
     cursor = await connection.execute(
         "SELECT id, title, region, short_title, iri FROM work WHERE id = ANY(%s)",
         ([document.work_id for document in documents if document.work_id is not None],),
@@ -477,11 +497,23 @@ async def documents_out(
     )
     others = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
 
-    def superseded(document: Document) -> SupersededOut | None:
+    behind = await outdated(connection, [document.id for document in documents])
+
+    def supersedes(document: Document) -> SupersededOut | None:
         if document.supersedes_id is None or (other := others.get(document.supersedes_id)) is None:
             return None
         iri, edition = other
         return None if iri is None else SupersededOut(id=document.supersedes_id, iri=iri, edition=edition)
+
+    def at_odds(document: Document) -> list[AtOdds]:
+        if document.work_id is None or (work := works.get(document.work_id)) is None:
+            return []
+        return list(at_odds_of(work.region, work.short_title, document.iri, document.regions))
+
+    def stands(document: Document) -> dict[str, Any]:
+        place = behind.get(document.id, Outdated())
+        now = None if place.current is None else CurrentOut(**asdict(place.current))
+        return {"superseded": place.superseded, "newer_revision": place.newer_revision, "current": now}
 
     def extraction(document: Document) -> ExtractionRef | None:
         if (latest := found.get(unique_key(document.id))) is None:
@@ -509,13 +541,15 @@ async def documents_out(
             issuer=document.issuer,
             edition=document.edition,
             work=None if document.work_id is None else works.get(document.work_id),
+            at_odds=at_odds(document),
             iri=document.iri,
             revision=document.revision,
             frozen_at=document.frozen_at,
             published_at=document.published_at,
             may_withdraw=document.may_withdraw,
             copy_of=document.copy_of if document.copy_of in others else None,
-            supersedes=superseded(document),
+            supersedes=supersedes(document),
+            **stands(document),
             origin_url=document.origin_url,
             mem=None
             if document.mem_iri is None
@@ -524,6 +558,7 @@ async def documents_out(
             ),
             created_at=document.created_at,
             extraction=extraction(document),
+            checked_run=checks.get(document.id),
         )
         for document in documents
     ]

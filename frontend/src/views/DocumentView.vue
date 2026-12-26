@@ -28,6 +28,7 @@ import DocumentEdition from "@/components/DocumentEdition.vue";
 import DocumentEditors from "@/components/DocumentEditors.vue";
 import DocumentExport from "@/components/DocumentExport.vue";
 import DocumentExtraction from "@/components/DocumentExtraction.vue";
+import DocumentFacets from "@/components/DocumentFacets.vue";
 import DocumentFacts from "@/components/DocumentFacts.vue";
 import DocumentFindings from "@/components/DocumentFindings.vue";
 import DocumentFreeze from "@/components/DocumentFreeze.vue";
@@ -37,6 +38,7 @@ import DocumentPublication from "@/components/DocumentPublication.vue";
 import DocumentRuns from "@/components/DocumentRuns.vue";
 import DocumentSource from "@/components/DocumentSource.vue";
 import DocumentOccupation from "@/components/DocumentOccupation.vue";
+import DocumentOutdated from "@/components/DocumentOutdated.vue";
 import DocumentMemOrigin from "@/components/DocumentMemOrigin.vue";
 import DocumentUnits from "@/components/DocumentUnits.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
@@ -192,6 +194,7 @@ watch(
     </p>
     <h1 v-if="document_"><bdi class="document__title">{{ heading }}</bdi></h1>
     <h1 v-else>{{ t("app.titles.document") }}</h1>
+    <DocumentOutdated v-if="document_" :document="document_" />
     <!-- the main next step and a way to each of the page's sections, ahead of them -->
     <DocumentWays v-if="document_ && !missing" :document="document_" />
 
@@ -203,6 +206,9 @@ watch(
       <!-- its entry closed to its owner: no retry changes whose content it is -->
       <EmptyState v-else :level="2" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <DocumentFacts class="document__section" :document="document_" :source-hidden="sourceHidden" />
+      <!-- the map counts schools by them; read again as the extraction moves on -->
+      <DocumentFacets v-if="told.content && document_.sector === 'school'" :key="document_.id" class="document__section"
+        :document-id="document_.id" :refresh="unitsRead + interpreted" />
       <DocumentSource
         :key="document_.source_id"
         class="document__section"
@@ -254,13 +260,7 @@ watch(
       <DocumentFreeze v-if="told.working" :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="stands" @changed="load()" />
       <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" @rights="rightsRead++" />
-      <DocumentKernExport
-        v-if="told.graph"
-        :key="document_.id"
-        class="document__section"
-        :document="document_"
-        @changed="load()"
-      />
+      <DocumentKernExport v-if="told.graph" :key="document_.id" class="document__section" :document="document_" @changed="load()" />
       <DocumentExport
         v-if="told.memExport"
         :key="document_.id"

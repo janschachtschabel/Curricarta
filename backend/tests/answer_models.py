@@ -13,15 +13,18 @@ from pydantic import BaseModel
 from app.vocab.forms import NODE_FIELDS, STATEMENT_FIELDS
 
 # a field that is a dict of the editor's form: each of its keys is a field of its own
+# read by a POST, since what is asked goes into no address (app/api/search.py)
+SEARCH = "/api/v1/search"
 FORMS = {"NodeOut.fields": NODE_FIELDS, "StatementOut.fields": STATEMENT_FIELDS}
 
 
 def answers_of(app: FastAPI) -> dict[str, Any]:
-    """The answer's type of each GET route of the app that has one, by path."""
+    """The answer's type of each route of the app that is read alone and has one, by path."""
     return {
         str(route.path): model
         for route in iter_route_contexts(app.routes)
-        if "GET" in (route.methods or ()) and (model := getattr(route, "response_model", None)) is not None
+        if ("GET" in (route.methods or ()) or route.path == SEARCH)
+        and (model := getattr(route, "response_model", None)) is not None
     }
 
 

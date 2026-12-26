@@ -23,6 +23,9 @@ import unicodedata
 
 import regex
 
+# before these words a hyphen stands for the elided part of a compound ("Kühl- und Wärmedämmung"); a pattern's
+# alternatives. The hash of a wording (``_PARTED``) does not tell them apart, see above
+SUPPLEMENTING = "und|oder|bis|sowie|bzw"
 _SOFT_HYPHEN = "\N{SOFT HYPHEN}"
 _DASHES = regex.compile("[\N{HYPHEN}-\N{HORIZONTAL BAR}\N{MINUS SIGN}]")
 # format signs (Cf) but the soft hyphen, which first shows where a word was parted

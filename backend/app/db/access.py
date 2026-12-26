@@ -71,12 +71,34 @@ def interpretation_shown(alias: str) -> str:
     return f"{alias}.review_status_iri = '{_REVIEW}confirmed'"
 
 
-# the nodes others are shown, from the top: under a rejected node none
-SHOWN_NODES = f"""shown_node (id) AS (
-    SELECT n.id FROM node n
+def row_shown(alias: str, node: str = "node_id") -> str:
+    """Whether others are shown the content row ``alias`` of a query over many documents, as ``SHOWN`` tells
+    of one: a statement, or a node with ``node`` its own "id". Not once it, the node ``node`` names or one
+    above that is rejected; the way up is gone only in a document that has a rejected node at all, which few
+    have (index node_rejected). Whether they read the document is not asked here.
+
+    A query that asks it of thousands of rows sets ``jit`` off for its transaction: the planner takes the way
+    up to be dear, and compiling costs more than all of it (40,000 statements: 0.3 s for 0.07)."""
+    return f"""({content_shown(alias)} AND (
+    NOT EXISTS (SELECT FROM node any_rejected WHERE any_rejected.document_id = {alias}.document_id
+        AND NOT {content_shown("any_rejected")})
+    OR NOT EXISTS (
+        WITH RECURSIVE way_up (parent_id, rejected) AS (
+            SELECT own_node.parent_id, NOT {content_shown("own_node")}
+            FROM node own_node WHERE own_node.id = {alias}.{node}
+            UNION ALL
+            SELECT node_above.parent_id, NOT {content_shown("node_above")}
+            FROM way_up JOIN node node_above ON node_above.id = way_up.parent_id WHERE NOT way_up.rejected
+        ) SELECT FROM way_up WHERE way_up.rejected
+    )))"""  # noqa: S608 - fixed parts
+
+
+# the nodes others are shown, from the top, with their depth from 1: under a rejected node none
+SHOWN_NODES = f"""shown_node (id, depth) AS (
+    SELECT n.id, 1 FROM node n
     WHERE n.document_id = %(document)s AND n.parent_id IS NULL AND {content_shown("n")}
     UNION ALL
-    SELECT n.id FROM shown_node up JOIN node n ON n.parent_id = up.id
+    SELECT n.id, up.depth + 1 FROM shown_node up JOIN node n ON n.parent_id = up.id
     WHERE n.document_id = %(document)s AND {content_shown("n")}
 )"""  # noqa: S608 - fixed parts
 # ``asked``: no row where the reader does not read the document, else whether they edit it and are told its

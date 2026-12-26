@@ -9,7 +9,7 @@ run of its own, and skips the stages ``done_stages`` names.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, get_args
+from typing import Any, Final, Literal, get_args
 from uuid import UUID
 
 import psycopg
@@ -50,21 +50,30 @@ _DONE = """
 """
 # what began after the document's last check: a repair, or an editor's change (Paket 9 G9); or a draft's
 # last check ran under an older graph than the builder's now, or one unknown (migration 0036)
-_OWED = """
-WITH last AS (
-    SELECT started_at, graph_version FROM extraction_run
-    WHERE document_id = %(document)s AND stage_iri = %(x5)s AND outcome = 'done'
-    ORDER BY started_at DESC LIMIT 1
-), checked (at) AS (SELECT coalesce(max(started_at), '-infinity') FROM last)
-SELECT EXISTS (
-    SELECT FROM extraction_run, checked
-    WHERE document_id = %(document)s AND stage_iri = %(x6)s AND started_at > checked.at
-) OR EXISTS (SELECT FROM document, checked WHERE id = %(document)s AND edited_at > checked.at)
-OR EXISTS (
-    SELECT FROM document, last
-    WHERE id = %(document)s AND frozen_at IS NULL AND coalesce(last.graph_version, 0) < %(graph)s
-)
-"""
+# - parts of a query of documents ``d`` that binds ``run_binds()``: of one here, of many in app/db/standing.py
+LAST_CHECK: Final = """LEFT JOIN LATERAL (
+    SELECT r.id, r.started_at, r.graph_version FROM extraction_run r
+    WHERE r.document_id = d.id AND r.stage_iri = %(x5)s AND r.outcome = 'done'
+    ORDER BY r.started_at DESC, r.id DESC LIMIT 1
+) last ON true"""
+OWED: Final = """(EXISTS (
+        SELECT FROM extraction_run r WHERE r.document_id = d.id AND r.stage_iri = %(x6)s
+            AND r.started_at > coalesce(last.started_at, '-infinity'))
+    OR coalesce(d.edited_at > coalesce(last.started_at, '-infinity'), false)
+    OR (d.frozen_at IS NULL AND last.started_at IS NOT NULL
+        AND coalesce(last.graph_version, 0) < %(graph)s))"""
+# whether the document's tree is all there (app/db/editing.py, ``extracted``)
+EXTRACTED: Final = """(d.copy_of IS NOT NULL OR EXISTS (
+    SELECT FROM extraction_run r
+    WHERE r.document_id = d.id AND r.stage_iri = ANY(%(whole)s) AND r.outcome = 'done'))"""
+
+
+def run_binds() -> dict[str, Any]:
+    """What the three bind."""
+    return {
+        "x5": stage_iri("X5"), "x6": stage_iri("X6"), "graph": KERN_GRAPH_VERSION,
+        "whole": [stage_iri("X4"), stage_iri("IM")],
+    }  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -163,11 +172,22 @@ async def x5_owed(connection: psycopg.AsyncConnection, document_id: UUID) -> boo
     another graph than this builder writes - an older version, or one it recorded none of. A newer version
     (a replica of the next image during an update) owes none: the next image checks no older graph."""
     cursor = await connection.execute(
-        _OWED,
-        {"document": document_id, "x5": stage_iri("X5"), "x6": stage_iri("X6"), "graph": KERN_GRAPH_VERSION},
+        f"SELECT {OWED} FROM document d {LAST_CHECK} WHERE d.id = %(document)s",  # noqa: S608 - fixed parts
+        run_binds() | {"document": document_id},
     )
     found = await cursor.fetchone()
     return bool(found and found[0])
+
+
+async def last_checks(connection: psycopg.AsyncConnection, documents: list[UUID]) -> dict[UUID, UUID]:
+    """The last run of X5 that ended done, of those of the documents that have one: what a freeze is
+    refused for when it is another than the one shown (app/db/freezing.py)."""
+    cursor = await connection.execute(
+        f"SELECT d.id, last.id FROM document d {LAST_CHECK} WHERE d.id = ANY(%(documents)s)"  # noqa: S608
+        " AND last.id IS NOT NULL",
+        run_binds() | {"documents": documents},
+    )
+    return dict(await cursor.fetchall())
 
 
 async def lock_for_stage(connection: psycopg.AsyncConnection, document_id: UUID, stage: Stage) -> bool:

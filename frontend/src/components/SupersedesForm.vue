@@ -8,14 +8,14 @@
  * edition, a sentence says why there is nothing to choose; while the editions are read only that is shown, so no field
  * goes from under the user. Saved, it says so and the page reads the document again (`changed`); the server's problem
  * with the choice stands at the field - the keyboard taken there from the button or from nothing -, a document closed to
- * the change meanwhile is said and read again, another refusal said.
+ * the change meanwhile, or one another chose an edition for, is said and read again, another refusal said.
  */
 import { computed, ref, useId, watch } from "vue";
 
 import { listWorkDocuments, type CurriculumDocument, type SupersededEdition } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { saveMeta } from "@/documentMeta";
+import { saveMeta, supersededWords } from "@/documentMeta";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -40,14 +40,6 @@ const offered = computed(() => {
   const now = props.document.supersedes;
   return now && !editions.value.some((one) => one.id === now.id) ? [now, ...editions.value] : editions.value;
 });
-
-/** An edition in words: its edition as written, and its IRI. */
-function words(one: SupersededEdition): string {
-  return t("documents.page.edition.supersedesOption", {
-    edition: one.edition || t("documents.page.edition.none"),
-    iri: one.iri,
-  });
-}
 
 /** The frozen editions of the document's work under another IRI than its own, each IRI as its latest revision. */
 function editionsOf(documents: readonly CurriculumDocument[]): SupersededEdition[] {
@@ -89,7 +81,7 @@ async function onSubmit(): Promise<void> {
   }
   status.value = "";
   busy.value = true;
-  const done = await saveMeta(props.document.id, { supersedes });
+  const done = await saveMeta(props.document.id, { supersedes }, props.document);
   busy.value = false;
   if (done.outcome === "saved") {
     status.value = sayAnew(status.value, t("documents.page.edition.supersedesSaved"));
@@ -150,7 +142,7 @@ watch(
           :aria-describedby="faults.supersedes ? `${id}-supersedes-error` : undefined"
         >
           <option value="">{{ t("documents.page.edition.supersedesNothing") }}</option>
-          <option v-for="one in offered" :key="one.id" :value="one.id">{{ words(one) }}</option>
+          <option v-for="one in offered" :key="one.id" :value="one.id">{{ supersededWords(one) }}</option>
         </select>
         <p v-if="faults.supersedes" :id="`${id}-supersedes-error`" class="field__error">
           <AppIcon name="warning" /> {{ faults.supersedes }}

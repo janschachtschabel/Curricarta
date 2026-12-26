@@ -117,6 +117,14 @@ describe("the guards", () => {
     expect([page.name, page.meta.requiresAuth, page.meta.requiresRoles]).toEqual(["documents", true, undefined]);
   });
 
+  it("keep the search for accounts, whatever their role", async () => {
+    await router.push("/suche");
+    expect(router.currentRoute.value.query[RETURN_PARAM]).toBe("/suche");
+
+    const page = router.resolve("/suche");
+    expect([page.name, page.meta.requiresAuth, page.meta.requiresRoles]).toEqual(["search", true, undefined]);
+  });
+
   it("keep a concept's page for accounts, whatever their role, and hand it the concept's id", async () => {
     await router.push("/konzepte/0190-k1");
     expect(router.currentRoute.value.query[RETURN_PARAM]).toBe("/konzepte/0190-k1");

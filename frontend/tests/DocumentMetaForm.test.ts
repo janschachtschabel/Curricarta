@@ -77,7 +77,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { edition: "2019" });
+    expect(sent).toHaveBeenCalledWith("d1", { edition: "2019" }, { edition: null });
     expect(status(wrapper)).toBe(t("documents.page.edition.saved"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
@@ -126,7 +126,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neuer Titel" });
+    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neuer Titel" }, { title: "Neu" });
   });
 
   it("says a field's problem where the keyboard went elsewhere meanwhile, leaving it there", async () => {
@@ -239,7 +239,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
 
     expect(sent).toHaveBeenCalledTimes(1);
-    expect(sent).toHaveBeenCalledWith("d1", { title: "Neu" });
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Neu" }, { title: bare.title });
     expect(wrapper.get("[role=status]").text()).toBe(t("documents.page.edition.unchanged"));
   });
 
@@ -258,5 +258,52 @@ describe("the form of a document's title, issuer and edition", () => {
     await wrapper.setProps({ document: { ...DOCUMENT, issuer: "Ministerium", edition: "2020" } });
 
     expect([issuer(wrapper).element.value, edition(wrapper).element.value]).toEqual(["Ministerium", "2020"]);
+  });
+});
+
+describe("the countries of a document", () => {
+  it("are put right by hand, also under an IRI, and sent as they are ticked", async () => {
+    const saved = documentOf({ iri: "https://example.org/doc/a", regions: ["DE-BY"] });
+    const sent = vi.spyOn(api, "editDocument").mockResolvedValue(saved);
+    const wrapper = mount(DocumentMetaForm, { props: { document: { ...saved, regions: ["DE-NW"] } }, attachTo: document.body });
+    const box = (code: string) => wrapper.get<HTMLInputElement>(`input[value="${code}"]`);
+    expect([box("DE-NW").element.checked, box("DE-BY").element.checked]).toEqual([true, false]);
+
+    await box("DE-BY").setValue(true);
+    await box("DE-NW").setValue(false);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(sent).toHaveBeenCalledWith("d1", { regions: ["DE-BY"] }, { regions: ["DE-NW"] });
+    expect(box("DE-BY").element.checked).toBe(true);
+    // read again with another's change: what was not touched takes it
+    await wrapper.setProps({ document: { ...saved, regions: ["DE-HE"] } });
+    expect(box("DE-HE").element.checked).toBe(true);
+    expect(wrapper.text()).toContain("Ohne Auswahl zählt das Land des Werks.");
+    expect(wrapper.text()).toContain("Die IRI bleibt gleich.");
+    // without an IRI there is none to stay as it is
+    await wrapper.setProps({ document: { ...saved, iri: null } });
+    expect(wrapper.text()).not.toContain("IRI bleibt gleich");
+    wrapper.unmount();
+  });
+
+  it("set by another meanwhile are not written over: that is said, and the page reads them", async () => {
+    const before = documentOf({ regions: ["DE-NW"] });
+    const sent = vi.spyOn(api, "editDocument").mockRejectedValueOnce(new ApiError("server", 409, "metadata_changed", "Changed.", { now: { regions: ["DE-HE"] } }));
+    const wrapper = mount(DocumentMetaForm, { props: { document: before }, attachTo: document.body });
+    const box = (code: string) => wrapper.get<HTMLInputElement>(`input[value="${code}"]`);
+    await box("DE-BY").setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.get("[role=alert]").text()).toContain("Jemand hat die Angaben inzwischen geändert.");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    // read again, what was ticked stays, and is sent against what stands there now
+    await wrapper.setProps({ document: { ...before, regions: ["DE-HE"] } });
+    sent.mockResolvedValue({ ...before, regions: ["DE-NW", "DE-BY"] });
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent).toHaveBeenLastCalledWith("d1", { regions: ["DE-BY", "DE-NW"] }, { regions: ["DE-HE"] });
+    wrapper.unmount();
   });
 });

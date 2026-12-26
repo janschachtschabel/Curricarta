@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The curricula an account may read, as a table (plan M4v A5; DocumentsView): each by its title, the way to its page,
- * with its Land, sector and edition. How it stands - frozen when, or a draft, and whether it is published - is said
+ * with its Land, sector, edition and revision, and what took its place. How it stands - frozen when, or a draft, and whether it is published - is said
  * where one of them is the reader's to change; among those another's is said to be published, no more. How many of all
  * there are it shows stands below, with the way to the next page. Drawn as the register is (SourceTable): scrolled
  * where it is too wide, stacked on a narrow screen.
@@ -11,6 +11,7 @@ import { RouterLink } from "vue-router";
 
 import type { CurriculumDocument } from "@/api";
 import { LOCALE, messages, momentFormat, t } from "@/i18n/de";
+import { outdatedTexts } from "@/outdatedWords";
 import { useOverflowing } from "@/overflowing";
 import { word } from "@/registerWords";
 
@@ -38,7 +39,10 @@ function nameOf(one: CurriculumDocument): string {
 }
 
 function regionsOf(one: CurriculumDocument): string {
-  return one.regions.map((code) => word(messages.sources.countries, code)).join(", ") || t("curricula.none");
+  const land = (code: string) => word(messages.sources.countries, code);
+  if (one.regions.length) return one.regions.map(land).join(", ");
+  // the filter and the holdings take it by its work's
+  return one.work?.region ? t("curricula.regionOfWork", { region: land(one.work.region) }) : t("curricula.none");
 }
 
 /** Whether it could stand otherwise by what the reader does. */
@@ -70,7 +74,10 @@ const states = computed(() => props.entries.some(isTheirs));
             </td>
             <td role="cell" :data-label="t('curricula.columns.region')">{{ regionsOf(one) }}</td>
             <td role="cell" :data-label="t('documents.page.facts.sector')">{{ word(messages.documents.sectors, one.sector) }}</td>
-            <td role="cell" :data-label="t('curricula.columns.edition')"><bdi>{{ one.edition || t("curricula.none") }}</bdi></td>
+            <td role="cell" :data-label="t('curricula.columns.edition')">
+              <bdi>{{ one.edition || t("curricula.none") }}</bdi><template v-if="one.revision > 1">{{ t("curricula.editionRevision", { revision: one.revision }) }}</template>
+              <template v-for="how in outdatedTexts(one)" :key="how">{{ " " }}<span class="status-badge neutral curricula__outdated">{{ how }}</span></template>
+            </td>
             <td v-if="states" role="cell" :data-label="t('curricula.columns.state')">
               <template v-if="isTheirs(one)">
                 {{ one.frozen_at ? t("curricula.frozen", { date: day(one.frozen_at) }) : t("curricula.draft") }}
@@ -153,9 +160,19 @@ const states = computed(() => props.entries.some(isTheirs));
   font-weight: 500;
 }
 
+/* A sentence rather than a word: it wraps, or the column would keep its whole length. */
+.curricula__outdated {
+  white-space: normal;
+}
+
 /* Narrow, a curriculum is read as a block: its title, then each fact named by its column. From 50rem on already: beside
    five columns the last, how it stands, was cut off, and nothing said that the box scrolls. */
 @media (max-width: 50rem) {
+  /* fixed: the longest word breaks rather than widen every row */
+  .curricula__table {
+    table-layout: fixed;
+  }
+
   .curricula__table tr {
     display: block;
     padding-block: var(--space-1);

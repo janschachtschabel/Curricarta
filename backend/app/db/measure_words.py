@@ -72,7 +72,7 @@ def invented(concepts: int, proposals: int, texts: int, seed: int) -> Words:
     """``concepts`` concepts, ``proposals`` of other documents and ``texts`` texts of each kind, of one
     vocabulary that grows with the concepts."""
     chance = random.Random(seed)  # noqa: S311 - to be drawn alike again, not to be secret
-    words = _words(chance, max(300, concepts // 5))
+    words = vocabulary(chance, max(300, concepts // 5))
     made = _labels(chance, words, concepts)
     bare = [place for place, label in enumerate(made) if len(label.words) == 1]
     return Words(
@@ -103,7 +103,7 @@ def _other_names(chance: random.Random, words: Sequence[str], count: int) -> lis
     return [_label(chance, words) if place % 2 else None for place in range(count)]
 
 
-def _words(chance: random.Random, count: int) -> list[str]:
+def vocabulary(chance: random.Random, count: int) -> list[str]:
     """``COMMON``, and behind it words no two of which are one."""
     words = dict.fromkeys(COMMON)
     while len(words) < count:

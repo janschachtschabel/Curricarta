@@ -35,6 +35,17 @@ ROWS: Final = (
     SELECT m.new, sm.new, v.key, v.label, v.variant_kind_scheme, v.variant_kind_iri, v.iri
     FROM variant v JOIN copied m ON m.old = v.id JOIN copied sm ON sm.old = v.specification_id
     """,
+    # what a hand set of a specification's place on the map goes along; the rest is reckoned of the copy
+    """
+    INSERT INTO specification_facet (specification_id, document_id, subject_key, grade_from, grade_to, stages,
+        school_forms, subject_basis, grades_basis, stages_basis, forms_basis, disagrees, rule_version,
+        revision)
+    SELECT m.new, %(new)s, f.subject_key, f.grade_from, f.grade_to, f.stages, f.school_forms, f.subject_basis,
+        f.grades_basis, f.stages_basis, f.forms_basis, f.disagrees, f.rule_version, f.revision
+    FROM specification_facet f JOIN copied m ON m.old = f.specification_id
+    WHERE f.document_id = %(old)s
+        AND 'human' IN (f.subject_basis, f.grades_basis, f.stages_basis, f.forms_basis)
+    """,
     """
     INSERT INTO frame_part (id, document_id, part_kind, content, origin_scheme, origin_iri,
         review_status_scheme, review_status_iri, rule_id, revision, created_at, updated_at, position, iri,

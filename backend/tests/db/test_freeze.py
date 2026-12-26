@@ -34,10 +34,10 @@ async def checked(connection: psycopg.AsyncConnection, document: Any) -> None:
     await finish_run(connection, run, "done")
 
 
-async def ready(connection: psycopg.AsyncConnection, document: Any) -> Any:
-    """The document with its work, issuer and edition, a node with three statements - one rejected -
-    and a child of no code, every anchor found, and X5 done after: one to freeze."""
-    await set_work(connection, owner(document), document.id, NewWork("Lehrplan Physik", "DE-NW", "lp-physik"))
+async def ready(connection: psycopg.AsyncConnection, document: Any, short_title: str = "lp-physik") -> Any:
+    """The document with a new work of ``short_title``, issuer and edition, a node with three statements -
+    one rejected - and a child of no code, every anchor found, and X5 done after: one to freeze."""
+    await set_work(connection, owner(document), document.id, NewWork("Lehrplan Physik", "DE-NW", short_title))
     await connection.execute(
         "UPDATE document SET issuer = 'Ministerium für Schule', edition = '2024' WHERE id = %s",
         (document.id,),
@@ -179,7 +179,7 @@ async def test_works_of_two_countries_named_alike_freeze_their_documents_under_i
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await extracted(connection, other)
-    await ready(connection, other)
+    await ready(connection, other, "lp-andere")
     await set_work(connection, owner(document), other.id, NewWork("Lehrplan Physik", "DE-BY", "lp-physik"))
     await checked(connection, other)
 
@@ -382,7 +382,10 @@ async def test_an_iri_another_document_or_work_holds_is_refused(
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     work = await set_work(connection, owner(document), third.id, NewWork("Andere", "DE-BY", "andere"))
-    await connection.execute("UPDATE work SET iri = %s WHERE id = %s", (BASE + "work/de-nw/lp-physik", work))
+    assert work is not None
+    await connection.execute(
+        "UPDATE work SET iri = %s WHERE id = %s", (BASE + "work/de-nw/lp-physik", work.work_id)
+    )
     with pytest.raises(FreezeRefused) as work_taken:
         await freeze(connection, document.id, BASE, accept_violations=False)
 
@@ -402,7 +405,9 @@ async def test_of_two_documents_frozen_at_once_under_one_iri_the_second_is_told_
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     await extracted(connection, second)
-    await ready(connection, second)  # a work of its own, named as the first one's
+    await ready(connection, second, "lp-double")
+    # a work of its own, named as the first one's: none is made any more, but some may be there
+    await connection.execute("UPDATE work SET short_title = 'lp-physik' WHERE short_title = 'lp-double'")
     if shared:
         [(work,)] = await (
             await connection.execute("SELECT work_id FROM document WHERE id = %s", (document.id,))

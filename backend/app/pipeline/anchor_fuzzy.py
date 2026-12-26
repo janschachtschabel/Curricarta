@@ -20,7 +20,7 @@ import unicodedata
 
 import regex
 
-from app.domain.wording import unparted
+from app.domain.wording import SUPPLEMENTING, unparted
 from app.pipeline.anchor_match import Hit, words
 from app.pipeline.anchor_passage import candidates
 
@@ -40,7 +40,7 @@ TIGHTEN_MARGIN = 24
 # before "und", "oder", "bis", "sowie", "bzw." ("Kühl- und Wärmedämmmaßnahmen"), or before a comma
 # ("Haupt-, Real- und ..."), which no space follows.
 _IN_BLOCK = regex.compile(
-    "(?<=\\p{L})[-\N{HYPHEN}\N{NON-BREAKING HYPHEN}]\\h+(?!(?:und|oder|bis|sowie|bzw)\\b)(?=\\p{Ll})"
+    "(?<=\\p{L})[-\N{HYPHEN}\N{NON-BREAKING HYPHEN}]\\h+(?!(?:" + SUPPLEMENTING + ")\\b)(?=\\p{Ll})"
 )
 
 

@@ -42,6 +42,17 @@ def slug(text: str) -> str:
     return made
 
 
+def names_part(text: str | None) -> bool:
+    """Whether ``text`` names a part of an IRI: a Greek letter or a bullet names none."""
+    if text is None:
+        return False
+    try:
+        slug(text)
+    except ValueError:
+        return False
+    return True
+
+
 def work_iri(base: str, region: str, short_title: str) -> str:
     """The work's IRI: ``<base>work/<country>/<short title>``."""
     return f"{checked_base(base)}work/{slug(region)}/{slug(short_title)}"

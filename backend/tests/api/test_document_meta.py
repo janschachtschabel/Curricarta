@@ -209,3 +209,86 @@ def test_the_list_by_work_gives_the_work_s_documents_the_caller_reads_however_ma
     assert listed(stranger, work) == []
     assert listed(editor, uuid.uuid4()) == []
     assert len(client.get("/api/v1/documents", headers=editor).json()) == 1  # the cap, without a work
+
+
+def test_the_countries_are_put_right_until_it_is_frozen_named_or_not(client: TestClient, url: str) -> None:
+    document, owner = a_document(client, url)
+    path = f"/api/v1/documents/{document}"
+    named(url, document)  # a draft copy of a published one: its IRI holds the work's country, not its own
+
+    moved = client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY", "DE-HE"]})
+    same = client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY"]})  # not audited
+    unknown = client.patch(path, headers=owner, json={"regions": ["DE-XX"]})
+    none = client.patch(path, headers=owner, json={"regions": None})
+    named(url, document, frozen=True)
+    frozen = client.patch(path, headers=owner, json={"regions": ["DE-BY"]})
+
+    assert (moved.status_code, moved.json()["regions"], moved.json()["iri"]) == (200, ["DE-HE", "DE-BY"], IRI)
+    assert (same.status_code, none.json()["regions"]) == (200, [])
+    assert (unknown.status_code, unknown.json()["details"]) == (
+        422, {"field": "regions", "problem": "not_offered"},
+    )  # fmt: skip
+    assert (frozen.status_code, frozen.json()["code"]) == (409, "frozen")
+    assert rows(
+        url, "SELECT details->'fields' FROM audit_log WHERE action = 'document.edit' ORDER BY id"
+    ) == [(["regions"],), (["regions"],)]
+    assert rows(url, "SELECT edited_at IS NOT NULL FROM document WHERE id = %s", document) == [(True,)]
+
+
+def test_countries_set_by_another_since_are_not_written_over(client: TestClient, url: str) -> None:
+    document, owner = a_document(client, url)
+    path = f"/api/v1/documents/{document}"
+    assert client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY"]}).status_code == 200
+
+    late = client.patch(
+        path, headers=owner, json={"regions": ["DE-SN"], "instead_of": {"regions": ["DE-NW"]}}
+    )
+    unseen = client.patch(path, headers=owner, json={"regions": ["DE-SN"], "instead_of": {"regions": None}})
+
+    for refused in (late, unseen):
+        assert (refused.status_code, refused.json()["code"]) == (409, "metadata_changed")
+        assert refused.json()["details"] == {"now": {"regions": ["DE-HE", "DE-BY"]}}
+    # whatever the order they are named in; a repeat changes nothing, and is no conflict
+    seen = {"regions": ["DE-SN"], "instead_of": {"regions": ["DE-BY", "DE-HE"]}}
+    for _ in range(2):
+        assert client.patch(path, headers=owner, json=seen).status_code == 200
+    assert rows(url, "SELECT regions FROM document") == [(["DE-SN"],)]
+
+
+def test_an_edition_superseded_that_another_chose_since_is_not_written_over(
+    client: TestClient, url: str
+) -> None:
+    newer, owner = a_document(client, url)
+    _, editor = an_account(url, "Redaktion", ("redaktion",))
+    client.patch(f"/api/v1/documents/{newer}/work", headers=editor, json=PHYSICS)
+    [(work,)] = rows(url, "SELECT id FROM work")
+    older = []
+    for number in (2, 3):
+        document, _ = a_document(client, url, name=f"Lehrkraft {number}", digest=bytes([number]) * 32)
+        client.patch(f"/api/v1/documents/{document}/work", headers=editor, json={"work_id": str(work)})
+        with psycopg.connect(url, autocommit=True) as connection:
+            connection.execute(
+                "UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s", (f"{IRI}/{number}", document)
+            )
+        older.append(document)
+    path = f"/api/v1/documents/{newer}"
+    first = {"supersedes": older[0], "instead_of": {"supersedes": None}}
+    for _ in range(2):  # a repeat changes nothing, and is no conflict
+        assert client.patch(path, headers=editor, json=first).status_code == 200
+
+    late = client.patch(
+        path, headers=editor, json={"supersedes": older[1], "instead_of": {"supersedes": None}}
+    )
+    emptied = client.patch(path, headers=editor, json={"supersedes": None, "instead_of": first["instead_of"]})
+
+    for refused in (late, emptied):
+        assert (refused.status_code, refused.json()["code"]) == (409, "metadata_changed"), refused.text
+        assert refused.json()["details"] == {"now": {"supersedes": older[0]}}
+    # its owner reads neither: the page shows them none, and the answer names none
+    asked = {"title": "Neu", "instead_of": {"supersedes": older[1]}}
+    unread = client.patch(path, headers=owner, json=asked)
+    assert (unread.status_code, unread.json()["details"]) == (409, {"now": {"supersedes": None}})
+    shown = client.patch(path, headers=owner, json=asked | {"instead_of": {"supersedes": None}})
+    assert shown.status_code == 200, shown.text
+    seen = {"supersedes": older[1], "instead_of": {"supersedes": older[0]}}
+    assert client.patch(path, headers=editor, json=seen).json()["supersedes"]["id"] == older[1]

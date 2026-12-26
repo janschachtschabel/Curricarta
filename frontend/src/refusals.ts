@@ -73,9 +73,13 @@ export const REFUSAL_CODES = [
   // documents.py)
   "named",
   "no_work",
+  "work_changed",
+  "work_exists",
+  "metadata_changed",
   "incomplete",
   "no_iri_base",
   "check_owed",
+  "changed_since",
   "has_violations",
   "iri_taken",
   "not_frozen",
@@ -157,6 +161,10 @@ export const REFUSAL_CODES = [
   "batch_done",
   // a document's occupations (occupations.py)
   "occupations_unavailable",
+  // the search in the wording (search.py)
+  "only_stop_words",
+  "search_too_long",
+  "too_many_searches",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
