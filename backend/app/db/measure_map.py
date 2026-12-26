@@ -67,12 +67,17 @@ class Query:
     ask: Ask
 
 
-async def _table(connection: psycopg.AsyncConnection, filled: Filled, **asked: Any) -> None:
-    """As GET /coverage: with what the register knows."""
+async def _table(
+    connection: psycopg.AsyncConnection, filled: Filled, *, register: bool = False, **asked: Any
+) -> None:
+    """As GET /coverage counts what is held here, or all of its answer: with what the ``register`` knows,
+    which the rules tell in this process, one asking after the other."""
     cell = Cell(sector="school", **asked)
     async with connection.transaction():
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         await holdings(connection, cell, SCHOOL_SECTOR)
+        if not register:
+            return
         entries = await read_register(connection, SCHOOL_SECTOR)
     await asyncio.to_thread(lambda: known_cells(cell, known_addresses(entries)))
 
@@ -103,8 +108,9 @@ def _editor(filled: Filled) -> Reader:
 
 
 QUERIES: Final = (
-    Query("table", _table),
+    Query("table, what is held", _table),
     Query("table of a stage and a school", partial(_table, stage="lower_secondary", school_form="gymnasium")),
+    Query("table, with the register", partial(_table, register=True)),
     Query("list behind a cell", partial(_list, cell=Cell("school", "DE-NW", "deutsch"))),
     Query("list of all", partial(_list, cell=None)),
     Query("search, a frequent word", partial(_search, word="frequent", reader=_READER)),
