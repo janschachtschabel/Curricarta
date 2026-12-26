@@ -51,10 +51,15 @@ export function rowOf(id: string, changes: Partial<SettlingRow> = {}): SettlingR
     issued: null,
     facets: [facetsOf()],
     disagrees: [],
+    at_odds: [],
     proposal: null,
     ...changes,
   };
 }
+
+/** A row whose work is of another country than it is itself. */
+export const elsewhereOf = (id: string, changes: Partial<SettlingRow> = {}): SettlingRow =>
+  rowOf(id, { regions: ["DE-BY"], at_odds: ["work_region"], proposal: proposalOf({ work: { ...NEW_WORK, region: "DE-BY" }, edition: null }), ...changes });
 
 /** A row that lacks its work, issuer and edition: a new work and the edition are proposed. */
 export function gapsOf(id: string, changes: Partial<SettlingRow> = {}): SettlingRow {

@@ -45,6 +45,7 @@ const failure = ref<Notice | null>(null);
 const submit = ref<HTMLElement | null>(null);
 
 const named = computed(() => props.document.iri !== null);
+const regionsHint = computed(() => [t("documents.page.edition.regionsHint"), named.value ? t("documents.page.edition.regionsKeepIri") : ""].filter(Boolean).join(" "));
 // each field as the form shows it; with an IRI the issuer and the edition only to read
 const inputs = computed(() => [
   {
@@ -123,7 +124,7 @@ async function onSubmit(): Promise<void> {
   }
   status.value = "";
   busy.value = true;
-  const done = await saveMeta(props.document.id, changes);
+  const done = await saveMeta(props.document.id, changes, base.value.regions);
   busy.value = false;
   if (done.outcome === "saved") {
     rebase(done.document, changes);
@@ -162,7 +163,7 @@ async function onSubmit(): Promise<void> {
       </p>
       <p :id="`${id}-${input.key}-hint`" class="field__hint">{{ input.hint }}</p>
     </div>
-    <RegionBoxes v-model="draft.regions" class="meta-form__regions" :hint="t('documents.page.edition.regionsHint')" />
+    <RegionBoxes v-model="draft.regions" class="meta-form__regions" :hint="regionsHint" />
     <p v-if="failure" class="field__error meta-form__error" role="alert">
       <AppIcon name="warning" /> <NoticeText :notice="failure" />
     </p>

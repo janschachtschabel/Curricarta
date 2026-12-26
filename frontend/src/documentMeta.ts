@@ -31,14 +31,14 @@ export const sameRegions = (one: readonly string[], other: readonly string[]): b
 export type MetaOutcome =
   | { outcome: "saved"; document: CurriculumDocument }
   | { outcome: "invalid"; field: string; problem: string }
-  /** Closed to the change meanwhile: read the document again. */
+  /** Closed to the change meanwhile, or changed by another: read the document again. */
   | { outcome: "closed"; code: string }
   | { outcome: "refused"; code: string }
   /** A work of its country and short title is there: this one, where the server names it. */
   | { outcome: "exists"; code: string; work: DocumentWork | null }
   | { outcome: "failed"; problem: Notice };
 
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "named"]);
+const CLOSING: ReadonlySet<string> = new Set(["frozen", "named", "metadata_changed"]);
 const REFUSED: ReadonlySet<string> = new Set(["job_open", "not_extracted", "not_editor", "no_work"]);
 const SHORT_TITLE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -70,6 +70,17 @@ export function workWords(work: DocumentWork): string {
   return facts ? `${work.title} (${facts})` : work.title;
 }
 
+const landWords = (codes: readonly string[]): string => codes.map((code) => word(messages.sources.countries, code)).join(", ");
+
+/** What is said of a curriculum whose work is of another country than those it is for: its IRI takes the work's. */
+export function elsewhereText(regions: readonly string[], work: Pick<DocumentWork, "region"> | null): string {
+  return t("settling.atOdds.work_region", { regions: landWords(regions), work: landWords(work?.region ? [work.region] : []) });
+}
+
+/** Whether that is so of a document, as the server tells it of a row of the editors' list (`at_odds`). */
+export const isElsewhere = ({ iri, regions, work }: CurriculumDocument): boolean =>
+  iri === null && regions.length > 0 && Boolean(work?.region) && !regions.includes(work!.region!);
+
 function refused(error: unknown, failed: string): MetaOutcome {
   const code = error instanceof ApiError ? error.code : undefined;
   if (code === "invalid_field") {
@@ -85,9 +96,10 @@ function refused(error: unknown, failed: string): MetaOutcome {
   return { outcome: "failed", problem: failureNotice(error, failed) };
 }
 
-export async function saveMeta(documentId: string, fields: MetaFields): Promise<MetaOutcome> {
+/** `shown`: the countries the fields were changed from; set by another since, they are not written over. */
+export async function saveMeta(documentId: string, fields: MetaFields, shown: readonly string[] = []): Promise<MetaOutcome> {
   try {
-    return { outcome: "saved", document: await editDocument(documentId, fields) };
+    return { outcome: "saved", document: await (fields.regions ? editDocument(documentId, fields, { regions: [...shown] }) : editDocument(documentId, fields)) };
   } catch (error) {
     return refused(error, t("documents.page.edition.saveFailed"));
   }

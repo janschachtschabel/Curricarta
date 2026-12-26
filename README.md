@@ -885,7 +885,7 @@ ungültig.
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
   Herausgeber und Fassung, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
   die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
-  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`), überschreibt nichts, was inzwischen
+  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger Folge), überschreibt nichts, was inzwischen
   jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
   `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
   Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
@@ -1008,7 +1008,9 @@ ungültig.
   Ergänzen, kein Vorschlag), und wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines
   vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten, `same_work` andere Entwürfe der Liste
   mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu Fach, Jahrgängen, Stufe oder Schulform
-  widersprechen. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
+  widersprechen; `at_odds` nennt `work_region`, wo ein Dokument ohne IRI Länder angibt und das Land seines
+  Werks nicht darunter ist: Die IRI nennte es für immer. Abgewiesen wird deshalb nichts, `proposal` schlägt ein
+  Werk vor, als hätte es keines. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
   `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
   /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie
   scheiterte, oder `cancelled`, wenn sie abgebrochen wurde, `statements` zählt, wie viele Aussagen (`all`)

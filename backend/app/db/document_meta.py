@@ -154,7 +154,7 @@ async def set_metadata(
     """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none), its countries
     (``REGIONS``: a list, or None) and the edition it supersedes (``SUPERSEDES``: a document's id, or None)
     - whether any changed; None where ``reader`` edits no such document. ChangedSince where one of ``seen``
-    - ``METADATA``'s keys, as the caller saw them - is
+    - ``METADATA``'s keys and ``REGIONS``, in any order, as the caller saw them - is
     neither so nor as given now; FieldError, DocumentNamed for the issuer or edition of a named document, or a
     refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
@@ -178,7 +178,8 @@ async def set_metadata(
         assert found is not None  # noqa: S101 - the tree's lock holds the document, which target_of found
         current = dict(zip(("title", "issuer", "edition", SUPERSEDES, REGIONS), found[:5], strict=True))
         if any(
-            current[key] not in (_text(key, was), values.get(key, was)) for key, was in (seen or {}).items()
+            _alike(current[key]) not in (_alike(_shown(key, was)), _alike(values.get(key, _shown(key, was))))
+            for key, was in (seen or {}).items()
         ):
             raise ChangedSince("metadata_changed", {"now": {key: current[key] for key in seen or {}}})
         changed = {key: value for key, value in values.items() if value != current[key]}
@@ -198,6 +199,16 @@ async def set_metadata(
         )
         await mark_edited(connection, document_id)
         return True
+
+
+def _shown(key: str, was: object) -> object:
+    """A value the caller saw, as it would be stored."""
+    return (was or []) if key == REGIONS else _text(key, was)
+
+
+def _alike(value: object) -> object:
+    """The countries as a set: their order is no change."""
+    return frozenset(value) if isinstance(value, list) else value
 
 
 async def _regions(connection: psycopg.AsyncConnection, value: object) -> list[str]:

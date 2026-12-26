@@ -13,7 +13,7 @@ import asyncio
 from collections import Counter
 from collections.abc import Collection, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -30,7 +30,16 @@ from app.db.runs import stage_iri
 from app.db.source_queries import Reader
 from app.db.standing import standings
 from app.domain.settling import OF_THE_WORK, Draft, KnownWork, Proposal, Works, edition_of, propose, settled
-from app.domain.standing import LISTED, Listed, Missing, Standing, missing_of, state_of
+from app.domain.standing import (
+    LISTED,
+    AtOdds,
+    Listed,
+    Missing,
+    Standing,
+    at_odds_of,
+    missing_of,
+    state_of,
+)
 from app.pipeline.extraction import CHECK_KIND, KEY
 
 _LISTED = f"""{DOCUMENT_EDITABLE} AND {_SEEN} AND d.id NOT IN (SELECT p.document_id FROM publication p)
@@ -122,8 +131,11 @@ class SettlingRow:
     standing: Standing
     state: Listed
     missing: tuple[Missing, ...]
+    at_odds: tuple[AtOdds, ...]
     facets: list[Facet]
-    proposal: Proposal | None  # None: it lacks nothing, carries its IRI, and with it all three, or not asked
+    # None: it lacks nothing and is not at odds with its work, carries its IRI, and with it all three, or it
+    # was not asked for
+    proposal: Proposal | None
     past: Past
 
 
@@ -154,12 +166,13 @@ async def settling_page(
         states: dict[UUID, Listed] = {
             each: now for each, standing in found.items() if (now := state_of(standing)) != "unread"
         }
+        at_odds = {row.id: at_odds_of(found[row.id], row.regions) for row in rows if row.id in states}
         # one that is frozen, or a copy of one, has its IRI, and what that is made of stands
         lacking = {
             each: missing
             for each, standing in found.items()
             if proposals and each in states and standing.iri is None
-            and (missing := missing_of(standing))
+            and ((missing := missing_of(standing)) or at_odds[each])
         }  # fmt: skip
         of_any_state = [
             row
@@ -171,7 +184,7 @@ async def settling_page(
         ]
         fitting = [row for row in of_any_state if state is None or states[row.id] == state]
         shown = fitting[offset : offset + limit]
-        of_a_work = {each for each, missing in lacking.items() if OF_THE_WORK & set(missing)}
+        of_a_work = {each for each, missing in lacking.items() if at_odds[each] or OF_THE_WORK & set(missing)}
         read = await read_together(connection, of_a_work | {row.id for row in shown})
         works = await _works(connection, reader, rows, of_a_work)
         short_of_issuer = [each for each, missing in lacking.items() if "issuer" in missing]
@@ -183,23 +196,25 @@ async def settling_page(
     def told() -> tuple[dict[UUID, list[Facet]], dict[UUID, Proposal]]:
         facets, there = facets_told(read), Works(works)
         drafts = {
-            each: _draft(row, lacking[each], found[each], facets.get(each, ()), issuers.get(each, ()))
+            each: replace(
+                _draft(row, lacking[each], found[each], facets.get(each, ()), issuers.get(each, ())),
+                elsewhere=bool(at_odds[each]),
+            )
             for each, row in lacks.items()
         }
-        return facets, settled(
-            {
-                each: propose(draft, [facet.facets for facet in facets.get(each, ())], there)
-                for each, draft in drafts.items()
-            },
-            {each: edition_of(draft) for each, draft in drafts.items()},
-        )
+        proposed = {
+            each: propose(draft, [facet.facets for facet in facets.get(each, ())], there)
+            for each, draft in drafts.items()
+        }
+        own = {each: proposal for each, proposal in proposed.items() if not drafts[each].elsewhere}
+        return facets, proposed | settled(own, {each: edition_of(drafts[each]) for each in own})
 
     # beside the event loop: the rules over some thousand drafts take a while
     facets, proposed = await asyncio.to_thread(told)
     return SettlingPage(
         rows=[
-            SettlingRow(row, found[row.id], states[row.id], missing_of(found[row.id]), facets[row.id],
-                        proposed.get(row.id), past[row.id])
+            SettlingRow(row, found[row.id], states[row.id], missing_of(found[row.id]), at_odds[row.id],
+                        facets[row.id], proposed.get(row.id), past[row.id])
             for row in shown
         ],
         total=len(fitting),

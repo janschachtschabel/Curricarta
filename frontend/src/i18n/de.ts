@@ -2185,6 +2185,13 @@ export const messages = {
       // the same, where no work is alike but another curriculum of the list
       similar_draft: "Kein Werk vorgeschlagen: Ein anderer Lehrplan der Liste könnte zum selben Werk gehören.",
     },
+    // a document without an IRI against what its IRI is going to say; also at its own freeze (FreezeDialog.vue)
+    atOdds: {
+      work_region:
+        "Das Land passt nicht zum Werk: Der Lehrplan nennt {regions}, sein Werk {work}. Nach dem Festschreiben steht {work} " +
+        "für immer in der IRI. Stimmt das nicht, dann ändere vorher auf der Seite des Dokuments das Werk oder die Länder.",
+    },
+    atOddsFits: "Passen würde das Werk {work}.",
     // what is to be looked at before a row is chosen
     doubts: {
       disagrees: "Die Angaben passen nicht zusammen: {facts}. Sieh im Lehrplan nach, was stimmt.",
@@ -2299,6 +2306,7 @@ export const messages = {
       unseen: "{count} davon {count|enthält|enthalten} Aussagen, die noch niemand angesehen hat.",
       unseenOne: "Er enthält Aussagen, die noch niemand angesehen hat.",
       allSeen: "Alle Aussagen wurden schon angesehen.",
+      elsewhere: "Bei {count} {count|Lehrplan|Lehrplänen} davon passt das Land nicht zum Werk:",
       go: "Festschreiben und freigeben",
     },
     publish: {
@@ -3754,7 +3762,8 @@ export const messages = {
         // the title, issuer and edition (DocumentMetaForm.vue)
         metaHeading: "Titel, Herausgeber und Fassung",
         title: "Titel",
-        regionsHint: "In diesen Ländern zählt der Bestand den Lehrplan. Ohne Auswahl zählt das Land des Werks. Die IRI bleibt gleich.",
+        regionsHint: "In diesen Ländern zählt der Bestand den Lehrplan. Ohne Auswahl zählt das Land des Werks.",
+        regionsKeepIri: "Die IRI bleibt gleich.",
         titleHint: "Wie der Lehrplan sich selbst nennt.",
         issuer: "Herausgeber",
         issuerHint: "Wer den Lehrplan herausgibt, etwa das Ministerium. Daraus entsteht beim Festschreiben die IRI.",

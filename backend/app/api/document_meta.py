@@ -62,6 +62,7 @@ class SeenMetadataIn(BaseModel):
     title: str | None = None
     issuer: str | None = None
     edition: str | None = None
+    regions: list[Notation] | None = None  # in any order
 
 
 class MetadataIn(BaseModel):

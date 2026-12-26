@@ -36,7 +36,7 @@ export function newWorkOf(work: SettlingWork): WorkChoice {
 
 /** What is proposed; an issuer or an edition the server takes for none stands as the document has it. */
 export function draftOf(row: SettlingRow): SettlingDraft {
-  const work = row.proposal?.work ?? null;
+  const work = (lacksWork(row) && row.proposal?.work) || null;
   return {
     work: work === null ? { kind: "none" } : work.id === null ? newWorkOf(work) : { kind: "known", work },
     issuer: row.proposal?.issuer ?? row.issuer ?? "",

@@ -7,7 +7,7 @@ import { router } from "@/router";
 
 import { documentOf } from "./documentFixtures";
 import { deferred } from "./registerEntries";
-import { gapsOf, rowOf } from "./settlingFixtures";
+import { elsewhereOf, gapsOf, rowOf } from "./settlingFixtures";
 import { beginSettling, checkAxe, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, server, settle } from "./settlingPage";
 
 const frozenIds = () => vi.mocked(api.freezeDocument).mock.calls.map(([id]) => id);
@@ -29,6 +29,32 @@ describe("a frozen row", () => {
     expect(vi.mocked(api.publishDocument).mock.calls).toEqual([["f1", "amtlich"]]);
     expect(api.freezeDocument).not.toHaveBeenCalled();
     expect(wrapper.text()).not.toContain(messages.settling.groups.frozen);
+  });
+});
+
+describe("a row whose work is of another country", () => {
+  it("is named before anything is frozen, with what its IRI will say", async () => {
+    server.rows = [rowOf("r1"), elsewhereOf("r2"), elsewhereOf("r3")];
+    const wrapper = await openSettling();
+    await choose(wrapper, "Lehrplan r1", "Lehrplan r2");
+    await press(wrapper, "start-freeze");
+    const dialog = wrapper.get("[role=dialog]");
+    const asked = document.getElementById("settling-asked")!;
+    expect(dialog.element.contains(asked)).toBe(true);
+    expect(asked.textContent).toContain("Lehrplan r2");
+    expect(asked.querySelectorAll("[data-test=elsewhere] li")).toHaveLength(1);
+    expect(asked.querySelector("[data-test=elsewhere]")!.textContent).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
+    await checkAxe(wrapper.html());
+    fakeTimers();
+    await press(wrapper, "confirm");
+    expect(frozenIds()).toEqual(["r1", "r2"]);
+  });
+
+  it("is not spoken of where none is", async () => {
+    const wrapper = await openSettling();
+    await choose(wrapper, "Lehrplan r1");
+    await press(wrapper, "start-freeze");
+    expect(wrapper.find("[role=dialog] [data-test=elsewhere]").exists()).toBe(false);
   });
 });
 

@@ -10,6 +10,8 @@ import type { RightsStatus } from "./sources";
 export type SettlingState = "gaps" | "check_owed" | "checking" | "violations" | "ready" | "frozen";
 /** What a document's IRI is made of. */
 export type SettlingMissing = "work" | "region" | "short_title" | "issuer" | "edition";
+/** What it says of itself against what its IRI is going to say: its work is of a country it is not for. */
+export type SettlingAtOdds = "work_region";
 /** Why no work is proposed. */
 export type SettlingUnsure = "region" | "subject" | "grades" | "school_forms" | "variant" | "similar";
 
@@ -67,7 +69,8 @@ export interface SettlingRow {
   facets: DocumentFacets[];
   /** The union of its curricula's. */
   disagrees: FacetFact[];
-  /** Null where nothing is lacking, or none was asked for. */
+  at_odds: SettlingAtOdds[];
+  /** Null where nothing is lacking or at odds, or none was asked for. */
   proposal: SettlingProposal | null;
 }
 

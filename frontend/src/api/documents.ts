@@ -226,7 +226,7 @@ export interface NewWork {
 export function editDocument(
   documentId: string,
   fields: MetaFields,
-  insteadOf?: Pick<MetaFields, "issuer" | "edition">,
+  insteadOf?: Pick<MetaFields, "issuer" | "edition" | "regions">,
 ): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(documentPath(documentId), {
     method: "PATCH",

@@ -2,7 +2,7 @@
 import type { DocumentFacets, SettlingMissing, SettlingRow } from "@/api";
 import { isolate } from "@/bidi";
 import { gradesText } from "@/documentFacets";
-import { workWords } from "@/documentMeta";
+import { elsewhereText, workWords } from "@/documentMeta";
 import { LOCALE, messages, t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
 import { word } from "@/registerWords";
@@ -63,7 +63,15 @@ function firstOf(names: string[]): string {
 const placed = (others: Twin[]): string =>
   firstOf(others.map((one) => (one.at ? t("settling.placed", { title: spokenTitle(one), place: one.at.place, group: messages.settling.groups[one.at.state] }) : spokenTitle(one))));
 
+/** The work that would fit is named where one is proposed: it is set on the document's page. */
+export function atOddsText({ regions, work, proposal }: SettlingRow): string {
+  const fitting = proposal?.work;
+  const said = elsewhereText(regions, work);
+  return fitting ? `${said} ${t("settling.atOddsFits", { work: isolate(workWords({ ...fitting, id: fitting.id ?? "", iri: null })) })}` : said;
+}
+
 const DOUBTS: Record<Doubt, (row: SettlingRow) => string[]> = {
+  at_odds: (row) => [atOddsText(row)],
   disagrees: ({ disagrees }) => [t("settling.doubts.disagrees", { facts: listed(disagrees.map((fact) => messages.facets.facts[fact])) })],
   unsure: ({ proposal }) =>
     (proposal?.unsure ?? []).map((why) => messages.settling.unsure[why === "similar" && !proposal?.similar_works.length ? "similar_draft" : why]),
