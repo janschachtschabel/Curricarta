@@ -161,6 +161,22 @@ async def test_a_draft_is_not_written_and_rows_of_later_rules_stay(
     assert sync.execute("SELECT FROM document_measure WHERE document_id = %s", (copy,)).fetchall() == []
 
 
+@pytest.mark.parametrize(
+    ("later", "missing"),
+    [("specification_facet", "document_measure"), ("document_measure", "specification_facet")],
+)
+async def test_a_document_later_rules_told_of_is_left_though_something_is_missing(
+    connection: psycopg.AsyncConnection, sync: psycopg.Connection, frozen: UUID, later: str, missing: str
+) -> None:
+    # as where a newer image set a fact by hand meanwhile: its own command counts the rest
+    sync.execute(f"UPDATE {later} SET rule_version = 77")  # noqa: S608 - the test's own names
+    sync.execute(f"DELETE FROM {missing}")  # noqa: S608 - the test's own names
+
+    assert await renew_map(connection) == Renewed(documents=0, failed=0)
+
+    assert states(sync) == [77]
+
+
 async def test_a_second_run_waits_for_the_first_and_finds_nothing_left(
     url: str, connection: psycopg.AsyncConnection, sync: psycopg.Connection, frozen: UUID, document: Any,
     next_rules: int,
@@ -239,6 +255,23 @@ async def test_a_database_gone_meanwhile_ends_the_run_and_counts_nothing(
     assert (done.returncode, done.stdout) == (1, "")
     assert len(done.stderr.splitlines()) == 1
     assert "stopped" in done.stderr
+
+
+async def test_what_the_database_says_as_it_ends_the_run_is_not_told(
+    url: str, sync: psycopg.Connection, frozen: UUID
+) -> None:
+    sync.execute(
+        "CREATE FUNCTION refuse() RETURNS boolean LANGUAGE plpgsql AS"
+        " $$ BEGIN RAISE EXCEPTION 'Geheimer Wortlaut'; END $$"
+    )
+    sync.execute("ALTER TABLE document_measure RENAME TO moved")
+    sync.execute("CREATE VIEW document_measure AS SELECT * FROM moved WHERE refuse()")
+
+    done = run_command(url)
+
+    assert (done.returncode, done.stdout) == (1, "")
+    assert "counting for the map stopped: RaiseException P0001" in done.stderr
+    assert "Wortlaut" not in done.stderr
 
 
 def test_a_database_the_command_cannot_reach_ends_it_in_one_log_line() -> None:
