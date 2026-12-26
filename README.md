@@ -143,6 +143,15 @@ weiterer Lauf nötig und gefahrlos. Im
 Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.name_frozen`.
 Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `specifications`, `variants`, `rules`), ein
 Fehler endet mit einer Logzeile und Exit-Code 1, ohne dass etwas benannt ist.
+`python -m app.db.map_rules` schreibt für jedes festgeschriebene Dokument, dem auf der Landkarte etwas fehlt oder
+das nach einem älteren Regelstand gezählt ist, Fach, Jahrgänge, Stufe, Schulform und seine Zahlen neu: einmal
+nach dem Update auf Migration 0055 und nach jedem, das den Regelstand hebt (`MAP_RULES`). Er läuft, wenn keine
+Replica des vorigen Images mehr festschreibt; hat eine solche inzwischen festgeschrieben, ist ein weiterer Lauf
+nötig und gefahrlos. Was von Hand gesetzt ist, bleibt. Bis dahin behält ein Dokument seinen Platz. Jedes Dokument
+wird für sich geschrieben: Scheitert eines, nennt das Log seine ID, die übrigen sind geschrieben. Im
+Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.map_rules`.
+Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `failed`), Exit-Code 1 heißt, dass eines oder der
+Lauf selbst scheiterte.
 Migration 0035 legt Niveau, Zeit und Umfang als eigene Tabellen an (`level_assignment`, `time_span`,
 `workload`); eine Entwurfskopie, die eine Replica des vorigen Images während des Updates anlegt, übernimmt
 sie nicht: Die Kopie eines mit Werten festgeschriebenen Dokuments kommt dann ohne sie. Darum alle Replicas
