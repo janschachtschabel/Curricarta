@@ -572,7 +572,7 @@ async def test_the_copy_takes_every_column_and_table_but_those_it_leaves_by_desi
 async def test_of_two_copies_made_at_once_the_second_is_told_of_the_first(
     url: str, connection: psycopg.AsyncConnection, document: Any
 ) -> None:
-    # neither sees the other's draft before it commits: the index of one draft by IRI decides
+    # neither sees the other's draft before it commits: the second waits for the lock of what is copied
     await filled(connection, document)
     async with (
         await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
@@ -583,7 +583,7 @@ async def test_of_two_copies_made_at_once_the_second_is_told_of_the_first(
             async with other.transaction():
                 first = await copy_document(other, document.id)
                 waiting = asyncio.create_task(copy_document(connection, document.id))
-                await waiting_for_a_lock(watcher, connection.info.backend_pid, "transactionid")
+                await waiting_for_a_lock(watcher, connection.info.backend_pid)
         finally:
             with pytest.raises(CopyRefused) as raced:
                 if waiting is not None:

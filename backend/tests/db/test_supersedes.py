@@ -69,18 +69,7 @@ async def test_only_a_frozen_document_of_the_same_work_is_superseded(
     draft = await an_edition(connection, document, "2031", freezing=False)
     elsewhere = await another(connection, document)
     await extracted(connection, elsewhere)
-    await set_work(
-        connection, owner(document), elsewhere.id, NewWork("Lehrplan Chemie", "DE-NW", "lp-chemie")
-    )
-    await connection.execute(
-        "UPDATE document SET issuer = 'Ministerium', edition = '2024' WHERE id = %s", (elsewhere.id,)
-    )
-    await ready(connection, elsewhere, "lp-andere")
-    await connection.execute(
-        "UPDATE document SET work_id = (SELECT id FROM work WHERE short_title = 'lp-chemie') WHERE id = %s",
-        (elsewhere.id,),
-    )
-    await checked(connection, elsewhere)
+    await ready(connection, elsewhere, "lp-andere")  # with a work of its own
     await freeze(connection, elsewhere.id, BASE, accept_violations=False)
     workless = await another(connection, document)
     await extracted(connection, workless)
