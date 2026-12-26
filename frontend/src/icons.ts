@@ -22,6 +22,8 @@ export const GLYPHS = {
   batches: ["M12 4 3.5 8.5 12 13l8.5-4.5L12 4Z", "M3.5 12.5 12 17l8.5-4.5", "M3.5 16.5 12 21l8.5-4.5"],
   /* The curricula: an outline, its entries under one another. */
   curricula: ["M5 5.5h14", "M9 10h10", "M9 14.5h10", "M13 19h6", "M5 10h.01", "M5 14.5h.01", "M9 19h.01"],
+  /* What is held here: a table, one of its cells filled. */
+  holdings: ["M3.5 4.5h17v15h-17v-15Z", "M3.5 9.5h17", "M9.5 4.5v15", "M15 9.5v10", "M9.5 14.5h11", "M11.5 12h1.5"],
   /* The concepts the editors review: one that several places lead to. */
   concepts: ["M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M19 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M12 18.5v-3.5", "M6.5 7l3.3 3", "M17.5 7l-3.3 3"],
   /* The links from concepts to authority data: two links of a chain. */

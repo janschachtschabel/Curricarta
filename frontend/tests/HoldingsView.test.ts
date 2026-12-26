@@ -1,0 +1,259 @@
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "@/api";
+import type { Coverage, CurriculumDocument, KnownPlan } from "@/api";
+import { t } from "@/i18n/de";
+import { router } from "@/router";
+import { clearSession, setSession } from "@/session";
+import HoldingsView from "@/views/HoldingsView.vue";
+
+import { violations } from "./axe";
+import { cellOf, coverageOf, knownPlan, lineOf } from "./coverageFixtures";
+import { documentOf } from "./documentFixtures";
+import { deferred } from "./registerEntries";
+
+let shown: VueWrapper | null = null;
+
+const STOCK = coverageOf(
+  [
+    lineOf("physik", [
+      cellOf("DE-BY", { here: 3 }),
+      cellOf("DE-NW", { here: 2, older: 1 }),
+      cellOf("DE-HE", { older: 1 }),
+      cellOf("DE-SN", { register: "known" }),
+    ], { here: 4 }),
+    lineOf("none", [cellOf("DE-BY", { here: 1 })]),
+  ],
+  { total: 5, without_subject: 1 },
+);
+
+const page = (entries: CurriculumDocument[], total = entries.length) => ({ entries, total, limit: 50, offset: 0 });
+const known = (entries: KnownPlan[], total = entries.length) => ({ entries, total, limit: 50, offset: 0 });
+const plan = (id: string) =>
+  documentOf({ id, title: `Plan ${id}`, own: false, may_edit: false, published_at: "2026-11-04T10:00:00Z", frozen_at: "2026-11-03T10:00:00Z" });
+
+function serve(coverage: Coverage = STOCK) {
+  return {
+    coverage: vi.spyOn(api, "getCoverage").mockImplementation(() => Promise.resolve(structuredClone(coverage))),
+    list: vi.spyOn(api, "pageDocuments").mockResolvedValue(page([plan("d1"), plan("d2")])),
+    register: vi.spyOn(api, "listKnownPlans").mockResolvedValue(known([knownPlan("a")])),
+  };
+}
+
+async function open(query: Record<string, string> = {}): Promise<VueWrapper> {
+  await router.push({ name: "holdings", query });
+  shown = mount(HoldingsView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return shown;
+}
+
+/** The cell of a row in the table, by the words of its line and column. */
+function cell(wrapper: VueWrapper, line: string, country: string) {
+  const column = wrapper.findAll("thead th").findIndex((one) => one.text() === country);
+  const row = wrapper.findAll("tbody tr").find((one) => one.get("th").text() === line);
+  return row!.findAll("th, td")[column];
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  api.setToken("curricarta_token");
+  setSession({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+});
+
+afterEach(() => {
+  shown?.unmount();
+  shown = null;
+  clearSession();
+  api.clearToken();
+  document.body.innerHTML = "";
+});
+
+describe("the page of holdings", () => {
+  it("opens with the schools and says what an empty cell means", async () => {
+    const { coverage } = serve();
+    const wrapper = await open();
+
+    expect(coverage).toHaveBeenCalledWith({ sector: "school" });
+    const lead = wrapper.get("[data-test=holdings-lead]").text();
+    expect(lead).toMatch(/^Hier liegen 5 Pläne \(Stand \d\d:\d\d\)\./);
+    expect(lead).toContain("Eine leere Zelle heißt: Hier liegt nichts, nicht: Es gibt nichts.");
+    expect(lead).toContain("Eigene Entwürfe und frühere Fassungen findest du unter „Lehrpläne“.");
+    // one of two countries counts once in its row
+    expect(cell(wrapper, "Physik", t("holdings.columns.total")).text()).toBe("4");
+    expect(wrapper.text()).toContain("1 Plan hat kein bekanntes Fach.");
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("an_empty_cell_never_says_there_is_none", async () => {
+    serve();
+    const wrapper = await open();
+
+    expect(cell(wrapper, "Physik", "Bayern").text()).toBe("3 Pläne");
+    expect(cell(wrapper, "Physik", "Nordrhein-Westfalen").text()).toBe("2 Pläne, ältere Ausgabe vorhanden");
+    expect(cell(wrapper, "Physik", "Hessen").text()).toBe("hier nur eine ältere Ausgabe");
+    expect(cell(wrapper, "Physik", "Sachsen").text()).toBe("hier nichts · im Register bekannt");
+    expect(cell(wrapper, "Physik", "Berlin").text()).toBe("hier nichts");
+    expect(cell(wrapper, "Ohne Fach", "Bayern").text()).toBe("1 Plan");
+    const cells = wrapper.findAll("tbody td").map((one) => one.text());
+    // a cell is told in words, none left blank, and none denies that there is one
+    expect(cells.filter((words) => !words || /^0|gibt|kein/.test(words))).toEqual([]);
+    // the subjects without a row are spoken of
+    expect(wrapper.text()).toContain("Fächer, zu denen hier nichts liegt und das Register nichts kennt, stehen nicht in der Tabelle.");
+  });
+
+  it("a_cell_leads_to_its_list", async () => {
+    const { list, register } = serve();
+    const wrapper = await open({ stufe: "lower_secondary" });
+
+    const link = cell(wrapper, "Physik", "Nordrhein-Westfalen").get("a");
+    // out of the table the link still says of what
+    expect(link.attributes("aria-label")).toBe("Physik, Nordrhein-Westfalen: 2 Pläne, ältere Ausgabe vorhanden");
+    await link.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.query).toEqual({ stufe: "lower_secondary", fach: "physik", land: "DE-NW" });
+    expect(list).toHaveBeenCalledWith({ mapped: true, sector: "school", stage: "lower_secondary", subject: "physik", region: "DE-NW" }, { limit: 50 });
+    // the register knows of none there: nothing is asked of it, and it is not spoken of
+    expect(register).not.toHaveBeenCalled();
+    const heading = wrapper.get("h2");
+    expect(heading.text()).toBe("Physik, Nordrhein-Westfalen");
+    expect(document.activeElement).toBe(heading.element);
+    expect(document.title).toContain("Physik, Nordrhein-Westfalen");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
+    expect(await violations(wrapper.html())).toEqual([]);
+
+    // the older editions only when asked for
+    await wrapper.get("[data-test=older]").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-test=older]").attributes("aria-pressed")).toBe("true");
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ mapped: true, superseded: true }), { limit: 50 });
+
+    // the way back keeps the filter, and the keyboard finds the cell again
+    await wrapper.get("[data-test=back]").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ stufe: "lower_secondary" });
+    expect(document.activeElement).toBe(cell(wrapper, "Physik", "Nordrhein-Westfalen").get("a").element);
+  });
+
+  it("names what the register knows behind a cell, as addresses and not as curricula", async () => {
+    const { list, register } = serve();
+    list.mockResolvedValue(page([]));
+    const wrapper = await open({ fach: "physik", land: "DE-SN" });
+
+    expect(register).toHaveBeenCalledWith({ sector: "school", subject: "physik", region: "DE-SN" }, { limit: 50 });
+    expect(wrapper.text()).toContain("Hier liegt nichts.");
+    expect(wrapper.text()).toContain("Eine Adresse im Register ist noch kein Lehrplan hier");
+    const entry = wrapper.get("[data-test=known] a");
+    expect([entry.text(), entry.attributes("href")]).toEqual(["Rahmenplan a", "/quellen/a"]);
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("lists the other sectors by country, without a table of subjects", async () => {
+    const { list } = serve(
+      coverageOf([lineOf(null, [cellOf("DE-SN", { here: 2 }), cellOf("DE-TH", { register: "known" })])], { sector: "vocational", without_subject: null }),
+    );
+    const wrapper = await open({ bereich: "vocational" });
+
+    expect(wrapper.find("table").exists()).toBe(false);
+    const countries = wrapper.findAll("[data-test=countries] > li").map((one) => one.text());
+    expect(countries).toHaveLength(17);
+    expect(countries).toContain("Sachsen: 2 Pläne");
+    expect(countries).toContain("Thüringen: hier nichts · im Register bekannt");
+    expect(countries).toContain("Bayern: hier nichts");
+    // stages and school forms are asked of schools
+    expect(wrapper.find("#holdings-stage").exists()).toBe(false);
+
+    await wrapper.get("[data-test=countries] a").trigger("click");
+    await flushPromises();
+    expect(list).toHaveBeenCalledWith({ mapped: true, sector: "vocational", region: "DE-SN" }, { limit: 50 });
+    expect(wrapper.get("h2").text()).toBe("Berufsbildung, Sachsen");
+  });
+
+  it("filters by stage and school form in the address, and says whom that leaves out", async () => {
+    const { coverage } = serve({ ...STOCK, without_stage: 2, without_school_form: 1 });
+    const wrapper = await open();
+    await wrapper.get("#holdings-stage").setValue("upper_secondary");
+    await flushPromises();
+    await wrapper.get("#holdings-form").setValue("gymnasium");
+    await flushPromises();
+
+    expect(coverage).toHaveBeenLastCalledWith({ sector: "school", stage: "upper_secondary", school_form: "gymnasium" });
+    expect(router.currentRoute.value.query).toEqual({ stufe: "upper_secondary", schulform: "gymnasium" });
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl liegen hier 5 Pläne/);
+    expect(wrapper.text()).toContain("Bei 2 Plänen ist die Stufe nicht bekannt. Sie fehlen in dieser Auswahl.");
+    expect(wrapper.text()).toContain("Bei 1 Plan ist die Schulform nicht bekannt. Er fehlt in dieser Auswahl.");
+    expect(wrapper.get("[data-test=holdings-said]").text()).toBe("5 Pläne");
+
+    // another sector has none of them
+    await wrapper.get("#holdings-sector").setValue("vocational");
+    await flushPromises();
+    expect(coverage).toHaveBeenLastCalledWith({ sector: "vocational" });
+    expect(router.currentRoute.value.query).toEqual({ bereich: "vocational" });
+  });
+
+  it("drops what it does not know of an address", async () => {
+    const { coverage } = serve();
+    await open({ bereich: "nichts", stufe: "vorschule", fach: "zauberei", land: "DE-XX" });
+
+    expect(coverage).toHaveBeenCalledWith({ sector: "school" });
+    expect(shown!.find("table").exists()).toBe(true);
+    shown!.unmount();
+
+    // a stage and a school form are asked of schools alone
+    await open({ bereich: "vocational", stufe: "primary", schulform: "gymnasium" });
+    expect(coverage).toHaveBeenLastCalledWith({ sector: "vocational" });
+  });
+
+  it("says what is not counted rightly yet", async () => {
+    serve({ ...STOCK, not_counted: 2, older_rules: 1 });
+    const wrapper = await open();
+
+    expect(wrapper.text()).toContain("2 Pläne sind noch nicht eingeordnet. Sie stehen unter „Ohne Fach“.");
+    expect(wrapper.text()).toContain("1 Plan ist noch nach früheren Regeln eingeordnet.");
+    shown?.unmount();
+
+    // no other sector has a line for those without a subject
+    serve(coverageOf([lineOf(null, [cellOf("DE-SN", { here: 2 })])], { sector: "vocational", without_subject: null, not_counted: 2 }));
+    const vocational = await open({ bereich: "vocational" });
+    expect(vocational.text()).toContain("2 Pläne sind noch nicht eingeordnet.");
+    expect(vocational.text()).not.toContain("Ohne Fach");
+  });
+
+  it("is honest while it loads, where nothing lies here and where it fails", async () => {
+    const waiting = deferred<Coverage>();
+    const { coverage } = serve();
+    coverage.mockReturnValueOnce(waiting.promise);
+    const wrapper = await open();
+    expect(wrapper.get(".loading").text()).toBe(t("holdings.loading"));
+    expect(wrapper.find("[data-test=holdings-lead]").exists()).toBe(false);
+
+    waiting.reject(new Error("weg"));
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(t("holdings.loadFailed"));
+    expect(await violations(wrapper.html())).toEqual([]);
+
+    coverage.mockResolvedValue(coverageOf([]));
+    await wrapper.get("[role=alert] button").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Hier liegt noch kein Lehrplan");
+    expect(wrapper.text()).toContain("nicht: Es gibt nichts");
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("keeps what it shows where a reading for a filter comes late", async () => {
+    const { coverage } = serve();
+    const wrapper = await open();
+    const late = deferred<Coverage>();
+    coverage.mockReturnValueOnce(late.promise);
+    await wrapper.get("#holdings-stage").setValue("primary");
+    await flushPromises();
+    coverage.mockResolvedValueOnce(coverageOf([lineOf("musik", [cellOf("DE-BY", { here: 9 })])]));
+    await wrapper.get("#holdings-stage").setValue("");
+    await flushPromises();
+    late.resolve(coverageOf([lineOf("sport", [cellOf("DE-BY", { here: 1 })])]));
+    await flushPromises();
+
+    expect(wrapper.findAll("tbody th").map((one) => one.text())).toEqual(["Musik"]);
+  });
+});

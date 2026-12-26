@@ -15,6 +15,7 @@ import ConversionView from "@/views/ConversionView.vue";
 import DocumentTreeView from "@/views/DocumentTreeView.vue";
 import DocumentView from "@/views/DocumentView.vue";
 import DocumentsView from "@/views/DocumentsView.vue";
+import HoldingsView from "@/views/HoldingsView.vue";
 import LexiconReviewView from "@/views/LexiconReviewView.vue";
 import LoginView from "@/views/LoginView.vue";
 import SourceDetailView from "@/views/SourceDetailView.vue";
@@ -89,6 +90,13 @@ export const router = createRouter({
       name: "documents",
       component: DocumentsView,
       meta: { title: "app.titles.documents", requiresAuth: true },
+    },
+    {
+      // the filter and the cell looked at in the query (?bereich=&stufe=&schulform=&fach=&land=, holdingsFilters.ts)
+      path: "/bestand",
+      name: "holdings",
+      component: HoldingsView,
+      meta: { title: "app.titles.holdings", requiresAuth: true },
     },
     {
       path: "/dokumente/:id",

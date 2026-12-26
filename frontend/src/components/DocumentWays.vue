@@ -24,6 +24,7 @@ const sections = computed(() => {
   const { working, runs, content, publication, graph, memExport } = toldOf(shown);
   return [
     { id: "document-facts", label: t("documents.page.facts.heading") },
+    ...when(content && shown.sector === "school", "document-counted", t("documents.page.counted.heading")),
     { id: "document-source", label: t("documents.page.source.heading") },
     ...when(mem, "document-mem", t("mem.origin.heading")),
     ...when(content, "document-scope", t("documents.page.scope.heading")),

@@ -944,7 +944,23 @@ ungültig.
   auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
   `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit. Je
   Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
-  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten.
+  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten. `GET
+  /api/v1/documents/{id}/facets` nennt sie jedem, der das Dokument lesen darf: bei einem festgeschriebenen, was
+  die Landkarte zählt, bei einem Entwurf, was das Festschreiben schriebe; `disagrees` nur, wer es bearbeitet.
+- Bestand: `GET /api/v1/coverage` sagt jedem Konto dasselbe: wie viele freigegebene Lehrpläne eines Bereichs
+  hier liegen (`sector`, Standard `school`), in der Schule je Fach und Land, sonst je Land. Je Zelle nennt sie
+  `here`, `older` (Ausgaben, die eine freigegebene neue abgelöst hat; sie zählen erst mit `superseded=true` in
+  `here` mit) und `register`: `known`, wo das Register dort eine Adresse kennt, sonst `none`, nie eine Zahl.
+  Eine Zelle, die fehlt, heißt: Hier liegt nichts, nicht: Es gibt nichts. Von einer Ausgabe zählt ihre höchste
+  freigegebene Revision; ein Lehrplan für zwei Länder steht in beiden Zellen und zählt in der Zeile einmal.
+  `stage` und `school_form` filtern (`none`: nicht bekannt), `without_stage` und `without_school_form` sagen, wie
+  viele deshalb fehlen, weil niemand die Angabe kennt, `without_subject`, wie viele ohne Fach sind. `not_counted`
+  sind Dokumente des Bereichs, für die noch nichts geschrieben ist, `older_rules` solche nach einem früheren
+  Regelstand (beides behebt `python -m app.db.map_rules`). Hinter einer Zahl steht `GET
+  /api/v1/documents/page?mapped=true` mit `sector`, `region`, `subject` und denselben Filtern: dieselbe
+  Bedingung, also gleich viele. Hinter `known` steht `GET /api/v1/coverage/register` mit denselben Filtern, jede
+  Adresse einmal (`limit`, `offset`): nur Einträge ohne Konto, nie den Upload eines anderen, auch nicht für die
+  Redaktion. Ein Eintrag der Länderrecherche hat sein Fach aus dem Titel, sonst steht er unter `none`.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
   /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion
@@ -964,6 +980,8 @@ ungültig.
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
   stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `region` ist dann auch das Land des Werks,
+  und `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt

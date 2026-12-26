@@ -202,7 +202,7 @@ describe("the shell while an account is held but not loaded", () => {
     const wrapper = await render("/quellen");
 
     expect(wrapper.get("nav").attributes("aria-label")).toBe(t("app.nav.label"));
-    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/quellen"]);
+    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/bestand", "/quellen"]);
     expect(wrapper.get("[data-test=account-failed]").text()).toContain(t("app.accountFailed"));
   });
 
@@ -215,7 +215,7 @@ describe("the shell while an account is held but not loaded", () => {
     await wrapper.get("[data-test=account-retry]").trigger("click");
     await flushPromises();
 
-    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/quellen", "/stapel", "/konzepte", "/verknuepfungen", "/lexikon"]);
+    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/bestand", "/quellen", "/stapel", "/konzepte", "/verknuepfungen", "/lexikon"]);
     expect(wrapper.get(".shell__account").text()).toContain("Erste Redaktion");
     expect(wrapper.find("[data-test=account-failed]").exists()).toBe(false);
   });

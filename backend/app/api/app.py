@@ -19,6 +19,7 @@ from app.api import (
     concepts,
     concepts_export,
     conversions,
+    coverage,
     deleting,
     document_blocks,
     document_check,
@@ -99,6 +100,7 @@ TAGS = [
     {"name": "interpretation", "description": "What the model read of a document's statements, reviewed."},
     {"name": "concepts", "description": "What documents speak of: concepts looked up, proposed, decided on."},
     {"name": "alignments", "description": "Concepts linked to Wikidata, GND and ESCO: run, decided on."},
+    {"name": "map", "description": "What the map tells of all published curricula: which are held here."},
     {"name": "profiles", "description": "A sector's profile as the editor offers it: its form and values."},
     {"name": "lexicon", "description": "The editors' review of the research cues: a sample, the decisions."},
 ]
@@ -198,6 +200,7 @@ def create_app(
     app.include_router(review.router)
     app.include_router(document_meta.router)
     app.include_router(facets.router)
+    app.include_router(coverage.router)
     app.include_router(freeze.router)
     app.include_router(publication.router)
     app.include_router(works.router)

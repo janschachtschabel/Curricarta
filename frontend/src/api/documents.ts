@@ -266,6 +266,14 @@ export interface DocumentFilters {
   sector?: string;
   /** Only published ones, or only those that are not. */
   published?: boolean;
+  /** What a cell of the map counts (map.ts): its country may be the work's then, and the four below go with it alone. */
+  mapped?: boolean;
+  /** A line of the map, "none" for those without a subject. */
+  subject?: string;
+  stage?: string;
+  school_form?: string;
+  /** With the editions another took the place of. */
+  superseded?: boolean;
 }
 
 /** A page of the documents the caller may read, newest first. */

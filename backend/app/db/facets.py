@@ -133,6 +133,31 @@ def facets_told(read: Read) -> dict[UUID, list[Facet]]:
     }
 
 
+async def counted_by(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Facet]:
+    """What the map counts each of a frozen document's specifications by: its row, which ``reckoned`` may tell
+    otherwise by now; as reckoned where nobody wrote one."""
+    async with connection.cursor(row_factory=dict_row) as cursor:
+        await cursor.execute(
+            f"SELECT specification_id, {_SAYS} FROM specification_facet WHERE document_id = %s",  # noqa: S608 - fixed parts
+            (document_id,),
+        )
+        rows = {row["specification_id"]: _as_written(row) for row in await cursor.fetchall()}
+    return [
+        replace(facet, facets=rows.get(facet.specification_id, facet.facets))
+        for facet in await reckoned(connection, document_id)
+    ]
+
+
+def _as_written(row: Mapping[str, Any]) -> Facets:
+    return Facets(
+        subject=row["subject_key"],
+        grades=None if row["grade_from"] is None else (row["grade_from"], row["grade_to"]),
+        stages=tuple(row["stages"]), school_forms=tuple(row["school_forms"]),
+        subject_basis=row["subject_basis"], grades_basis=row["grades_basis"],
+        stages_basis=row["stages_basis"], forms_basis=row["forms_basis"], disagrees=tuple(row["disagrees"]),
+    )  # fmt: skip
+
+
 async def write_facets(connection: psycopg.AsyncConnection, document_id: UUID) -> None:
     """Store what ``reckoned`` tells."""
     for facet in await reckoned(connection, document_id):
