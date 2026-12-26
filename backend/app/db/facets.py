@@ -21,7 +21,7 @@ What is reckoned of a frozen document and what is stored of it, which the map co
 seed, a confirmed value or new rules, until its row is written again.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Final, Literal
@@ -56,7 +56,7 @@ SELECT s.document_id, s.id, s.title, s.field_text, s.applicability, d.sector_iri
             AND t.review_status_iri = %(confirmed)s AND t.time_kind_iri = %(grade_level)s
             AND (c.id IS NULL OR c.review_status_iri = %(confirmed)s)) AS spans,
     f.revision, f.subject_key, f.grade_from, f.grade_to, f.stages, f.school_forms,
-    f.subject_basis, f.grades_basis, f.stages_basis, f.forms_basis
+    f.subject_basis, f.grades_basis, f.stages_basis, f.forms_basis, f.disagrees
 FROM specification s JOIN document d ON d.id = s.document_id LEFT JOIN work w ON w.id = d.work_id
     LEFT JOIN specification_facet f ON f.specification_id = s.id
 WHERE s.document_id = ANY(%(documents)s) ORDER BY s.document_id, s.key
@@ -95,6 +95,7 @@ class Facet:
     revision: int | None  # of its row; None without one
     hand: Hand  # what of it was set by hand
     known: Known  # what the rules read
+    written: Facets | None  # as its row says, which the rules may tell otherwise by now; None without one
 
 
 async def reckoned(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Facet]:
@@ -135,21 +136,19 @@ def facets_told(read: Read) -> dict[UUID, list[Facet]]:
 
 
 async def counted_by(connection: psycopg.AsyncConnection, document_id: UUID) -> list[Facet]:
-    """What the map counts each of a frozen document's specifications by: its row, which ``reckoned`` may tell
-    otherwise by now; as reckoned where nobody wrote one."""
-    async with connection.cursor(row_factory=dict_row) as cursor:
-        await cursor.execute(
-            f"SELECT specification_id, {_SAYS} FROM specification_facet WHERE document_id = %s",  # noqa: S608 - fixed parts
-            (document_id,),
-        )
-        rows = {row["specification_id"]: _as_written(row) for row in await cursor.fetchall()}
-    return [
-        replace(facet, facets=rows.get(facet.specification_id, facet.facets))
-        for facet in await reckoned(connection, document_id)
-    ]
+    """What the map counts each of a frozen document's specifications by."""
+    return as_written(await reckoned(connection, document_id))
 
 
-def _as_written(row: Mapping[str, Any]) -> Facets:
+def as_written(facets: Iterable[Facet]) -> list[Facet]:
+    """The facets of a frozen document as the map counts them: by their rows; as reckoned where nobody wrote
+    one."""
+    return [replace(facet, facets=facet.written or facet.facets) for facet in facets]
+
+
+def _row(row: Mapping[str, Any]) -> Facets | None:
+    if row["revision"] is None:
+        return None
     return Facets(
         subject=row["subject_key"],
         grades=None if row["grade_from"] is None else (row["grade_from"], row["grade_to"]),
@@ -227,7 +226,7 @@ def _facet(row: Mapping[str, Any], register: tuple[RegisterRow, ...]) -> Facet:
         stages=tuple(row["stages"]) if row["stages_basis"] == "human" else None,
         school_forms=tuple(row["school_forms"]) if row["forms_basis"] == "human" else None,
     )
-    return Facet(row["id"], _facets_of(known, hand), row["revision"], hand, known)
+    return Facet(row["id"], _facets_of(known, hand), row["revision"], hand, known, _row(row))
 
 
 def _grades_by_hand(row: Mapping[str, Any]) -> Grades | Literal["none"]:

@@ -27,7 +27,7 @@ from app.api.edit_answers import Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
-from app.db.editing import StaleRevision
+from app.db.editing import StaleRevision, frozen
 from app.db.facet_drafts import set_with_draft
 from app.db.facets import Facet, counted_by, reckoned
 from app.domain.facets import NONE, Basis, Fact
@@ -97,8 +97,8 @@ class FacetsOut(BaseModel):
 async def read_facets(document_id: UUID, request: Request, who: Account) -> list[FacetsOut]:
     async with request.app.state.pool.connection() as connection:
         document = await visible_document(connection, who, request.app.state.settings, document_id)
-        tell = reckoned if document.frozen_at is None else counted_by
-        found = [facets_out(facet) for facet in await tell(connection, document_id)]
+        told = await _told(connection, document_id, frozen=document.frozen_at is not None)
+        found = [facets_out(facet) for facet in told]
     if document.may_edit:
         return found
     return [facet.model_copy(update={"disagrees": []}) for facet in found]
@@ -172,10 +172,15 @@ def _listed(field: str, values: list[str] | None, offered: tuple[str, ...]) -> t
     return tuple(value for value in offered if value in values)
 
 
+async def _told(connection: psycopg.AsyncConnection, document_id: UUID, *, frozen: bool) -> list[Facet]:
+    """Of a frozen document what the map counts, of a draft what its freeze would write."""
+    return await (counted_by if frozen else reckoned)(connection, document_id)
+
+
 async def _current(
     connection: psycopg.AsyncConnection, document_id: UUID, specification_id: UUID
 ) -> FacetsOut | None:
-    found = await reckoned(connection, document_id)
+    found = await _told(connection, document_id, frozen=await frozen(connection, document_id))
     return next((facets_out(facet) for facet in found if facet.specification_id == specification_id), None)
 
 

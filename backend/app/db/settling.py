@@ -24,7 +24,7 @@ from psycopg.rows import class_row, dict_row
 from app.db.access import DOCUMENT_EDITABLE
 from app.db.countries import countries_of
 from app.db.editing import CV
-from app.db.facets import Facet, facets_told, read_together
+from app.db.facets import Facet, as_written, facets_told, read_together
 from app.db.publications import LISTS_DOCUMENT as _SEEN
 from app.db.publications import LISTS_WORK
 from app.db.runs import stage_iri
@@ -221,7 +221,9 @@ async def settling_page(
     return SettlingPage(
         rows=[
             SettlingRow(row, found[row.id], states[row.id], missing_of(found[row.id]), at_odds[row.id],
-                        facets[row.id], proposed.get(row.id), past[row.id])
+                        # of a frozen one what the map counts it by
+                        as_written(facets[row.id]) if found[row.id].frozen else facets[row.id],
+                        proposed.get(row.id), past[row.id])
             for row in shown
         ],
         total=len(fitting),
