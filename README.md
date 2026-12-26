@@ -340,7 +340,7 @@ ungültig.
     gespeichert; Verletzungen stehen als Tabelle, mit Links auf die Zeilen im Baum, wo sie eine Zeile treffen.
 - Kern-Export: `GET /api/v1/documents/{id}/kern.ttl` gibt jedes festgeschriebene Dokument – extrahiert oder
   aus MEM-Schule importiert – als RDF nach dem Curriculum-Kern 1.0 aus (Turtle, als Download), unter den IRIs,
-  die es beim Festschreiben bekam: Werk (`cur:versionOf`), Revision (`owl:versionInfo`), ersetzte Fassung,
+  die es beim Festschreiben bekam: Werk (`cur:versionOf`), Revision (`owl:versionInfo`), ersetzte Ausgabe,
   Spezifikationen mit ihren Geltungskontexten (`cur:applicability`), Varianten, Knoten und Aussagen mit ihren
   Niveaus, Zeiträumen und Umfängen (`cur:levelAssignment`, `cur:timeSpan`, `cur:workload`/`cur:totalWorkload`),
   Regeln (`<dokument>/rule-<n>`), Prüfungen mit ihren Niveaus (`<dokument>/assessment-<n>`) und Verwendungen
@@ -378,7 +378,7 @@ ungültig.
     `THIRD_PARTY_VERBATIM` den Wortlaut ganz freigeben (sonst 403 `wording_hidden`; ein nicht freigegebenes ist
     ihm 404 `no_document`), und zwar das, was ihm auch die Seiten zeigen: keine verworfene Zeile und nichts
     unter einem verworfenen Knoten, an jeder Zeile und jedem Wert den Prüfstatus. Es fehlen die Adresse eines
-    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Fassung und was die Seiten anderen nicht
+    fremden Eintrags, die Quelldatei, eine nicht freigegebene ersetzte Ausgabe und was die Seiten anderen nicht
     nennen (etwa Rechtsform und Geltungsdauer, Layout, Zeichenstellen). Die Kommentarzeilen sagen, dass die
     Datei nicht das ganze Dokument ist und nach welchem Rechtestatus sie den Wortlaut enthält; von der Prüfung
     durch X5 sagt sie nichts, und beide Köpfe fehlen. Auch diese Datei wird aufgehoben, unter
@@ -872,19 +872,19 @@ ungültig.
   `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert), `regions`, die Länder,
   in denen der Bestand das Dokument zählt (`null` oder leer: das Land des Werks; auch unter einer IRI zu ändern,
   ein festgeschriebenes über seine Entwurfskopie), und `supersedes`, die
-  Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
+  Ausgabe, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
   festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
   lesbar und ohne Kreis über die Revisionen, sonst 422 `invalid_field` (`details.field` `supersedes`,
   auch für ein Dokument, das er nicht sieht); die Antwort nennt sie als `supersedes` (`id`, `iri`,
   `edition`; ein Wechsel des Werks über `PATCH …/work` lässt sie fallen) jedem, der das Dokument lesen darf,
-  auch wo er die ersetzte Fassung selbst nicht sieht – der Kern-Graph nennt ihre IRI ohnehin –, der
+  auch wo er die ersetzte Ausgabe selbst nicht sieht – der Kern-Graph nennt ihre IRI ohnehin –, der
   Kern-Graph mit ihrer IRI, eine Entwurfskopie übernimmt sie –
   durch Eigentümer und Redaktion/Admin, 422 `invalid_field` wie beim Bearbeiten; eine Änderung
   schuldet X5 eine Prüfung; erst wenn X4 fertig ist, wie jede Bearbeitung des Baums (409 `not_extracted`;
   vor X1 überschriebe eine Extraktion sie mit dem, was X1 liest), ein neues Werk mit speicherbarem Titel und
   einem Land des Regionenvokabulars (422 `invalid_field`). Beide nicht neben einem offenen Job und nicht
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
-  Herausgeber und Fassung, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
+  Herausgeber und Ausgabe, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
   die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
   `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger Folge), überschreibt nichts, was inzwischen
   jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
@@ -895,7 +895,7 @@ ungültig.
 - Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`; `checked_run`, freiwillig), nur
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
-  Herausgeber oder Fassung, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
+  Herausgeber oder Ausgabe, oder diese tragen keinen lateinischen Buchstaben und keine Ziffer, aus denen die
   IRI würde (`incomplete`, `details.missing`), keine `IRI_BASE` (`no_iri_base`), `checked_run` nennt eine
   andere als die jetzt letzte fertige Prüfung (`changed_since`, `details.checked_run`: jemand hat seit der
   Anzeige neu geprüft), X5 lief nie (eine Kopie: vor ihrem Prüfjob), schuldet eine Prüfung oder eine
@@ -920,19 +920,19 @@ ungültig.
   eine Zeile passt nicht mehr zum heutigen Vokabular, etwa ein Knotentyp, den eine spätere Ladung unter
   seiner Funktion herausnahm (`vocabulary_changed`, `details.check`: die Prüfung, an der sie scheitert).
   Audit `document.copy`.
-  In der Oberfläche nennt die Dokumentseite unter „Werk und Fassung“ Herausgeber, Fassung, Werk, IRI,
-  Revision und die ersetzte Fassung; bis zum Festschreiben ändern Eigentümer und Redaktion dort Titel, Herausgeber und Fassung (mit IRI
-  nur noch den Titel) sowie die ersetzte Fassung – zur Wahl stehen die festgeschriebenen Fassungen des
+  In der Oberfläche nennt die Dokumentseite unter „Werk und Ausgabe“ Herausgeber, Ausgabe, Werk, IRI,
+  Revision und die ersetzte Ausgabe; bis zum Festschreiben ändern Eigentümer und Redaktion dort Titel, Herausgeber und Ausgabe (mit IRI
+  nur noch den Titel) sowie die ersetzte Ausgabe – zur Wahl stehen die festgeschriebenen Ausgaben des
   Werks, die sie lesen dürfen (`GET …/documents?work_id=…`), je IRI die neueste Revision –, und die
-  Redaktion setzt das Werk, solange es keines hat – ein bekanntes aus den
-  Dokumenten, die sie sieht, oder ein neues mit Titel, Land und Kurztitel; ein Wechsel geht nur über `PATCH
-  …/work`. Festgeschrieben wird, was gespeichert ist; ein ungespeicherter Eintrag geht verloren.
+  Redaktion setzt das Werk oder ändert es – ein bekanntes aus den
+  Dokumenten, die sie sieht, oder ein neues mit Titel, Land und Kurztitel.
+  Festgeschrieben wird, was gespeichert ist; ein ungespeicherter Eintrag geht verloren.
   „Festschreiben“ (Redaktion) fragt vorher, mit den Folgen; nennen die Befunde Verstöße, fragt es noch einmal
   mit ihrer Zahl. Was der IRI fehlt, nennt es einzeln, eine ausstehende Prüfung mit dem Weg zum Baum.
   Festgeschrieben steht oben, wann und als welche Revision, dazu für die Redaktion „Als Entwurf kopieren“, das
   die Seite der Kopie öffnet; eine Entwurfskopie nennt ihre Vorlage. Extraktion und Reparatur bietet die Seite
   dort nicht mehr an. Unter „Herkunft“ nennt die Seite Herkunft, Rechte, Lizenz und Quelltyp des Eintrags und wie
-  seine Datei geholt wurde; unter „Werk und Fassung“ die übrigen Revisionen derselben IRI. Ein Befund an einem
+  seine Datei geholt wurde; unter „Werk und Ausgabe“ die übrigen Revisionen derselben IRI. Ein Befund an einem
   Knoten oder einer Aussage führt in den Baum zu dieser Zeile.
 - Fach, Jahrgänge, Stufe, Schulform: Danach zählt die Landkarte einen Lehrplan. Regeln leiten sie ohne Modell je
   Spezifikation ab, jede Angabe für sich, in dieser Reihenfolge: von Hand, ein bestätigter Wert der zweiten

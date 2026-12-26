@@ -44,6 +44,7 @@ const entryIs = (changes: Partial<SourceDetail>) => vi.spyOn(api, "getSource").m
 beforeEach(() => {
   vi.restoreAllMocks();
   entryIs({ rights_status: "unklar", provenance: "upload", mine: true });
+  vi.spyOn(api, "listDocuments").mockResolvedValue([]);
   as("redaktion");
 });
 
@@ -52,6 +53,50 @@ afterEach(() => {
   shown = null;
   clearSession();
   document.body.innerHTML = "";
+});
+
+describe("a revision that is not published", () => {
+  const IRI = "https://example.org/kk/doc/x";
+  const SECOND = { ...FROZEN, id: "d2", iri: IRI, revision: 2 };
+  const revision = (changes: Partial<CurriculumDocument>) => documentOf({ ...FROZEN, iri: IRI, ...changes });
+
+  it("does not hide another of its IRI that is: every account goes on reading that one", async () => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([revision({ id: "d1", published_at: PUBLISHED.published_at })]);
+    const wrapper = await section(SECOND);
+
+    expect(wrapper.text()).toContain("Diese Revision ist nicht freigegeben: Nur du und die Redaktion sehen sie.");
+    expect(wrapper.get("[data-test=other-revision]").text()).toBe("Freigegeben ist Revision 1: Die kann jedes Konto lesen.");
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it.each([
+    ["another IRI's", { id: "d3", iri: "https://example.org/kk/doc/y", published_at: PUBLISHED.published_at }],
+    ["one not published either", { id: "d1" }],
+  ])("names no other: %s", async (_what, other) => {
+    vi.spyOn(api, "listDocuments").mockResolvedValue([revision(other)]);
+
+    expect((await section(SECOND)).find("[data-test=other-revision]").exists()).toBe(false);
+  });
+
+  it("is told so once it is taken back, though the others do not load", async () => {
+    vi.spyOn(api, "withdrawDocument").mockResolvedValue(undefined);
+    const others = vi.spyOn(api, "listDocuments").mockResolvedValue([revision({ id: "d1", published_at: PUBLISHED.published_at })]);
+    const wrapper = await section({ ...PUBLISHED, ...SECOND });
+    expect(others).not.toHaveBeenCalled();
+    expect(wrapper.find("[data-test=other-revision]").exists()).toBe(false);
+
+    await click(withdraw(wrapper));
+    const [now] = wrapper.emitted("changed")!.at(-1) as [CurriculumDocument];
+    await wrapper.setProps({ document: now });
+    await flushPromises();
+    expect(wrapper.get("[data-test=other-revision]").text()).toContain("Revision 1");
+
+    others.mockRejectedValue(new ApiError("network", 0));
+    shown?.unmount();
+    const again = await section(SECOND);
+    expect(again.find("[role=alert]").exists()).toBe(false);
+    expect(again.text()).toContain("Diese Revision ist nicht freigegeben");
+  });
 });
 
 describe("publishing a frozen curriculum", () => {
@@ -281,9 +326,9 @@ describe("publishing a frozen curriculum", () => {
   });
 
   it("says who sees it while it is not published", async () => {
-    expect((await section({ ...FROZEN, own: true })).text()).toContain("Nur du und die Redaktion sehen ihn.");
+    expect((await section({ ...FROZEN, own: true })).text()).toContain("Nur du und die Redaktion sehen sie.");
     shown?.unmount();
-    expect((await section({ ...FROZEN, own: false })).text()).toContain("Nur die Redaktion sieht ihn, und das Konto, dem er gehört.");
+    expect((await section({ ...FROZEN, own: false })).text()).toContain("Nur die Redaktion sieht sie, und das Konto, dem sie gehört.");
   });
 
   it("treats an entry the account does not see as an answer: nothing to try again, nothing to publish", async () => {

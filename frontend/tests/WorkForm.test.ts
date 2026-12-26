@@ -418,7 +418,7 @@ describe("the form of another work than the document has", () => {
     const submit = wrapper.get("button[type=submit]");
     const told = globalThis.document.getElementById(submit.attributes("aria-describedby")!)!.textContent;
     expect(told).toContain("Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.");
-    expect(told).toContain("Die ersetzte Fassung „2014 (https://example.org/doc/b)“ entfällt");
+    expect(told).toContain("Die ersetzte Ausgabe „2014 (https://example.org/doc/b)“ entfällt");
     expect(globalThis.document.activeElement).toBe(wrapper.get("input[type=radio]").element); // opened by a button
 
     await choose(wrapper);
@@ -434,7 +434,7 @@ describe("the form of another work than the document has", () => {
   it("says nothing of an edition where it supersedes none, nor of either where the document has no work", async () => {
     const wrapper = await form({ work: OLD });
     expect(wrapper.text()).toContain("eine neue Prüfung");
-    expect(wrapper.text()).not.toContain("ersetzte Fassung");
+    expect(wrapper.text()).not.toContain("ersetzte Ausgabe");
     const html = wrapper.html();
     await wrapper.get("[data-test=work-cancel]").trigger("click");
     expect(wrapper.emitted("cancel")).toHaveLength(1);

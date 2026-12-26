@@ -53,6 +53,14 @@ describe("the curricula a search found", () => {
     expect(words({ superseded: true })).toEqual([t("wordingSearch.hit.superseded")]);
   });
 
+  // two published ones of one IRI are both told to their owner, and would look alike
+  it("names the revision of one that is not the first", () => {
+    const facts = (revision: number) => list(foundDocument("d1", "Lehrplan", { revision })).get(".hits__facts").text();
+
+    expect(facts(1)).not.toContain("Revision");
+    expect(facts(2)).toContain("Revision 2");
+  });
+
   it("names what has no title", () => {
     const wrapper = list(foundDocument("d1", null, { first: [sectionHit("n1", "")] }));
 

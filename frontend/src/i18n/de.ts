@@ -164,7 +164,7 @@ export const messages = {
     missing: "Gib ein, wonach du suchst.",
     mine: "Nur in meinen eigenen Lehrplänen suchen",
     anySubject: "jedes Fach",
-    schoolHint: "Wählst du Fach oder Stufe, fehlen Lehrpläne, bei denen sie nicht bekannt sind. Bei Entwürfen ist das oft so.",
+    schoolHint: "Wählst du Fach oder Stufe, fehlen Lehrpläne, bei denen sie nicht bekannt sind. Entwürfe fehlen dann meist: Bei ihnen zählt nur, was von Hand gesetzt ist.",
     help: {
       heading: "So wird gesucht",
       stems: "Ein Wort wird mit seinem Wortstamm gesucht: „Übungen“ findet auch „Übung“, „Schüler“ auch „Schule“.",
@@ -183,9 +183,9 @@ export const messages = {
     nothingToSearchTitle: "Hier gibt es noch nichts zu durchsuchen",
     nothingToSearchBody: "Es gibt keinen freigegebenen und keinen eigenen Lehrplan, der hier durchsucht werden kann. Hast du Filter gesetzt, nimm einen zurück.",
     // what was searched, whatever was found: {titles} „weiteren“ follows on the sentence before it
-    searchedWhole: "Im Wortlaut durchsucht: {count} {count|Plan|Pläne}.",
+    searchedWhole: "Im Wortlaut durchsucht: {count} {count|Lehrplan|Lehrpläne}.",
     searchedTitles: "Von {count} weiteren nur die Überschriften, weil ihr Text hier nicht gezeigt werden darf.",
-    notSearchable: "Noch nicht durchsuchbar: {count} {count|Plan|Pläne}.",
+    notSearchable: "Noch nicht durchsuchbar: {count} {count|Lehrplan|Lehrpläne}.",
     draftsLeftOut: "Von deinen Entwürfen {count|ist|sind} {count} nicht durchsucht: Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
     hit: {
       untitled: "Lehrplan ohne Titel",
@@ -193,6 +193,8 @@ export const messages = {
       sections: "{count} {count|Abschnitt|Abschnitte}",
       firstOf: "Die ersten {shown} von {count} {count|Abschnitt|Abschnitten}",
       titlesOnly: "nur Überschriften durchsucht",
+      // of the second revision and later ones
+      revision: "Revision {revision}",
       superseded: "durch eine neuere Ausgabe ersetzt",
       draft: "Entwurf",
       frozen: "festgeschrieben, nicht freigegeben",
@@ -303,10 +305,10 @@ export const messages = {
   // there is no curriculum: nothing lies here is all the table knows
   holdings: {
     heading: "Bestand",
-    lead: "Hier {count|liegt|liegen} {count} {count|Plan|Pläne} (Stand {time}).",
-    leadFiltered: "Zu deiner Auswahl {count|liegt|liegen} hier {count} {count|Plan|Pläne} (Stand {time}).",
+    lead: "Hier {count|liegt|liegen} {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
+    leadFiltered: "Zu deiner Auswahl {count|liegt|liegen} hier {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
     emptyCell: "Eine leere Zelle heißt: Hier liegt nichts, nicht: Es gibt nichts.",
-    elsewhere: "Eigene Entwürfe und frühere Fassungen findest du unter „Lehrpläne“.",
+    elsewhere: "Eigene Entwürfe und frühere Revisionen findest du unter „Lehrpläne“.",
     leftOut: "Fächer, zu denen hier nichts liegt und das Register nichts kennt, stehen nicht in der Tabelle.",
     loading: "Der Bestand wird geladen …",
     loadFailed: "Der Bestand wurde nicht geladen.",
@@ -325,8 +327,8 @@ export const messages = {
     cellTitle: "{place} – Bestand",
     back: "Zum ganzen Bestand",
     cell: {
-      plans: "{count} {count|Plan|Pläne}",
-      withOlder: "{count} {count|Plan|Pläne}, ältere Ausgabe vorhanden",
+      plans: "{count} {count|Lehrplan|Lehrpläne}",
+      withOlder: "{count} {count|Lehrplan|Lehrpläne}, ältere Ausgabe vorhanden",
       onlyOlder: "hier nur {count|eine ältere Ausgabe|ältere Ausgaben}",
       known: "hier nichts · im Register bekannt",
       nothing: "hier nichts",
@@ -342,12 +344,12 @@ export const messages = {
     },
     notes: {
       olderEditions: "{count} ältere {count|Ausgabe zählt|Ausgaben zählen} nicht mit, weil es hier eine neuere gibt.",
-      withoutStage: "Bei {count} {count|Plan|Plänen} ist die Stufe nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
-      withoutSchoolForm: "Bei {count} {count|Plan|Plänen} ist die Schulform nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
-      withoutSubject: "Bei {count} {count|Plan|Plänen} fehlt das Fach ganz oder zum Teil.",
+      withoutStage: "Bei {count} {count|Lehrplan|Lehrplänen} ist die Stufe nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
+      withoutSchoolForm: "Bei {count} {count|Lehrplan|Lehrplänen} ist die Schulform nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
+      withoutSubject: "Bei {count} {count|Lehrplan|Lehrplänen} fehlt das Fach ganz oder zum Teil.",
       // of the whole sector, whatever is chosen
-      notCounted: "{count} {count|Plan|Pläne} dieses Bildungsbereichs {count|ist|sind} noch nicht vollständig eingeordnet.",
-      olderRules: "{count} {count|Plan|Pläne} dieses Bildungsbereichs {count|ist|sind} noch nach früheren Regeln eingeordnet.",
+      notCounted: "{count} {count|Lehrplan|Lehrpläne} dieses Bildungsbereichs {count|ist|sind} noch nicht vollständig eingeordnet.",
+      olderRules: "{count} {count|Lehrplan|Lehrpläne} dieses Bildungsbereichs {count|ist|sind} noch nach früheren Regeln eingeordnet.",
     },
     plansHeading: "Lehrpläne hier",
     // where the table did not load, their number is not known
@@ -1117,10 +1119,10 @@ export const messages = {
       // the import of a MEM plan whose plan is gone from the endpoint or the catalogue
       mem_unknown_plan:
         "Der Lehrplan steht nicht mehr bei MEM-Schule oder nicht mehr im Katalog; der Import wurde nicht " +
-        "ausgeführt. Bitte die Administration, den Katalog neu einzulesen, und wähle den Plan dann erneut.",
+        "ausgeführt. Bitte die Administration, den Katalog neu einzulesen, und wähle den Lehrplan dann erneut.",
       // the import of a MEM plan whose tree the document's profile does not take
       mem_unwritable:
-        "Der Lehrplan ließ sich nicht in das Dokument übernehmen: Ein Wert des Plans passt nicht zu den " +
+        "Der Lehrplan ließ sich nicht in das Dokument übernehmen: Ein Wert des Lehrplans passt nicht zu den " +
         "Regeln dieser Installation. Bitte die Administration, den Fehler im Protokoll nachzusehen.",
       // the catalogue or an import: the endpoint answered no attempt
       mem_unavailable:
@@ -1692,14 +1694,14 @@ export const messages = {
     not_editor: "Das darf nur die Redaktion.",
     // a document's work and metadata, frozen and copied (backend app/api/document_meta.py, freeze.py)
     named:
-      "Das Dokument hat schon seine IRI. Werk, Herausgeber und Fassung, aus denen sie besteht, bleiben, " +
+      "Das Dokument hat schon seine IRI. Werk, Herausgeber und Ausgabe, aus denen sie besteht, bleiben, " +
       "wie sie sind.",
     no_work: "Dieses Werk gibt es nicht.",
     work_changed: "Jemand hat inzwischen ein anderes Werk gesetzt. Sieh dir das Dokument noch einmal an.",
     work_exists: "Ein Werk mit diesem Land und Kurztitel gibt es schon. Wähle es aus oder ändere den Kurztitel.",
     metadata_changed: "Jemand hat die Angaben inzwischen geändert. Sieh dir das Dokument noch einmal an.",
     incomplete:
-      "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Fassung " +
+      "Zum Festschreiben fehlt noch etwas: das Werk mit Land und Kurztitel, der Herausgeber oder die Ausgabe " +
       "(beide mit mindestens einem lateinischen Buchstaben oder einer Ziffer).",
     no_iri_base: "Der Dienst hat keine IRI-Basis (IRI_BASE). Ohne sie lässt sich nichts festschreiben und " +
       "kein Konzept und kein Beruf bestätigen. Bitte die Administration, sie zu setzen.",
@@ -1736,8 +1738,8 @@ export const messages = {
       "Zu diesem Eintrag gibt es keine fertige Umwandlung, in die sich der Lehrplan importieren lässt. " +
       "Die Umwandlung startest du auf der Seite des Eintrags.",
     mem_unknown_plan:
-      "Diesen Lehrplan nennt der Katalog von MEM-Schule nicht (mehr). Lade die Liste der Pläne neu und wähle " +
-      "einen Plan, der dort steht.",
+      "Diesen Lehrplan nennt der Katalog von MEM-Schule nicht (mehr). Lade die Liste der Lehrpläne neu und wähle " +
+      "einen Lehrplan, der dort steht.",
     mem_plan_taken:
       "Dieser Lehrplan wurde in diese Umwandlung schon importiert, oder sein Import läuft gerade. " +
       "Öffne das vorhandene Dokument.",
@@ -1748,7 +1750,7 @@ export const messages = {
     export_not_frozen: "Exportieren lässt sich nur ein festgeschriebenes Dokument. Schreibe es zuerst fest.",
     export_invalid:
       "Das Dokument erfüllt die Regeln von MEM-Schule nicht; die Liste nennt die betroffenen Stellen. Zeilen " +
-      "bearbeitest du in einer Entwurfskopie. Fehlt dem Dokument selbst etwas, etwa das Land des Plans, " +
+      "bearbeitest du in einer Entwurfskopie. Fehlt dem Dokument selbst etwas, etwa das Land des Lehrplans, " +
       "lässt sich das in der App nicht nachtragen; melde es der Administration.",
     // when to try again the export's section says, in the seconds the server names (useExportDownload.ts)
     export_unavailable:
@@ -2176,7 +2178,7 @@ export const messages = {
       frozen: "Festgeschrieben, noch nicht freigegeben",
     },
     hints: {
-      gaps: "Ohne Werk, Herausgeber und Fassung lässt sich ein Lehrplan nicht festschreiben. Gibt es einen Vorschlag, ist er schon eingetragen. Sieh ihn dir an, bevor du auswählst.",
+      gaps: "Ohne Werk, Herausgeber und Ausgabe lässt sich ein Lehrplan nicht festschreiben. Gibt es einen Vorschlag, ist er schon eingetragen. Sieh ihn dir an, bevor du auswählst.",
       check_owed: "Diese Lehrpläne wurden seit der letzten Änderung nicht geprüft.",
       checking: "Das läuft von allein. Die Seite sieht alle paar Sekunden nach.",
       violations: "Diese Lehrpläne gehen nicht in Reihe. Öffne jeden einzeln und entscheide dort über seine Befunde.",
@@ -2218,7 +2220,7 @@ export const messages = {
       region: "das Land des Werks",
       short_title: "der Kurztitel des Werks",
       issuer: "der Herausgeber",
-      edition: "die Fassung",
+      edition: "die Ausgabe",
     },
     // what a new work lacks beyond that
     open: {
@@ -2245,8 +2247,8 @@ export const messages = {
     },
     // where it is put right: said from the list, on the document's page, and there to its owner
     atOddsWay: {
-      list: "Stimmt das nicht, dann ändere vorher auf der Seite des Dokuments unter „Werk und Fassung“ das Werk oder die Länder.",
-      page: "Stimmt das nicht, dann ändere vorher unter „Werk und Fassung“ das Werk oder die Länder.",
+      list: "Stimmt das nicht, dann ändere vorher auf der Seite des Dokuments unter „Werk und Ausgabe“ das Werk oder die Länder.",
+      page: "Stimmt das nicht, dann ändere vorher unter „Werk und Ausgabe“ das Werk oder die Länder.",
       owner: "Stimmt das nicht, dann ändere vorher die Länder. Das Werk ändert die Redaktion.",
     },
     atOddsFits: "Passen würde das Werk {work}.",
@@ -2265,8 +2267,8 @@ export const messages = {
       overtaken: "Für dein Werk gibt es inzwischen einen anderen Vorschlag. Sieh nach, ob dein Werk noch stimmt.",
       stopped: "Im letzten Durchgang ging es hier nicht weiter. Sieh nach, bevor du ihn wieder auswählst.",
       aside: "Du hast ihn beiseitegelegt: dasselbe Dokument wie {title}.",
-      taken: "Werk, Herausgeber und Fassung sind dieselben wie bei einem Lehrplan, der schon festgeschrieben ist: {titles}. Ist es dasselbe Dokument, dann lass diesen hier weg. Sonst berichtige die Angaben.",
-      twin: "Werk, Herausgeber und Fassung sind dieselben wie bei: {titles}. Nur einer davon lässt sich festschreiben.",
+      taken: "Werk, Herausgeber und Ausgabe sind dieselben wie bei einem Lehrplan, der schon festgeschrieben ist: {titles}. Ist es dasselbe Dokument, dann lass diesen hier weg. Sonst berichtige die Angaben.",
+      twin: "Werk, Herausgeber und Ausgabe sind dieselben wie bei: {titles}. Nur einer davon lässt sich festschreiben.",
       exists: "Dieses Werk gibt es schon: {work}. Gehört der Lehrplan dazu, dann wähle es unter „Angaben ergänzen“. Sonst gib dem neuen Werk einen anderen Kurztitel.",
     },
     placed: "{title} (Nr. {place} unter „{group}“)",
@@ -2279,7 +2281,7 @@ export const messages = {
       newWork: "{work} – wird neu angelegt",
       noWork: "noch keins",
       issuer: "Herausgeber",
-      edition: "Fassung",
+      edition: "Ausgabe",
       openValue: "fehlt noch",
       place: "Nr. {place}",
       revision: "Revision",
@@ -2308,7 +2310,7 @@ export const messages = {
       checked: "die Prüfung",
       work: "das Werk",
       issuer: "der Herausgeber",
-      edition: "die Fassung",
+      edition: "die Ausgabe",
       violations: "die Verstöße",
       rights: "der Rechtestatus",
       facets: "Fach, Klassen oder Schulform",
@@ -2319,14 +2321,14 @@ export const messages = {
       proposal: "der Vorschlag",
     },
     movedSaid: "{count} {count|Lehrplan ist|Lehrpläne sind} nicht mehr ausgewählt, weil sich etwas geändert hat.",
-    takenSaid: "{count} {count|Lehrplan ist|Lehrpläne sind} nicht mehr ausgewählt: Diese Fassung ist schon festgeschrieben.",
+    takenSaid: "{count} {count|Lehrplan ist|Lehrpläne sind} nicht mehr ausgewählt: Diese Ausgabe ist schon festgeschrieben.",
     goneSaid: "{count} {count|ausgewählter Lehrplan steht|ausgewählte Lehrpläne stehen} nicht mehr in der Liste.",
-    questionTaken: "Eine der ausgewählten Fassungen ist schon festgeschrieben. Es wurde nichts gesendet. Sieh noch einmal hin.",
+    questionTaken: "Eine der ausgewählten Ausgaben ist schon festgeschrieben. Es wurde nichts gesendet. Sieh noch einmal hin.",
     questionClosed: "Während die Frage offen war, hat sich ein Lehrplan geändert. Es wurde nichts gesendet. Sieh noch einmal hin.",
     checksDone: "Prüfungen fertig: {ready} bereit, {violations} mit Verstößen, {other} mit anderem Ergebnis.",
     form: {
       work: "Zu welchem Werk gehört der Lehrplan?",
-      workHint: "Ein Werk fasst alle Fassungen eines Lehrplans zusammen.",
+      workHint: "Ein Werk fasst alle Ausgaben eines Lehrplans zusammen.",
       another: "Ein anderes vorhandenes Werk suchen",
       fresh: "Ein neues Werk anlegen",
       issuerHint: "Wer den Lehrplan herausgibt, zum Beispiel das Ministerium.",
@@ -2346,15 +2348,15 @@ export const messages = {
       title: "Zweimal dasselbe Dokument?",
       message: "Du hast mehrere Lehrpläne ausgewählt, die zum selben Werk gehören. Manchmal ist es derselbe Lehrplan, zweimal eingelesen. Entscheide für jedes Werk:",
       only: "Dasselbe Dokument. Weiter geht nur: {title}",
-      both: "Verschiedene Fassungen eines Werks. Alle gehen weiter und gehören zum selben Werk.",
-      facts: "Herausgeber: {issuer}. Fassung: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Nr. {place} unter „{group}“.",
-      same: "Als zwei Fassungen gehen sie nicht weiter: Herausgeber und Fassung sind gleich. Sind es doch verschiedene, brich ab und ändere eine der Angaben.",
-      others: "Als andere Fassung dieses Werks geht auf jeden Fall weiter: {titles}.",
+      both: "Verschiedene Ausgaben eines Werks. Alle gehen weiter und gehören zum selben Werk.",
+      facts: "Herausgeber: {issuer}. Ausgabe: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Nr. {place} unter „{group}“.",
+      same: "Als zwei Ausgaben gehen sie nicht weiter: Herausgeber und Ausgabe sind gleich. Sind es doch verschiedene, brich ab und ändere eine der Angaben.",
+      others: "Als andere Ausgabe dieses Werks geht auf jeden Fall weiter: {titles}.",
       go: "Weiter",
     },
     freeze: {
       title: "{count} {count|Lehrplan|Lehrpläne} festschreiben und freigeben?",
-      irrevocable: "Festschreiben lässt sich nicht zurücknehmen. Danach sind Inhalt, Werk, Herausgeber und Fassung nicht mehr zu ändern.",
+      irrevocable: "Festschreiben lässt sich nicht zurücknehmen. Danach sind Inhalt, Werk, Herausgeber und Ausgabe nicht mehr zu ändern.",
       published: "Danach {count|ist er|sind sie} für alle Konten da.",
       // by the rights of the source; `seen`: documents.page.publication
       seen: "{count} {count|Lehrplan|Lehrpläne}: {seen}",
@@ -2385,7 +2387,7 @@ export const messages = {
       unknown: "Die Verbindung ist abgebrochen. Ob der letzte Schritt noch ankam, ist nicht bekannt.",
       unforeseen: "Damit hat die Seite nicht gerechnet. Wie weit der Lehrplan ist, ist nicht bekannt.",
       workFailed: "Das Werk wurde nicht gesetzt.",
-      namedFailed: "Herausgeber und Fassung wurden nicht gespeichert.",
+      namedFailed: "Herausgeber und Ausgabe wurden nicht gespeichert.",
       checkFailed: "Die Prüfung wurde nicht gestartet.",
       freezeFailed: "Der Lehrplan wurde nicht festgeschrieben.",
       otherFrozen: "Jemand anders hat den Lehrplan inzwischen festgeschrieben.",
@@ -2727,12 +2729,12 @@ export const messages = {
       never: "Der Katalog von MEM-Schule wurde noch nicht eingelesen. Bitte die Administration, ihn einzulesen.",
       neverAdmin: "Der Katalog von MEM-Schule wurde noch nicht eingelesen.",
       readAt: "Katalog zuletzt eingelesen:",
-      old: "Der Katalog ist älter als 30 Tage; neuere Pläne von MEM-Schule fehlen vielleicht.",
+      old: "Der Katalog ist älter als 30 Tage; neuere Lehrpläne von MEM-Schule fehlen vielleicht.",
       start: "Katalog einlesen",
       restart: "Katalog neu einlesen",
       confirmTitle: "Katalog von MEM-Schule einlesen?",
       confirmMessage:
-        "Der Server fragt jetzt alle Pläne bei MEM-Schule ab. Das Einlesen läuft im Hintergrund weiter, auch " +
+        "Der Server fragt jetzt alle Lehrpläne bei MEM-Schule ab. Das Einlesen läuft im Hintergrund weiter, auch " +
         "wenn du die Seite verlässt.",
       confirm: "Katalog einlesen",
       jobLabel: "Katalog von MEM-Schule",
@@ -2756,10 +2758,10 @@ export const messages = {
       searching: "Wird gesucht …",
       results: "Lehrpläne im Katalog",
       readAt: "Stand",
-      shown: "{shown} von {total} {total|Plan|Plänen}",
+      shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
       more: "Weitere laden",
-      moreFailed: "Weitere Pläne ließen sich nicht laden.",
-      noneFound: "Kein Plan im Katalog passt zur Suche.",
+      moreFailed: "Weitere Lehrpläne ließen sich nicht laden.",
+      noneFound: "Kein Lehrplan im Katalog passt zur Suche.",
       chooseMissing: "Wähle einen Lehrplan aus der Liste.",
       attribution: "Namensnennung",
       attributionNone: "nicht angegeben",
@@ -2784,7 +2786,7 @@ export const messages = {
     // where an imported document came from (DocumentMemOrigin.vue)
     origin: {
       heading: "Herkunft aus MEM-Schule",
-      plan: "Plan",
+      plan: "Lehrplan",
       attribution: "Namensnennung",
       attributionNone: "nicht angegeben",
       licence: "Lizenz der Daten",
@@ -2797,8 +2799,8 @@ export const messages = {
       heading: "Export für MEM-Schule",
       contains:
         "Die Datei beschreibt das Dokument als RDF nach der Lehrplan-Ontologie von MEM-Schule (Turtle). Sie nennt " +
-        "den Plan als Quelle, die Namensnennung und den Rechtestatus der Wortlaute; eine Lizenz nur, wo eine " +
-        "eingetragen ist. Vor der Ausgabe wird sie gegen die Regeln von MEM-Schule geprüft.",
+        "den Lehrplan als Quelle, die Namensnennung und den Rechtestatus der Wortlaute; eine Lizenz nur, wo eine " +
+        "eingetragen ist. Vor dem Export wird sie gegen die Regeln von MEM-Schule geprüft.",
       button: "Als RDF für MEM-Schule exportieren",
       working: "Der Export wird geprüft und erstellt; das kann bis zu einer Minute dauern.",
       saved: "Die Datei {name} wurde dem Browser zum Speichern übergeben.",
@@ -2816,7 +2818,7 @@ export const messages = {
       },
       // the MEM shapes by what they check (ontology/mem/shapes); one not named here is shown by its name
       shapes: {
-        BereichShape: "Bereich (Teil eines Plans)",
+        BereichShape: "Bereich (Teil eines Lehrplans)",
         LPBundeslandShape: "Lehrplan mit Bundesland",
         VerweisShape: "Verweis mit Ziel",
         TextualEntityShape: "Textteil",
@@ -3250,7 +3252,7 @@ export const messages = {
           "cur:variantKind": "Variantenart",
           "cur:variantOf": "Variante von",
           "cur:verbatim": "Wortlaut",
-          "cur:versionOf": "Fassung von",
+          "cur:versionOf": "Ausgabe von",
           "cur:weightPercent": "Gewichtung in Prozent",
           "cur:workload": "Umfang",
           "cur:workloadKind": "Art des Umfangs",
@@ -3413,7 +3415,7 @@ export const messages = {
         heading: "Festschreiben",
         intro:
           "Festgeschrieben bekommen Knoten und Aussagen ihre IRIs, und das Dokument ändert sich nicht mehr. " +
-          "Vorher brauchen Werk, Herausgeber und Fassung einen Wert, und die Prüfung muss den letzten Stand " +
+          "Vorher brauchen Werk, Herausgeber und Ausgabe einen Wert, und die Prüfung muss den letzten Stand " +
           "kennen.",
         button: "Festschreiben",
         title: "Dokument festschreiben?",
@@ -3443,7 +3445,7 @@ export const messages = {
           region: "Land des Werks",
           short_title: "Kurztitel des Werks",
           issuer: "Herausgeber",
-          edition: "Fassung",
+          edition: "Ausgabe",
         },
         check: {
           set: "{what}: gesetzt",
@@ -3451,13 +3453,15 @@ export const messages = {
         },
         toTree: "Zum Baum: dort „Erneut prüfen“",
         failed: "Das Dokument wurde nicht festgeschrieben.",
+        // an API of the image before the page's, during an update (DocumentFreeze.vue)
+        checkUntold: "Der Server sagt gerade nicht, ob das Dokument geprüft ist. Versuch es in ein paar Minuten noch einmal.",
         // what its IRI still lacks, item by item (backend details.missing)
         missing: {
           work: "das Werk",
           region: "das Land des Werks",
           short_title: "der Kurztitel des Werks",
           issuer: "der Herausgeber",
-          edition: "die Fassung",
+          edition: "die Ausgabe",
         },
       },
       // what the document's specifications are and where they apply (plan M3a H1; DocumentScope.vue,
@@ -3790,8 +3794,8 @@ export const messages = {
         heading: "Export als Curriculum-Kern",
         contains:
           "Die Datei beschreibt das festgeschriebene Dokument als RDF nach dem Curriculum-Kern (Turtle), unter " +
-          "den IRIs, die es beim Festschreiben bekam: Werk, Fassung und Revision, Knoten, Aussagen und ihre " +
-          "Fundstellen. Sie nennt die Quelle und den Rechtestatus der Wortlaute; ein Import dazu den Plan von " +
+          "den IRIs, die es beim Festschreiben bekam: Werk, Ausgabe und Revision, Knoten, Aussagen und ihre " +
+          "Fundstellen. Sie nennt die Quelle und den Rechtestatus der Wortlaute; ein Import dazu den Lehrplan von " +
           "MEM-Schule, die Namensnennung und, wo eingetragen, die Lizenz der Daten.",
         button: "Als Curriculum-Kern exportieren",
         working: "Der Export wird erstellt; das kann bis zu einer Minute dauern.",
@@ -3807,7 +3811,7 @@ export const messages = {
       // its title, issuer and edition and its work (documentMeta.ts, DocumentEdition.vue)
       edition: {
         // the section (DocumentEdition.vue)
-        heading: "Werk und Fassung",
+        heading: "Werk und Ausgabe",
         iri: "IRI",
         revision: "Revision",
         frozen: "Festgeschrieben am",
@@ -3818,16 +3822,16 @@ export const messages = {
         workTake: "Dieses Werk nehmen",
         workFailed: "Das Werk wurde nicht gesetzt.",
         // the title, issuer and edition (DocumentMetaForm.vue)
-        metaHeading: "Titel, Herausgeber und Fassung",
+        metaHeading: "Titel, Herausgeber und Ausgabe",
         title: "Titel",
         regionsHint: "In diesen Ländern zählt der Bestand den Lehrplan. Ohne Auswahl zählt das Land des Werks.",
         regionsKeepIri: "Die IRI bleibt gleich.",
         titleHint: "Wie der Lehrplan sich selbst nennt.",
         issuer: "Herausgeber",
         issuerHint: "Wer den Lehrplan herausgibt, etwa das Ministerium. Daraus entsteht beim Festschreiben die IRI.",
-        edition: "Fassung",
-        editionHint: "Welche Fassung, etwa das Jahr oder die Auflage. Auch sie geht in die IRI ein.",
-        named: "Das Dokument hat seine IRI: Herausgeber und Fassung bleiben, wie sie sind.",
+        edition: "Ausgabe",
+        editionHint: "Welche Ausgabe, etwa das Jahr oder die Auflage. Auch sie geht in die IRI ein.",
+        named: "Das Dokument hat seine IRI: Herausgeber und Ausgabe bleiben, wie sie sind.",
         save: "Angaben speichern",
         saved: "Gespeichert.",
         unchanged: "Nichts geändert.",
@@ -3836,7 +3840,7 @@ export const messages = {
         // the work (WorkForm.vue)
         workHeading: "Werk",
         workIntro:
-          "Das Werk fasst die Fassungen eines Lehrplans zusammen. Sein Land und sein Kurztitel gehen in die IRI des " +
+          "Das Werk fasst die Ausgaben eines Lehrplans zusammen. Sein Land und sein Kurztitel gehen in die IRI des " +
           "Werks und des Dokuments ein.",
         workWhich: "Welches Werk?",
         workExisting: "Ein bekanntes Werk",
@@ -3868,24 +3872,24 @@ export const messages = {
         workSame: "Dieses Werk hat das Dokument schon. Wähle ein anderes.",
         // what goes with it (WorkLetGo.vue)
         workOwesCheck: "Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.",
-        workLetsGo: "Die ersetzte Fassung „{edition}“ entfällt, denn sie gehört zum bisherigen Werk. Ist sie auch eine Fassung des neuen, dann wähle sie danach wieder aus.",
+        workLetsGo: "Die ersetzte Ausgabe „{edition}“ entfällt, denn sie gehört zum bisherigen Werk. Ist sie auch eine Ausgabe des neuen, dann wähle sie danach wieder aus.",
         // the edition it supersedes (SupersedesForm.vue; the fact in DocumentEdition.vue)
         supersedes: "Ersetzt",
-        supersedesHeading: "Ersetzte Fassung",
+        supersedesHeading: "Ersetzte Ausgabe",
         supersedesIntro:
-          "Ersetzt dieses Dokument eine frühere Fassung desselben Werks, steht das im Kern-Graphen. Zur Wahl stehen " +
-          "die festgeschriebenen Fassungen des Werks unter einer anderen IRI.",
-        supersedesLoading: "Die Fassungen des Werks werden geladen …",
-        supersedesLoadFailed: "Die Fassungen des Werks wurden nicht geladen.",
+          "Ersetzt dieses Dokument eine frühere Ausgabe desselben Werks, steht das im Kern-Graphen. Zur Wahl stehen " +
+          "die festgeschriebenen Ausgaben des Werks unter einer anderen IRI.",
+        supersedesLoading: "Die Ausgaben des Werks werden geladen …",
+        supersedesLoadFailed: "Die Ausgaben des Werks wurden nicht geladen.",
         supersedesNone:
-          "Von diesem Werk ist keine andere Fassung festgeschrieben, die du lesen darfst: Es gibt nichts zu ersetzen.",
-        supersedesNoWork: "Ersetzen lässt sich nur eine Fassung desselben Werks: Erst braucht das Dokument sein Werk.",
-        supersedesChosen: "Ersetzte Fassung",
+          "Von diesem Werk ist keine andere Ausgabe festgeschrieben, die du lesen darfst: Es gibt nichts zu ersetzen.",
+        supersedesNoWork: "Ersetzen lässt sich nur eine Ausgabe desselben Werks: Erst braucht das Dokument sein Werk.",
+        supersedesChosen: "Ersetzte Ausgabe",
         supersedesNothing: "keine",
         supersedesOption: "{edition} ({iri})",
-        supersedesSave: "Ersetzte Fassung speichern",
+        supersedesSave: "Ersetzte Ausgabe speichern",
         supersedesSaved: "Gespeichert.",
-        supersedesFailed: "Die ersetzte Fassung wurde nicht gespeichert.",
+        supersedesFailed: "Die ersetzte Ausgabe wurde nicht gespeichert.",
       },
       // where the document comes from: its entry's provenance and fetching (DocumentSource.vue)
       source: {
@@ -3898,8 +3902,10 @@ export const messages = {
       publication: {
         heading: "Freigabe",
         loading: "Der Rechtestatus der Quelle wird geladen …",
-        unpublishedOwn: "Der Lehrplan ist nicht freigegeben: Nur du und die Redaktion sehen ihn.",
-        unpublished: "Der Lehrplan ist nicht freigegeben: Nur die Redaktion sieht ihn, und das Konto, dem er gehört.",
+        unpublishedOwn: "Diese Revision ist nicht freigegeben: Nur du und die Redaktion sehen sie.",
+        unpublished: "Diese Revision ist nicht freigegeben: Nur die Redaktion sieht sie, und das Konto, dem sie gehört.",
+        // another of its IRI, which stays on the map
+        otherPublished: "Freigegeben ist Revision {revision}: Die kann jedes Konto lesen.",
         published: "Freigegeben am {date}: Jedes Konto kann den Lehrplan lesen.",
         // what others see, by the rights of the source (publicationWords.ts); the service may hold the wording back all
         // the same
@@ -3928,7 +3934,7 @@ export const messages = {
         publish: "Für alle Konten freigeben",
         withdraw: "Freigabe zurücknehmen",
         publishedSaid: "Der Lehrplan ist freigegeben.",
-        withdrawnSaid: "Die Freigabe ist zurückgenommen.",
+        withdrawnSaid: "Die Freigabe dieser Revision ist zurückgenommen.",
         publishFailed: "Der Lehrplan wurde nicht freigegeben.",
         withdrawFailed: "Die Freigabe wurde nicht zurückgenommen.",
         // the answer did not come, nor the document read again
@@ -3956,8 +3962,8 @@ export const messages = {
         copyFailed: "Die Entwurfskopie wurde nicht angelegt.",
         toDraft: "Zum offenen Entwurf",
         draft: "Entwurfskopie von Revision {revision}.",
-        draftText: "Bearbeite und prüfe sie, dann schreibe sie fest; bis dahin gilt die festgeschriebene Fassung.",
-        toOriginal: "Zur festgeschriebenen Fassung",
+        draftText: "Bearbeite und prüfe sie, dann schreibe sie fest; bis dahin gilt die festgeschriebene Revision.",
+        toOriginal: "Zur festgeschriebenen Revision",
         copied: "Entwurfskopie angelegt.",
       },
       runs: "Läufe der Stufen",
@@ -4368,7 +4374,7 @@ export const messages = {
             "Wähle eine Spezifikation, eine Variante oder beides. Nenne bei einer Variante auch ihre Spezifikation: Nur dann zählt die Prüfung der Leistungspunkte je Semester die Verwendung mit.",
           variant_id: "Eine Variante der Spezifikation, etwa ein Schwerpunkt.",
           in_node_id:
-            "Wo im Plan der Abschnitt steht, etwa in einem Pflichtbereich. Such die Stelle und wähle sie; wähle keine, wenn das Dokument keine Stelle nennt.",
+            "Wo im Lehrplan der Abschnitt steht, etwa in einem Pflichtbereich. Such die Stelle und wähle sie; wähle keine, wenn das Dokument keine Stelle nennt.",
           obligation: "Wie verbindlich der Abschnitt dort ist.",
           grade_weight: "Sein Gewicht in der Gesamtnote, etwa 1,5. Lass das Feld leer, wenn das Dokument keines nennt.",
         },

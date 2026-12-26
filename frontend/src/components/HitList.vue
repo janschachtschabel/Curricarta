@@ -19,9 +19,12 @@ const list = ref<HTMLUListElement | null>(null);
 /** The document at `index`, as drawn: where the keyboard goes after "Weitere laden". */
 defineExpose({ item: (index: number) => list.value?.children[index] as HTMLElement | undefined });
 
+/** An owner is told every published revision of theirs: the later ones are named. */
+const revisionOf = ({ revision }: FoundDocument) => (revision > 1 ? t("wordingSearch.hit.revision", { revision }) : "");
+
 function factsOf(one: FoundDocument): string[] {
   const regions = one.regions.map((code) => word(messages.sources.countries, code)).join(", ");
-  return [regions, one.sector ? word(messages.documents.sectors, one.sector) : "", one.issuer ?? "", one.edition ?? ""].filter(Boolean);
+  return [regions, one.sector ? word(messages.documents.sectors, one.sector) : "", one.issuer ?? "", one.edition ?? "", revisionOf(one)].filter(Boolean);
 }
 
 function countOf(one: FoundDocument): string {

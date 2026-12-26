@@ -129,6 +129,33 @@ describe("a row that was let go", () => {
   });
 });
 
+describe("a row read after its turn", () => {
+  const readById = () => vi.mocked(api.listSettling).mock.calls.map(([asked]) => asked).filter((asked) => asked?.documents?.length);
+
+  it("is asked for without a proposal where it went through", async () => {
+    server.rows = [rowOf("a")];
+    const page = await openSettling();
+    await choose(page, "Lehrplan a");
+    vi.mocked(api.listSettling).mockClear();
+    await press(page, "start-freeze");
+    await press(page, "confirm");
+
+    expect(readById()[0]).toEqual({ documents: ["a"], proposals: false });
+  });
+
+  it("is asked for with it where it stopped, to say what changed", async () => {
+    server.rows = [rowOf("a")];
+    vi.mocked(api.freezeDocument).mockRejectedValueOnce(new ApiError("server", 409, "changed_since", "Changed.", {}));
+    const page = await openSettling();
+    await choose(page, "Lehrplan a");
+    vi.mocked(api.listSettling).mockClear();
+    await press(page, "start-freeze");
+    await press(page, "confirm");
+
+    expect(readById()[0]).toEqual({ documents: ["a"], proposals: true });
+  });
+});
+
 describe("the same document twice", () => {
   const MADE = { id: "w1", title: "Physik", region: "DE-NW", short_title: "physik-gymnasium-5-10", iri: null };
 

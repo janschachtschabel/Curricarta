@@ -114,7 +114,7 @@ describe("a document's work and edition", () => {
     const document = documentOf({ own: false, work: KLP, regions: ["DE-BY"] });
     const wrapper = await edition(document, EDITOR);
     expect(wrapper.text()).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
-    expect(wrapper.text()).toContain("unter „Werk und Fassung“ das Werk oder die Länder");
+    expect(wrapper.text()).toContain("unter „Werk und Ausgabe“ das Werk oder die Länder");
     expect(wrapper.findComponent(WorkForm).exists()).toBe(false);
     const button = () => wrapper.get("[data-test=work-change]");
     expect(button().text()).toBe("Werk ändern");

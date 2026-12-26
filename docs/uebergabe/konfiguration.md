@@ -470,3 +470,8 @@ antwortet 422. Solange eine solche Replica läuft, zählt der Rechtestatus dort 
 Eintrags ohne Konto allein nach `THIRD_PARTY_MARKDOWN` heraus, auch wo `THIRD_PARTY_VERBATIM` den Wortlaut sperrt, und den
 Status eines Dokuments nennt ihr Export so, wie er beim Anlegen war. Freigegebenes zeigt sie anderen Konten nicht. Was
 sofort gesperrt sein muss, sperrt bis dahin `THIRD_PARTY_MARKDOWN=hidden`.
+
+**Offene Seiten nach dem Update neu laden**, das gilt für alle, die in der Oberfläche arbeiten: Eine Seite aus dem vorigen
+Image schreibt fest, ohne zu nennen, welche Prüfung sie gezeigt hat, und überschreibt Angaben, die jemand anders inzwischen
+geändert hat. Umgekehrt nennt eine API des vorigen Images der neuen Seite keine Prüfung; dann schreibt die Seite nichts fest
+und bittet, es später noch einmal zu versuchen.

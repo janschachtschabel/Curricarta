@@ -129,13 +129,16 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
     say(moved ? t("settling.movedSaid", { count: moved }) : "", gone ? t("settling.goneSaid", { count: gone }) : "");
   }
 
-  /** Read these rows again, after something was done to them; the error where they do not come. */
-  function refresh(ids: string[]): Promise<void> {
+  /**
+   * Read these rows again, after something was done to them; the error where they do not come. Without `proposals`,
+   * which take the server long, they keep what was proposed until the whole list is read.
+   */
+  function refresh(ids: string[], proposals = true): Promise<void> {
     return inTurn(async () => {
       const mine = generation;
       try {
-        const page = await listSettling({ documents: ids, proposals: true });
-        if (!left && mine === generation) takeSome(ids, page, true);
+        const page = await listSettling({ documents: ids, proposals });
+        if (!left && mine === generation) takeSome(ids, page, proposals);
       } finally {
         schedule();
       }

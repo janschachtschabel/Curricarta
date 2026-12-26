@@ -91,7 +91,7 @@ describe("freezing a document", () => {
     await freezeButton(wrapper).trigger("click");
     const described = dialog(wrapper).attributes("aria-describedby")!.split(" ").map((id) => globalThis.document.getElementById(id)?.textContent);
     expect(described.join(" ")).toContain(words);
-    expect(described.join(" ")).toContain("ändere vorher unter „Werk und Fassung“ das Werk oder die Länder.");
+    expect(described.join(" ")).toContain("ändere vorher unter „Werk und Ausgabe“ das Werk oder die Länder.");
     expect(await violations(wrapper.html())).toEqual([]);
     shown?.unmount();
 
@@ -145,7 +145,7 @@ describe("freezing a document", () => {
     expect(wrapper.find("[role=dialog]").exists()).toBe(false);
   });
 
-  // the irreversible dialog opened with Werk, Herausgeber and Fassung unset (UI review m5)
+  // the irreversible dialog opened with work, issuer and edition unset (UI review m5)
   it("lists what its IRI is made of, each with whether it is set", () => {
     const wrapper = section({ ...DOCUMENT, issuer: "  ", edition: null });
 
@@ -375,6 +375,24 @@ describe("freezing a document", () => {
     expect(wrapper.find("[role=dialog]").exists()).toBe(false);
     expect(wrapper.get("[role=alert]").text()).toContain(refusalText("changed_since"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  // an API of the image before does not name the check: undefined is no check to send
+  it.each([
+    ["the API names one by now", "x5-2", () => refusalText("changed_since")],
+    ["there is none", null, () => refusalText("check_owed")],
+    ["the API still names none", undefined, () => t("documents.page.freeze.checkUntold")],
+  ])("reads a document again that names no check at all, and asks nothing: %s", async (_what, now, words) => {
+    const told = (checked_run?: string | null) => ({ ...DOCUMENT, checked_run }) as CurriculumDocument;
+    vi.spyOn(api, "getDocument").mockImplementation(() => Promise.resolve(told(now)));
+    const wrapper = section(told());
+
+    await freezeButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role=dialog]").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain(words());
+    expect(wrapper.find("[data-test=freeze-tree]").exists()).toBe(now === null);
   });
 
   it("says another failure as one", async () => {

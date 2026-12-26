@@ -80,12 +80,12 @@ describe("the page of holdings", () => {
 
     expect(coverage).toHaveBeenCalledWith({ sector: "school" });
     const lead = wrapper.get("[data-test=holdings-lead]").text();
-    expect(lead).toMatch(/^Hier liegen 5 Pläne \(Stand \d\d:\d\d\)\./);
+    expect(lead).toMatch(/^Hier liegen 5 Lehrpläne \(Stand \d\d:\d\d\)\./);
     expect(lead).toContain("Eine leere Zelle heißt: Hier liegt nichts, nicht: Es gibt nichts.");
-    expect(lead).toContain("Eigene Entwürfe und frühere Fassungen findest du unter „Lehrpläne“.");
+    expect(lead).toContain("Eigene Entwürfe und frühere Revisionen findest du unter „Lehrpläne“.");
     // one of two countries counts once in its row
     expect(cell(wrapper, "Physik", t("holdings.columns.total")).text()).toBe("4");
-    expect(wrapper.text()).toContain("Bei 1 Plan fehlt das Fach ganz oder zum Teil.");
+    expect(wrapper.text()).toContain("Bei 1 Lehrplan fehlt das Fach ganz oder zum Teil.");
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -93,12 +93,12 @@ describe("the page of holdings", () => {
     serve();
     const wrapper = await open();
 
-    expect(cell(wrapper, "Physik", "Bayern").text()).toBe("3 Pläne");
-    expect(cell(wrapper, "Physik", "Nordrhein-Westfalen").text()).toBe("2 Pläne, ältere Ausgabe vorhanden");
+    expect(cell(wrapper, "Physik", "Bayern").text()).toBe("3 Lehrpläne");
+    expect(cell(wrapper, "Physik", "Nordrhein-Westfalen").text()).toBe("2 Lehrpläne, ältere Ausgabe vorhanden");
     expect(cell(wrapper, "Physik", "Hessen").text()).toBe("hier nur eine ältere Ausgabe");
     expect(cell(wrapper, "Physik", "Sachsen").text()).toBe("hier nichts · im Register bekannt");
     expect(cell(wrapper, "Physik", "Berlin").text()).toBe("hier nichts");
-    expect(cell(wrapper, "Ohne Fach", "Bayern").text()).toBe("1 Plan");
+    expect(cell(wrapper, "Ohne Fach", "Bayern").text()).toBe("1 Lehrplan");
     const cells = wrapper.findAll("tbody td").map((one) => one.text());
     // a cell is told in words, none left blank, and none denies that there is one
     expect(cells.filter((words) => !words || /^0|gibt|kein/.test(words))).toEqual([]);
@@ -112,7 +112,7 @@ describe("the page of holdings", () => {
 
     const link = cell(wrapper, "Physik", "Nordrhein-Westfalen").get("a");
     // out of the table the link still says of what
-    expect(link.attributes("aria-label")).toBe("Physik, Nordrhein-Westfalen: 2 Pläne, ältere Ausgabe vorhanden");
+    expect(link.attributes("aria-label")).toBe("Physik, Nordrhein-Westfalen: 2 Lehrpläne, ältere Ausgabe vorhanden");
     await link.trigger("click");
     await flushPromises();
 
@@ -162,7 +162,7 @@ describe("the page of holdings", () => {
     expect(wrapper.find("table").exists()).toBe(false);
     const countries = wrapper.findAll("[data-test=countries] > li").map((one) => one.text());
     expect(countries).toHaveLength(17);
-    expect(countries).toContain("Sachsen: 2 Pläne");
+    expect(countries).toContain("Sachsen: 2 Lehrpläne");
     expect(countries).toContain("Thüringen: hier nichts · im Register bekannt");
     expect(countries).toContain("Bayern: hier nichts");
     // stages and school forms are asked of schools
@@ -184,10 +184,10 @@ describe("the page of holdings", () => {
 
     expect(coverage).toHaveBeenLastCalledWith({ sector: "school", stage: "upper_secondary", school_form: "gymnasium" });
     expect(router.currentRoute.value.query).toEqual({ stufe: "upper_secondary", schulform: "gymnasium" });
-    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl liegen hier 5 Pläne/);
-    expect(wrapper.text()).toContain("Bei 2 Plänen ist die Stufe nicht bekannt. Sie fehlen in dieser Auswahl.");
-    expect(wrapper.text()).toContain("Bei 1 Plan ist die Schulform nicht bekannt. Er fehlt in dieser Auswahl.");
-    expect(wrapper.get("[data-test=holdings-said]").text()).toBe("5 Pläne");
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl liegen hier 5 Lehrpläne/);
+    expect(wrapper.text()).toContain("Bei 2 Lehrplänen ist die Stufe nicht bekannt. Sie fehlen in dieser Auswahl.");
+    expect(wrapper.text()).toContain("Bei 1 Lehrplan ist die Schulform nicht bekannt. Er fehlt in dieser Auswahl.");
+    expect(wrapper.get("[data-test=holdings-said]").text()).toBe("5 Lehrpläne");
 
     // another sector has none of them
     await wrapper.get("#holdings-sector").setValue("vocational");
@@ -213,8 +213,8 @@ describe("the page of holdings", () => {
     serve({ ...STOCK, not_counted: 2, older_rules: 1 });
     const wrapper = await open();
 
-    expect(wrapper.text()).toContain("2 Pläne dieses Bildungsbereichs sind noch nicht vollständig eingeordnet.");
-    expect(wrapper.text()).toContain("1 Plan dieses Bildungsbereichs ist noch nach früheren Regeln eingeordnet.");
+    expect(wrapper.text()).toContain("2 Lehrpläne dieses Bildungsbereichs sind noch nicht vollständig eingeordnet.");
+    expect(wrapper.text()).toContain("1 Lehrplan dieses Bildungsbereichs ist noch nach früheren Regeln eingeordnet.");
   });
 
   it("is honest while it loads, where nothing lies here and where it fails", async () => {
@@ -246,7 +246,7 @@ describe("the page of holdings", () => {
     await wrapper.get("#holdings-stage").setValue("primary");
     await flushPromises();
 
-    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Hier liegen 5 Pläne/);
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Hier liegen 5 Lehrpläne/);
     expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("href")).toBe("/bestand?fach=physik&land=DE-BY");
     late.resolve(structuredClone(STOCK));
     await flushPromises();

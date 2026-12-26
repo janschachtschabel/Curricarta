@@ -70,7 +70,7 @@ describe("the words of the editors' list", () => {
   });
 
   it("tell what is missing, and what changed of a row", () => {
-    expect(missingText(["work", "edition"])).toBe("Im Lehrplan fehlt noch: das Werk, die Fassung.");
+    expect(missingText(["work", "edition"])).toBe("Im Lehrplan fehlt noch: das Werk, die Ausgabe.");
     expect(movedText(["checked", "rights"])).toContain("die Prüfung, der Rechtestatus");
   });
 
@@ -90,7 +90,7 @@ describe("the words of the editors' list", () => {
     expect(said).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
     expect(said).toContain("Nach dem Festschreiben steht Nordrhein-Westfalen für immer in der IRI.");
     expect(said).toContain(`Passen würde das Werk ${isolate("Physik Gymnasium 5-10 (Bayern, physik-gymnasium-5-10)")}`);
-    expect(said).toContain("ändere vorher auf der Seite des Dokuments unter „Werk und Fassung“ das Werk oder die Länder.");
+    expect(said).toContain("ändere vorher auf der Seite des Dokuments unter „Werk und Ausgabe“ das Werk oder die Länder.");
     expect(more).toEqual([]);
     // what keeps a work from being proposed is asked of a row that takes one here alone
     expect(doubtTexts(elsewhereOf("a", { proposal: proposalOf({ work: null, unsure: ["variant"] }) }))).toHaveLength(1);

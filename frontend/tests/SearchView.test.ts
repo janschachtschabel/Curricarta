@@ -64,7 +64,7 @@ describe("the search in the wording", () => {
     expect(titles(wrapper)).toEqual(["Lehrplan Physik", "Chemie"]);
     expect(said(wrapper)).toBe("Gefunden in 2 Lehrplänen.");
     expect(wrapper.get("[data-test=searched]").text()).toBe(
-      "Im Wortlaut durchsucht: 31 Pläne. Von 112 weiteren nur die Überschriften, weil ihr Text hier nicht gezeigt werden darf.",
+      "Im Wortlaut durchsucht: 31 Lehrpläne. Von 112 weiteren nur die Überschriften, weil ihr Text hier nicht gezeigt werden darf.",
     );
     expect(await violations(wrapper.html())).toEqual([]);
   });
@@ -75,7 +75,7 @@ describe("the search in the wording", () => {
     await search(wrapper, "Optik");
 
     expect(wrapper.get("[data-test=searched]").text()).toBe(
-      "Im Wortlaut durchsucht: 1 Plan. Noch nicht durchsuchbar: 2 Pläne. " +
+      "Im Wortlaut durchsucht: 1 Lehrplan. Noch nicht durchsuchbar: 2 Lehrpläne. " +
         "Von deinen Entwürfen ist 1 nicht durchsucht: Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
     );
   });
