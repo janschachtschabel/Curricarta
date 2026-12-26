@@ -1,5 +1,5 @@
-"""Titles as the curricula of the 16 Länder are worded, every one invented for the tests, with the subject a
-reader takes from each; None where it names none, or leaves in doubt which (plan M4 A1).
+"""Titles worded like those of the curricula of the Länder, with the subject a reader takes from each; None
+where it names none, or leaves in doubt which (plan M4 A1).
 
 Written before the closed lists of app/domain/plan_words.py, so that they can be measured on it."""
 

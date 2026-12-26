@@ -886,8 +886,8 @@ ungültig.
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
   Herausgeber und Ausgabe, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
   die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
-  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger Folge), überschreibt nichts, was inzwischen
-  jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
+  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger
+  Folge – und `supersedes`, der ID oder `null`), überschreibt nichts, was inzwischen jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
   `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
   Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
   festschreiben ließe; `details.work` nennt das vorhandene – das mit IRI, sonst das älteste –, es fehlt, wo nur

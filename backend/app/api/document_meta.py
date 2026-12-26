@@ -63,6 +63,7 @@ class SeenMetadataIn(BaseModel):
     issuer: str | None = None
     edition: str | None = None
     regions: list[Notation] | None = None  # in any order
+    supersedes: UUID | None = None  # by its document's id
 
 
 class MetadataIn(BaseModel):
