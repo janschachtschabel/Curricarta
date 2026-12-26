@@ -147,8 +147,10 @@ export const messages = {
     noMatchBody: "Ändere die Suche oder den Filter, oder nimm sie zurück.",
     filter: {
       search: "Titel, Herausgeber oder Werk durchsuchen",
-      // the server finds a Land's own alone; {all}: the choice for those of all Länder
-      regionHint: "Lehrpläne, die für alle Länder gelten, findest du unter „{all}“.",
+      // a Land does not find those of all Länder; {all}: the choice for them
+      regionHint:
+        "Lehrpläne, die für alle Länder gelten, findest du unter „{all}“. " +
+        "Nennt ein Lehrplan kein Land, zählt das seines Werks.",
       anySector: "jeder Bildungsbereich",
       anyPublished: "alle",
       none: "Kein Lehrplan passt zu diesem Filter.",
@@ -2157,7 +2159,7 @@ export const messages = {
     emptyBody: "Zurzeit wartet kein Lehrplan auf seine Freigabe.",
     noMatchTitle: "Kein Lehrplan passt",
     noMatchBody: "Unter diesem Land und Bildungsbereich wartet kein Lehrplan auf seine Freigabe.",
-    regionHint: "Zeigt nur Lehrpläne, die für dieses Land eingetragen sind.",
+    regionHint: "Nennt ein Lehrplan kein Land, zählt das seines Werks.",
     untitled: "Lehrplan ohne Titel",
     // how many stand where, at the top (by SettlingState)
     numbersLabel: "Stand der Lehrpläne",
