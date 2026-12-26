@@ -59,6 +59,12 @@ WHERE d.id = %(target)s AND own.id = %(document)s AND d.frozen_at IS NOT NULL AN
     AND d.iri IS DISTINCT FROM own.iri AND {DOCUMENT_READABLE}
     AND NOT EXISTS (SELECT FROM chain WHERE chain.iri = own.iri)
 """  # noqa: S608 - fixed parts
+# as it stands, and at last the edition it supersedes where the reader reads that
+_CURRENT = f"""
+SELECT own.title, own.issuer, own.edition, own.supersedes_id, own.regions, own.iri IS NOT NULL,
+    (SELECT d.id FROM document d WHERE d.id = own.supersedes_id AND {DOCUMENT_READABLE})
+FROM document own WHERE own.id = %(document)s
+"""  # noqa: S608 - fixed parts
 
 
 class ChangedSince(Exception):
@@ -154,9 +160,9 @@ async def set_metadata(
     """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none), its countries
     (``REGIONS``: a list, or None) and the edition it supersedes (``SUPERSEDES``: a document's id, or None)
     - whether any changed; None where ``reader`` edits no such document. ChangedSince where one of ``seen``
-    - ``METADATA``'s keys and ``REGIONS``, in any order, as the caller saw them - is
-    neither so nor as given now; FieldError, DocumentNamed for the issuer or edition of a named document, or a
-    refusal of ``guard``, and then nothing is changed."""
+    - ``METADATA``'s keys, ``REGIONS``, in any order, and ``SUPERSEDES``, None for one they do not read, as
+    the caller saw them - is neither so nor as given now; FieldError, DocumentNamed for the issuer or edition
+    of a named document, or a refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)
         if target is None:
@@ -169,19 +175,16 @@ async def set_metadata(
         if SUPERSEDES in values and not (values[SUPERSEDES] is None or isinstance(values[SUPERSEDES], UUID)):
             raise FieldError(SUPERSEDES, "not_offered")
         await guard(connection, document_id)
-        cursor = await connection.execute(
-            "SELECT title, issuer, edition, supersedes_id, regions, iri IS NOT NULL FROM document"
-            " WHERE id = %s",
-            (document_id,),
-        )
+        cursor = await connection.execute(_CURRENT, reader.binds() | {"document": document_id})
         found = await cursor.fetchone()
         assert found is not None  # noqa: S101 - the tree's lock holds the document, which target_of found
         current = dict(zip(("title", "issuer", "edition", SUPERSEDES, REGIONS), found[:5], strict=True))
+        told = current | {SUPERSEDES: found[6]}
         if any(
-            _alike(current[key]) not in (_alike(_shown(key, was)), _alike(values.get(key, _shown(key, was))))
+            _alike(told[key]) not in (_alike(_shown(key, was)), _alike(values.get(key, _shown(key, was))))
             for key, was in (seen or {}).items()
         ):
-            raise ChangedSince("metadata_changed", {"now": {key: current[key] for key in seen or {}}})
+            raise ChangedSince("metadata_changed", {"now": {key: _said(told[key]) for key in seen or {}}})
         changed = {key: value for key, value in values.items() if value != current[key]}
         if not changed:
             return False
@@ -203,7 +206,13 @@ async def set_metadata(
 
 def _shown(key: str, was: object) -> object:
     """A value the caller saw, as it would be stored."""
+    if key == SUPERSEDES:
+        return was
     return (was or []) if key == REGIONS else _text(key, was)
+
+
+def _said(value: object) -> object:
+    return str(value) if isinstance(value, UUID) else value
 
 
 def _alike(value: object) -> object:
