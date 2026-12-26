@@ -4,7 +4,7 @@ there."""
 
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, LiteralString
 
 import psycopg
 import pytest
@@ -113,7 +113,7 @@ def test_the_measure_prints_each_query_with_one_and_eight_connections(
         assert times == "8" and 0 < float(p50) <= float(p95), name
     assert re.search(r"section_words: [\d,]+ rows, \d+ MB", printed.out)
     # of 32 documents on the map 60 sections, but for those under the rejected node, whatever the word
-    assert re.search(r"a search reads (1920|1910) sections, whatever the word", printed.out)
+    assert "a search reads 1910 sections, whatever the word" in printed.out
     assert "drop this database" in printed.err
 
 
@@ -137,10 +137,21 @@ def test_a_search_that_reads_by_the_word_ends_the_measure(
     assert "the search reads more or fewer sections by the word" in printed.err
 
 
-def test_a_database_with_an_account_is_refused(named: str, database_url: str) -> None:
+FILLED = {
+    "an account": "INSERT INTO account (id, name) VALUES (gen_random_uuid(), 'konto')",
+    "a register alone": """WITH made AS (INSERT INTO entity (id, kind) VALUES (gen_random_uuid(), 'source')
+        RETURNING id)
+        INSERT INTO source (id, title, provenance) SELECT id, 'Eintrag', 'redaktion' FROM made""",
+}
+
+
+@pytest.mark.parametrize("filled", FILLED.values(), ids=FILLED)
+def test_a_database_that_holds_something_is_refused(
+    named: str, database_url: str, filled: LiteralString
+) -> None:
     counted = "SELECT count(*) FROM entity"
     with psycopg.connect(database_url, autocommit=True) as connection:
-        connection.execute("INSERT INTO account (id, name) VALUES (gen_random_uuid(), 'konto')")
+        connection.execute(filled)
         before = one(connection, counted)
 
         assert main([named, *SMALL]) == 1

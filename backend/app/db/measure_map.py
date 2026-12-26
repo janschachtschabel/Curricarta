@@ -5,8 +5,8 @@ editors' list of what is to be frozen - among curricula of so many statements (p
 For a new database of its own, migrated and with the vocabulary loaded, on a server for tests: it writes
 invented curricula into it (app/db/measure_map_data.py), some minutes for 100,000 statements; the first batch
 tells how long the rest takes. It refuses a database that is not the one named, or that holds a document, a
-concept or an account. It takes nothing away again: drop the database afterwards, also after a run that broke
-off.
+concept, an account or an entry of the register. It takes nothing away again: drop the database afterwards,
+also after a run that broke off.
 
 It prints p50 and p95 in ms of each query, asked ``--searches`` times over one connection and as often over
 eight at a time, each connection having asked it once before; what the tables of the map take on disk; and how
@@ -223,13 +223,17 @@ async def _sections_read(connection: psycopg.AsyncConnection, word: str) -> int:
         return noted.read[0]
 
 
-def _rows_read(plan: dict[str, Any]) -> int:
-    """The rows of section_words the plan read, whether they fitted or not."""
+def _rows_read(plan: dict[str, Any], once: int = 0) -> int:
+    """The rows of section_words the plan read, whether they fitted or not. PostgreSQL 17 rounds a node's rows
+    to whole ones for each loop, here for each document: so what fitted is told by ``once``, the rows of the
+    nearest node above that ran a single time, which joins the documents to their sections."""
+    if plan["Actual Loops"] == 1:
+        once = plan["Actual Rows"]
     rows = 0
     if plan.get("Relation Name") == "section_words":
         dropped = plan.get("Rows Removed by Filter", 0) + plan.get("Rows Removed by Index Recheck", 0)
-        rows = round((plan["Actual Rows"] + dropped) * plan["Actual Loops"])
-    return rows + sum(map(_rows_read, plan.get("Plans", [])))
+        rows = once + dropped * plan["Actual Loops"]
+    return rows + sum(_rows_read(below, once) for below in plan.get("Plans", []))
 
 
 def _parser() -> argparse.ArgumentParser:
