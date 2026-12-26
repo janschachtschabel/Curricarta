@@ -137,7 +137,9 @@ async def release(connection: psycopg.AsyncConnection, batch: UUID, cap: int) ->
 
 async def note_reservations(connection: psycopg.AsyncConnection) -> None:
     """How many requests had tokens reserved as each reserved its own, in ``reserved_at_once``: they reserve
-    one after the other. The model sees fewer at once where one of them reaches it late."""
+    one after the other. The model sees fewer at once where one of them reaches it late. A booking waits
+    for the reservation being made: one between its sum of what is held and its row would go uncounted here,
+    though the cap was asked with it."""
     await connection.execute(
         """
         CREATE TABLE reserved_at_once (requests bigint NOT NULL);
@@ -148,6 +150,13 @@ async def note_reservations(connection: psycopg.AsyncConnection) -> None:
         END $$;
         CREATE TRIGGER note_reserved AFTER INSERT ON usage_reservation
             FOR EACH ROW EXECUTE FUNCTION note_reserved();
+        CREATE FUNCTION book_in_turn() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM FROM quota WHERE account_id = NEW.account_id FOR UPDATE;
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER book_in_turn BEFORE INSERT ON llm_usage
+            FOR EACH ROW EXECUTE FUNCTION book_in_turn();
         """
     )
 

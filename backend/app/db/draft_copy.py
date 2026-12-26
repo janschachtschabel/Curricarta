@@ -123,7 +123,8 @@ async def _map(connection: psycopg.AsyncConnection, document_id: UUID) -> None:
     )
     async with connection.cursor() as cursor:
         for kind, query in ENTITIES.items():
-            await cursor.execute(query, {"old": document_id})
+            # by their ids, which the copy's follow: what is read in their order stands in it as it stood
+            await cursor.execute(f"{query} ORDER BY 1", {"old": document_id})
             rows = [(old, new_id(), kind) for (old,) in await cursor.fetchall()]
             await cursor.executemany(
                 "INSERT INTO entity (id, kind) VALUES (%s, %s)", [(new, made) for _, new, made in rows]

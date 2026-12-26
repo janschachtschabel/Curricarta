@@ -395,6 +395,26 @@ async def test_a_copy_is_the_next_revision_with_all_its_rows_iris_and_review_sta
     ) == (0, 0, len(before["nodes"]))  # fmt: skip
 
 
+async def test_a_copy_s_anchors_stand_as_they_stood_however_the_table_holds_them(
+    connection: psycopg.AsyncConnection, document: Any
+) -> None:
+    made = [await new_entity(connection, "anchor") for _ in range(6)]
+    for page, anchor in reversed(list(enumerate(made, start=1))):  # the last written first
+        await connection.execute(
+            "INSERT INTO anchor (id, document_id, conversion_id, page_start) VALUES (%s, %s, %s, %s)",
+            (anchor, document.id, document.conversion_id, page),
+        )
+    await filled(connection, document)
+
+    copy = await copy_document(connection, document.id)
+
+    # read by their ids, as every page reads them (app/db/anchors.py)
+    pages = "SELECT page_start FROM anchor WHERE document_id = %(document)s ORDER BY id"
+    before = await rows(connection, pages, document.id)
+    assert before[:6] == [(page,) for page in range(1, 7)]
+    assert await rows(connection, pages, copy) == before
+
+
 async def test_a_copy_brings_every_value_under_its_new_holder(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:

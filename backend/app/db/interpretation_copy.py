@@ -118,6 +118,7 @@ SELECT l.id AS old, ts.id AS specification FROM occupation_link l
         AND (ts.field_text, ts.title) IS NOT DISTINCT FROM (s.field_text, s.title)
 WHERE l.document_id = %(source)s
     AND NOT EXISTS (SELECT FROM occupation_link own WHERE own.specification_id = ts.id)
+ORDER BY l.id
 """
 _OCCUPATION = """
 INSERT INTO occupation_link (id, document_id, specification_id, occupation_id, mention_text, origin_scheme,
@@ -208,10 +209,12 @@ async def _adopt_links(
         concept = own.get(link["concept_id"], link["concept_id"])
         rows.setdefault(
             (*held.values(), link["relation"], concept),
-            held | {"old": link["id"], "new": new_id(), "concept": concept},
+            held | {"old": link["id"], "concept": concept},
         )
-    await _write(connection, asked["copy"], "concept_link", _LINK, list(rows.values()))
-    return len(rows)
+    # chosen with those a person decided on first, they stand in the copy as they stood
+    copied = [row | {"new": new_id()} for row in sorted(rows.values(), key=lambda row: row["old"])]
+    await _write(connection, asked["copy"], "concept_link", _LINK, copied)
+    return len(copied)
 
 
 async def _write(
