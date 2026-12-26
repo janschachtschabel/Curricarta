@@ -17,6 +17,7 @@ export function documentOf(changes: Partial<CurriculumDocument> = {}): Curriculu
     issuer: null,
     edition: null,
     work: null,
+    at_odds: [],
     iri: null,
     revision: 1,
     frozen_at: null,

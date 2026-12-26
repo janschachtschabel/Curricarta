@@ -7,7 +7,8 @@
  * about first: both may be done again; who takes it back and could not give it again is told so ahead of the button.
  * Where the answer is lost the document is read again, and what is said is how it stands (answerLost.ts). Done, the
  * page is handed the document as it then stands (`changed`), it is said, and the keyboard goes to the heading, the
- * button having gone.
+ * button having gone. Not published itself, it names the revision of its IRI that is, which every account goes on
+ * reading.
  *
  * The rights told are sent along: where they are others by now nothing is published, they are read again, and it is
  * the editor's to press anew. A button that came in another's place, or beside other words, takes no press meant for
@@ -16,13 +17,14 @@
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 
-import { ApiError, getDocument, getSource, publishDocument, withdrawDocument, type CurriculumDocument } from "@/api";
+import { ApiError, getDocument, getSource, listDocuments, publishDocument, withdrawDocument, type CurriculumDocument } from "@/api";
 import { answerLost } from "@/answerLost";
 import AppIcon from "@/components/AppIcon.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import { toldOf } from "@/documentReading";
+import { revisionsOf } from "@/documentRevision";
 import { focusIsFree } from "@/focusRescue";
 import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -79,6 +81,20 @@ const standing = computed(() => {
   if (published.value) return t("documents.page.publication.published", { date: dateFormat.format(new Date(published.value)) });
   return t(props.document.own ? "documents.page.publication.unpublishedOwn" : "documents.page.publication.unpublished");
 });
+/** The latest published revision of its IRI, where it is another. */
+const other = ref<number | null>(null);
+watch(
+  () => offered.value && !published.value && props.document.id,
+  async (asked) => {
+    other.value = null;
+    if (!asked) return;
+    // not read, nothing is said of others: what is said of this one is so all the same
+    const documents = await listDocuments(props.document.source_id).catch(() => []);
+    if (published.value || props.document.id !== asked) return;
+    other.value = revisionsOf(documents, props.document).find((one) => one.id !== asked && one.published_at)?.revision ?? null;
+  },
+  { immediate: true },
+);
 /** The entry is none the account sees: an answer, which no retry changes (as DocumentSource has it). */
 const unseen = computed(() => failure.value !== null && missing.value);
 
@@ -202,6 +218,7 @@ onMounted(() => {
     <!-- tabindex -1: where the keyboard goes once the button pressed is gone -->
     <h2 id="document-publication" ref="heading" tabindex="-1">{{ t("documents.page.publication.heading") }}</h2>
     <p v-if="!unknown" :id="`${id}-standing`">{{ standing }}</p>
+    <p v-if="other !== null && !unknown" data-test="other-revision">{{ t("documents.page.publication.otherPublished", { revision: other }) }}</p>
     <p v-if="!source && unseen">{{ t("documents.page.source.hidden") }}</p>
     <ErrorState
       v-else-if="failure && !source"

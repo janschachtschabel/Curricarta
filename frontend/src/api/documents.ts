@@ -5,6 +5,7 @@
 import { apiFetch } from "./http";
 import type { Job, JobStatus } from "./jobs";
 import type { MemOrigin } from "./mem";
+import type { SettlingAtOdds } from "./settling";
 import type { RightsStatus } from "./sources";
 
 /** A notation of cv:EducationSectors (backend ontology/ontologie/cur-vokabular.ttl). */
@@ -57,6 +58,8 @@ export interface CurriculumDocument {
   issuer: string | null;
   edition: string | null;
   work: DocumentWork | null;
+  /** What of a draft is to be looked at before its freeze, as the editors' list has it of a row; an API of the image before does not say it. */
+  at_odds: SettlingAtOdds[];
   /** Given at the first freeze; a draft copy carries its frozen original's. */
   iri: string | null;
   /** 1 for the first, one up for each draft copy. */
@@ -226,7 +229,7 @@ export interface NewWork {
 export function editDocument(
   documentId: string,
   fields: MetaFields,
-  insteadOf?: Pick<MetaFields, "title" | "issuer" | "edition" | "regions">,
+  insteadOf?: MetaFields,
 ): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(documentPath(documentId), {
     method: "PATCH",

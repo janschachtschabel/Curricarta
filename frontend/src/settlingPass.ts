@@ -78,10 +78,10 @@ export function useSettlingPass(list: SettlingList, before: PassResult | null = 
     if (running.value) running.value.stopping = true;
   }
 
-  /** The row as it stands after its turn; whether the session is gone. */
-  async function seeAgain(id: string): Promise<boolean> {
+  /** The row as it stands after its turn, with what is proposed only where that may be what changed; whether still signed in. */
+  async function seeAgain(id: string, stopped: boolean): Promise<boolean> {
     try {
-      await list.refresh([id]);
+      await list.refresh([id], stopped);
       return true;
     } catch (error) {
       // the whole list is read at the end, and says it where that fails as well
@@ -116,7 +116,7 @@ export function useSettlingPass(list: SettlingList, before: PassResult | null = 
       } else told.stopped.push({ row, end });
       running.value = { ...running.value, done: told.done };
       const over = end.end !== "done" && end.end !== "stopped" ? end.end : null;
-      const signedIn = over !== null || (await seeAgain(row.id));
+      const signedIn = over !== null || (await seeAgain(row.id, end.end !== "done"));
       if (end.end !== "done") list.mark(row.id, "exists" in end && end.exists ? { kind: "exists", work: end.exists } : { kind: "stopped" });
       if (over !== null) {
         told.why = over;

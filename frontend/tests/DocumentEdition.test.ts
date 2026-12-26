@@ -111,10 +111,10 @@ describe("a document's work and edition", () => {
 
   // R1 of the re-review of plan M4 A4: the doubt about a work's country sent the editor to a page that could not change it
   it("say a work of another country, and let an editor set another there, back at the button after it", async () => {
-    const document = documentOf({ own: false, work: KLP, regions: ["DE-BY"] });
+    const document = documentOf({ own: false, work: KLP, regions: ["DE-BY"], at_odds: ["work_region"] });
     const wrapper = await edition(document, EDITOR);
     expect(wrapper.text()).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
-    expect(wrapper.text()).toContain("unter „Werk und Fassung“ das Werk oder die Länder");
+    expect(wrapper.text()).toContain("unter „Werk und Ausgabe“ das Werk oder die Länder");
     expect(wrapper.findComponent(WorkForm).exists()).toBe(false);
     const button = () => wrapper.get("[data-test=work-change]");
     expect(button().text()).toBe("Werk ändern");
@@ -135,12 +135,12 @@ describe("a document's work and edition", () => {
     expect(wrapper.get(".edition__status").text()).toBe(t("documents.page.edition.workSaved"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
     expect(globalThis.document.activeElement).toBe(button().element);
-    await wrapper.setProps({ document: { ...document, work: { ...KLP, id: "w2", region: "DE-BY" } } });
-    expect(wrapper.text()).not.toContain("Das Land passt nicht zum Werk");
+    await wrapper.setProps({ document: { ...document, work: { ...KLP, id: "w2", region: "DE-BY" }, at_odds: [] } });
+    expect(wrapper.text()).not.toContain("Der Lehrplan nennt");
   });
 
   it("tell an owner of such a work what is theirs to change, and a reader nothing", async () => {
-    const document = documentOf({ own: true, work: KLP, regions: ["DE-BY"] });
+    const document = documentOf({ own: true, work: KLP, regions: ["DE-BY"], at_odds: ["work_region"] });
     const own = await edition(document);
     expect(own.text()).toContain("Stimmt das nicht, dann ändere vorher die Länder. Das Werk ändert die Redaktion.");
     expect(own.find("[data-test=work-change]").exists()).toBe(false);
@@ -298,7 +298,7 @@ describe("what an edition supersedes", () => {
     await wrapper.findComponent(SupersedesForm).get("form").trigger("submit");
     await flushPromises();
 
-    expect(saved).toHaveBeenCalledWith("d1", { supersedes: "b1" });
+    expect(saved).toHaveBeenCalledWith("d1", { supersedes: "b1" }, { supersedes: null });
     expect(wrapper.findComponent(SupersedesForm).get("[role=status]").text()).toBe(
       t("documents.page.edition.supersedesSaved"),
     );
@@ -308,7 +308,20 @@ describe("what an edition supersedes", () => {
     await choice(wrapper).setValue("");
     await wrapper.findComponent(SupersedesForm).get("form").trigger("submit");
     await flushPromises();
-    expect(saved).toHaveBeenLastCalledWith("d1", { supersedes: null });
+    expect(saved).toHaveBeenLastCalledWith("d1", { supersedes: null }, { supersedes: "b1" });
+  });
+
+  it("writes over no edition another chose since: it says so, and the page reads the document again", async () => {
+    vi.spyOn(api, "listWorkDocuments").mockResolvedValue([B1]);
+    vi.spyOn(api, "editDocument").mockRejectedValue(new ApiError("server", 409, "metadata_changed", "Changed.", { now: { supersedes: "b9" } }));
+    const wrapper = await edition(documentOf({ work: KLP }), EDITOR);
+
+    await choice(wrapper).setValue("b1");
+    await wrapper.findComponent(SupersedesForm).get("form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.findComponent(SupersedesForm).get("[role=alert]").text()).toContain(t("refusals.metadata_changed"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
   it("holds the edition it supersedes chosen, and saves nothing unchanged", async () => {

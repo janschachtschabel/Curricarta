@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * What each curriculum of a school's document is counted by on the map (plan M4 A4): its subject, grades and school
- * form, and for the editors the way to correct them - also of a frozen or published one, whose content stays.
+ * What each curriculum of a school's document is counted by on the map (plan M4 A4): its subject, grades, school
+ * form and stages, and for the editors the way to correct them - also of a frozen or published one, whose content stays.
  */
 import { nextTick, onMounted, ref, watch } from "vue";
 
@@ -44,6 +44,7 @@ watch(
 
 const subjectWord = (subject: string | null) => (subject ? word(messages.facets.subjects, subject) : t("facets.unknown"));
 const formWords = (forms: string[]) => forms.map((form) => word(messages.facets.schoolForms, form)).join(", ") || t("facets.unknown");
+const stageWords = (stages: string[]) => stages.map((stage) => word(messages.facets.stages, stage)).join(", ") || t("facets.unknown");
 const FACTS = messages.facets.facts;
 const contradiction = ({ disagrees }: DocumentFacets) =>
   t("facets.disagrees", { facts: disagrees.map((fact) => FACTS[fact]).join(", ") });
@@ -79,6 +80,8 @@ function saved(facets: DocumentFacets): void {
         <dd>{{ gradesText(one.grades) }}</dd>
         <dt>{{ FACTS.school_forms }}</dt>
         <dd>{{ formWords(one.school_forms) }}</dd>
+        <dt>{{ FACTS.stages }}</dt>
+        <dd>{{ stageWords(one.stages) }}</dd>
       </dl>
       <p v-if="one.disagrees.length">{{ contradiction(one) }}</p>
       <template v-if="isEditor()">

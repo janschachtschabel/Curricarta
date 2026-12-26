@@ -35,21 +35,21 @@ afterEach(() => {
 });
 
 describe("what a document's curricula are counted by", () => {
-  it("tells every reader the subject, the grades and the school form, and offers no change", async () => {
+  it("tells every reader the subject, the grades, the school form and the stages, and offers no change", async () => {
     const wrapper = await open([facetsOf()]);
 
-    expect(facts(wrapper)).toEqual({ Fach: "Physik", Klassen: "5 bis 9", Schulform: "Gymnasium" });
+    expect(facts(wrapper)).toEqual({ Fach: "Physik", Klassen: "5 bis 9", Schulform: "Gymnasium", Bildungsstufen: "Sekundarstufe I" });
     expect(wrapper.find("button").exists()).toBe(false);
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
   it("says what is not known, and tells several curricula apart", async () => {
     const wrapper = await open([
-      facetsOf({ subject: null, grades: null, school_forms: [] }),
+      facetsOf({ subject: null, grades: null, school_forms: [], stages: [] }),
       facetsOf({ specification_id: "sp2", grades: { grade_from: 0, grade_to: 4 }, disagrees: ["subject"] }),
     ]);
 
-    expect(wrapper.findAll("dd").slice(0, 3).map((one) => one.text())).toEqual(["nicht bekannt", "nicht bekannt", "nicht bekannt"]);
+    expect(wrapper.findAll("dd").slice(0, 4).map((one) => one.text())).toEqual(Array(4).fill("nicht bekannt"));
     expect(wrapper.findAll("h3").map((one) => one.text())).toEqual(["Lehrplan 1", "Lehrplan 2"]);
     expect(wrapper.text()).toContain("Vor Klasse 1 bis Klasse 4");
     expect(wrapper.text()).toContain("Die Angaben widersprechen sich: Fach.");

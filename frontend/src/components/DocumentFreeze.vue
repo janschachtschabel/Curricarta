@@ -8,7 +8,8 @@
  * meanwhile is said and read again (`changed`); another refusal said. While it freezes nothing more is asked.
  *
  * It is frozen only as it was shown: the check the first question was asked with goes with both answers, and one
- * checked again since is said and read again. Without a check to send nothing is asked.
+ * checked again since is said and read again. Without a check to send nothing is asked; an API of
+ * the image before does not name it at all, which is said as that.
  */
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -18,7 +19,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FreezeDialog from "@/components/FreezeDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { elsewhereText, isElsewhere } from "@/documentMeta";
+import { elsewhereText } from "@/documentMeta";
 import { freeze, freezeParts, missingParts, missingWords, partState, type IriPart } from "@/documentRevision";
 import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -75,13 +76,17 @@ function incomplete(missing: readonly string[]): Notice {
 async function ask(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
   let missing = missingParts(props.document);
-  const unchecked = props.document.checked_run === null;
+  const unchecked = !props.document.checked_run;
   let checkedMeanwhile = false;
+  let untold = props.document.checked_run === undefined;
   if (missing.length || unchecked) {
     busy.value = true;
     const fresh = await getDocument(props.document.id).catch(() => null);
     busy.value = false;
-    if (fresh) missing = missingParts(fresh);
+    if (fresh) {
+      missing = missingParts(fresh);
+      untold = fresh.checked_run === undefined;
+    }
     checkedMeanwhile = unchecked && Boolean(fresh?.checked_run);
     saidOf = stateOf(freezeParts(fresh ?? props.document));
     if (checkedMeanwhile || (fresh && saidOf !== stateOf(parts.value))) emit("changed");
@@ -93,14 +98,20 @@ async function ask(): Promise<void> {
     problem.value = { ...words, text: sayAnew(problem.value?.text ?? "", words.text) };
     return;
   }
-  if (props.document.checked_run === null) return void refuse(checkedMeanwhile ? "changed_since" : "check_owed");
+  if (!props.document.checked_run) {
+    if (untold) return refuseWith(t("documents.page.freeze.checkUntold"), false);
+    return refuse(checkedMeanwhile ? "changed_since" : "check_owed");
+  }
   shown = props.document.checked_run;
   asking.value = props.drafts.length ? "drafts" : "freeze";
 }
 
 function refuse(code: string): void {
-  owed.value = code === "check_owed";
-  const words = refusalText(code) ?? t("documents.page.freeze.failed");
+  refuseWith(refusalText(code) ?? t("documents.page.freeze.failed"), code === "check_owed");
+}
+
+function refuseWith(words: string, checkOwed: boolean): void {
+  owed.value = checkOwed;
   problem.value = { text: sayAnew(problem.value?.text ?? "", words), failed: true };
 }
 
@@ -174,7 +185,7 @@ async function run(acceptViolations: boolean): Promise<void> {
       v-if="asking === 'freeze'"
       :title="document.title || t('documents.untitled')"
       :revision="document.revision"
-      :doubt="isElsewhere(document) ? elsewhereText(document.regions, document.work, 'page') : undefined"
+      :doubt="document.at_odds?.length ? elsewhereText(document.regions, document.work, 'page') : undefined"
       @confirm="run(false)"
       @cancel="asking = null"
     />

@@ -89,13 +89,6 @@ export function elsewhereText(regions: readonly string[], work: Pick<DocumentWor
   return `${said} ${t(`settling.atOddsWay.${way}`)}`;
 }
 
-/** Whether that is so of a document, as the server tells it of a row of the editors' list (backend app/domain/standing.py). */
-export function isElsewhere({ iri, regions, work }: CurriculumDocument): boolean {
-  if (iri !== null || !regions.length || !work?.region || !work.short_title) return false;
-  // a work names one country only: the whole of Germany is right for a curriculum of several
-  return !regions.includes(work.region) && !(work.region === "DE" && regions.length > 1);
-}
-
 function refused(error: unknown, failed: string): MetaRefusal {
   const code = error instanceof ApiError ? error.code : undefined;
   if (code === "invalid_field") {
@@ -111,12 +104,14 @@ function refused(error: unknown, failed: string): MetaRefusal {
   return { outcome: "failed", problem: failureNotice(error, failed) };
 }
 
-type Shown = Pick<CurriculumDocument, "title" | "issuer" | "edition" | "regions">;
-const SHOWN = ["title", "issuer", "edition", "regions"] as const;
+const SHOWN = ["title", "issuer", "edition", "regions", "supersedes"] as const;
+type Shown = Omit<CurriculumDocument, "supersedes"> & { supersedes: string | null };
+const shownOf = (document: CurriculumDocument): Shown => ({ ...document, supersedes: document.supersedes?.id ?? null });
 
-/** `shown`: what the fields were changed from; one set by another since is not written over. */
-export async function saveMeta(documentId: string, fields: MetaFields, shown?: Shown): Promise<MetaOutcome> {
-  const changed = shown ? SHOWN.filter((key) => key in fields).map((key) => [key, shown[key]]) : [];
+/** `shown`: the document the fields were changed from; one set by another since is not written over. */
+export async function saveMeta(documentId: string, fields: MetaFields, shown?: CurriculumDocument): Promise<MetaOutcome> {
+  const was = shown && shownOf(shown);
+  const changed = was ? SHOWN.filter((key) => key in fields).map((key) => [key, was[key]]) : [];
   try {
     return { outcome: "saved", document: await (changed.length ? editDocument(documentId, fields, Object.fromEntries(changed)) : editDocument(documentId, fields)) };
   } catch (error) {
