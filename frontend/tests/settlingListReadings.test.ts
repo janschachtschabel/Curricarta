@@ -56,6 +56,19 @@ describe("two readings at once", () => {
     expect(list.loading.value).toBe(false);
   });
 
+  it("of the whole list and of a row after it leave the row as it was read last", async () => {
+    await open();
+    const arrive = late();
+    const whole = list.read();
+    await tick(0);
+    kept.rows = [gapsOf("g1", { title: "g1 neu" })];
+    const some = list.refresh(["g1"]);
+    await tick(0);
+    arrive();
+    await Promise.all([whole, some]);
+    expect(list.group("gaps")[0].title).toBe("g1 neu");
+  });
+
   it("of single rows are both taken", async () => {
     await open();
     kept.rows = kept.rows.map((row) => ({ ...row, title: `${row.id} neu` }));

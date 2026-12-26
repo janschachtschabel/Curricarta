@@ -62,6 +62,24 @@ describe("a sign-in that ends in a pass", () => {
     expect(page.findAll("[data-test=choose]:checked")).toHaveLength(0);
   });
 
+  it("says so too where another request of the page lost it while a row was under way", async () => {
+    let done = () => {};
+    vi.mocked(api.freezeDocument).mockImplementationOnce(() => new Promise((resolve) => (done = () => resolve({} as api.CurriculumDocument))));
+    const page = await openSettling();
+    await choose(page, "Lehrplan r1", "Lehrplan r2");
+    vi.mocked(api.publishDocument).mockResolvedValue({} as api.CurriculumDocument);
+    await press(page, "start-freeze");
+    await press(page, "confirm");
+    await api.apiFetch("/api/v1/documents/x").catch(() => undefined);
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("login"));
+    done();
+    await settle();
+    await signIn(EDITOR);
+    expect(page.get("[data-test=results]").text()).toContain(t("settling.results.freeze", { done: 1, total: 2 }));
+    expect(page.get("[data-test=results]").text()).toContain(t("settling.results.signedOut"));
+    expect(api.freezeDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves nothing of it to another, nor to the first one after them", async () => {
     const page = await signedOutInThePass();
     await signIn({ ...EDITOR, id: "b7" });

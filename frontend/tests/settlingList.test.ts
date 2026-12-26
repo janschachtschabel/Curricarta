@@ -67,6 +67,15 @@ describe("the editors' list as it is read", () => {
     expect(list.group("ready")).toHaveLength(95);
   });
 
+  it("leaves no row out where one shown has gone on", async () => {
+    kept.rows = Array.from({ length: 70 }, (_, at) => rowOf(`r${at}`));
+    await open();
+    kept.rows = kept.rows.map((row) => (row.id === "r0" ? { ...row, state: "frozen" as const } : row));
+    await list.refresh(["r0"]);
+    await list.more("ready");
+    expect(list.group("ready")).toHaveLength(69);
+  });
+
   it("asks for the gaps first, and then for the states that have rows alone", async () => {
     vi.mocked(api.listSettling).mockImplementation(async (asked) => {
       const page = await answer(asked);
@@ -174,6 +183,16 @@ describe("a chosen row", () => {
 });
 
 describe("a draft", () => {
+  it("of a work stays overtaken though something else is written since", async () => {
+    kept.rows = [gapsOf("g1")];
+    await open();
+    list.setDraft(list.group("gaps")[0], { work: { kind: "new", title: "Physik neu", region: "DE-NW", short_title: "physik-neu" } });
+    kept.rows = [gapsOf("g1", { proposal: proposalOf({ work: null }) })];
+    await list.read();
+    list.setDraft(list.group("gaps")[0], { issuer: "MSB" });
+    expect(list.notesOf(list.group("gaps")[0])).toEqual([{ kind: "overtaken" }]);
+  });
+
   it("makes its row one to be chosen, and lets it go where it leaves a gap again", async () => {
     await open();
     const row = list.group("gaps")[0];

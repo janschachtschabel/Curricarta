@@ -255,6 +255,18 @@ describe("the form of a document's work", () => {
     expect(await violations(html)).toEqual([]);
   });
 
+  it("offers it no more once the next answer is another", async () => {
+    const sent = vi.spyOn(api, "setWork").mockRejectedValueOnce(new ApiError("server", 409, "work_exists", "Exists.", { work: KLP }));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    sent.mockRejectedValue(new ApiError("server", 409, "job_open", "Open."));
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
+  });
+
   it("offers none where the server names none", async () => {
     vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists."));
     const wrapper = await form();

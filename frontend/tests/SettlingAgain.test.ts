@@ -65,8 +65,8 @@ describe("what an editor wrote", () => {
     await press(page, "reload");
     expect(chosen(page, "Lehrplan a")).toBe(false);
     expect(boxOf(page, "Lehrplan a").text()).toContain(noteText({ kind: "overtaken" }));
-    await press(page, "all-check");
-    expect(chosen(page, "Lehrplan a")).toBe(false);
+    await type(page, "Lehrplan a", t("documents.page.edition.workShortTitle"), "physik-neu");
+    expect(boxOf(page, "Lehrplan a").text()).not.toContain(noteText({ kind: "overtaken" }));
     await checkAxe(page.html());
   });
 });
@@ -124,6 +124,8 @@ describe("a row that was let go", () => {
     await press(page, "start-freeze");
     await press(page, "confirm");
     expect(frozenIds()).toEqual(["a", "b"]);
+    await choose(page, "Lehrplan a");
+    expect(boxOf(page, "Lehrplan a").text()).not.toContain(noteText({ kind: "stopped" }));
   });
 });
 
@@ -170,6 +172,14 @@ describe("the same document twice", () => {
     const page = await openSettling();
     await press(page, "all-freeze");
     expect(chosen(page, "Lehrplan a")).toBe(true);
+  });
+
+  it("is no question of two draft copies", async () => {
+    server.rows = [rowOf("a", { work: MADE, named: true }), rowOf("b", { work: MADE, named: true })];
+    const page = await openSettling();
+    await press(page, "all-freeze");
+    await press(page, "start-freeze");
+    expect(page.get("[role=dialog]").text()).toContain(t("settling.freeze.title", { count: 2 }));
   });
 
   it("lets a third row of another edition go on whatever is said of the two", async () => {

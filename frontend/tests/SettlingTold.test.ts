@@ -71,6 +71,27 @@ describe("an edition there is already", () => {
     expect(page.find("[role=alert]").exists()).toBe(false);
   });
 
+  it("is told once of one that stands in the list itself", async () => {
+    server.editions = [edition({ id: "b", iri: null, title: "Lehrplan b" })];
+    server.rows = [rowOf("a", { work: WORK, issuer: "MSB" }), rowOf("b", { work: WORK, issuer: "MSB" })];
+    const page = await openSettling();
+    expect(boxOf(page, "Lehrplan a").text()).toContain(noteText({ kind: "twin", others: [{ title: "Lehrplan b", at: { place: 2, state: "ready" } }] }));
+  });
+
+  it("is not looked for while a pass runs", async () => {
+    server.rows = [gapsOf("a", { proposal: proposalOf({ issuer: "MSB" }) }), rowOf("b", { state: "check_owed" })];
+    const page = await openSettling();
+    await choose(page, "Lehrplan a", "Lehrplan b");
+    vi.mocked(api.startDocumentCheck).mockImplementationOnce((id) => {
+      change(id, { state: "check_owed", missing: [], proposal: null });
+      return Promise.reject(new ApiError("server", 409, "job_open", "Open."));
+    });
+    vi.mocked(api.startDocumentCheck).mockReturnValueOnce(new Promise(() => {}));
+    await press(page, "start-check");
+    expect(page.text()).toContain(t("settling.row.working"));
+    expect(api.listWorkDocuments).not.toHaveBeenCalledWith("made-a");
+  });
+
   it("not frozen yet, and not shown in the list, is a twin", async () => {
     server.editions = [edition({ iri: null, frozen_at: null, title: "Physik, weiter unten" })];
     server.rows = [rowOf("a", { work: WORK, issuer: "MSB" })];
