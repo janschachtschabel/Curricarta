@@ -1,7 +1,9 @@
-// What a curriculum of a document is counted by on the map, as its form holds it (plan M4 A4; DocumentFacetsForm.vue):
-// only what was changed is sent, with the revision it was shown at.
-import type { DocumentFacets, DocumentFacetsGiven, GradeSpan, SchoolStage } from "@/api";
+// What a curriculum of a document is counted by, as its form holds it at the document and in the editors' list (plan M4
+// A2, A4; DocumentFacetsForm.vue): only what was changed is sent, with the revision it was shown at. Saved at once and
+// by itself, no part of a pass: another subject makes another proposal, which the editor is to see first.
+import { getDocumentFacets, setDocumentFacets, type DocumentFacets, type DocumentFacetsGiven, type GradeSpan, type SchoolStage } from "@/api";
 import { t } from "@/i18n/de";
+import { forSure, Stopped, type RowStop } from "@/settlingSteps";
 
 /** The grades as the form's two fields say them, empty for none. */
 export interface FacetsDraft {
@@ -61,17 +63,59 @@ const BASES = [
   ["stages", "stages_basis"],
 ] as const;
 
-/** What gives every fact a person set back to the rules; null where none was. */
-export function givenBack(facets: DocumentFacets): DocumentFacetsGiven | null {
-  const byHand = BASES.filter(([, basis]) => facets[basis] === "human").map(([fact]) => [fact, null]);
-  return byHand.length ? { revision: facets.revision, ...Object.fromEntries(byHand) } : null;
+/** The facts a person set. */
+export function byHand(facets: DocumentFacets): (typeof BASES)[number][0][] {
+  return BASES.filter(([, basis]) => facets[basis] === "human").map(([fact]) => fact);
+}
+
+/** Gives all of them back to the rules. */
+export function givenBack(facets: DocumentFacets): DocumentFacetsGiven {
+  return { revision: facets.revision, ...Object.fromEntries(byHand(facets).map((fact) => [fact, null])) };
+}
+
+/** Of a list, or the grades: as given, or by hand no more where given back. */
+function stands<T>(given: T | null | undefined, isByHand: boolean, asGiven: (value: T) => boolean): boolean {
+  if (given === undefined) return true;
+  return given === null ? !isByHand : asGiven(given);
+}
+
+function isGiven(now: DocumentFacets, given: DocumentFacetsGiven): boolean {
+  const set = byHand(now);
+  return (
+    stands(given.subject, set.includes("subject"), (subject) => now.subject === (subject === "none" ? null : subject)) &&
+    stands(given.grades, set.includes("grades"), (grades) => {
+      const wanted = grades === "none" ? null : grades;
+      return now.grades?.grade_from === wanted?.grade_from && now.grades?.grade_to === wanted?.grade_to;
+    }) &&
+    stands(given.school_forms, set.includes("school_forms"), (forms) => same(now.school_forms, forms)) &&
+    stands(given.stages, set.includes("stages"), (stages) => same(now.stages, stages))
+  );
+}
+
+/** The facts as they stand once saved, or why they are not; a lost answer is settled by reading them. */
+export async function saveFacets(documentId: string, facets: DocumentFacets, given: DocumentFacetsGiven): Promise<DocumentFacets | RowStop> {
+  const id = facets.specification_id;
+  try {
+    return await forSure<DocumentFacets>(
+      () => setDocumentFacets(documentId, id, given),
+      async () => {
+        const now = (await getDocumentFacets(documentId)).find((one) => one.specification_id === id);
+        if (now && now.revision !== facets.revision && isGiven(now, given)) return { made: now };
+        return now?.revision === facets.revision ? "not" : "changed";
+      },
+      t("facets.saveFailed"),
+    );
+  } catch (error) {
+    if (error instanceof Stopped) return error.why;
+    throw error;
+  }
 }
 
 /** Grade 0 is the time before school. */
 export function gradesText(grades: GradeSpan | null): string {
-  if (!grades) return t("documents.page.counted.unknown");
+  if (!grades) return t("facets.unknown");
   const { grade_from: from, grade_to: to } = grades;
-  if (to === 0) return t("documents.page.counted.beforeSchool");
-  if (from === 0) return t("documents.page.counted.fromBeforeSchool", { to });
-  return from === to ? t("documents.page.counted.oneGrade", { from }) : t("documents.page.counted.grades", { from, to });
+  if (to === 0) return t("facets.beforeSchool");
+  if (from === 0) return t("facets.fromBeforeSchool", { to });
+  return from === to ? t("facets.oneGrade", { from }) : t("facets.grades", { from, to });
 }

@@ -30,10 +30,11 @@ from typing import Any
 import psycopg
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from app.core.error_text import one_line
 from app.core.logging import current_request_id, set_request_id
 from app.core.metrics import JobOutcome, observe_expired_leases, observe_job, observe_reservations
 from app.core.tracing import continue_trace, end_trace
-from app.jobs.outcome import Ending, Outcome, PermanentError, Result, one_line, say_failure, write_outcome
+from app.jobs.outcome import Ending, Outcome, PermanentError, Result, say_failure, write_outcome
 from app.jobs.queue import Job, LeaseLost, claim, heartbeat, requeue_expired
 from app.usage.ledger import book_left_behind
 

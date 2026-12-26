@@ -26,6 +26,7 @@ REGISTER = "/api/v1/sources?status&provenance&country&q={title}&candidates=false
 LIST = "/api/v1/documents/page?q={title}&region&sector"
 PUBLISHED, DRAFTS = (f"/api/v1/documents/page?published={each}" for each in ("true", "false"))
 SETTLING = "/api/v1/documents/settling"
+SETTLING_ONE = f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}"
 # a cell of the map with its list and what the register knows of it: the document is on the map, its entry
 # in the register where it is of no account
 COVERAGE, KNOWN = "/api/v1/coverage", "/api/v1/coverage/register"
@@ -65,8 +66,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/concepts/review?concept_class=content", "/api/v1/concepts/{concept_id}/alignments",
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
-        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING,
-        f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}",
+        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING, SETTLING_ONE,
         # what sources are read together, and what for: the editors' work and the payer's money
         "/api/v1/batches", "/api/v1/batches/{batch_id}?state=waiting",
     ],
@@ -156,6 +156,8 @@ def ask(client: Any, asked: str, values: dict[str, str], header: Header) -> Answ
     )
     is_json = answer.headers.get("content-type", "").startswith("application/json")
     body = answer.json() if is_json else answer.text
+    if isinstance(body, dict):
+        body.pop("as_of", None)  # when it was read
     refused = "" if answer.status_code == 200 else f" {body['code']}"
     heads = answer.headers.multi_items()
     sent = "\n".join(f"{name}: {value}" for name, value in heads)

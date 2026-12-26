@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.db.pool import CONNECTION_OPTIONS
@@ -244,7 +245,7 @@ def main(arguments: list[str]) -> int:
         research = read_research(directory)
         seeded, comparison = asyncio.run(_seed(settings, research), loop_factory=asyncio.SelectorEventLoop)
     except (SeedError, OSError, UnicodeDecodeError, csv.Error, psycopg.Error) as error:
-        log.error("register not seeded: %s", " ".join(str(error).split()))
+        log.error("register not seeded: %s", one_line(error))
         return 1
     log.info(
         "%d entries added, %d in the register already; left out: %s",

@@ -51,7 +51,7 @@ describe("what a document's curricula are counted by", () => {
 
     expect(wrapper.findAll("dd").slice(0, 3).map((one) => one.text())).toEqual(["nicht bekannt", "nicht bekannt", "nicht bekannt"]);
     expect(wrapper.findAll("h3").map((one) => one.text())).toEqual(["Lehrplan 1", "Lehrplan 2"]);
-    expect(wrapper.text()).toContain("vor Klasse 1 bis Klasse 4");
+    expect(wrapper.text()).toContain("Vor Klasse 1 bis Klasse 4");
     expect(wrapper.text()).toContain("Die Angaben widersprechen sich: Fach.");
   });
 
@@ -99,6 +99,20 @@ describe("what a document's curricula are counted by", () => {
     // tried again, against what stands now
     await wrapper.get("form").trigger("submit");
     expect(api.setDocumentFacets).toHaveBeenLastCalledWith("d1", "sp1", { revision: 2, subject: "chemie" });
+  });
+
+  it("settles a lost answer by reading how it stands, and sends nothing twice", async () => {
+    const wrapper = await open([facetsOf()], ["redaktion"]);
+    const set = vi.spyOn(api, "setDocumentFacets").mockRejectedValue(new ApiError("network", 0));
+    await button(wrapper, "Ändern")!.trigger("click");
+    await wrapper.get("select").setValue("chemie");
+    vi.mocked(api.getDocumentFacets).mockResolvedValue([facetsOf({ subject: "chemie", subject_basis: "human", revision: 2 })]);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(wrapper.get("[role=status]").text()).toBe("Fach und Klassen sind gespeichert.");
+    expect(facts(wrapper).Fach).toBe("Chemie");
   });
 
   it("says a failed reading and reads again", async () => {

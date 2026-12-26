@@ -1,18 +1,25 @@
 <script setup lang="ts">
 /**
- * The form of what a curriculum is counted by on the map (plan M4 A4; documentFacets.ts), the editors' alone. Where
- * another set something meanwhile, `stale` has the page read it again: what was changed here stays, to be saved anew.
+ * The form of what a curriculum is counted by (plan M4 A2, A4; documentFacets.ts), the editors' alone: at the document,
+ * in the place of the button that opened it (`cancelable`), and in a row of their list, beside those of the row's other
+ * curricula. Saved at once. `stale`: it is not saved, and is to be read again; what was changed here stays.
  */
-import { onMounted, ref, useId, watch } from "vue";
+import { computed, onMounted, ref, useId, watch } from "vue";
 
-import { ApiError, setDocumentFacets, type DocumentFacets, type DocumentFacetsGiven } from "@/api";
+import type { DocumentFacets, DocumentFacetsGiven } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { carriedOver, changesOf, draftOf, givenBack, spanOk } from "@/documentFacets";
+import { byHand, carriedOver, changesOf, draftOf, givenBack, saveFacets, spanOk } from "@/documentFacets";
 import { messages, t } from "@/i18n/de";
-import { failureNotice, type Notice } from "@/notice";
+import type { Notice } from "@/notice";
 
-const props = defineProps<{ documentId: string; facets: DocumentFacets }>();
+const { number = null, cancelable = false, ...props } = defineProps<{
+  documentId: string;
+  facets: DocumentFacets;
+  /** Its number among several shown together. */
+  number?: number | null;
+  cancelable?: boolean;
+}>();
 const emit = defineEmits<{ saved: [facets: DocumentFacets]; stale: []; cancel: [] }>();
 
 const id = useId();
@@ -20,7 +27,9 @@ const draft = ref(draftOf(props.facets));
 const busy = ref(false);
 const problem = ref<Notice | null>(null);
 const first = ref<HTMLSelectElement | null>(null);
-onMounted(() => first.value?.focus());
+onMounted(() => cancelable && first.value?.focus());
+const nothing = ref(false);
+watch(draft, () => (nothing.value = false), { deep: true });
 
 watch(
   () => props.facets,
@@ -28,81 +37,84 @@ watch(
 );
 
 const GRADES = Array.from({ length: 14 }, (_, grade) => grade);
-const gradeWord = (grade: number): string => (grade === 0 ? t("documents.page.counted.beforeSchool") : String(grade));
+const gradeWord = (grade: number): string => (grade === 0 ? t("facets.beforeSchool") : String(grade));
+
+const own = computed(() => byHand(props.facets));
+const ownText = computed(() => t("facets.byHand", { facts: own.value.map((fact) => messages.facets.facts[fact]).join(", ") }));
 
 async function send(given: DocumentFacetsGiven): Promise<void> {
   busy.value = true;
   problem.value = null;
-  try {
-    emit("saved", await setDocumentFacets(props.documentId, props.facets.specification_id, given));
-  } catch (error) {
-    problem.value = failureNotice(error, t("documents.page.counted.saveFailed"));
-    if (error instanceof ApiError && error.code === "stale_revision") emit("stale");
-  } finally {
-    busy.value = false;
-  }
+  const done = await saveFacets(props.documentId, props.facets, given);
+  busy.value = false;
+  if (!("end" in done)) return emit("saved", done);
+  problem.value = done.notice;
+  if (done.end === "stopped") emit("stale");
 }
 
 function save(): void {
   if (busy.value) return;
+  problem.value = null;
   if (!spanOk(draft.value)) {
-    problem.value = { text: t("documents.page.counted.wrongSpan"), failed: true };
+    problem.value = { text: t("facets.wrongSpan"), failed: true };
     return;
   }
   const given = changesOf(props.facets, draft.value);
+  nothing.value = given === null;
   if (given) void send(given);
-  else problem.value = { text: t("documents.page.counted.nothing"), failed: true };
 }
 
 function giveBack(): void {
-  const given = givenBack(props.facets);
-  if (given && !busy.value) void send(given);
+  if (!busy.value) void send(givenBack(props.facets));
 }
 </script>
 
 <template>
-  <form class="counted-form" novalidate :aria-label="t('documents.page.counted.formLabel')" @submit.prevent="save">
-    <p class="field__hint">{{ t("documents.page.counted.hint") }}</p>
+  <form class="counted-form" novalidate :aria-label="number === null ? t('facets.formLabel') : undefined" :aria-labelledby="number === null ? undefined : `${id}-heading`" @submit.prevent="save">
+    <h5 v-if="number !== null" :id="`${id}-heading`">{{ t("facets.curriculum", { number }) }}</h5>
+    <p v-if="cancelable" class="field__hint">{{ t("facets.hint") }}</p>
     <div class="field-grid">
       <div class="field">
-        <label :for="`${id}-subject`">{{ t("documents.page.counted.subject") }}</label>
+        <label :for="`${id}-subject`">{{ t("facets.facts.subject") }}</label>
         <select :id="`${id}-subject`" ref="first" v-model="draft.subject" class="form-select">
-          <option value="">{{ t("documents.page.counted.unknown") }}</option>
-          <option v-for="(name, subject) in messages.holdings.subjects" :key="subject" :value="subject">{{ name }}</option>
+          <option value="">{{ t("facets.unknown") }}</option>
+          <option v-for="(name, subject) in messages.facets.subjects" :key="subject" :value="subject">{{ name }}</option>
         </select>
       </div>
       <div class="field">
-        <label :for="`${id}-from`">{{ t("documents.page.counted.from") }}</label>
+        <label :for="`${id}-from`">{{ t("facets.from") }}</label>
         <select :id="`${id}-from`" v-model="draft.from" class="form-select">
-          <option value="">{{ t("documents.page.counted.unknown") }}</option>
+          <option value="">{{ t("facets.unknown") }}</option>
           <option v-for="grade in GRADES" :key="grade" :value="String(grade)">{{ gradeWord(grade) }}</option>
         </select>
       </div>
       <div class="field">
-        <label :for="`${id}-to`">{{ t("documents.page.counted.to") }}</label>
+        <label :for="`${id}-to`">{{ t("facets.to") }}</label>
         <select :id="`${id}-to`" v-model="draft.to" class="form-select">
-          <option value="">{{ t("documents.page.counted.unknown") }}</option>
+          <option value="">{{ t("facets.unknown") }}</option>
           <option v-for="grade in GRADES" :key="grade" :value="String(grade)">{{ gradeWord(grade) }}</option>
         </select>
       </div>
     </div>
     <fieldset class="counted-form__set">
-      <legend>{{ t("documents.page.counted.schoolForm") }}</legend>
-      <label v-for="(name, form) in messages.holdings.schoolForms" :key="form"><input v-model="draft.forms" type="checkbox" :value="form" /> {{ name }}</label>
+      <legend>{{ t("facets.facts.school_forms") }}</legend>
+      <label v-for="(name, form) in messages.facets.schoolForms" :key="form"><input v-model="draft.forms" type="checkbox" :value="form" /> {{ name }}</label>
     </fieldset>
     <fieldset class="counted-form__set">
-      <legend>{{ t("holdings.filter.stage") }}</legend>
-      <label v-for="(name, stage) in messages.holdings.stages" :key="stage"><input v-model="draft.stages" type="checkbox" :value="stage" /> {{ name }}</label>
+      <legend>{{ t("facets.facts.stages") }}</legend>
+      <label v-for="(name, stage) in messages.facets.stages" :key="stage"><input v-model="draft.stages" type="checkbox" :value="stage" /> {{ name }}</label>
     </fieldset>
     <p v-if="problem" class="field__error" role="alert"><AppIcon name="warning" /> <NoticeText :notice="problem" /></p>
+    <p v-if="own.length" class="field__hint">{{ ownText }}</p>
     <div class="counted-form__ways">
       <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
-      <button type="submit" class="btn primary" :aria-disabled="busy || undefined">{{ t("documents.page.counted.save") }}</button>
-      <button type="button" class="btn secondary" @click="emit('cancel')">{{ t("documents.page.counted.cancel") }}</button>
-      <button v-if="givenBack(facets)" type="button" class="btn link" :aria-disabled="busy || undefined" @click="giveBack">
-        {{ t("documents.page.counted.giveBack") }}
+      <button type="submit" class="btn" :class="cancelable ? 'primary' : 'secondary'" :aria-disabled="busy || undefined">{{ t("facets.save") }}</button>
+      <button v-if="cancelable" type="button" class="btn secondary" @click="emit('cancel')">{{ t("facets.cancel") }}</button>
+      <button v-if="own.length" type="button" class="btn link" :aria-disabled="busy || undefined" @click="giveBack">
+        {{ t("facets.giveBack") }}
       </button>
     </div>
+    <p role="status" class="counted-form__nothing"><template v-if="nothing">{{ t("facets.nothing") }}</template></p>
   </form>
 </template>
 
@@ -113,8 +125,17 @@ function giveBack(): void {
   max-width: var(--reading-width);
 }
 
+.counted-form h5,
 .counted-form p {
   margin: 0;
+}
+
+.counted-form h5 {
+  font-size: 1rem;
+}
+
+.counted-form__nothing:empty {
+  display: none;
 }
 
 .counted-form__set {

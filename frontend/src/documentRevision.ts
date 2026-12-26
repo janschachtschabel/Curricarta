@@ -1,7 +1,8 @@
 // A document frozen and copied (plan M1 9.10, Paket 9d1 N6, N7; backend app/api/freeze.py): frozen, it is given
 // back with its IRI; its violations are taken only when asked about first, by their count; what is missing for its
 // IRI is named; a check owed is said so the tree can be checked; a document closed meanwhile (frozen, a job) is to
-// be read again. Copied, the draft is given back; a draft open already is named where the server names it.
+// be read again, as one checked again since it was shown. Copied, the draft is given back; a draft open already is
+// named where the server names it.
 import { ApiError, copyDocument, freezeDocument, type CurriculumDocument } from "@/api";
 import { t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
@@ -25,7 +26,7 @@ export type CopyOutcome =
   | { outcome: "refused"; code: string }
   | { outcome: "failed"; problem: Notice };
 
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open"]);
+const CLOSING: ReadonlySet<string> = new Set(["frozen", "job_open", "changed_since"]);
 const FREEZE_REFUSED: ReadonlySet<string> = new Set([
   "not_extracted",
   "no_iri_base",
@@ -103,9 +104,10 @@ export function partState({ part, set }: { part: IriPart; set: boolean }): strin
   return set ? t("documents.page.freeze.check.set", { what }) : t("documents.page.freeze.check.missing", { what });
 }
 
-export async function freeze(documentId: string, acceptViolations: boolean): Promise<FreezeOutcome> {
+/** `checkedRun`: the check the document was shown with; as another found it, it is not frozen. */
+export async function freeze(documentId: string, acceptViolations: boolean, checkedRun: string): Promise<FreezeOutcome> {
   try {
-    return { outcome: "frozen", document: await freezeDocument(documentId, acceptViolations) };
+    return { outcome: "frozen", document: await freezeDocument(documentId, acceptViolations, checkedRun) };
   } catch (error) {
     if (!(error instanceof ApiError) || !error.code) {
       return { outcome: "failed", problem: failureNotice(error, t("documents.page.freeze.failed")) };

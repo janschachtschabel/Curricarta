@@ -36,6 +36,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.logging import configure_logging
 from app.core.settings import Settings
 from app.core.storage import InvalidKey, StorageNotConfigured, open_storage
@@ -216,12 +217,11 @@ async def _run(settings: Settings, policy: Policy, *, dry_run: bool) -> Swept:
 
 
 def _cause(error: BaseException) -> str:
-    """What stopped the sweep, in one line and without its data: a database error's primary message
-    (DETAIL may quote a row), the setting a store not configured lacks, a store's error code, else the
-    error's kind."""
+    """What stopped the sweep, in one line and without its data: a database error's class and codes (its
+    words may quote a row) or a lost connection's words, the setting a store not configured lacks, a
+    store's error code, else the error's kind."""
     if isinstance(error, psycopg.Error):
-        message = error.diag.message_primary or str(error)
-        return " ".join(message.split())
+        return one_line(error)
     # names the setting it lacks; with S3 also the bucket's name - a setting's value, no secret
     if isinstance(error, StorageNotConfigured):
         return str(error)

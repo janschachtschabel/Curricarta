@@ -18,6 +18,7 @@ export * from "./mem";
 export * from "./occupations";
 export * from "./placements";
 export * from "./service";
+export * from "./settling";
 export * from "./sources";
 export * from "./specifications";
 export * from "./tree";

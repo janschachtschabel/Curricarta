@@ -35,6 +35,7 @@ from app.db.anchors import new_entity
 from app.db.documents import DocumentError, unknown_regions
 from app.db.editing import DOCUMENT, guard, guard_document, mark_edited, target_of
 from app.db.source_queries import Reader
+from app.db.works import refuse_second
 from app.domain.text import UNSTORABLE
 from app.vocab.form_values import FieldError
 
@@ -103,8 +104,8 @@ async def set_work(
     ``reader`` sees no such document. DocumentError ``no_work`` for a work there is not, FieldError for a
     work made of a title the database cannot hold or a country the region vocabulary does not (its IRI
     is named by it), DocumentNamed, ChangedSince where the document has another work than ``seen`` and than
-    the one asked for - so a new one asked for twice is made once -, or a refusal of ``guard_document``, and
-    then nothing is changed."""
+    the one asked for - so a new one asked for twice is made once -, WorkExists for a new one of a country and
+    short title there is a work of, or a refusal of ``guard_document``, and then nothing is changed."""
     async with connection.transaction():
         target = await target_of(connection, DOCUMENT, reader, document_id)
         if target is None:
@@ -126,6 +127,7 @@ async def set_work(
                 raise DocumentError(f"no work {work.work_id}", code="no_work")
             work_id = work.work_id
         else:
+            await refuse_second(connection, reader, work.region, work.short_title)
             work_id = await new_entity(connection, "work")
             await connection.execute(
                 "INSERT INTO work (id, title, region, short_title, owner_id) VALUES (%s, %s, %s, %s, %s)",

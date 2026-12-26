@@ -887,7 +887,10 @@ ungültig.
   die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
   `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`), überschreibt nichts, was inzwischen
   jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
-  `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an.
+  `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
+  Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
+  festschreiben ließe; `details.work` nennt das vorhandene – das mit IRI, sonst das älteste –, es fehlt, wo nur
+  Dokumente es kennen, von denen der Aufrufer nichts erfährt.
 - Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`; `checked_run`, freiwillig), nur
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
@@ -989,7 +992,9 @@ ungültig.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
   Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`,
-  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `document` (mehrfach,
+  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt.
+  `counts` zählt je Stand, was zu `region` und `sector` passt, gleich welcher `state` gefragt ist, und ist
+  `null` mit `document` oder `proposals=false`. `document` (mehrfach,
   höchstens 200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der
   Liste steht, fehlt in der Antwort. `state` sagt, woran ein Festschreiben jetzt scheitert, nach denselben
   Regeln wie dieses: `checking` (ein Job läuft oder wartet), `gaps` (`missing` nennt, was fehlt),

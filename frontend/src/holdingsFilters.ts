@@ -14,8 +14,8 @@ export const UNKNOWN = "none";
 export const SCHOOL_STAGES = ["primary", "lower_secondary", "upper_secondary"] as const;
 /** Those told under the line of another (backend app/domain/subjects.py, `group`): no cell is theirs. */
 export const FINER_SUBJECTS: readonly string[] = ["ethik", "philosophie", "politik", "wirtschaft", "wirtschaftslehre"];
-const SUBJECTS = Object.keys(messages.holdings.subjects).filter((subject) => !FINER_SUBJECTS.includes(subject));
-const FORMS = Object.keys(messages.holdings.schoolForms);
+const SUBJECTS = Object.keys(messages.facets.subjects).filter((subject) => !FINER_SUBJECTS.includes(subject));
+const FORMS = Object.keys(messages.facets.schoolForms);
 /** As the register's countries are coded: one beside the German Länder may stand there too. */
 const COUNTRY = /^[A-Z]{2}(-[A-Z0-9]{1,3})?$/;
 

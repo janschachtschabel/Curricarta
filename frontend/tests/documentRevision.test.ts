@@ -37,8 +37,8 @@ describe("freezing a document", () => {
     const frozen = documentOf({ iri: "https://example.org/kk/doc/de-nw/msb/klp/2019", frozen_at: "2026-10-31T10:00:00Z" });
     const sent = vi.spyOn(api, "freezeDocument").mockResolvedValue(frozen);
 
-    expect(await freeze("d1", true)).toEqual({ outcome: "frozen", document: frozen });
-    expect(sent).toHaveBeenCalledWith("d1", true);
+    expect(await freeze("d1", true, "x5-1")).toEqual({ outcome: "frozen", document: frozen });
+    expect(sent).toHaveBeenCalledWith("d1", true, "x5-1");
   });
 
   it("gives the count of violations to ask about, and a refusal where it names none", async () => {
@@ -46,8 +46,8 @@ describe("freezing a document", () => {
       .mockRejectedValueOnce(refusal("has_violations", { violations: 3 }))
       .mockRejectedValueOnce(refusal("has_violations"));
 
-    expect(await freeze("d1", false)).toEqual({ outcome: "violations", count: 3 });
-    expect(await freeze("d1", false)).toEqual({ outcome: "refused", code: "has_violations" });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "violations", count: 3 });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "refused", code: "has_violations" });
   });
 
   it("names what is missing, as the server lists it", async () => {
@@ -56,27 +56,27 @@ describe("freezing a document", () => {
       .mockRejectedValueOnce(refusal("incomplete", { missing: "work" }))
       .mockRejectedValueOnce(refusal("incomplete", { missing: ["work", 3] }));
 
-    expect(await freeze("d1", false)).toEqual({ outcome: "incomplete", missing: ["work", "issuer"] });
-    expect(await freeze("d1", false)).toEqual({ outcome: "incomplete", missing: [] });
-    expect(await freeze("d1", false)).toEqual({ outcome: "incomplete", missing: ["work"] });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "incomplete", missing: ["work", "issuer"] });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "incomplete", missing: [] });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "incomplete", missing: ["work"] });
   });
 
   it("says a check is owed", async () => {
     vi.spyOn(api, "freezeDocument").mockRejectedValue(refusal("check_owed", { unchecked: 2 }));
 
-    expect(await freeze("d1", false)).toEqual({ outcome: "owed" });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "owed" });
   });
 
-  it.each(["frozen", "job_open"])("says the document closed by %s, to be read again", async (code) => {
+  it.each(["frozen", "job_open", "changed_since"])("says the document closed by %s, to be read again", async (code) => {
     vi.spyOn(api, "freezeDocument").mockRejectedValue(refusal(code));
 
-    expect(await freeze("d1", false)).toEqual({ outcome: "closed", code });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "closed", code });
   });
 
   it.each(["not_extracted", "no_iri_base", "iri_taken", "not_editor"])("is refused for %s", async (code) => {
     vi.spyOn(api, "freezeDocument").mockRejectedValue(refusal(code));
 
-    expect(await freeze("d1", false)).toEqual({ outcome: "refused", code });
+    expect(await freeze("d1", false, "x5-1")).toEqual({ outcome: "refused", code });
   });
 
   it("says another failure as one", async () => {
@@ -84,8 +84,8 @@ describe("freezing a document", () => {
       .mockRejectedValueOnce(new ApiError("server", 404, "no_document"))
       .mockRejectedValueOnce(new ApiError("network", 0));
 
-    expect(await freeze("d1", false)).toMatchObject({ outcome: "failed" });
-    expect(await freeze("d1", false)).toMatchObject({
+    expect(await freeze("d1", false, "x5-1")).toMatchObject({ outcome: "failed" });
+    expect(await freeze("d1", false, "x5-1")).toMatchObject({
       outcome: "failed",
       problem: { text: t("documents.page.freeze.failed") },
     });

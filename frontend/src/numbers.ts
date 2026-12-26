@@ -16,6 +16,6 @@ export const notCounted = (reason: string): Figure => ({ kind: "uncounted", reas
 export const tooFew = (): Figure => ({ kind: "few" });
 
 export function figureText(figure: Figure): string {
-  if (figure.kind === "count") return t("numbers.count", { count: figure.value });
-  return figure.kind === "few" ? t("numbers.few") : t("numbers.uncounted", { reason: figure.reason });
+  if (figure.kind === "count") return t("figures.count", { count: figure.value });
+  return figure.kind === "few" ? t("figures.few") : t("figures.uncounted", { reason: figure.reason });
 }

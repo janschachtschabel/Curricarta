@@ -84,10 +84,11 @@ def row_shown(alias: str, node: str = "node_id") -> str:
         AND NOT {content_shown("any_rejected")})
     OR NOT EXISTS (
         WITH RECURSIVE way_up (parent_id, rejected) AS (
-            SELECT at.parent_id, NOT {content_shown("at")} FROM node at WHERE at.id = {alias}.{node}
+            SELECT own_node.parent_id, NOT {content_shown("own_node")}
+            FROM node own_node WHERE own_node.id = {alias}.{node}
             UNION ALL
-            SELECT above.parent_id, NOT {content_shown("above")}
-            FROM way_up JOIN node above ON above.id = way_up.parent_id WHERE NOT way_up.rejected
+            SELECT node_above.parent_id, NOT {content_shown("node_above")}
+            FROM way_up JOIN node node_above ON node_above.id = way_up.parent_id WHERE NOT way_up.rejected
         ) SELECT FROM way_up WHERE way_up.rejected
     )))"""  # noqa: S608 - fixed parts
 

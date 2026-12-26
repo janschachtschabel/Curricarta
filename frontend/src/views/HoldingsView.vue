@@ -165,7 +165,7 @@ const notes = computed(() => {
         <ul v-if="notes.length" class="holdings__notes">
           <li v-for="note in notes" :key="note">{{ note }}</li>
         </ul>
-        <EmptyState v-if="!coverage.lines.length" :level="2" :title="t(selected ? 'holdings.emptySelection' : 'holdings.emptyTitle')" :body="t('holdings.emptyBody')" />
+        <EmptyState v-if="!coverage.lines.length" :level="2" :title="selected ? t('holdings.emptySelection') : t('holdings.emptyTitle')" :body="t('holdings.emptyBody')" />
         <template v-else-if="coverage.sector === 'school'">
           <CoverageTable :coverage="coverage" :filters="countedBy" />
           <p class="holdings__left-out">{{ t("holdings.leftOut") }}</p>

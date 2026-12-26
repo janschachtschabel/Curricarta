@@ -70,6 +70,7 @@ async def test_nothing_below_a_rejected_node_is_counted(
 ) -> None:
     top = add_node(sync, document.id)
     add_statement(sync, document.id, top, details=marked("L BNE"))
+    add_node(sync, document.id, add_node(sync, document.id, top, position=2))  # shown, the third level
     gone = add_node(sync, document.id, top, review_status_iri=REJECTED)
     below = add_node(sync, document.id, add_node(sync, document.id, gone))
     add_statement(sync, document.id, gone, details=marked("L BNE"))
@@ -78,7 +79,7 @@ async def test_nothing_below_a_rejected_node_is_counted(
     await write_measures(connection, document.id)
 
     assert measures(sync, document.id) == {
-        ("nodes", ""): 1, ("depth", ""): 1, ("statements", ""): 1, ("kind", OUTCOME): 1,
+        ("nodes", ""): 3, ("depth", ""): 3, ("statements", ""): 1, ("kind", OUTCOME): 1,
         ("marker", "L BNE"): 1,
     }  # fmt: skip
 

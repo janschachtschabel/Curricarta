@@ -33,7 +33,7 @@ async function load(): Promise<void> {
     curricula.value = found;
     failure.value = null;
   } catch (error) {
-    if (mine === generation) failure.value = failureNotice(error, t("documents.page.counted.loadFailed"));
+    if (mine === generation) failure.value = failureNotice(error, t("facets.loadFailed"));
   }
 }
 onMounted(() => void load());
@@ -42,15 +42,11 @@ watch(
   () => void load(),
 );
 
-const subjectWord = (subject: string | null) => (subject ? word(messages.holdings.subjects, subject) : t("documents.page.counted.unknown"));
-const formWords = (forms: string[]) => forms.map((form) => word(messages.holdings.schoolForms, form)).join(", ") || t("documents.page.counted.unknown");
-const FACTS = {
-  subject: t("documents.page.counted.subject"),
-  grades: t("documents.page.counted.gradesHeading"),
-  school_forms: t("documents.page.counted.schoolForm"),
-};
+const subjectWord = (subject: string | null) => (subject ? word(messages.facets.subjects, subject) : t("facets.unknown"));
+const formWords = (forms: string[]) => forms.map((form) => word(messages.facets.schoolForms, form)).join(", ") || t("facets.unknown");
+const FACTS = messages.facets.facts;
 const contradiction = ({ disagrees }: DocumentFacets) =>
-  t("documents.page.counted.disagrees", { facts: disagrees.map((fact) => FACTS[fact]).join(", ") });
+  t("facets.disagrees", { facts: disagrees.map((fact) => FACTS[fact]).join(", ") });
 
 /** The form closed, the keyboard goes back to the button that opened it. */
 async function close(): Promise<void> {
@@ -63,19 +59,19 @@ async function close(): Promise<void> {
 function saved(facets: DocumentFacets): void {
   generation++; // a reading on its way is older than this
   curricula.value = curricula.value?.map((one) => (one.specification_id === facets.specification_id ? facets : one)) ?? null;
-  said.value = sayAnew(said.value, t("documents.page.counted.saved"));
+  said.value = sayAnew(said.value, t("facets.saved"));
   void close();
 }
 </script>
 
 <template>
   <section ref="root" aria-labelledby="document-counted">
-    <h2 id="document-counted" tabindex="-1">{{ t("documents.page.counted.heading") }}</h2>
+    <h2 id="document-counted" tabindex="-1">{{ t("facets.heading") }}</h2>
     <ErrorState v-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="load" />
     <LoadingState v-else-if="!curricula" />
-    <p v-else-if="!curricula.length">{{ t("documents.page.counted.none") }}</p>
+    <p v-else-if="!curricula.length">{{ t("facets.none") }}</p>
     <div v-for="(one, index) in curricula ?? []" :key="one.specification_id" class="counted">
-      <h3 v-if="curricula!.length > 1">{{ t("documents.page.counted.curriculum", { number: index + 1 }) }}</h3>
+      <h3 v-if="curricula!.length > 1">{{ t("facets.curriculum", { number: index + 1 }) }}</h3>
       <dl class="facts">
         <dt>{{ FACTS.subject }}</dt>
         <dd>{{ subjectWord(one.subject) }}</dd>
@@ -90,13 +86,14 @@ function saved(facets: DocumentFacets): void {
           v-if="open === one.specification_id"
           :document-id="documentId"
           :facets="one"
+          cancelable
           @saved="saved"
           @stale="load"
           @cancel="close"
         />
         <button v-else type="button" class="btn secondary btn-sm" :data-change="one.specification_id" @click="open = one.specification_id">
-          {{ t("documents.page.counted.change") }}
-          <span v-if="curricula!.length > 1" class="visually-hidden">{{ t("documents.page.counted.curriculum", { number: index + 1 }) }}</span>
+          {{ t("facets.change") }}
+          <span v-if="curricula!.length > 1" class="visually-hidden">{{ t("facets.curriculum", { number: index + 1 }) }}</span>
         </button>
       </template>
     </div>

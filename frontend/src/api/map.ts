@@ -96,6 +96,9 @@ export function listKnownPlans(filters: CellFilters, { limit = 50, offset = 0 }:
 /** What says a fact: a person, a confirmed value, the wording, the register; "none" where nothing does. */
 export type FacetBasis = "human" | "value" | "wording" | "register" | "none";
 
+/** A fact that what is known of a curriculum may tell differently. */
+export type FacetFact = "subject" | "grades" | "school_forms";
+
 export interface GradeSpan {
   grade_from: number;
   grade_to: number;
@@ -115,7 +118,7 @@ export interface DocumentFacets {
   school_forms: string[];
   forms_basis: FacetBasis;
   /** Of which what is known says different things: told to who edits the document. */
-  disagrees: ("subject" | "grades" | "school_forms")[];
+  disagrees: FacetFact[];
 }
 
 /** The facts to set by hand: one left out stays, null gives it back to the rules, "none" or an empty list says there is none. */

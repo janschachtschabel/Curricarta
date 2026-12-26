@@ -231,6 +231,52 @@ describe("the form of a document's work", () => {
     );
   });
 
+  it("offers the work there is already of that name, and sets it only once it is chosen and sent", async () => {
+    const sent = vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists.", { work: KLP }));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_exists"));
+    const offer = wrapper.get("[data-test=work-exists]");
+    expect(offer.text()).toContain("Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)");
+    const html = wrapper.html();
+
+    await offer.get("button").trigger("click");
+    await flushPromises();
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(globalThis.document.activeElement).toBe(wrapper.get("[role=combobox]").element);
+    expect(wrapper.text()).toContain("Gewählt: Kernlehrplan Physik (Nordrhein-Westfalen, klp-physik)");
+
+    sent.mockResolvedValue(documentOf({ work: KLP }));
+    await save(wrapper);
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" });
+    expect(await violations(html)).toEqual([]);
+  });
+
+  it("offers it no more once the next answer is another", async () => {
+    const sent = vi.spyOn(api, "setWork").mockRejectedValueOnce(new ApiError("server", 409, "work_exists", "Exists.", { work: KLP }));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    sent.mockRejectedValue(new ApiError("server", 409, "job_open", "Open."));
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
+  });
+
+  it("offers none where the server names none", async () => {
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_exists", "Exists."));
+    const wrapper = await form();
+    await fillNew(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_exists"));
+    expect(wrapper.find("[data-test=work-exists]").exists()).toBe(false);
+  });
+
   it("sets nothing more once the work is set: the form goes with it", async () => {
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
     const wrapper = await form();

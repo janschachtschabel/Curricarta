@@ -4,8 +4,9 @@ its owner and the editors its issuer, edition, title and countries and the editi
 frozen one of the same work under another IRI the caller reads, else 422 ``invalid_field`` (plan M3a B2).
 Refused as app/api/edit_answers.py says, a work there is not with 404 ``no_work``, and what the document's
 IRI is made of once it has one with 409 ``named``. Who says what they saw there (``instead_of``) writes over
-nothing another set since: 409 ``work_changed`` (details.work), ``metadata_changed`` (details.now). Each
-audited; the answer is the document.
+nothing another set since: 409 ``work_changed`` (details.work), ``metadata_changed`` (details.now). A
+second work of a country and short title is none to make: 409 ``work_exists`` (details.work, unless the caller
+may not be told of it). Each audited; the answer is the document.
 """
 
 from typing import Annotated, Any
@@ -34,7 +35,9 @@ META_RESPONSES: Responses = {
         "description": "job_open (details.job_id to the owner and the admins), frozen, named: the"
         " document's IRI is made of it; not_extracted for the metadata: X4 has not read every package;"
         " work_changed (details.work: the one it has now), metadata_changed (details.now): not as the body"
-        " says it was shown, nor what it asks for",
+        " says it was shown, nor what it asks for; work_exists: one of this country and short title is there"
+        " (details.work: the one with an IRI, else the oldest; no details where only documents hidden from"
+        " the caller name it)",
     },
 }
 

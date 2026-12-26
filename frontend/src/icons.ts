@@ -20,6 +20,8 @@ export const GLYPHS = {
   document: ["M6.5 3.5h7l4 4v13h-11v-17Z", "M13.5 3.5v4h4", "M9 12h6", "M9 15.5h6"],
   /* The batches of sources: sheets on a pile. */
   batches: ["M12 4 3.5 8.5 12 13l8.5-4.5L12 4Z", "M3.5 12.5 12 17l8.5-4.5", "M3.5 16.5 12 21l8.5-4.5"],
+  /* The curricula settled in a row: a list, its first entries ticked. */
+  settling: ["M3.5 6.5 5.5 8.5 9 4.5", "M3.5 14 5.5 16 9 12", "M12.5 6.5h8", "M12.5 14h8", "M4.5 20h.01", "M12.5 20h8"],
   /* The curricula: an outline, its entries under one another. */
   curricula: ["M5 5.5h14", "M9 10h10", "M9 14.5h10", "M13 19h6", "M5 10h.01", "M5 14.5h.01", "M9 19h.01"],
   /* What is held here: a table, one of its cells filled. */

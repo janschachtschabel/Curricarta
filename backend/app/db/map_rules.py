@@ -8,9 +8,9 @@ of which something was never written. No change of the rules empties the map.
 Each document is written as its freeze would write it now (app/db/map_writing.py), in a transaction of its own
 under its tree's lock, which a freeze and whoever sets a fact by hand take too; that it is still due is asked
 again under the lock, so a second run beside the first finds nothing left. A fact set by hand stays, its row
-is of the new state then. What later rules than this image's wrote is left. Repeatable: a run with
-nothing due changes nothing. To be run once no replica of the image before freezes any more: what such a one
-freezes after is due again.
+is of the new state then. A document of which later rules than this image's wrote anything is left whole.
+Repeatable: a run with nothing due changes nothing. To be run once no replica of the image before freezes any
+more: what such a one freezes after is due again.
 
 Prints one line of JSON, counts alone - ``documents`` written, ``failed`` - and ends with exit code 0, or 1
 where one failed: that one stays as it was, named in the log by its id and the kind of its error, never by
@@ -54,6 +54,15 @@ def older_rules(alias: str) -> str:
         WHERE facet.document_id = {alias}.id AND facet.rule_version < {MAP_RULES})))"""  # noqa: S608 - fixed parts
 
 
+def _later_rules(alias: str) -> str:
+    """Whether later rules than these wrote something of the document ``alias``: a newer image is there, whose
+    own command counts what is missing."""
+    return f"""(EXISTS (SELECT FROM document_measure number
+        WHERE number.document_id = {alias}.id AND number.rule_version > {MAP_RULES})
+    OR EXISTS (SELECT FROM specification_facet facet
+        WHERE facet.document_id = {alias}.id AND facet.rule_version > {MAP_RULES}))"""  # noqa: S608 - fixed parts
+
+
 @dataclass(frozen=True)
 class Renewed:
     documents: int
@@ -63,7 +72,8 @@ class Renewed:
 async def renew_map(connection: psycopg.AsyncConnection) -> Renewed:
     """Write what is due, as above; how many documents."""
     due = f"""SELECT d.id FROM document d
-        WHERE d.frozen_at IS NOT NULL AND ({not_counted("d")} OR {older_rules("d")})"""  # noqa: S608 - fixed parts
+        WHERE d.frozen_at IS NOT NULL AND ({not_counted("d")} OR {older_rules("d")})
+            AND NOT {_later_rules("d")}"""  # noqa: S608 - fixed parts
     cursor = await connection.execute(due + " ORDER BY d.id")
     documents = failed = 0
     for (document_id,) in await cursor.fetchall():

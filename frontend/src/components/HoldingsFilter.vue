@@ -27,7 +27,7 @@ function setSector(event: Event): void {
         <label for="holdings-stage">{{ t("holdings.filter.stage") }}</label>
         <select id="holdings-stage" class="form-select" :value="model.stage" @change="model = { ...model, stage: chosen($event) }">
           <option value="">{{ t("holdings.filter.anyStage") }}</option>
-          <option v-for="one in SCHOOL_STAGES" :key="one" :value="one">{{ messages.holdings.stages[one] }}</option>
+          <option v-for="one in SCHOOL_STAGES" :key="one" :value="one">{{ messages.facets.stages[one] }}</option>
           <option :value="UNKNOWN">{{ t("holdings.filter.unknown") }}</option>
         </select>
       </div>
@@ -35,7 +35,7 @@ function setSector(event: Event): void {
         <label for="holdings-form">{{ t("holdings.filter.schoolForm") }}</label>
         <select id="holdings-form" class="form-select" :value="model.schoolForm" @change="model = { ...model, schoolForm: chosen($event) }">
           <option value="">{{ t("holdings.filter.anySchoolForm") }}</option>
-          <option v-for="(name, one) in messages.holdings.schoolForms" :key="one" :value="one">{{ name }}</option>
+          <option v-for="(name, one) in messages.facets.schoolForms" :key="one" :value="one">{{ name }}</option>
           <option :value="UNKNOWN">{{ t("holdings.filter.unknown") }}</option>
         </select>
       </div>

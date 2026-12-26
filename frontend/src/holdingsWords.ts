@@ -9,7 +9,7 @@ import { word } from "@/registerWords";
 export const countryName = (region: string): string => word(messages.sources.countries, region);
 
 export const subjectName = (subject: string): string =>
-  subject === UNKNOWN ? t("holdings.withoutSubject") : word(messages.holdings.subjects, subject);
+  subject === UNKNOWN ? t("holdings.withoutSubject") : word(messages.facets.subjects, subject);
 
 /** What a cell is of, as its page is called. */
 export function placeName({ subject, region }: Place, { sector }: HoldingsFilters): string {
