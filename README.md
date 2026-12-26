@@ -1033,7 +1033,10 @@ ungültig.
   widersprechen; `at_odds`, auch am einzelnen Dokument, nennt `work_region`, wo ein Dokument ohne IRI Länder
   angibt und das Land seines Werks nicht darunter ist: Die IRI nennte es für immer (mehrere Länder mit einem
   Werk für ganz Deutschland, `DE`, passen: Ein Werk nennt nur ein Land). Abgewiesen wird deshalb nichts, `proposal` schlägt ein
-  Werk vor, als hätte es keines. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
+  Werk vor, als hätte es keines. `other_editions` nennt bei einem Entwurf die anderen Ausgaben seines Werks
+  (`id`, `title`, `edition`, `frozen`), die neben ihm als geltend zählen würden: festgeschriebene und Entwürfe der
+  Liste, von denen keine die andere ersetzt (`supersedes`); auch das sperrt nichts. `proposals=false` lässt die Vorschläge und
+  `other_editions` weg (`null`), für eine Seite, die nur den Stand verfolgt.
   `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
   /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie
   scheiterte, oder `cancelled`, wenn sie abgebrochen wurde, `statements` zählt, wie viele Aussagen (`all`)

@@ -212,6 +212,7 @@ WORKING_STATE: Final = _of({
     "NameOut": "code name",
     "OccupationOut": "name",
     "OtherDraftOut": "title",
+    "OtherEditionOut": "edition title",
     "PartRunOut": "counts",
     "PassageOut": "action_text object_text",
     "PlaceOut": "block function title",
