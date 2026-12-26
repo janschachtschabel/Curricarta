@@ -67,6 +67,7 @@ from app.db.documents import (
 )
 from app.db.nodes import lock_tree
 from app.db.runs import RunState, done_stages, last_checks, runs_of
+from app.domain.standing import AtOdds, at_odds_of
 from app.jobs.queue import JobStatus, OpenJob, account_lane, last_jobs
 from app.jobs.state import job_state
 from app.pipeline.extraction import REPAIR_KIND, unique_key
@@ -161,6 +162,7 @@ class DocumentOut(BaseModel):
     issuer: str | None
     edition: str | None
     work: WorkOut | None  # the work it is a version of, the editors set it (PATCH …/work)
+    at_odds: list[AtOdds]  # what of a draft to look at before its freeze: its work is of another country
     iri: str | None  # given when it was first frozen; a draft copy carries its revision's
     revision: int  # of its edition: a draft copy is the next one
     frozen_at: datetime | None
@@ -486,6 +488,11 @@ async def documents_out(
         iri, edition = other
         return None if iri is None else SupersededOut(id=document.supersedes_id, iri=iri, edition=edition)
 
+    def at_odds(document: Document) -> list[AtOdds]:
+        if document.work_id is None or (work := works.get(document.work_id)) is None:
+            return []
+        return list(at_odds_of(work.region, work.short_title, document.iri, document.regions))
+
     def extraction(document: Document) -> ExtractionRef | None:
         if (latest := found.get(unique_key(document.id))) is None:
             return None
@@ -512,6 +519,7 @@ async def documents_out(
             issuer=document.issuer,
             edition=document.edition,
             work=None if document.work_id is None else works.get(document.work_id),
+            at_odds=at_odds(document),
             iri=document.iri,
             revision=document.revision,
             frozen_at=document.frozen_at,

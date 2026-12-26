@@ -47,15 +47,18 @@ def missing_of(standing: Standing) -> tuple[Missing, ...]:
     return tuple(name for name, lacks in lacking.items() if lacks)
 
 
-def at_odds_of(standing: Standing, regions: Collection[str]) -> tuple[AtOdds, ...]:
-    """What of a document of the countries ``regions`` is to be looked at before it is named for good: its IRI
-    takes the country of its work, and the map counts it in its own. One that carries its IRI, or says no
-    country, is as it is meant; so is one of several countries whose work is of the whole of Germany, as a
-    work names one country only. A work that names nothing is to be another anyway."""
-    if standing.region == "DE" and len(regions) > 1:
+def at_odds_of(
+    region: str | None, short_title: str | None, iri: str | None, regions: Collection[str]
+) -> tuple[AtOdds, ...]:
+    """What of a document of the countries ``regions``, with its ``iri`` where it carries one, and of a work
+    of ``region`` and ``short_title`` is to be looked at before it is named for good: its IRI takes the
+    country of its work, and the map counts it in its own. One that carries its IRI, or says no country, is as
+    it is meant; so is one of several countries whose work is of the whole of Germany, as a work names one
+    country only. A work that names nothing is to be another anyway."""
+    if region == "DE" and len(regions) > 1:
         return ()
-    names = standing.iri is None and standing.region is not None and standing.short_title is not None
-    return ("work_region",) if names and regions and standing.region not in regions else ()
+    names = iri is None and region is not None and short_title is not None
+    return ("work_region",) if names and regions and region not in regions else ()
 
 
 def state_of(standing: Standing) -> State:
