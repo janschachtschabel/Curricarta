@@ -3,7 +3,9 @@ were what they are now (app/domain/map_rules.py), or by an image that did not wr
 after an update that raises their state (plan M4 A3).
 
 Until then such a document stays where it is on the map: ``older_rules`` tells it, and ``not_counted`` the one
-of which something was never written. No change of the rules empties the map.
+of which something was never written. One without the words it is searched by (app/db/section_words.py,
+``no_words``) is due too: the search says of it that it cannot be searched yet.
+No change of the rules empties the map.
 
 Each document is written as its freeze would write it now (app/db/map_writing.py), in a transaction of its own
 under its tree's lock, which a freeze and whoever sets a fact by hand take too; that it is still due is asked
@@ -30,6 +32,7 @@ import psycopg
 from app.db.map_writing import write_map
 from app.db.nodes import lock_tree
 from app.db.pool import CONNECTION_OPTIONS
+from app.db.section_words import no_words
 from app.domain.map_rules import MAP_RULES
 
 log = logging.getLogger("app.db.map_rules")  # also when run as __main__
@@ -63,7 +66,7 @@ class Renewed:
 async def renew_map(connection: psycopg.AsyncConnection) -> Renewed:
     """Write what is due, as above; how many documents."""
     due = f"""SELECT d.id FROM document d
-        WHERE d.frozen_at IS NOT NULL AND ({not_counted("d")} OR {older_rules("d")})"""  # noqa: S608 - fixed parts
+        WHERE d.frozen_at IS NOT NULL AND ({not_counted("d")} OR {older_rules("d")} OR {no_words("d")})"""  # noqa: S608 - fixed parts
     cursor = await connection.execute(due + " ORDER BY d.id")
     documents = failed = 0
     for (document_id,) in await cursor.fetchall():

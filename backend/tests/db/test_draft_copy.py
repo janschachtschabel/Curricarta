@@ -52,11 +52,11 @@ LEFT_OUT = {
 # M3b V1, V3), which the next run takes over where it still fits (app/db/interpretation_copy.py); the vectors
 # of its texts, reckoned anew; its publication, which is that revision's, and when that was taken back: a
 # draft is nobody else's to read; the item of a batch that led to it; its numbers
-# on the map, which are counted as the copy is frozen
+# on the map and the words it is searched by, which are told as the copy is frozen
 NOT_COPIED = {
     "extraction_run", "extraction_unit", "validation_finding", "gold_sample", "concept", "decomposition",
     "concept_link", "occupation_link", "embedding", "publication",
-    "publication_withdrawn", "batch_item", "document_measure",
+    "publication_withdrawn", "batch_item", "document_measure", "section_words",
 }  # fmt: skip
 MEM = "https://lp-sachsen.org/resource/"
 LVL = "https://w3id.org/wlo/curriculum/level/"

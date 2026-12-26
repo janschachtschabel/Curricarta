@@ -316,6 +316,8 @@ ein Test schlägt an, wenn sie veraltet.
   bei rund 27 s). Bevor man den 60 s traut: langsame Anweisungen der Rolle der API beobachten
   (`log_min_duration_statement` oder `pg_stat_statements`), 500er mit `QueryCanceled` (57014) im Log der
   API und Jobs, die nach `IdleInTransactionSessionTimeout` wiederholt werden.
+  `log_min_duration_statement` schreibt auch die Werte einer Anweisung ins Log der Datenbank, darunter Suchwörter
+  und Wortlaut: dazu `log_parameter_max_length = 0` setzen. `pg_stat_statements` hält keine Werte.
   Hinter einem Pooler wie PgBouncer, der `options` beim Verbindungsaufbau ablehnt („unsupported startup
   parameter“): beide Fristen auf 0 setzen, dann schickt der Dienst keine `options` (die Keepalives des
   Clients bleiben), und dieselben Werte an der Datenbank festlegen:
@@ -369,12 +371,13 @@ ein Test schlägt an, wenn sie veraltet.
   erst, wenn keine Replica des vorigen Images mehr läuft. Hat eine solche nach der Migration noch
   festgeschrieben, den Lauf wiederholen (gefahrlos: ein zweiter Lauf ändert nur, was fehlt); bis dahin
   verweigert die festgeschriebene Benennung des Kern-Graphen solche Dokumente.
-- Die Landkarte zählt Dokumente, wie sie beim Festschreiben gezählt wurden. Nach der Migration 0055 und nach jedem
+- Die Landkarte zählt Dokumente, wie sie beim Festschreiben gezählt wurden, und die Suche findet sie mit den Wörtern,
+  die dabei geschrieben wurden. Nach den Migrationen 0055 und 0056 und nach jedem
   Update, das den Regelstand hebt, einmal
   `docker compose -f deploy/docker-compose.yml exec -T api python -m app.db.map_rules` (im Cluster als
   einmaliger Job mit dem Image der API): zählt neu, was fehlt oder nach älteren Regeln gezählt ist – erst, wenn
   keine Replica des vorigen Images mehr läuft. Von Hand Gesetztes bleibt; bis zum Lauf behält jedes Dokument seinen
-  Platz. Exit-Code 1 heißt, dass ein Dokument scheiterte (seine ID steht im Log, die übrigen sind geschrieben)
+  Platz, und die Suche nennt eines ohne Wörter als noch nicht durchsuchbar. Exit-Code 1 heißt, dass ein Dokument scheiterte (seine ID steht im Log, die übrigen sind geschrieben)
   oder der Lauf selbst; ein weiterer Lauf ist gefahrlos.
 - `THIRD_PARTY_MARKDOWN=public` gibt die Dateien der Einträge ohne Eigentümer (Saat, Recherche:
   Texte Dritter) jedem Besucher ohne Token aus, sobald `PUBLIC_ACCESS` nicht `off` ist. Nur setzen, wo
@@ -411,6 +414,7 @@ freigibt. Was sie von seinem Wortlaut sehen, entscheidet der Rechtestatus der Qu
 | Gliederung: Titel der Knoten, Codes, Art, Niveaus, Zeiten, Verwendungen | ja | ja |
 | Deutung, nur Bestätigtes: Zerlegungen, Konzepte, Berufe | ja | ohne Wortlaut: Operator, Stufe, Verknüpfungen, Prüfstand |
 | Aussagen, Einleitungssätze, Zitate der Fundstellen, Texte der Regeln, Prüfungen und Geltung, Fachangaben | ja | nein; die Seite sagt es |
+| Treffer der Suche | im Wortlaut, mit Ausschnitt | nur in Titeln der Gliederung; ein Wort des Wortlauts bleibt ohne Treffer wie ein unbekanntes |
 | Blöcke der Umwandlung | nur wenn `THIRD_PARTY_MARKDOWN` nicht `hidden` ist, sonst 403 `file_hidden` | 403 `wording_hidden` |
 | `kern.ttl`, `concepts.ttl` | ja, mit dem, was die Seite demselben Konto zeigt | 403 `wording_hidden` |
 | Zählwerte und Befunde im Baum, Stand der Extraktion | leer | leer |

@@ -17,6 +17,7 @@ import DocumentView from "@/views/DocumentView.vue";
 import DocumentsView from "@/views/DocumentsView.vue";
 import LexiconReviewView from "@/views/LexiconReviewView.vue";
 import LoginView from "@/views/LoginView.vue";
+import SearchView from "@/views/SearchView.vue";
 import SourceDetailView from "@/views/SourceDetailView.vue";
 import SourcesView from "@/views/SourcesView.vue";
 import StartView from "@/views/StartView.vue";
@@ -106,6 +107,13 @@ export const router = createRouter({
       props: true,
       // its own name once the document is loaded; it is reached from the document's page
       meta: { title: "app.titles.documentTree", requiresAuth: true, section: "documents" },
+    },
+    {
+      // the term and the filters in the history's entry, never in the address (searchPlace.ts)
+      path: "/suche",
+      name: "search",
+      component: SearchView,
+      meta: { title: "app.titles.search", requiresAuth: true },
     },
     {
       // where the list begins in the query (?ab=<key>), so a reload finds the place again

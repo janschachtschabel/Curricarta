@@ -27,6 +27,7 @@ WORDING: Final = _of({
     "Cell": "text",
     "ContextOut": "institution_text target_group_text",
     "DecompositionOut": "action_text condition_text development_qualifier object_text quality_criterion",
+    "ExcerptPieceOut": "text",  # of a section found (plan M4 A5)
     "OccupationLinkOut": "mention_text",
     "RuleOut": "option_texts verbatim",
     "SpecificationOut": "field_text",
@@ -50,6 +51,7 @@ WORDING: Final = _of({
     "document_measure": "key",  # of a marker, as the document writes it (plan M4 A3)
     "frame_part": "content",
     "occupation_link": "mention_text",
+    "section_words": "words",  # the stems of a section's wording (plan M4 A5)
     "specification": "field_text",
     "statement": "details lead_in text_hash verbatim",
 })  # fmt: skip
@@ -78,6 +80,7 @@ STRUCTURE: Final = _of({
     "FacetsOut": "school_forms subject",
     "FieldOut": "key",
     "FormOut": "groups profile sector",
+    "FoundDocumentOut": "edition issuer regions sector title",
     "FoundNameOut": "code name version",
     "Info": "name version",
     "IntroductionOut": "license license_url text title url",  # of an article, never of a document
@@ -104,6 +107,7 @@ STRUCTURE: Final = _of({
     "StatementOut": "iri origin review_status",
     "SupersededOut": "edition iri",
     "TimeSpanOut": "origin review_status time_kind time_relation",
+    "TitlePieceOut": "text",  # of a section's title
     "TrainedSpecificationOut": "title",
     "ValueOut": "alt_labels broader definition delimitation dimension examples group iri label notation note",
     "VariantOut": "key label variant_kind",
@@ -163,6 +167,7 @@ STRUCTURE: Final = _of({
     """,
     "publication": "audience",
     "rule_link": "role",
+    "section_words": "title_words",
     "specification": "iri key kind spec_kind title",
     # values of our own lists, whatever words they were told from: no quotation (plan M4, V5)
     "specification_facet": "school_forms stages subject_key",

@@ -13,6 +13,7 @@ export const messages = {
       label: "Hauptnavigation",
       start: "Start",
       documents: "Lehrpläne",
+      search: "Suche",
       sources: "Quellen",
       batches: "Stapel",
       concepts: "Konzepte",
@@ -32,6 +33,7 @@ export const messages = {
       documents: "Lehrpläne",
       document: "Dokument",
       documentTree: "Baum des Dokuments",
+      search: "Suche im Wortlaut",
       concepts: "Konzepte prüfen",
       concept: "Konzept",
       alignments: "Verknüpfungen prüfen",
@@ -83,12 +85,14 @@ export const messages = {
     // where the navigation leads the account, by the destination's name, and what for
     ways: {
       documents: "Lies die freigegebenen Lehrpläne und deine eigenen.",
+      search: "Finde, wo etwas in den Lehrplänen steht.",
       sources:
         "Lade ein Lehrplandokument hoch oder gib seine Adresse an, und leg daraus einen Lehrplan an. Ihn sehen nur du " +
         "und die Redaktion.",
     },
     waysOfEditors: {
       documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.",
+      search: "Finde, wo etwas in den freigegebenen Lehrplänen und in deinen eigenen steht.",
       sources:
         "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
         "Wortlaut lesen.",
@@ -141,6 +145,48 @@ export const messages = {
       anySector: "jeder Bildungsbereich",
       anyPublished: "alle",
       none: "Kein Lehrplan passt zu diesem Filter.",
+    },
+  },
+  // The search in the wording of curricula (SearchView.vue, HitList.vue; plan M4 A5)
+  search: {
+    heading: "Suche im Wortlaut",
+    intro: "Finde die Abschnitte, in denen etwas steht: in den freigegebenen Lehrplänen und in deinen eigenen.",
+    term: "Suchwörter",
+    termHint: "Alle Wörter müssen im selben Abschnitt stehen.",
+    submit: "Suchen",
+    missing: "Gib ein, wonach du suchst.",
+    mine: "Nur in meinen eigenen Lehrplänen suchen",
+    help: {
+      heading: "So wird gesucht",
+      stems: "Ein Wort wird mit seinem Wortstamm gesucht: „Übungen“ findet auch „Übung“, „Schüler“ auch „Schule“.",
+      begun: "Das letzte Wort darf ab drei Buchstaben unfertig sein: „Übun“ findet „Übungen“. Geht es über den Wortstamm hinaus, findet es nichts, etwa „Mathemati“.",
+      compounds: "In zusammengesetzten Wörtern wird nicht gesucht: „Optik“ findet „Strahlenoptik“ nicht.",
+    },
+    resultsHeading: "Ergebnis",
+    searching: "Es wird gesucht …",
+    failed: "Die Suche ist gescheitert.",
+    moreFailed: "Weitere Lehrpläne wurden nicht geladen.",
+    more: "Weitere laden",
+    found: "Gefunden in {total} {total|Lehrplan|Lehrplänen}.",
+    shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
+    noneTitle: "Nichts gefunden",
+    noneBody: "In keinem Abschnitt stehen alle Wörter. Such mit weniger oder anderen Wörtern, oder nimm einen Filter zurück.",
+    nothingToSearchTitle: "Hier gibt es noch nichts zu durchsuchen",
+    nothingToSearchBody: "Kein Lehrplan, den du lesen kannst, passt zu diesen Filtern.",
+    // what was searched, whatever was found: {titles} „weiteren“ follows on the sentence before it
+    searchedWhole: "Im Wortlaut durchsucht: {count} {count|Plan|Pläne}.",
+    searchedTitles: "Von {count} weiteren nur die Überschriften, weil die Rechte am Text nicht geklärt sind.",
+    notSearchable: "Noch nicht durchsuchbar: {count} {count|Plan|Pläne}.",
+    draftsLeftOut: "Von deinen Entwürfen sind die zehn zuletzt geänderten durchsucht, {count} {count|weiterer|weitere} nicht.",
+    hit: {
+      untitled: "Lehrplan ohne Titel",
+      untitledSection: "Abschnitt ohne Überschrift",
+      sections: "{count} {count|Abschnitt|Abschnitte}",
+      firstOf: "Die ersten {shown} von {count} {count|Abschnitt|Abschnitten}",
+      titlesOnly: "nur Überschriften durchsucht",
+      superseded: "durch eine neuere Ausgabe ersetzt",
+      draft: "Entwurf",
+      frozen: "festgeschrieben, nicht freigegeben",
     },
   },
   // The source register: the curriculum documents and what may be done with them.
@@ -1536,6 +1582,9 @@ export const messages = {
       "Das Dokument wurde festgeschrieben, bevor seine Spezifikationen IRIs bekamen. Melde es der " +
       "Administration: Sie vergibt die IRIs einmal mit „python -m app.db.name_frozen“, danach lässt es sich " +
       "exportieren.",
+    // the search in the wording (SearchView.vue)
+    only_stop_words: "Such nach mindestens einem Wort mit eigener Bedeutung. Wörter wie „der“ oder „und“ stehen überall.",
+    too_many_searches: "Du hast in der letzten Minute sehr oft gesucht. Warte eine Minute und versuch es dann noch einmal.",
     too_many_exports: "Du hast in der letzten Minute viele Exporte angefordert.",
     // the editors' review of the lexicon (LexiconReviewView.vue)
     no_cue: "Diesen Hinweis der Recherche gibt es nicht mehr, und entschieden war er noch nicht. Lade die Liste neu.",

@@ -23,7 +23,7 @@ describe("the navigation", () => {
   it("leads every account to the curricula, ahead of the sources", () => {
     const names = visibleDestinations(["nutzer"]).map(({ name }) => name);
 
-    expect(names).toEqual(["start", "documents", "sources"]);
+    expect(names).toEqual(["start", "documents", "search", "sources"]);
   });
 
   it("leads the editors, and an admin, to the lexicon", () => {

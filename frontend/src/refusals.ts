@@ -160,6 +160,9 @@ export const REFUSAL_CODES = [
   "batch_done",
   // a document's occupations (occupations.py)
   "occupations_unavailable",
+  // the search in the wording (search.py)
+  "only_stop_words",
+  "too_many_searches",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];

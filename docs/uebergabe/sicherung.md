@@ -310,6 +310,7 @@ Datenbank steht in genau einer Zeile (ein Test hält das gegen die Migrationen).
 | Deutung eines Dokuments: `decomposition`, `concept_link`, `occupation_link` | mit dem Dokument; ein neuer Lauf der Deutung ersetzt nur, was niemand geprüft hat | `DELETE /api/v1/documents/{id}`; Worker | – |
 | Fach, Jahrgänge, Stufe, Schulform je Spezifikation: `specification_facet` | mit dem Dokument; ein neuer Regelstand ersetzt, was nicht von Hand gesetzt ist | `DELETE /api/v1/documents/{id}` | – |
 | Zahlen eines festgeschriebenen Dokuments für die Landkarte: `document_measure` | mit dem Dokument; ein neuer Regelstand ersetzt sie (`python -m app.db.map_rules`), sie lassen sich jederzeit neu zählen | – | – |
+| Wörter je Abschnitt eines festgeschriebenen Dokuments für die Suche: `section_words` | mit dem Dokument; ein neuer Regelstand ersetzt sie (`python -m app.db.map_rules`), sie lassen sich jederzeit neu schreiben. Sie sind aus dem Wortlaut gebildet und so zu schützen wie er | – | – |
 | Freigabe eines Dokuments: `publication` | wenn die Redaktion oder das Konto, dem der Eintrag gehört, sie zurücknimmt; sonst bleibt sie, wie das festgeschriebene Dokument | Rücknahme der Freigabe | – |
 | Zeitpunkt der letzten Rücknahme: `publication_withdrawn` | mit dem Dokument; sonst bleibt er, damit die Liste der Redaktion ihn auch nach der Frist des Audit-Logs nennt | – | – |
 | Konzepte: `concept`, `concept_label`, `concept_broader` | ein Vorschlag mit dem Dokument, aus dem er stammt; ein bestätigtes Konzept bleibt, auch zusammengelegt | `DELETE /api/v1/documents/{id}` | – |

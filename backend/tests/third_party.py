@@ -13,9 +13,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from app.api.internal import INTERNAL_PATHS
+from tests.answer_models import SEARCH as SEARCHED
 from tests.api.reading import Header, opened
 from tests.api.test_documents import PUBLIC
-from tests.published_document import Published
+from tests.published_document import Mark, Published
 from tests.reading_routes import DOCUMENT, INTERNAL, query_parameters, reading_routes, until_ready
 
 KERN, CONCEPTS = f"{DOCUMENT}/kern.ttl", f"{DOCUMENT}/concepts.ttl"
@@ -214,3 +215,13 @@ def asks_for_hidden_rows(made: Published, client: Any, stranger: Header) -> None
         assert [ask(client, path, asked, header).status for header in (stranger, {})] == [none, NO_TOKEN], (
             name
         )
+
+
+def searched_by(client: Any, marks: Iterable[Mark], header: Header) -> dict[Mark, Answer]:
+    """What a search for each mark's own text answers (POST /api/v1/search, plan M4 A5)."""
+    answers = {}
+    for mark in marks:
+        answer = client.post(f"{PUBLIC}{SEARCHED}", headers=header, json={"q": mark.text})
+        heads = answer.headers.multi_items()
+        answers[mark] = Answer(str(answer.status_code), answer.text, heads, answer.json())
+    return answers

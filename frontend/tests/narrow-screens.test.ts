@@ -215,6 +215,15 @@ describe("an entry of a row's values on a narrow screen", () => {
     expect(of("components/ConceptGroupFacts.vue", ".proposal-facts__heading")).toMatch(/overflow-wrap:\s*anywhere/);
   });
 
+  // a long word of a title widened its link's box, and the page with it (seen at 320 px, plan M4 A5)
+  it("keeps what a search found to the page's width, a long word breaking anywhere", () => {
+    const rules = cssRules(stylesOf(source("components/HitList.vue")));
+    const of = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join(";");
+    for (const list of [".hits", ".hits__sections"]) expect(of(list), list).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const text of [".hits__item", ".hits__title"]) expect(of(text), text).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(of(".hits__facts")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
   it("keeps the review of alignments to the page's width, a long word breaking anywhere", () => {
     const of = (file: string, selector: string) =>
       cssRules(stylesOf(source(file)))

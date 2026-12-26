@@ -44,7 +44,8 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _HOLDERS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 TEXT_COLUMNS = """
 SELECT c.table_name || '.' || c.column_name FROM information_schema.columns c
-WHERE c.table_schema = 'public' AND (c.data_type IN ('text', 'jsonb') OR c.udt_name = '_text') AND (
+WHERE c.table_schema = 'public' AND (
+    c.data_type IN ('text', 'jsonb', 'tsvector') OR c.udt_name = '_text') AND (
     c.table_name IN ('document', 'document_block', 'conversion', 'variant') OR EXISTS (
         SELECT FROM information_schema.columns o
         WHERE o.table_schema = 'public' AND o.table_name = c.table_name AND o.column_name = 'document_id'

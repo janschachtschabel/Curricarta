@@ -144,8 +144,9 @@ Compose-Beispiel: `docker compose -f deploy/docker-compose.yml exec -T api pytho
 Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `specifications`, `variants`, `rules`), ein
 Fehler endet mit einer Logzeile und Exit-Code 1, ohne dass etwas benannt ist.
 `python -m app.db.map_rules` schreibt für jedes festgeschriebene Dokument, dem auf der Landkarte etwas fehlt oder
-das nach einem älteren Regelstand gezählt ist, Fach, Jahrgänge, Stufe, Schulform und seine Zahlen neu: einmal
-nach dem Update auf Migration 0055 und nach jedem, das den Regelstand hebt (`MAP_RULES`). Er läuft, wenn keine
+das nach einem älteren Regelstand gezählt ist, Fach, Jahrgänge, Stufe, Schulform, seine Zahlen und die Wörter, mit
+denen die Suche es findet, neu: je einmal nach dem Update auf die Migrationen 0055 und 0056 und nach jedem, das den
+Regelstand hebt (`MAP_RULES`). Bis dahin nennt die Suche solche Dokumente als noch nicht durchsuchbar. Er läuft, wenn keine
 Replica des vorigen Images mehr festschreibt; hat eine solche inzwischen festgeschrieben, ist ein weiterer Lauf
 nötig und gefahrlos. Was von Hand gesetzt ist, bleibt. Bis dahin behält ein Dokument seinen Platz. Jedes Dokument
 wird für sich geschrieben: Scheitert eines, nennt das Log seine ID, die übrigen sind geschrieben. Im
@@ -966,6 +967,16 @@ ungültig.
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
+- Suche im Wortlaut: `POST /api/v1/search` (`q` höchstens 200 Zeichen; `sector`, `region`, `subject`, `stage`,
+  `mine`, `limit` höchstens 50, Standard 20, `offset`) findet für jedes Konto die Abschnitte der freigegebenen und
+  der eigenen Dokumente, in denen alle Wörter stehen: im Wortlaut, wo die Rechte ihn zeigen lassen
+  (`wording_searched`), sonst nur in den Titeln der Abschnitte. Je Dokument kommen die Zahl der Abschnitte und die
+  ersten drei mit Ausschnitt, als Textstücke mit `hit`, nie als HTML. `searched_whole`, `searched_titles`,
+  `not_searchable` und `drafts_left_out` sagen, was durchsucht wurde: von den eigenen Entwürfen die zehn zuletzt
+  geänderten. Ein Wort gilt mit seinem Wortstamm („Schüler“ findet auch „Schule“), das letzte ab drei Zeichen auch
+  als Wortanfang; in zusammengesetzten Wörtern wird nicht gesucht. 422 `only_stop_words`, wenn kein Wort bleibt,
+  nach dem sich suchen lässt; 429 `too_many_searches` nach 30 Suchen in der Minute. Die Suchwörter stehen im Körper der
+  Anfrage, in keiner Adresse, keinem Log der App und keinem Audit.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
   Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`,

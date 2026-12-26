@@ -47,6 +47,7 @@ from app.api import (
     publication,
     review,
     rules,
+    search,
     settling,
     source_checks,
     source_fetch,
@@ -216,6 +217,7 @@ def create_app(
     app.include_router(lexicon_review.router)
     app.include_router(lexicon_terms.router)
     app.include_router(rules.router)
+    app.include_router(search.router)
     app.include_router(placements.router)
     app.add_middleware(internal.InternalOnly, port=settings.internal_port)
     # an upload takes a file and the form around it; every other body is JSON
