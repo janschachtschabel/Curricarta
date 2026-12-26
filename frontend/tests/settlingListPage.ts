@@ -18,7 +18,7 @@ export function answer({ state, documents, region, sector, proposals = true, lim
   );
   const all = listed.filter((row) => !state || row.state === state);
   const counts = documents?.length || !proposals ? null : countsOf(listed);
-  const entries = all.slice(offset, offset + limit).map((row) => (proposals ? row : { ...row, proposal: null }));
+  const entries = all.slice(offset, offset + limit).map((row) => (proposals ? row : { ...row, proposal: null, other_editions: null }));
   return Promise.resolve(pageOf(entries, { total: all.length, limit, offset, counts, iri_base: kept.base }));
 }
 

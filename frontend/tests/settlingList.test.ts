@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("the editors' list as it is read", () => {
-  it("holds each state's rows with their number, proposals asked for gaps alone", async () => {
+  it("holds each state's rows with their number, proposals asked for gaps and for what is ready", async () => {
     await open();
 
     expect(ids(list.group("ready"))).toEqual(["r1", "r2"]);
@@ -36,7 +36,9 @@ describe("the editors' list as it is read", () => {
     expect(list.iriBase.value).toBe(true);
     const asked = vi.mocked(api.listSettling).mock.calls.map(([one]) => [one?.state, one?.proposals]);
     expect(asked).toContainEqual(["gaps", true]);
-    expect(asked.filter(([, proposals]) => proposals)).toHaveLength(1);
+    // with them comes which other editions of its work would count beside a row
+    expect(asked).toContainEqual(["ready", true]);
+    expect(asked.filter(([, proposals]) => proposals)).toHaveLength(2);
   });
 
   it("has nothing chosen", async () => {
@@ -199,16 +201,52 @@ describe("a row whose work is of another country", () => {
   });
 
   it("brings the work proposed anew, asked for by itself", async () => {
-    kept.rows = [rowOf("r1"), elsewhereOf("r3")];
+    kept.rows = [rowOf("r1", { state: "check_owed" }), elsewhereOf("r3", { state: "check_owed" })];
     vi.mocked(api.listSettling).mockImplementation(async (asked) => {
       const page = await answer(asked);
       return asked?.proposals ? page : { ...page, entries: page.entries.map((row) => ({ ...row, proposal: null })) };
     });
     await open();
-    expect(list.group("ready").map((row) => row.proposal?.work?.region)).toEqual([undefined, "DE-BY"]);
+    expect(list.group("check_owed").map((row) => row.proposal?.work?.region)).toEqual([undefined, "DE-BY"]);
     expect(vi.mocked(api.listSettling)).toHaveBeenCalledWith({ documents: ["r3"], proposals: true });
     // what is proposed is no part of what it is sent with: it has a work
-    expect(list.draftFor(list.group("ready")[1]).work).toEqual({ kind: "none" });
+    expect(list.draftFor(list.group("check_owed")[1]).work).toEqual({ kind: "none" });
+  });
+});
+
+describe("a row beside another edition of its work", () => {
+  const beside = (id: string, frozen = false) => ({ id, title: "Lehrplan alt", edition: "2009", frozen });
+
+  it("is left out by choose all, and chosen by its own box alone", async () => {
+    kept.rows = [rowOf("r1"), rowOf("r2", { other_editions: [beside("x", true)] })];
+    await open();
+    expect(list.chooseAll("freeze")).toEqual({ chosen: 1, doubted: 1, lacking: 0 });
+    list.choose("r2", true);
+    await list.refresh(["r2"], false);
+    expect(list.chosen.value.has("r2")).toBe(true);
+    // read without, it keeps what is known
+    expect(list.group("ready")[1].other_editions).toHaveLength(1);
+  });
+
+  it("is chosen no more once one more is found, but not for one frozen meanwhile", async () => {
+    kept.rows = [rowOf("r1", { other_editions: [beside("x")] })];
+    await open();
+    list.choose("r1", true);
+    kept.rows = [rowOf("r1", { other_editions: [beside("x", true)] })];
+    await list.read();
+    expect(list.chosen.value.has("r1")).toBe(true);
+    kept.rows = [rowOf("r1", { other_editions: [beside("x", true), beside("y")] })];
+    await list.read();
+    expect(list.chosen.value.size).toBe(0);
+    expect(list.moved.value.get("r1")).toEqual(["editions"]);
+  });
+
+  it("is told so as soon as its check is through, though others are still checked", async () => {
+    kept.rows = [rowOf("r1", { state: "checking" }), rowOf("r2", { state: "checking" })];
+    await open();
+    kept.rows = [rowOf("r1", { other_editions: [beside("x")] }), kept.rows[1]];
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(list.group("ready")[0].other_editions).toHaveLength(1);
   });
 });
 

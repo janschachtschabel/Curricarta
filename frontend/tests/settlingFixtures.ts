@@ -52,6 +52,7 @@ export function rowOf(id: string, changes: Partial<SettlingRow> = {}): SettlingR
     facets: [facetsOf()],
     disagrees: [],
     at_odds: [],
+    other_editions: [],
     proposal: null,
     ...changes,
   };

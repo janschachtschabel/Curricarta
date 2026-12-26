@@ -83,7 +83,19 @@ const DOUBTS: Record<Doubt, (row: SettlingRow, work?: WorkChoice) => string[]> =
   check_failed: ({ check_failed }) => [check_failed === "cancelled" ? t("settling.doubts.check_cancelled") : `${t("settling.doubts.check_failed")} ${jobFailureText(check_failed)}`],
   withdrawn: ({ withdrawn_at }) => [t("settling.doubts.withdrawn", { date: dateFormat.format(new Date(withdrawn_at ?? "")) })],
   later: ({ later_revision }) => [t("settling.doubts.later", { revision: later_revision ?? 0 })],
+  editions: (row) => [editionsText(row)],
 };
+
+/** Which editions of its work would count beside it, and how one takes the other's place: a frozen one's this row can. */
+function editionsText({ other_editions }: SettlingRow): string {
+  const others = other_editions ?? [];
+  const editions = firstOf(others.map((one) => isolate(one.edition ? t("settling.doubts.edition", { title: titleOf(one), edition: one.edition }) : titleOf(one))));
+  const ways = [
+    others.some(({ frozen }) => frozen) ? t("settling.doubts.editionsFrozen") : "",
+    others.some(({ frozen }) => !frozen) ? t("settling.doubts.editionsOpen") : "",
+  ];
+  return [t("settling.doubts.editions", { count: others.length, editions }), ...ways].filter(Boolean).join(" ");
+}
 
 /** What is to be looked at before the row is chosen, a sentence or two each. `work`: the one the editor wrote for it. */
 export function doubtTexts(row: SettlingRow, work?: WorkChoice): string[] {

@@ -24,7 +24,7 @@ export function choosable(row: SettlingRow, draft: SettlingDraft, iriBase: boole
   }
 }
 
-export type Doubt = "at_odds" | "disagrees" | "unsure" | "same_work" | "check_failed" | "withdrawn" | "later";
+export type Doubt = "at_odds" | "disagrees" | "unsure" | "same_work" | "check_failed" | "withdrawn" | "later" | "editions";
 
 /**
  * Why no work is proposed, as far as it is a question yet: not once the editor wrote a whole one (`work`) - but one
@@ -47,6 +47,7 @@ export function doubtsOf(row: SettlingRow, work?: WorkChoice): Doubt[] {
     check_failed: row.check_failed !== null,
     withdrawn: row.withdrawn_at !== null,
     later: row.later_revision !== null,
+    editions: Boolean(row.other_editions?.length),
   };
   return (Object.keys(found) as Doubt[]).filter((doubt) => found[doubt]);
 }

@@ -1,7 +1,7 @@
 // The editors' list, "Freigabe in Reihe", as its page holds it (plan M4 A2; SettlingView.vue): the rows of each state
-// with their number, read anew on the editor's word and after a pass, and those being checked followed until none is
-// left. The newest reading of the whole list holds; rows read by themselves are taken one reading after the other,
-// after a whole one under way. What is chosen of them is settlingChosen.ts.
+// with their number, read anew on the editor's word and after a pass, those being checked followed until none is left.
+// The newest reading of the whole list holds; rows read by themselves are taken one by one, after it. What is chosen
+// of them is settlingChosen.ts.
 import { onBeforeUnmount, ref, shallowRef } from "vue";
 
 import { listSettling, MOST_SETTLING, type SettlingPage, type SettlingRow, type SettlingState } from "@/api";
@@ -26,6 +26,9 @@ const none = (): Record<SettlingState, number> => ({ gaps: 0, check_owed: 0, che
 
 /** What lacks something, and what has a work of another country, are proposed one. */
 const isProposedFor = ({ state, at_odds }: SettlingRow): boolean => state === "gaps" || at_odds.length > 0;
+
+/** What a reading without proposals leaves out of the row: without, no doubt shows. */
+const isBare = (row: SettlingRow): boolean => (isProposedFor(row) && !row.proposal) || (row.state === "ready" && row.other_editions === null);
 
 /** `before`: what the page held of its rows when an ended sign-in took it away. */
 export function useSettlingList(filters: () => SettlingFilters, before: SettlingKept | null = null) {
@@ -122,17 +125,16 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
         beyond.add(before.id); // where it stands among its new ones is not known
       }
       if (!row) return [];
-      return [!proposals && isProposedFor(row) && !row.proposal ? { ...row, proposal: before.proposal } : row];
+      if (proposals || !isBare(row)) return [row];
+      return [{ ...row, proposal: isProposedFor(row) ? (row.proposal ?? before.proposal) : null, other_editions: row.other_editions ?? before.other_editions }];
     });
     totals.value = next;
     iriBase.value = page.iri_base;
     say(moved ? t("settling.movedSaid", { count: moved }) : "", gone ? t("settling.goneSaid", { count: gone }) : "");
   }
 
-  /**
-   * Read these rows again, after something was done to them; the error where they do not come. Without `proposals`,
-   * which take the server long, they keep what was proposed until the whole list is read.
-   */
+  /** Read these rows again after something was done to them; the error where they do not come. Without `proposals`,
+   * which take the server long, they keep what was proposed until the whole list is read. */
   function refresh(ids: string[], proposals = true): Promise<void> {
     return inTurn(async () => {
       const mine = generation;
@@ -145,9 +147,9 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
     });
   }
 
-  /** Those of a page something is proposed for, with that where it was not asked for: without, no doubt shows. */
+  /** A page with what a reading without proposals left out of its rows. */
   async function withProposals(page: SettlingPage): Promise<SettlingPage> {
-    const bare = page.entries.filter((row) => isProposedFor(row) && !row.proposal).map((row) => row.id);
+    const bare = page.entries.filter(isBare).map((row) => row.id);
     if (!bare.length) return page;
     const { entries } = await listSettling({ documents: bare, proposals: true });
     const full = new Map(entries.map((row) => [row.id, row]));
@@ -189,8 +191,9 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
   }
 
   async function asOf(state: SettlingState, limit: number, offset = 0): Promise<SettlingPage> {
-    const page = await listSettling({ ...filters(), state, proposals: state === "gaps", limit, offset });
-    return state === "gaps" ? page : withProposals(page);
+    const proposals = state === "gaps" || state === "ready"; // isBare
+    const page = await listSettling({ ...filters(), state, proposals, limit, offset });
+    return proposals ? page : withProposals(page);
   }
   const asShown = (state: SettlingState): Promise<SettlingPage> => asOf(state, Math.min(Math.max(reached[state], AT_FIRST), MOST_SETTLING));
 
@@ -227,7 +230,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
       if (left || mine !== generation) return;
       const now = [...found.values()];
       count(group("checking").map((row) => [row.id, found.get(row.id)?.state ?? "checking"]));
-      const moved = own.letGo(changesOf(now, isProposedFor));
+      const moved = own.letGo(changesOf(now, (row) => isProposedFor(row) || row.state === "ready"));
       const gone = letGone([...own.chosen.value].filter((id) => !found.has(id)));
       rows.value = now;
       totals.value = none();

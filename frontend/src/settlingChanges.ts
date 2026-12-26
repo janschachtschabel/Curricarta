@@ -18,13 +18,17 @@ const PARTS = {
   withdrawn: ({ withdrawn_at }) => withdrawn_at,
   named: ({ named }) => named,
   proposal: ({ proposal }) => proposal,
+  // which there are, not whether one is frozen by now: chosen together, the first goes ahead of the next
+  editions: ({ other_editions }) => (other_editions ?? []).map(({ id }) => id).sort(),
 } satisfies Record<string, (row: SettlingRow) => unknown>;
 
 export type ChangedPart = keyof typeof PARTS;
+/** Read with the proposals alone. */
+const WITH_PROPOSALS: ReadonlySet<ChangedPart> = new Set(["proposal", "editions"]);
 
 /** `proposals`: whether they were read this time. The answers are JSON of one route: the same fields in one order. */
 export function changedParts(before: SettlingRow, now: SettlingRow, proposals = true): ChangedPart[] {
   return (Object.keys(PARTS) as ChangedPart[]).filter(
-    (part) => (proposals || part !== "proposal") && JSON.stringify(PARTS[part](before)) !== JSON.stringify(PARTS[part](now)),
+    (part) => (proposals || !WITH_PROPOSALS.has(part)) && JSON.stringify(PARTS[part](before)) !== JSON.stringify(PARTS[part](now)),
   );
 }

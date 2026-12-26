@@ -117,6 +117,28 @@ describe("the words of the editors' list", () => {
     expect(doubtTexts(elsewhereOf("a", { proposal: proposalOf({ work: null, unsure: ["variant"] }) }))).toHaveLength(1);
   });
 
+  it("tell which editions of its work would count beside it, and what to do", () => {
+    const frozen = { id: "x", title: "Plan alt", edition: "2009", frozen: true };
+    const draft = { id: "y", title: "Plan neu", edition: null, frozen: false };
+    const said = (...other_editions: object[]) => doubtTexts(rowOf("a", { other_editions: other_editions as never }));
+
+    expect(said()).toEqual([]);
+    const [one] = said(frozen);
+    expect(one).toContain(`Nach der Freigabe gelten zwei Ausgaben dieses Werks als aktuell: diese und ${isolate("Plan alt (2009)")}.`);
+    expect(one).toContain("trag sie vorher auf seiner Seite unter „Werk und Ausgabe“ als „Ersetzte Ausgabe“ ein");
+    expect(one).not.toContain("zuerst nur die ältere");
+    const [other] = said(draft);
+    expect(other).toContain(isolate("Plan neu"));
+    expect(other).toContain("schreib zuerst nur die ältere fest");
+    const [both] = said(frozen, draft);
+    expect(both).toContain("mehrere Ausgaben");
+    expect(both).toContain("trag sie vorher");
+    expect(both).toContain("schreib zuerst nur die ältere fest");
+    // not asked for, or an API of the image before
+    expect(doubtTexts(rowOf("a", { other_editions: null }))).toEqual([]);
+    expect(doubtTexts(rowOf("a", { other_editions: undefined as never }))).toEqual([]);
+  });
+
   it("tell a check that was cancelled from one that failed", () => {
     expect(doubtTexts(rowOf("a", { check_failed: "cancelled" }))).toEqual([t("settling.doubts.check_cancelled")]);
   });

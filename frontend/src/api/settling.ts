@@ -37,6 +37,14 @@ export interface SettlingProposal {
   same_work: { id: string; title: string | null }[];
 }
 
+/** Another edition of a draft's work: frozen, or a draft of the list. */
+export interface SettlingEdition {
+  id: string;
+  title: string | null;
+  edition: string | null;
+  frozen: boolean;
+}
+
 export interface SettlingRow {
   id: string;
   source_id: string;
@@ -70,6 +78,8 @@ export interface SettlingRow {
   /** The union of its curricula's. */
   disagrees: FacetFact[];
   at_odds: SettlingAtOdds[];
+  /** Those that would count as current beside the draft, as neither takes the other's place; null without proposals. */
+  other_editions: SettlingEdition[] | null;
   /** Null where nothing is lacking or at odds, or none was asked for. */
   proposal: SettlingProposal | null;
 }
