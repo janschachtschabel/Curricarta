@@ -4,7 +4,9 @@ that nobody may see - drafts, frozen ones nobody published, ones taken back -, a
 same as before, to the byte: no title, no number, no cell, no edition called superseded. They hang on the same
 entries and works as the published ones, are later revisions and editions of these, and stand in cells of
 their own; some are copies of a document with a mark in every field of its wording
-(tests/published_document.py). A wording that is locked may say what it likes, the answers stay.
+(tests/published_document.py), one was never written for the map, one is for no stage and no school form
+anybody knows, and all others are written by older rules: each such count is told of them too. A wording that
+is locked may say what it likes, the answers stay.
 
 The routes are the app's own list: a new one without an entry there fails here as well."""
 
@@ -21,6 +23,7 @@ import pytest
 from app.core.storage import FileSystemStorage
 from app.db.draft_copy import copy_document
 from app.db.map_writing import write_map
+from app.domain.map_rules import MAP_RULES
 from tests import published_document
 from tests.answer_models import SEARCH as SEARCHED
 from tests.api.reading import Header, rights
@@ -44,6 +47,7 @@ TERMS = ("Optik", "Brechung", "Licht", "Lernende", HIDDEN_TITLE, HIDDEN_WORD)
 # the map of schools, whose cells the marked document, of vocational education, does not stand in
 OF_SCHOOLS = [
     COVERAGE, f"{COVERAGE}?superseded=true", f"{COVERAGE}?stage=lower_secondary",
+    f"{COVERAGE}?school_form=gymnasium",
     f"{COVERAGE}?stage=none&school_form=none",
     f"{PAGE}?mapped=true&sector=school", f"{PAGE}?mapped=true&sector=school&superseded=true",
     *(f"{PAGE}?mapped=true&sector=school&region={region}&subject={subject}"
@@ -57,6 +61,12 @@ type Said = dict[tuple[str, str], tuple[object, ...]]
 @pytest.fixture(autouse=True)
 def as_many_searches_as_it_takes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.api.search.PER_MINUTE", 1000)
+
+
+@pytest.fixture(autouse=True)
+def the_map_of_older_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What is written here counts as written by the rules before: else nothing shows in ``older_rules``."""
+    monkeypatch.setattr("app.db.map_rules.MAP_RULES", MAP_RULES + 1)
 
 
 @dataclass(frozen=True)
@@ -79,11 +89,12 @@ def run[T](url: str, does: Callable[[psycopg.AsyncConnection], Awaitable[T]]) ->
     return asyncio.run(done(), loop_factory=asyncio.SelectorEventLoop)
 
 
-def freeze(url: str, document: UUID, iri: str, *, published: bool) -> UUID:
+def freeze(url: str, document: UUID, iri: str, *, published: bool, written: bool = True) -> UUID:
     """The document frozen under the IRI, written for the map as a freeze writes it, and published."""
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("UPDATE document SET iri = %s, frozen_at = now() WHERE id = %s", (iri, document))
-    run(url, lambda opened: write_map(opened, document))
+    if written:
+        run(url, lambda opened: write_map(opened, document))
     if published:
         with psycopg.connect(url, autocommit=True) as connection:
             publish(connection, document)
@@ -92,12 +103,12 @@ def freeze(url: str, document: UUID, iri: str, *, published: bool) -> UUID:
 
 def a_curriculum(
     url: str, entry: dict[str, UUID], work: UUID, sections: Sections, *, subject: str = "Physik",
-    **columns: Any,
+    whom: str = " Gymnasium Klassen 5 bis 9", **columns: Any,
 ) -> UUID:  # fmt: skip
-    """A draft with its curriculum: of the subject, for grades 5 to 9 of the Gymnasium."""
+    """A draft with its curriculum: of the subject, for grades 5 to 9 of the Gymnasium or as ``whom`` says."""
     with psycopg.connect(url, autocommit=True) as connection:
         document = a_draft(connection, entry, sections, work_id=work, **columns)
-        add_specification(connection, document, title=f"{subject} Gymnasium Klassen 5 bis 9")
+        add_specification(connection, document, title=f"{subject}{whom}")
     return document
 
 
@@ -148,6 +159,13 @@ def add_hidden(stock: Stock) -> dict[str, UUID]:
         ),
         "next revision": freeze(
             url, curriculum(iri=OPEN, revision=2, copy_of=stock.open), OPEN, published=False
+        ),
+        # told by a number alone: what was never written, and what no stage or school form is known of
+        "never written for the map": freeze(
+            url, curriculum(), "https://example.org/doc/ungezaehlt", published=False, written=False
+        ),
+        "of no known stage": freeze(
+            url, curriculum(whom=""), "https://example.org/doc/ohne-stufe", published=False
         ),
         "taken back": freeze(
             url, curriculum(supersedes_id=stock.open, regions=["DE-NW", "DE-BY"]),

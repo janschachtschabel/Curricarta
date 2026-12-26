@@ -478,16 +478,18 @@ Reihenfolge; einzustellen ist nichts. Dazu gehört:
    lange wartet, wer dort schreibt. Gemessen bei 500.000 Aussagen mit je einer Fundstelle: unter 1 s.
 2. **Alle Replicas der API austauschen.** Ein Image davor schreibt beim Festschreiben nichts für die Landkarte.
 3. **Dann einmal `python -m app.db.map_rules`** (Befehl oben), nach `python -m app.db.name_frozen`, wo das noch aussteht.
-   Gemessen: 735 Lehrpläne mit zusammen 450.000 Aussagen in 46 s auf einem sonst ruhigen Rechner. Der Dienst läuft
-   weiter; gesperrt ist nur das Dokument, das gerade geschrieben wird. Bis dahin führt der Bestand ein früher
+   Gemessen bei erfundenen Lehrplänen: 735 mit zusammen 450.000 Aussagen in 46 s auf einem sonst ruhigen
+   Rechner. Der Dienst läuft weiter; gesperrt ist nur das Dokument, das gerade geschrieben wird. Bis dahin führt der Bestand ein früher
    freigegebenes Dokument unter „ohne Fach“ (`not_counted` zählt es), und die Suche nennt es als noch nicht durchsuchbar.
-4. **Entwürfe einmal neu prüfen lassen.** Die Version des Kern-Graphen steigt von 12 auf 13: Jeder Entwurf schuldet danach
-   eine neue Prüfung (ohne Modell, keine Kosten), bevor er sich festschreiben lässt. Die Liste „Freigabe in Reihe“ zeigt
+4. **Entwürfe einmal neu prüfen lassen,** sobald auch alle Worker das neue Image fahren: Sie prüfen, und eine Prüfung
+   durch einen Worker des vorigen Images zählt nicht. Die Version des Kern-Graphen steigt von 12 auf 13:
+   Jeder Entwurf schuldet danach eine neue Prüfung (ohne Modell, keine Kosten), bevor er sich festschreiben lässt. Die Liste „Freigabe in Reihe“ zeigt
    sie, wo sonst nichts fehlt, als `check_owed` und prüft viele nacheinander. Aufbewahrte Kern-Dateien festgeschriebener Dokumente baut der Dienst
    beim nächsten Abruf neu; der erste dauert so lange wie ein erster Export.
    Ihr Kopf nennt dann zwei Versionen: geprüft unter 12 (oder früher), gebaut mit 13. Das bleibt so und ist kein Fehler.
-5. **Platz einplanen:** rund 100 KB je festgeschriebenem Lehrplan, 70 MB für 735 davon (Wörter der
-   Suche, Tabelle `section_words`); die übrigen neuen Tabellen und Indizes brauchen zusammen rund 1 MB.
+5. **Platz einplanen:** rund 100 KB je festgeschriebenem Lehrplan, 70 MB für 735 davon, bei erfundenen Lehrplänen
+   gemessen, echte können abweichen (Wörter der Suche, Tabelle `section_words`); die übrigen neuen
+   Tabellen und Indizes brauchen zusammen rund 1 MB.
 
 Wer was damit tun kann, steht in [anforderungen.md](anforderungen.md); was ein Rollback bedeutet, in
 [sicherung.md](sicherung.md).

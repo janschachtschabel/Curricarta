@@ -4,8 +4,9 @@ among so many concepts (plan M3b I1).
 
 For a new database of its own, migrated and with the vocabulary loaded, on a server for tests: it writes
 invented concepts, a document's texts and other documents' proposals and vectors into it
-(app/db/measure_data.py). It refuses a database that is not the one named, or that holds a document, a concept
-or an account. It takes nothing away again: drop the database afterwards, also after a run that broke off.
+(app/db/measure_data.py). It refuses a database that is not the one named, or that holds a document, a
+concept, an account or an entry of the register. It takes nothing away again: drop the database afterwards,
+also after a run that broke off.
 
 It prints p50 and p95 in ms, with the number of searches, of each variant: for one text of a few, of about 30
 and of about 100 words, as statements are searched whole, and for ``BATCH`` texts at once, as the link stage

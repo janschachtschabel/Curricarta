@@ -84,15 +84,15 @@ class Filled:
 
 
 async def check_empty(connection: psycopg.AsyncConnection, name: str) -> None:
-    """NotEmpty where the database is another than the one named, holds a document, a concept or an account -
-    somebody's, or a former measure's -, or lacks the tables or the vocabulary."""
+    """NotEmpty where the database is another than the one named, holds a document, a concept, an account or
+    an entry of the register - somebody's, or a former measure's -, or lacks the tables or the vocabulary."""
     cursor = await connection.execute("SELECT current_database()")
     if await cursor.fetchone() != (name,):
         raise NotEmpty("DATABASE_URL leads to another database than the one named")
     cursor = await connection.execute("SELECT to_regclass('embedding') IS NOT NULL")
     if await cursor.fetchone() != (True,):
         raise NotEmpty("the database has not all tables: run python -m app.db.migrate on it")
-    for table in ("document", "concept", "account"):
+    for table in ("document", "concept", "account", "source"):
         cursor = await connection.execute(f"SELECT EXISTS (SELECT FROM {table})")  # noqa: S608 - named here
         if await cursor.fetchone() == (True,):
             raise NotEmpty(f"the database holds rows of {table}: the measure wants a new one of its own")
