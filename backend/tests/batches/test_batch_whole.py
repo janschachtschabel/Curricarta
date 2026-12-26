@@ -135,6 +135,23 @@ async def release(connection: psycopg.AsyncConnection, batch: UUID, cap: int) ->
     )
 
 
+async def note_reservations(connection: psycopg.AsyncConnection) -> None:
+    """How many requests had tokens reserved as each reserved its own, in ``reserved_at_once``: they reserve
+    one after the other. The model sees fewer at once where one of them reaches it late."""
+    await connection.execute(
+        """
+        CREATE TABLE reserved_at_once (requests bigint NOT NULL);
+        CREATE FUNCTION note_reserved() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            INSERT INTO reserved_at_once SELECT count(*) FROM usage_reservation;
+            RETURN NULL;
+        END $$;
+        CREATE TRIGGER note_reserved AFTER INSERT ON usage_reservation
+            FOR EACH ROW EXECUTE FUNCTION note_reserved();
+        """
+    )
+
+
 async def charged(connection: psycopg.AsyncConnection) -> int:
     [(tokens,)] = await rows(connection, "SELECT coalesce(sum(charged_tokens), 0) FROM llm_usage")
     return int(tokens)
@@ -232,6 +249,7 @@ async def test_a_provider_that_bills_past_the_reservations_is_paid_no_request_af
     pool, connection = setup
     batch, _ = await a_batch(connection, 2)
     model = Slow(database_url, dearer)
+    await note_reservations(connection)
 
     async with Running(pool, tmp_path, model, database_url, watch=False):
         await until(connection, "ready")
@@ -243,7 +261,8 @@ async def test_a_provider_that_bills_past_the_reservations_is_paid_no_request_af
     # each had its answer's 4,000 tokens at five times the weight reserved, and what it sent
     beyond = max(billed) - 20_000
     past = sum(billed) - cap
-    print(f"cap {cap}: {len(billed)} requests, past it {past}, beyond {beyond}, at once {model.most}")
+    [(at_once,)] = await rows(connection, "SELECT max(requests) FROM reserved_at_once")
+    print(f"cap {cap}: {len(billed)} requests, past it {past}, beyond {beyond}, at once {at_once}")
     # those under way when the cap was reached, each beyond its reservation, and no request more
-    assert past <= model.most * beyond
-    assert model.most <= 2 * UNITS_AT_ONCE
+    assert past <= at_once * beyond
+    assert at_once <= 2 * UNITS_AT_ONCE

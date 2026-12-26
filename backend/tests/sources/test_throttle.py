@@ -50,11 +50,23 @@ async def test_hosts_take_their_turns_apart(pool: AsyncConnectionPool) -> None:
 
 
 async def test_turns_taken_at_once_by_many_workers_are_one_interval_apart(pool: AsyncConnectionPool) -> None:
-    waits = sorted(await asyncio.gather(*(turn(pool, interval_s=0.5) for _ in range(6))))
+    async def slot() -> tuple[float, float]:
+        # the slot itself, read in its own transaction: the wait for it shrinks by what its answer takes
+        async with pool.connection() as connection, connection.transaction():
+            wait = await take_turn(connection, HOST, 0.5)
+            cursor = await connection.execute(
+                "SELECT extract(epoch FROM next_at)::float8 FROM host_throttle WHERE host = %s", (HOST,)
+            )
+            [(taken,)] = await cursor.fetchall()
+        assert wait is not None
+        return taken, wait
 
-    assert waits[0] <= 0
-    gaps = [later - earlier for earlier, later in pairwise(waits)]
-    assert all(0.45 < gap < 0.55 for gap in gaps), waits
+    slots = sorted(await asyncio.gather(*(slot() for _ in range(6))))
+
+    assert slots[0][1] <= 0
+    gaps = [later - earlier for (earlier, _), (later, _) in pairwise(slots)]
+    assert gaps == pytest.approx([0.5] * 5, abs=0.001), slots
+    assert all(wait <= 0.5 * place for place, (_, wait) in enumerate(slots)), slots
 
 
 async def test_a_host_left_alone_longer_than_the_interval_has_its_turn_now(pool: AsyncConnectionPool) -> None:
