@@ -6,7 +6,7 @@ import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
 
 import { gapsOf, rowOf } from "./settlingFixtures";
-import { beginSettling, choose, endSettling, openSettling, press, settle } from "./settlingPage";
+import { beginSettling, choose, endSettling, openSettling, press, server, settle } from "./settlingPage";
 
 // A sign-in that ends in the middle, as the app takes it: the answer 401 drops the token and leads to the sign-in.
 const EDITOR = { id: "a2", name: "Redakteurin", roles: ["redaktion" as const] };
@@ -60,6 +60,22 @@ describe("a sign-in that ends in a pass", () => {
     expect(page.text()).toContain(t("settling.restored", { count: 1 }));
     expect(page.text()).toContain("MSB");
     expect(page.findAll("[data-test=choose]:checked")).toHaveLength(0);
+  });
+
+  it("tells of words for a row that is not shown, and does not count what is typed since", async () => {
+    const page = await signedOutInThePass();
+    server.rows = [...Array.from({ length: 51 }, (_, at) => gapsOf(`n${at}`)), ...server.rows];
+    await signIn(EDITOR);
+    expect(page.text()).not.toContain("Lehrplan g1");
+    expect(page.get("[data-test=restored]").text()).toBe(t("settling.restored", { count: 1 }));
+
+    await page.findAll("button").find((one) => one.text() === t("settling.row.edit"))!.trigger("click");
+    await page.get("[data-test=row-form] input[type=text]").setValue("Anders");
+    expect(page.get("[data-test=restored]").text()).toBe(t("settling.restored", { count: 1 }));
+    void router.push("/dokumente");
+    await settle();
+    expect(page.get("[role=dialog]").text()).toContain(t("settling.leave.drafts", { count: 2 }));
+    await press(page, "cancel");
   });
 
   it("says so too where another request of the page lost it while a row was under way", async () => {

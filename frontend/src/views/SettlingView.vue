@@ -51,12 +51,12 @@ const filters = ref(heldFilters());
 const account = session.value?.id;
 const before = takeSettling(account);
 const list = useSettlingList(() => filters.value, before);
-const { totals, iriBase, loaded, loading, failure, status, written } = list;
+const { totals, iriBase, loaded, loading, failure, status, written, restored } = list;
 const pass = useSettlingPass(list, before?.result.value);
 const { running, result } = pass;
-const restored = ref(list.entries.value.size > 0);
 onBeforeUnmount(() => {
-  if (getToken() === null) keepSettling(account, { ...list, result });
+  const { entries, moved, marks, offers } = list;
+  if (getToken() === null) keepSettling(account, { entries, moved, marks, offers, result });
 });
 const { question, start, askPublish, confirm, close } = useSettlingQuestions(list, pass);
 const { replaced, stray } = useStrayPress();
@@ -169,7 +169,7 @@ onMounted(() => list.read());
     <h1 ref="heading" tabindex="-1">{{ t("settling.heading") }}</h1>
     <p class="settling__lead">{{ t("settling.intro") }}</p>
     <p v-if="loaded && !iriBase" class="page-notice" data-test="no-base"><AppIcon name="warning" /> {{ t("settling.noIriBase") }}</p>
-    <p v-if="restored && written" class="page-notice" data-test="restored"><AppIcon name="document" /> {{ t("settling.restored", { count: written }) }}</p>
+    <p v-if="restored" class="page-notice" data-test="restored"><AppIcon name="document" /> {{ t("settling.restored", { count: restored }) }}</p>
     <SettlingFilter v-model="filters" :locked="running !== null" />
     <LoadingState v-if="!loaded && loading" />
     <ErrorState v-else-if="!loaded && failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="reload" />

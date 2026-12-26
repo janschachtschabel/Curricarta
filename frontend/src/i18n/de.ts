@@ -2083,7 +2083,9 @@ export const messages = {
       proposal: "der Vorschlag",
     },
     movedSaid: "{count} {count|Lehrplan ist|Lehrpläne sind} nicht mehr ausgewählt, weil sich etwas geändert hat.",
+    takenSaid: "{count} {count|Lehrplan ist|Lehrpläne sind} nicht mehr ausgewählt: Diese Fassung ist schon festgeschrieben.",
     goneSaid: "{count} {count|ausgewählter Lehrplan steht|ausgewählte Lehrpläne stehen} nicht mehr in der Liste.",
+    questionTaken: "Eine der ausgewählten Fassungen ist schon festgeschrieben. Es wurde nichts gesendet. Sieh noch einmal hin.",
     questionClosed: "Während die Frage offen war, hat sich ein Lehrplan geändert. Es wurde nichts gesendet. Sieh noch einmal hin.",
     checksDone: "Prüfungen fertig: {ready} bereit, {violations} mit Verstößen, {other} mit anderem Ergebnis.",
     form: {
@@ -2252,7 +2254,7 @@ export const messages = {
       failed: "{count} {count|ging|gingen} nicht weiter:",
       left: "{count} {count|kam|kamen} nicht mehr an die Reihe.",
       stayed: "Was erledigt ist, bleibt erledigt.",
-      signedOut: "Deine Anmeldung ist unterwegs abgelaufen, deshalb hat der Durchgang angehalten. Die Liste zeigt, wie es jetzt steht.",
+      signedOut: "Du warst unterwegs nicht mehr angemeldet, deshalb hat der Durchgang angehalten. Die Liste zeigt, wie es jetzt steht.",
       notEditor: "Dein Konto gehört nicht mehr zur Redaktion. Der Durchgang hat angehalten.",
       lost: "Der Durchgang hat angehalten. Lade die Liste neu und sieh nach, wie es steht.",
       taken: "Diese IRI hat schon:",

@@ -59,6 +59,34 @@ describe("an edition there is already", () => {
     expect(chosen(page, "Lehrplan a")).toBe(false);
   });
 
+  it("found under an open question closes it: nothing goes, and it is said why", async () => {
+    server.rows = [rowOf("a", { work: WORK, issuer: "MSB" }), rowOf("b")];
+    let arrive = () => {};
+    vi.mocked(api.listWorkDocuments).mockImplementation((work) => (work === "w9" ? new Promise((resolve) => (arrive = () => resolve([edition()]))) : Promise.resolve([])));
+    const page = await openSettling();
+    await press(page, "all-freeze");
+    await press(page, "start-freeze");
+    expect(page.get("[role=dialog]").text()).toContain(t("settling.freeze.title", { count: 2 }));
+    arrive();
+    await settle();
+    expect(page.find("[role=dialog]").exists()).toBe(false);
+    expect(said(page)).toContain(t("settling.questionTaken"));
+    expect([chosen(page, "Lehrplan a"), chosen(page, "Lehrplan b")]).toEqual([false, true]);
+    expect(api.freezeDocument).not.toHaveBeenCalled();
+  });
+
+  it("found of a chosen row says that, not that it changed", async () => {
+    server.rows = [rowOf("a", { work: WORK, issuer: "MSB" })];
+    let arrive = () => {};
+    vi.mocked(api.listWorkDocuments).mockImplementation(() => new Promise((resolve) => (arrive = () => resolve([edition()]))));
+    const page = await openSettling();
+    await choose(page, "Lehrplan a");
+    arrive();
+    await settle();
+    expect(said(page)).toBe(t("settling.takenSaid", { count: 1 }));
+    expect(said(page)).not.toContain("geändert");
+  });
+
   it("is no question of a draft copy, nor told where it cannot be read", async () => {
     server.editions = [edition()];
     server.rows = [rowOf("a", { work: WORK, issuer: "MSB", named: true })];

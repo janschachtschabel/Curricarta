@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { messages, t } from "@/i18n/de";
+import SettlingGroup from "@/components/SettlingGroup.vue";
 import { router } from "@/router";
 
 import { documentOf } from "./documentFixtures";
 import { deferred } from "./registerEntries";
 import { gapsOf, rowOf } from "./settlingFixtures";
-import { beginSettling, checkAxe, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, settle } from "./settlingPage";
+import { beginSettling, checkAxe, choose, endSettling, fakeTimers, openSettling, press, rowBox, said, server, settle } from "./settlingPage";
 
 const frozenIds = () => vi.mocked(api.freezeDocument).mock.calls.map(([id]) => id);
 
@@ -96,6 +97,39 @@ describe("a pass under way", () => {
 });
 
 describe("words not sent yet", () => {
+  async function typed() {
+    const wrapper = await openSettling();
+    await wrapper.findAll("button").find((one) => one.text() === t("settling.row.edit"))!.trigger("click");
+    await wrapper.get("[data-test=row-form] input[type=text]").setValue("Physik neu");
+    return wrapper;
+  }
+
+  it("are asked about under a filter that hides their row", async () => {
+    const wrapper = await typed();
+    await wrapper.get("[data-test=filter-region]").setValue("DE-BY");
+    await settle();
+    expect(wrapper.text()).not.toContain("Lehrplan g1");
+    void router.push("/dokumente");
+    await settle();
+    expect(wrapper.get("[role=dialog]").text()).toContain(t("settling.leave.drafts", { count: 1 }));
+    await press(wrapper, "cancel");
+  });
+
+  it("are no question once their row lacks nothing or is gone, whatever is shown then", async () => {
+    for (const now of [[rowOf("g1")], []]) {
+      server.rows = [gapsOf("g1"), rowOf("r9")];
+      const wrapper = await typed();
+      server.rows = [...now, rowOf("r9")];
+      // read by itself, as a pass or a saved fact does it
+      wrapper.getComponent(SettlingGroup).vm.$emit("refresh", gapsOf("g1"), "");
+      await settle();
+      await wrapper.get("[data-test=filter-region]").setValue("DE-BY");
+      await settle();
+      await router.push("/dokumente");
+      expect(router.currentRoute.value.name).toBe("documents");
+    }
+  });
+
   it("are asked about before the page is left", async () => {
     const wrapper = await openSettling();
     await wrapper.findAll("button").find((one) => one.text() === t("settling.row.edit"))!.trigger("click");

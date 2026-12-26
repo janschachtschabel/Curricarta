@@ -1,7 +1,7 @@
 // What the editors wrote for rows of their list (plan M4 A2; settlingDraft.ts): of each row that alone is kept, the
 // rest of its draft follows what is proposed whenever the row is read. A work written while another was proposed than
 // now is told: what it was written for may have changed under it.
-import { computed, shallowRef, type ShallowRef } from "vue";
+import { computed, shallowRef, watch, type ShallowRef } from "vue";
 
 import type { SettlingRow } from "@/api";
 import { draftOf, type SettlingDraft, type SettlingWritten } from "@/settlingDraft";
@@ -39,9 +39,30 @@ export function useSettlingWritten(rows: ShallowRef<SettlingRow[]>, before: Writ
     return row.state === "gaps" && entry?.written.work !== undefined && entry.over !== proposedWork(row);
   };
 
-  /** Rows of the list with something written and not sent. */
-  const written = computed(() => rows.value.filter((row) => row.state === "gaps" && entries.value.has(row.id)).length);
+  // rows seen to lack nothing any more, or off the list: one that a filter or the first page leaves out is neither
+  const past = shallowRef<ReadonlySet<string>>(new Set());
+  function pass(ids: readonly string[]): void {
+    past.value = new Set([...past.value, ...ids]);
+  }
+  watch(
+    rows,
+    (now) => {
+      const next = new Set(past.value);
+      for (const { id, state } of now) {
+        if (state === "gaps") next.delete(id);
+        else next.add(id);
+      }
+      past.value = next;
+    },
+    { flush: "sync" },
+  );
+
+  const unsent = computed(() => [...entries.value.keys()].filter((id) => !past.value.has(id)));
+  /** Rows with something written and not sent, shown or not. */
+  const written = computed(() => unsent.value.length);
+  /** Those among them written before the page was opened. */
+  const restored = computed(() => unsent.value.filter((id) => before.has(id)).length);
   const isWritten = (id: string): boolean => entries.value.has(id);
 
-  return { entries, writtenFor, draftFor, write, forget, overtaken, written, isWritten };
+  return { entries, writtenFor, draftFor, write, forget, overtaken, pass, written, restored, isWritten };
 }

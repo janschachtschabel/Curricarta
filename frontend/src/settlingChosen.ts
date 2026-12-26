@@ -28,7 +28,7 @@ export type RowNote =
   /** Others with its work, issuer and edition: one IRI for all. */
   | { kind: "twin"; others: Twin[] };
 
-export function useSettlingChosen(rows: ShallowRef<SettlingRow[]>, iriBase: Ref<boolean>, said: (gone: number) => void, before: SettlingKept | null = null) {
+export function useSettlingChosen(rows: ShallowRef<SettlingRow[]>, iriBase: Ref<boolean>, saidTaken: (gone: number) => void, before: SettlingKept | null = null) {
   const chosen = shallowRef<ReadonlySet<string>>(new Set());
   const moved = shallowRef<ReadonlyMap<string, ChangedPart[]>>(before?.moved.value ?? new Map());
   const marks = shallowRef<ReadonlyMap<string, RowNote>>(before?.marks.value ?? new Map());
@@ -77,7 +77,7 @@ export function useSettlingChosen(rows: ShallowRef<SettlingRow[]>, iriBase: Ref<
     take();
     const gone = before.filter(isTaken);
     for (const { id } of gone) choose(id, false);
-    if (gone.length) said(gone.length);
+    if (gone.length) saidTaken(gone.length);
   }
 
   /** Chosen no more, and to be looked at before it is again. */
@@ -127,9 +127,9 @@ export function useSettlingChosen(rows: ShallowRef<SettlingRow[]>, iriBase: Ref<
     unlessOpen(id);
   }
 
-  const { entries, writtenFor, written, isWritten } = own;
+  const { entries, writtenFor, written, restored, isWritten, pass: passWritten } = own;
   return {
     chosen, moved, marks, offers, draftFor, mayChoose, notesOf, choose, mark, chosenOf, chooseAll, chooseNone, letGo, setDraft, dropDraft,
-    entries, writtenFor, written, isWritten, reading,
+    entries, writtenFor, written, restored, isWritten, passWritten, reading,
   };
 }

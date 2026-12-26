@@ -1,6 +1,7 @@
-// What the editors are asked before a pass begins (plan M4 A2; SettlingView.vue): whether rows of the same
-// work, new or there, are the same document twice, and, before anything is frozen, whether it is to be, for good. What
-// was asked about is what goes: where a row changes while its question stands, the question closes and nothing goes.
+// What the editors are asked before a pass begins (plan M4 A2; SettlingView.vue): whether rows of the same work, new or
+// there, are the same document twice, and, before anything is frozen, whether it is to be, for good. What was asked
+// about is what goes: where a row changes, or its edition is found frozen, while its question stands, the question
+// closes and nothing goes.
 import { computed, shallowRef, watch } from "vue";
 
 import type { SettlingRow } from "@/api";
@@ -115,15 +116,19 @@ export function useSettlingQuestions(list: SettlingList, pass: SettlingPassState
     goOn(asked.pass, asked.rows.filter((row) => !left.includes(row.id)));
   }
 
-  watch(list.rows, (now) => {
+  watch([list.rows, list.chosen], ([now, chosen]) => {
+    const asked = question.value;
+    if (!asked) return;
     const known = new Map(now.map((row) => [row.id, row]));
-    const stands = question.value?.rows.every((row) => {
-      const same = known.get(row.id);
-      return same && !changedParts(row, same).length;
+    const same = asked.rows.every((row) => {
+      const found = known.get(row.id);
+      return found && !changedParts(row, found).length;
     });
-    if (stands !== false) return;
+    // chosen no more though it is the same: its edition was found frozen meanwhile
+    const taken = same && asked.kind !== "publish" && asked.rows.some(({ id }) => !chosen.has(id));
+    if (same && !taken) return;
     close();
-    list.say(t("settling.questionClosed"));
+    list.say(t(taken ? "settling.questionTaken" : "settling.questionClosed"));
   });
 
   return { question: computed(() => question.value), start, askPublish, confirm, close };

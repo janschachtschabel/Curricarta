@@ -33,7 +33,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
   const loading = ref(false);
   const failure = ref<Notice | null>(null);
   const status = ref("");
-  const own = useSettlingChosen(rows, iriBase, (count) => say(t("settling.movedSaid", { count })), before);
+  const own = useSettlingChosen(rows, iriBase, (count) => say(t("settling.takenSaid", { count })), before);
 
   /** Of the whole readings: the newest holds, and what was asked for before it began is let go. */
   let generation = 0;
@@ -105,7 +105,9 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
   function takeSome(asked: string[], page: SettlingPage, proposals: boolean): void {
     const now = new Map(page.entries.map((row) => [row.id, row]));
     const moved = own.letGo(changesOf(page.entries, () => proposals));
-    const gone = letGone(asked.filter((id) => !now.has(id)));
+    const missing = asked.filter((id) => !now.has(id));
+    const gone = letGone(missing);
+    own.passWritten(missing);
     const next = { ...totals.value };
     rows.value = rows.value.flatMap((before) => {
       if (!asked.includes(before.id)) return [before];
