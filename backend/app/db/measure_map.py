@@ -49,10 +49,10 @@ log = logging.getLogger("app.db.measure_map")  # also when run as __main__
 
 AT_ONCE: Final = (1, 8)  # connections
 FOLLOWED: Final = 50  # drafts the editors' page asks for by their ids while their checks run
-# an account that has no document of its own, on a service that tells what the rights allow
-_READER: Final = Reader(UUID(int=1), sees_all=False, verbatim="full", opened=True)
 _TABLES: Final = ("section_words", "document_measure", "specification_facet")
 _INDEXES: Final = ("node_rejected", "anchor_unchecked")
+
+_NOBODY: Final = UUID(int=1)  # an account that has no document of its own
 
 type Ask = Callable[[psycopg.AsyncConnection, Filled], Awaitable[object]]
 
@@ -83,14 +83,16 @@ async def _table(
 
 
 async def _list(connection: psycopg.AsyncConnection, filled: Filled, cell: Cell | None) -> None:
-    await documents_page(connection, _READER, PageFilters(cell=cell), limit=50, offset=0)
+    await documents_page(
+        connection, _asking(_NOBODY, edits=False), PageFilters(cell=cell), limit=50, offset=0
+    )
 
 
 async def _search(
-    connection: psycopg.AsyncConnection, filled: Filled, word: str, reader: Reader | None = None
-) -> None:
-    term = getattr(filled, word)
-    await search_wording(connection, reader or _editor(filled), term, SearchFilters(), limit=20, offset=0)
+    connection: psycopg.AsyncConnection, filled: Filled, *, word: str, by_editor: bool
+) -> None:  # fmt: skip
+    asking = _asking(filled.editor if by_editor else _NOBODY, edits=by_editor)
+    await search_wording(connection, asking, getattr(filled, word), SearchFilters(), limit=20, offset=0)
 
 
 async def _settling(
@@ -98,13 +100,14 @@ async def _settling(
     followed: bool = False,
 ) -> None:  # fmt: skip
     await settling_page(
-        connection, _editor(filled), region=None, sector=None, state=state, limit=50, offset=0,
-        proposals=proposals, documents=set(filled.drafts[:FOLLOWED]) if followed else None,
+        connection, _asking(filled.editor, edits=True), region=None, sector=None, state=state, limit=50,
+        offset=0, proposals=proposals, documents=set(filled.drafts[:FOLLOWED]) if followed else None,
     )  # fmt: skip
 
 
-def _editor(filled: Filled) -> Reader:
-    return Reader(filled.editor, sees_all=True, verbatim="full", opened=True)
+def _asking(account: UUID, *, edits: bool) -> Reader:
+    """Who asks of the invented curricula, on a service that tells what the rights allow."""
+    return Reader(account, sees_all=edits, verbatim="full", opened=True)
 
 
 QUERIES: Final = (
@@ -113,9 +116,9 @@ QUERIES: Final = (
     Query("table, with the register", partial(_table, register=True)),
     Query("list behind a cell", partial(_list, cell=Cell("school", "DE-NW", "deutsch"))),
     Query("list of all", partial(_list, cell=None)),
-    Query("search, a frequent word", partial(_search, word="frequent", reader=_READER)),
-    Query("search, an unknown word", partial(_search, word="unknown", reader=_READER)),
-    Query("search, with own drafts", partial(_search, word="frequent")),
+    Query("search, a frequent word", partial(_search, word="frequent", by_editor=False)),
+    Query("search, an unknown word", partial(_search, word="unknown", by_editor=False)),
+    Query("search, with own drafts", partial(_search, word="frequent", by_editor=True)),
     Query("settling, with proposals", partial(_settling, state="gaps", proposals=True)),
     Query("settling, without", partial(_settling, state="ready", proposals=False)),
     Query("settling, some followed", partial(_settling, state=None, proposals=False, followed=True)),
@@ -216,7 +219,7 @@ async def _sections_read(connection: psycopg.AsyncConnection, word: str) -> int:
         connection.info.dsn, password=connection.info.password, autocommit=True, **CONNECTION_OPTIONS
     ) as noted:
         noted.read = []
-        await search_wording(noted, _READER, word, SearchFilters(), limit=20, offset=0)
+        await search_wording(noted, _asking(_NOBODY, edits=False), word, SearchFilters(), limit=20, offset=0)
         return noted.read[0]
 
 
