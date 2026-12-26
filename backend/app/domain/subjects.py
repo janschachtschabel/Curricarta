@@ -193,6 +193,11 @@ def group_of(key: str) -> str:
     return _GROUPS.get(key, key)
 
 
+def subjects_under(key: str) -> list[str]:
+    """The subject and, where it is a group, the finer ones that stand in its row."""
+    return [subject.key for subject in SUBJECTS if key in (subject.key, subject.group)]
+
+
 def meet(one: str, other: str) -> bool:
     """Whether two keys do not speak against each other: alike, or a subject and the group it belongs to."""
     return one == other or group_of(one) == other or group_of(other) == one

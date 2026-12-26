@@ -17,6 +17,7 @@ import DocumentView from "@/views/DocumentView.vue";
 
 import { assessmentsOf } from "./assessmentFixtures";
 import { violations } from "./axe";
+import { facetsOf } from "./coverageFixtures";
 import { documentOf } from "./documentFixtures";
 import { interpretationOf, noInterpretation } from "./interpretationFixtures";
 import { occupationLinkOf, serveOccupations, trainedOf } from "./occupationFixtures";
@@ -84,6 +85,7 @@ async function open(id = "d1"): Promise<VueWrapper> {
 beforeEach(() => {
   vi.restoreAllMocks();
   noInterpretation();
+  vi.spyOn(api, "getDocumentFacets").mockResolvedValue([facetsOf()]);
   vi.spyOn(api, "getJob").mockResolvedValue(job("queued"));
   vi.spyOn(api, "getUnits").mockResolvedValue([]);
   vi.spyOn(api, "getFindings").mockResolvedValue(NO_FINDINGS);
@@ -449,6 +451,7 @@ describe("a document's page", () => {
     const headings = wrapper.findAll("h2").map((heading) => heading.attributes("id"));
     expect(headings).toEqual([
       "document-facts",
+      "document-counted",
       "document-source",
       "document-scope",
       "document-rules",
@@ -1629,5 +1632,22 @@ describe("a document's page with drafts in several of its sections", () => {
     await wrapper.get("[role=dialog]").findAll("button").find((one) => one.text() === t("documents.page.scope.leave.cancel"))?.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("document");
+  });
+});
+
+describe("what the map counts a document by", () => {
+  it("stands on a school's document, with a way to it from the top, and on no other", async () => {
+    vi.spyOn(api, "getRuns").mockResolvedValue([]);
+    vi.spyOn(api, "getDocument").mockResolvedValue(document_());
+    const school = await open();
+    expect(school.get("[aria-labelledby=document-counted]").text()).toContain("Physik");
+    expect(school.find("[data-test=document-sections] a[href='#document-counted']").exists()).toBe(true);
+    school.unmount();
+
+    vi.mocked(api.getDocumentFacets).mockClear();
+    vi.mocked(api.getDocument).mockResolvedValue(document_({ sector: "vocational" }));
+    const vocational = await open("d2");
+    expect(vocational.find("#document-counted").exists()).toBe(false);
+    expect(api.getDocumentFacets).not.toHaveBeenCalled();
   });
 });

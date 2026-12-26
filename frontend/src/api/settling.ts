@@ -1,20 +1,19 @@
 // The curricula the editors check, freeze and publish in a row (plan M4 A2; backend app/api/settling.py): how far each
 // is from its freeze, what it lacks and what is proposed for that. Nothing is changed here but a curriculum's facts
-// (app/api/facets.py): each row goes on by the routes of a single document (documents.ts).
+// (map.ts setDocumentFacets): each row goes on by the routes of a single document (documents.ts).
 import type { DocumentWork } from "./documents";
 import { apiFetch } from "./http";
+import type { DocumentFacets, FacetFact } from "./map";
 import type { RightsStatus } from "./sources";
 
 /** What stands in the way of a row's freeze first; `frozen`: only its publication is missing. */
 export type SettlingState = "gaps" | "check_owed" | "checking" | "violations" | "ready" | "frozen";
 /** What a document's IRI is made of. */
 export type SettlingMissing = "work" | "region" | "short_title" | "issuer" | "edition";
+/** What it says of itself against what its IRI is going to say: its work is of a country it is not for. */
+export type SettlingAtOdds = "work_region";
 /** Why no work is proposed. */
 export type SettlingUnsure = "region" | "subject" | "grades" | "school_forms" | "variant" | "similar";
-/** A fact of a curriculum that what is known of it may tell differently. */
-export type SettlingFact = "subject" | "grades" | "school_forms";
-export type FacetBasis = "human" | "value" | "wording" | "register" | "none";
-export type SchoolStage = "early" | "primary" | "lower_secondary" | "upper_secondary" | "vocational" | "higher" | "continuing";
 
 /** A work that is there, or, without an id, one to be made. */
 export interface SettlingWork {
@@ -22,27 +21,6 @@ export interface SettlingWork {
   title: string;
   region: string | null;
   short_title: string | null;
-}
-
-export interface GradeSpan {
-  grade_from: number;
-  grade_to: number;
-}
-
-/** What a curriculum of the document is counted by. */
-export interface SettlingFacets {
-  specification_id: string;
-  /** The token of a change; null where nothing is stored yet. */
-  revision: number | null;
-  subject: string | null;
-  subject_basis: FacetBasis;
-  grades: GradeSpan | null;
-  grades_basis: FacetBasis;
-  stages: SchoolStage[];
-  stages_basis: FacetBasis;
-  school_forms: string[];
-  forms_basis: FacetBasis;
-  disagrees: SettlingFact[];
 }
 
 /** What is proposed for what a draft lacks; null where nothing is sure. */
@@ -88,10 +66,11 @@ export interface SettlingRow {
   edition: string | null;
   valid_from: string | null;
   issued: string | null;
-  facets: SettlingFacets[];
+  facets: DocumentFacets[];
   /** The union of its curricula's. */
-  disagrees: SettlingFact[];
-  /** Null where nothing is lacking, or none was asked for. */
+  disagrees: FacetFact[];
+  at_odds: SettlingAtOdds[];
+  /** Null where nothing is lacking or at odds, or none was asked for. */
   proposal: SettlingProposal | null;
 }
 
@@ -128,22 +107,4 @@ export function listSettling({ documents = [], ...asked }: SettlingAsked = {}): 
   for (const [name, value] of Object.entries(asked)) if (value !== undefined && value !== "") query.set(name, String(value));
   for (const id of documents) query.append("document", id);
   return apiFetch<SettlingPage>(`/api/v1/documents/settling?${query}`);
-}
-
-/** The facts to set by hand: one left out stays, null gives it back to the rules, "none" or an empty list says there is none. */
-export interface FacetsGiven {
-  /** As it was read. */
-  revision: number | null;
-  subject?: string | null;
-  grades?: GradeSpan | "none" | null;
-  stages?: SchoolStage[] | null;
-  school_forms?: string[] | null;
-}
-
-/** 403 `not_editor`; 404 `no_document`, `no_specification`; 409 `stale_revision` (`details.current`); 422 `invalid_field`. */
-export function setFacets(documentId: string, specificationId: string, given: FacetsGiven): Promise<SettlingFacets> {
-  return apiFetch<SettlingFacets>(
-    `/api/v1/documents/${encodeURIComponent(documentId)}/facets/${encodeURIComponent(specificationId)}`,
-    { method: "PUT", body: JSON.stringify(given) },
-  );
 }

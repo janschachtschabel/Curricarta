@@ -3,14 +3,14 @@
  * One curriculum of the editors' list (plan M4 A2; SettlingView.vue): what is known of it and what is going to be sent
  * for it, what is to be looked at first, and its box. The box can be reached where the row cannot be chosen, and says
  * why; a row with violations, one being checked and a frozen one have none. What it lacks is written in it
- * (SettlingForm), its subject and grades are corrected in it (SettlingFacets). While a pass runs (`locked`) nothing is
+ * (SettlingForm), its subject and grades are corrected in it (DocumentFacetsForm). While a pass runs (`locked`) nothing is
  * changed.
  */
 import { computed, nextTick, ref, useId } from "vue";
 
 import type { SettlingRow, SettlingWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
-import SettlingFacets from "@/components/SettlingFacets.vue";
+import DocumentFacetsForm from "@/components/DocumentFacetsForm.vue";
 import SettlingForm from "@/components/SettlingForm.vue";
 import SettlingLink from "@/components/SettlingLink.vue";
 import { workWords } from "@/documentMeta";
@@ -170,17 +170,17 @@ function publish(): void {
     </div>
     <SettlingForm v-if="open === 'form' && row.state === 'gaps' && !locked" :row="row" :draft="draft" :offered="offered" @draft="emit('draft', $event)" @reset="emit('reset')" @close="close" />
     <div v-if="open === 'facets' && !locked" class="settling-row__facets">
-      <p class="field__hint">{{ t("settling.facets.hint") }}</p>
-      <SettlingFacets
+      <p class="field__hint">{{ t("facets.hint") }} {{ t("settling.row.facetsAtOnce") }}</p>
+      <DocumentFacetsForm
         v-for="(facet, at) in row.facets"
         :key="facet.specification_id"
         :document-id="row.id"
-        :facet="facet"
+        :facets="facet"
         :number="row.facets.length > 1 ? at + 1 : null"
-        @saved="emit('refresh', t('settling.facets.saved'))"
+        @saved="emit('refresh', t('facets.saved'))"
         @stale="emit('refresh', '')"
       />
-      <button type="button" class="btn link" @click="close">{{ t("settling.facets.close") }}</button>
+      <button type="button" class="btn link" @click="close">{{ t("settling.row.facetsClose") }}</button>
     </div>
   </li>
 </template>

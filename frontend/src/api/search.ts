@@ -55,6 +55,8 @@ export interface SearchFor {
   q: string;
   region?: string;
   sector?: string;
+  subject?: string;
+  stage?: string;
   mine?: boolean;
 }
 

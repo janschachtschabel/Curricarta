@@ -20,7 +20,9 @@ SHORT = "physik-gymnasium-5-10"
 NEW = {"id": None, "title": "Physik, Gymnasium, Klassen 5 bis 10", "region": "DE-NW", "short_title": SHORT}
 
 
-def a_work(url: str, short: str = SHORT, title: str = "Physik am Gymnasium", iri: str | None = None) -> UUID:
+def a_work(
+    url: str, short: str | None = SHORT, title: str = "Physik am Gymnasium", iri: str | None = None
+) -> UUID:
     made = uuid4()
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("INSERT INTO entity (id, kind) VALUES (%s, 'work')", (made,))
@@ -245,3 +247,62 @@ def test_a_row_says_what_its_curricula_are_told_differently_of(
 
     assert row["disagrees"] == ["subject"] == row["facets"][0]["disagrees"]
     assert (row["proposal"]["work"], row["proposal"]["unsure"]) == (None, ["subject"])
+
+
+def test_a_draft_of_another_country_than_its_work_s_says_so_and_is_proposed_one_anew(
+    client: TestClient, url: str, pile: Pile, editor: Header
+) -> None:
+    document = pile.add(regions=["DE-BY"], work_id=a_work(url), issuer="Ministerium", edition="2019")
+    lacking = pile.add(regions=["DE-BY"])
+
+    row = row_of(client, editor, document)
+
+    assert (row["at_odds"], row["disagrees"]) == (["work_region"], [])
+    assert (row["state"], row["missing"]) == ("ready", [])
+    assert row["proposal"]["work"] == NEW | {"region": "DE-BY"}
+    assert (row["proposal"]["issuer"], row["proposal"]["edition"]) == (None, None)
+    # who only follows the states is told too
+    [followed] = listed(client, editor, document=document, proposals=False)["entries"]
+    assert (followed["at_odds"], followed["proposal"]) == (["work_region"], None)
+    # another draft's work is proposed as if it were not there, and its own freeze is not refused
+    other = row_of(client, editor, lacking)
+    assert (other["at_odds"], other["proposal"]["same_work"]) == ([], [])
+    assert other["proposal"]["work"] == NEW | {"region": "DE-BY"}
+    sent = {"accept_violations": False, "checked_run": row["checked_run"]}
+    frozen = client.post(f"/api/v1/documents/{document}/freeze", headers=editor, json=sent)
+    assert frozen.status_code == 200, frozen.text
+
+
+@pytest.mark.parametrize("regions", [[], ["DE-NW"], ["DE-BY", "DE-NW"]])
+def test_a_draft_of_no_country_or_of_its_work_s_among_others_is_no_doubt(
+    client: TestClient, url: str, pile: Pile, editor: Header, regions: list[str]
+) -> None:
+    document = pile.add(regions=regions, work_id=a_work(url), issuer="Ministerium", edition="2019")
+
+    row = row_of(client, editor, document)
+
+    assert (row["at_odds"], row["proposal"]) == ([], None)
+
+
+def test_a_work_that_names_nothing_is_proposed_another_as_ever(
+    client: TestClient, url: str, pile: Pile, editor: Header
+) -> None:
+    nameless = a_work(url, short=None)
+    document, other = pile.add(regions=["DE-BY"], work_id=nameless), pile.add(regions=["DE-BY"])
+
+    row = row_of(client, editor, document)
+
+    assert (row["at_odds"], "short_title" in row["missing"]) == ([], True)
+    assert [each["id"] for each in row["proposal"]["same_work"]] == [other]
+
+
+def test_a_document_that_carries_its_iri_may_be_of_another_country(
+    client: TestClient, url: str, pile: Pile, editor: Header
+) -> None:
+    document = pile.add(regions=["DE-BY"], work_id=a_work(url), issuer="Ministerium", edition="2019")
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("UPDATE document SET iri = 'https://example.org/doc/a' WHERE id = %s", (document,))
+
+    row = row_of(client, editor, document)
+
+    assert (row["at_odds"], row["proposal"]) == ([], None)

@@ -24,12 +24,14 @@ export function choosable(row: SettlingRow, draft: SettlingDraft, iriBase: boole
   }
 }
 
-export type Doubt = "disagrees" | "unsure" | "same_work" | "check_failed" | "withdrawn" | "later";
+export type Doubt = "at_odds" | "disagrees" | "unsure" | "same_work" | "check_failed" | "withdrawn" | "later";
 
 export function doubtsOf(row: SettlingRow): Doubt[] {
   const found: Record<Doubt, boolean> = {
+    at_odds: row.at_odds.length > 0,
     disagrees: row.disagrees.length > 0,
-    unsure: Boolean(row.proposal?.unsure.length),
+    // of the work of a row that has one: what keeps another from being proposed is no question here
+    unsure: Boolean(row.proposal?.unsure.length) && !row.at_odds.length,
     same_work: Boolean(row.proposal?.same_work.length),
     check_failed: row.check_failed !== null,
     withdrawn: row.withdrawn_at !== null,

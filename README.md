@@ -869,7 +869,9 @@ ungültig.
   ein neues (`title`, `region` wie `DE-NW`, `short_title` als Slug wie `lp-physik`) –, nur durch
   Redaktion/Admin (sonst 403 `not_editor`); 404 `no_work` für ein Werk, das es nicht gibt. Ein anderes Werk
   schuldet wie jede Bearbeitung eine neue X5-Prüfung. Metadaten: `PATCH /api/v1/documents/{id}` setzt
-  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert) und `supersedes`, die
+  `issuer`, `edition` und `title` (ausgelassene bleiben, `null` oder leerer Text leert), `regions`, die Länder,
+  in denen der Bestand das Dokument zählt (`null` oder leer: das Land des Werks; auch unter einer IRI zu ändern,
+  ein festgeschriebenes über seine Entwurfskopie), und `supersedes`, die
   Fassung, die das Dokument ersetzt (`cur:supersedes`, die ID eines Dokuments oder `null`):
   festgeschrieben, desselben Werks, unter einer anderen IRI, für den Aufrufer
   lesbar und ohne Kreis über die Revisionen, sonst 422 `invalid_field` (`details.field` `supersedes`,
@@ -884,7 +886,7 @@ ungültig.
   festgeschrieben; hat das Dokument schon seine IRI (festgeschrieben oder Entwurfskopie), bleiben Werk,
   Herausgeber und Fassung, aus denen sie besteht (409 `named`). Audit `document.work` bzw. `document.edit`;
   die Antwort ist das Dokument. Wer mitschickt, was er vor sich hatte (`instead_of`: beim Werk dessen ID oder
-  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`), überschreibt nichts, was inzwischen
+  `null`, bei den Metadaten ein Objekt mit `issuer`, `edition`, `title`, `regions` – diese in beliebiger Folge), überschreibt nichts, was inzwischen
   jemand anders gesetzt hat: 409 `work_changed` (`details.work`, das Werk, das jetzt dort steht) bzw.
   `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
   Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
@@ -948,7 +950,24 @@ ungültig.
   auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
   `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit. Je
   Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
-  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten.
+  widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten. `GET
+  /api/v1/documents/{id}/facets` nennt sie jedem, der das Dokument lesen darf: bei einem festgeschriebenen, was
+  die Landkarte zählt, bei einem Entwurf, was das Festschreiben schriebe; `disagrees` nur, wer es bearbeitet.
+- Bestand: `GET /api/v1/coverage` sagt jedem Konto dasselbe: wie viele freigegebene Lehrpläne eines Bereichs
+  hier liegen (`sector`, Standard `school`), in der Schule je Fach und Land, sonst je Land. Je Zelle nennt sie
+  `here`, `older` (Ausgaben, die eine freigegebene neue abgelöst hat; sie zählen erst mit `superseded=true` in
+  `here` mit) und `register`: `known`, wo das Register dort eine Adresse kennt, sonst `none`, nie eine Zahl.
+  Eine Zelle, die fehlt, heißt: Hier liegt nichts, nicht: Es gibt nichts. Von einer Ausgabe zählt ihre höchste
+  freigegebene Revision; ein Lehrplan für zwei Länder steht in beiden Zellen und zählt in der Zeile einmal.
+  `stage` und `school_form` filtern (`none`: nicht bekannt), `without_stage` und `without_school_form` sagen, wie
+  viele deshalb fehlen, weil niemand die Angabe kennt, `without_subject`, bei wie vielen das Fach ganz
+  oder für einen Lehrplan darin fehlt. `not_counted`
+  sind Dokumente des Bereichs, für die noch nichts geschrieben ist, `older_rules` solche nach einem früheren
+  Regelstand (beides behebt `python -m app.db.map_rules`). Hinter einer Zahl steht `GET
+  /api/v1/documents/page?mapped=true` mit `sector`, `region`, `subject` und denselben Filtern: dieselbe
+  Bedingung, also gleich viele. Hinter `known` steht `GET /api/v1/coverage/register` mit denselben Filtern, jede
+  Adresse einmal (`limit`, `offset`): nur Einträge ohne Konto, nie den Upload eines anderen, auch nicht für die
+  Redaktion. Ein Eintrag der Länderrecherche hat sein Fach aus dem Titel, sonst steht er unter `none`.
 - Freigeben: `PUT /api/v1/documents/{id}/publication` (`{"audience": "accounts"}`), nur Redaktion/Admin (sonst
   403 `not_editor`), gibt ein festgeschriebenes Dokument für alle Konten zum Lesen frei; `DELETE
   /api/v1/documents/{id}/publication` (204) nimmt die Freigabe zurück, ab der nächsten Antwort: jede Redaktion
@@ -968,9 +987,12 @@ ungültig.
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
   stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `region` ist dann auch das Land des Werks,
+  und `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
-- Suche im Wortlaut: `POST /api/v1/search` (`q` höchstens 200 Zeichen; `sector`, `region`, `subject`, `stage`,
+- Suche im Wortlaut: `POST /api/v1/search` (`q` höchstens 200 Zeichen; `sector`, `region`, `subject` (auch mit den
+  Fächern, die im Bestand in seiner Zeile stehen), `stage`,
   `mine`, `limit` höchstens 50, Standard 20, `offset`) findet für jedes Konto die Abschnitte der freigegebenen und
   der eigenen Dokumente, in denen alle Wörter stehen: im Wortlaut, wo die Rechte ihn zeigen lassen
   (`wording_searched`), sonst nur in den Titeln der Abschnitte. Je Dokument kommen die Zahl der Abschnitte und die
@@ -1000,7 +1022,9 @@ ungültig.
   Ergänzen, kein Vorschlag), und wo keine andere Ausgabe beteiligt ist; `unsure` sagt, warum keines
   vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten, `same_work` andere Entwürfe der Liste
   mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu Fach, Jahrgängen, Stufe oder Schulform
-  widersprechen. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
+  widersprechen; `at_odds` nennt `work_region`, wo ein Dokument ohne IRI Länder angibt und das Land seines
+  Werks nicht darunter ist: Die IRI nennte es für immer. Abgewiesen wird deshalb nichts, `proposal` schlägt ein
+  Werk vor, als hätte es keines. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
   `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
   /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie
   scheiterte, oder `cancelled`, wenn sie abgebrochen wurde, `statements` zählt, wie viele Aussagen (`all`)

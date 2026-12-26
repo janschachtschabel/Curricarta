@@ -11,10 +11,12 @@ import type { SearchAsked } from "@/searchPlace";
 const PAGE = 20;
 
 /** What is asked of the server: only what is set. */
-const askedOf = ({ q, region, sector, mine }: SearchAsked): SearchFor => ({
+const askedOf = ({ q, region, sector, subject, stage, mine }: SearchAsked): SearchFor => ({
   q,
   ...(region && { region }),
   ...(sector && { sector }),
+  ...(subject && { subject }),
+  ...(stage && { stage }),
   ...(mine && { mine }),
 });
 

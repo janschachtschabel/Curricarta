@@ -188,7 +188,7 @@ def test_the_documents_are_chosen_by_what_they_are(connection: psycopg.Connectio
     a_plan(connection, LIGHT, title="Bayern", regions=["DE-BY"])
     a_plan(connection, LIGHT, title="Werk", regions=[])  # the country of its work: DE-NW
 
-    for key, stage in (("physik", "primary"), ("chemie", "lower_secondary")):
+    for key, stage in (("physik", "primary"), ("chemie", "lower_secondary"), ("ethik", "primary")):
         specification = add_entity(connection, "specification")
         connection.execute("ALTER TABLE specification DISABLE TRIGGER USER")
         connection.execute(
@@ -214,6 +214,8 @@ def test_the_documents_are_chosen_by_what_they_are(connection: psycopg.Connectio
     assert titles(subject="physik") == {"Physik"}
     assert titles(subject="physik", stage="primary") == {"Physik"}
     assert titles(subject="physik", stage="lower_secondary") == set(), "of one curriculum, not of two"
+    assert titles(subject="philosophie-ethik") == {"Physik"}, "with the finer subjects of its line of the map"
+    assert titles(subject="philosophie") == set()
     assert titles(mine=True) == {"Physik"}
     assert titles(sector="school") == {"Physik", "Bayern", "Werk"}
     assert titles(sector="vocational") == set()

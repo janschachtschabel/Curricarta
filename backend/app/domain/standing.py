@@ -1,6 +1,7 @@
 """How far a document is from its freeze (plan M4 A2): one rule for the freeze, which refuses by it
 (app/db/freezing.py), and for the editors' list, which shows it (app/db/settling.py)."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Final, Literal, get_args
 from uuid import UUID
@@ -9,6 +10,7 @@ from app.domain.iris import names_part
 
 Missing = Literal["work", "region", "short_title", "issuer", "edition"]  # what an IRI is made of
 Listed = Literal["gaps", "check_owed", "checking", "violations", "ready", "frozen"]
+AtOdds = Literal["work_region"]  # what it says of itself against what its IRI is going to say
 State = Listed | Literal["unread"]  # its tree is not all there
 LISTED: Final[tuple[Listed, ...]] = get_args(Listed)
 
@@ -43,6 +45,14 @@ def missing_of(standing: Standing) -> tuple[Missing, ...]:
         "edition": not names_part(standing.edition),
     }
     return tuple(name for name, lacks in lacking.items() if lacks)
+
+
+def at_odds_of(standing: Standing, regions: Collection[str]) -> tuple[AtOdds, ...]:
+    """What of a document of the countries ``regions`` is to be looked at before it is named for good: its IRI
+    takes the country of its work, and the map counts it in its own. One that carries its IRI, or says no
+    country, is as it is meant; a work that names nothing is to be another anyway."""
+    names = standing.iri is None and standing.region is not None and standing.short_title is not None
+    return ("work_region",) if names and regions and standing.region not in regions else ()
 
 
 def state_of(standing: Standing) -> State:

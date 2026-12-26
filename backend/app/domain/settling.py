@@ -16,6 +16,9 @@ work would have but for that, ``unfinished``: to be gone on with, never to be ta
 holds a document of such a title or of another edition: an old plan and a new one may be one curriculum or
 two.
 
+A draft that has a work of a country it is not for is proposed one as if it had none; that is for the editors
+to set at the document, and is held against no other draft.
+
 ``settled`` holds the proposals of one list against each other: two drafts of one edition that get the same
 new work name each other, so that the second takes the work made for the first; two that may be of one work,
 or get one but not by the same edition, get none.
@@ -51,6 +54,7 @@ class Draft:
     titles: tuple[str, ...] = ()  # its own and its curricula's, with their fields
     schools: tuple[str, ...] = ()  # what else is said of the schools they are for
     times: tuple[str, ...] = ()  # and of their time
+    elsewhere: bool = False  # its work is of a country it is not for: proposed one anew
 
 
 @dataclass(frozen=True)
@@ -104,7 +108,7 @@ class Works:
 
 def propose(draft: Draft, facets: Sequence[Facets], works: Works) -> Proposal:
     """What the draft lacks, of what is known of its curricula and the ``works`` there are."""
-    said = _work(draft, facets, works) if draft.missing & OF_THE_WORK else Proposal()
+    said = _work(draft, facets, works) if draft.elsewhere or draft.missing & OF_THE_WORK else Proposal()
     issuer = draft.issuers[0] if len(draft.issuers) == 1 and names_part(draft.issuers[0]) else None
     return replace(
         said,

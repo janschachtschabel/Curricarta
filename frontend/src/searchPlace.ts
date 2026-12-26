@@ -3,6 +3,7 @@
 // shared and which servers write down. Told to the account alone that searched: another may sign in in the same tab.
 import type { Sector } from "@/api";
 import { SECTORS } from "@/curriculumFilters";
+import { SCHOOL_STAGES, SUBJECT_LINES } from "@/holdingsFilters";
 import { COUNTRIES, searchOf } from "@/registerFilters";
 import { session } from "@/session";
 
@@ -11,8 +12,14 @@ export interface SearchAsked {
   /** Empty for every Land. */
   region: string;
   sector: Sector | "";
+  /** Both of school alone; empty for every one. */
+  subject: string;
+  stage: string;
   mine: boolean;
 }
+
+/** Whether subject and stage are offered: a curriculum of another sector is told by neither. */
+export const ofSchool = (sector: Sector | ""): boolean => sector === "" || sector === "school";
 
 const LEFT = "wordingSearch";
 
@@ -26,13 +33,16 @@ export function keepSearch(asked: SearchAsked, shown: number): void {
 export function searchLeft(): { asked: SearchAsked; shown: number } | null {
   const left = (window.history.state as Record<string, unknown> | null)?.[LEFT];
   if (typeof left !== "object" || left === null) return null;
-  const { q, region, sector, mine, shown, account } = left as Record<string, unknown>;
+  const { q, region, sector: before, subject, stage, mine, shown, account } = left as Record<string, unknown>;
   if (typeof q !== "string" || !searchOf(q) || account !== session.value?.id) return null;
+  const sector = SECTORS.find((one) => one === before) ?? "";
   return {
     asked: {
       q: searchOf(q),
       region: COUNTRIES.find((one) => one === region) ?? "",
-      sector: SECTORS.find((one) => one === sector) ?? "",
+      sector,
+      subject: (ofSchool(sector) && SUBJECT_LINES.find((one) => one === subject)) || "",
+      stage: (ofSchool(sector) && SCHOOL_STAGES.find((one) => one === stage)) || "",
       mine: mine === true,
     },
     shown: Number.isInteger(shown) ? Number(shown) : 0,

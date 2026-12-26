@@ -1,13 +1,12 @@
 """A document's work and metadata (plan M1 9.6; Paket 9b H3, H4; app/db/document_meta.py): the editors
 (Redaktion, Admin) set its work - one there is, or one made of a title, a country and a short title -,
-its owner and the editors its issuer, edition and title and the edition it supersedes - a frozen one of
-the same work under another IRI the caller reads, else 422 ``invalid_field`` (plan M3a B2). Refused as
-app/api/edit_answers.py says, a
-work there is not with 404 ``no_work``, and what the document's IRI is made of once it has one with 409
-``named``. Who says what they saw there (``instead_of``) writes over nothing another set since: 409
-``work_changed`` (details.work), ``metadata_changed`` (details.now). A second work of a
-country and short title is none to make: 409 ``work_exists`` (details.work, unless the caller may not be told
-of it). Each audited; the answer is the document.
+its owner and the editors its issuer, edition, title and countries and the edition it supersedes - a
+frozen one of the same work under another IRI the caller reads, else 422 ``invalid_field`` (plan M3a B2).
+Refused as app/api/edit_answers.py says, a work there is not with 404 ``no_work``, and what the document's
+IRI is made of once it has one with 409 ``named``. Who says what they saw there (``instead_of``) writes over
+nothing another set since: 409 ``work_changed`` (details.work), ``metadata_changed`` (details.now). A
+second work of a country and short title is none to make: 409 ``work_exists`` (details.work, unless the caller
+may not be told of it). Each audited; the answer is the document.
 """
 
 from typing import Annotated, Any
@@ -18,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import require_account
 from app.api.document_access import EDITED, NOT_YOURS_TO_EDIT, editable_document, reader, visible_document
-from app.api.documents import DocumentOut, document_out
+from app.api.documents import DocumentOut, Notation, document_out
 from app.api.edit_answers import REFUSED, Responses, answers, audit, refusal_of
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
@@ -63,6 +62,7 @@ class SeenMetadataIn(BaseModel):
     title: str | None = None
     issuer: str | None = None
     edition: str | None = None
+    regions: list[Notation] | None = None  # in any order
 
 
 class MetadataIn(BaseModel):
@@ -73,6 +73,7 @@ class MetadataIn(BaseModel):
     title: str | None = None
     issuer: str | None = None
     edition: str | None = None
+    regions: Annotated[list[Notation], Field(max_length=17)] | None = None  # null: its work's
     supersedes: UUID | None = None
     # those of the row the page shows: where one is another by now, nothing is set. One left out is not asked
     instead_of: SeenMetadataIn = SeenMetadataIn()
@@ -123,7 +124,7 @@ async def set_a_work(
 
 @router.patch(
     "/documents/{document_id}",
-    summary="Set the document's issuer, edition or title, or the edition it supersedes",
+    summary="Set the document's issuer, edition, title or countries, or the edition it supersedes",
     responses=answers(NO_DOCUMENT, META_RESPONSES) | EDITED,
 )
 async def set_the_metadata(

@@ -204,6 +204,8 @@ export interface MetaFields {
   title?: string | null;
   issuer?: string | null;
   edition?: string | null;
+  /** The countries it is for; none: its work's. */
+  regions?: string[];
   supersedes?: string | null;
 }
 
@@ -215,7 +217,7 @@ export interface NewWork {
 }
 
 /**
- * Changes the document's title, issuer or edition, or the edition it supersedes, by its owner or an editor
+ * Changes the document's title, issuer, edition or countries, or the edition it supersedes, by its owner or an editor
  * (backend app/api/document_meta.py). 422 `invalid_field` (`details.field`, `problem`; `supersedes` where the
  * edition is no frozen one of the same work under another IRI the caller reads); 409 `frozen`, `job_open`,
  * `not_extracted`, `named` (an IRI holds the issuer and the edition), `metadata_changed` (`details.now`) where one
@@ -224,7 +226,7 @@ export interface NewWork {
 export function editDocument(
   documentId: string,
   fields: MetaFields,
-  insteadOf?: Pick<MetaFields, "issuer" | "edition">,
+  insteadOf?: Pick<MetaFields, "issuer" | "edition" | "regions">,
 ): Promise<CurriculumDocument> {
   return apiFetch<CurriculumDocument>(documentPath(documentId), {
     method: "PATCH",
@@ -283,6 +285,14 @@ export interface DocumentFilters {
   sector?: string;
   /** Only published ones, or only those that are not. */
   published?: boolean;
+  /** What a cell of the map counts (map.ts): its country may be the work's then, and the four below go with it alone. */
+  mapped?: boolean;
+  /** A line of the map, "none" for those without a subject. */
+  subject?: string;
+  stage?: string;
+  school_form?: string;
+  /** With the editions another took the place of. */
+  superseded?: boolean;
 }
 
 /** A page of the documents the caller may read, newest first. */

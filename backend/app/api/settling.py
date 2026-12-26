@@ -21,7 +21,7 @@ from app.core.auth import Principal
 from app.db.settling import SettlingPage, SettlingRow, settling_page
 from app.domain.facets import Fact
 from app.domain.settling import KnownWork, Proposal, Unsure
-from app.domain.standing import Listed, Missing
+from app.domain.standing import AtOdds, Listed, Missing
 
 router = APIRouter(prefix="/api/v1", tags=["documents"], responses=AUTH_RESPONSES)
 Account = Annotated[Principal, Depends(require_account)]
@@ -96,7 +96,11 @@ class ToSettleOut(BaseModel):
     facets: list[FacetsOut]  # one for each of its curricula, each with the token of its change
     # the facts of its curricula that what is known tells differently: to be looked at before it is chosen
     disagrees: list[Fact]
-    proposal: ProposedOut | None  # null where nothing is lacking, it is named, or none is asked for
+    # "work_region": it is for countries its work's is none of, which its IRI would name for good. To be
+    # looked at too; nothing is refused for it, and a work is proposed as if it had none
+    at_odds: list[AtOdds]
+    # null where nothing is lacking or at odds, it is named, or none is asked for
+    proposal: ProposedOut | None
 
 
 class CountsOut(BaseModel):
@@ -179,6 +183,7 @@ def _row(row: SettlingRow, page: SettlingPage) -> ToSettleOut:
         work=work, issuer=standing.issuer, edition=standing.edition, valid_from=told.valid_from,
         issued=told.issued, facets=[facets_out(facet) for facet in row.facets],
         disagrees=sorted({fact for facet in row.facets for fact in facet.facets.disagrees}),
+        at_odds=list(row.at_odds),
         proposal=None if row.proposal is None else _proposal(row.proposal, page),
     )  # fmt: skip
 

@@ -14,6 +14,10 @@ chosen under a lock of the work, so that two drafts do not choose each other at 
 goes when the work changes: a document of another work supersedes none of this one's editions. A change of
 the work or the metadata owes X5 a check: the Kern graph says both.
 
+The countries the document is for go with the metadata too: the map places it by them (view
+mapped_document), and no IRI is made of them - that of its work is -, so a draft copy of a published document
+puts them right under the same IRI.
+
 Who edits a document's tree edits its metadata (DOCUMENT, app/db/editing.py); the work is the editors' alone,
 which the API asks (app/api/document_meta.py).
 """
@@ -39,6 +43,7 @@ from app.vocab.form_values import FieldError
 METADATA: Final = {"title": 1000, "issuer": 500, "edition": 200}
 # what the document's IRI is made of: fixed once it has one
 _NAMING = frozenset({"issuer", "edition"})
+REGIONS = "regions"  # the countries it is for, by their notations; none: its work's
 SUPERSEDES = "supersedes"  # the edition it supersedes, by its document's id
 _SUPERSEDES_LOCK = 0x6B6B_6173  # with the work's hash: the lock of choosing what an edition supersedes
 # an edition the document may supersede: one the reader reads, frozen, of its work, under another IRI, whose
@@ -146,9 +151,10 @@ async def set_metadata(
     given: Mapping[str, object],
     seen: Mapping[str, object] | None = None,
 ) -> bool | None:
-    """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none) and the edition it
-    supersedes (``SUPERSEDES``: a document's id, or None) - whether any changed; None where ``reader`` edits
-    no such document. ChangedSince where one of ``seen`` - ``METADATA``'s keys, as the caller saw them - is
+    """Set the metadata ``given`` (``METADATA``'s keys; a blank text, or None, none), its countries
+    (``REGIONS``: a list, or None) and the edition it supersedes (``SUPERSEDES``: a document's id, or None)
+    - whether any changed; None where ``reader`` edits no such document. ChangedSince where one of ``seen``
+    - ``METADATA``'s keys and ``REGIONS``, in any order, as the caller saw them - is
     neither so nor as given now; FieldError, DocumentNamed for the issuer or edition of a named document, or a
     refusal of ``guard``, and then nothing is changed."""
     async with connection.transaction():
@@ -156,20 +162,24 @@ async def set_metadata(
         if target is None:
             return None
         values: dict[str, object] = {
-            key: value if key == SUPERSEDES else _text(key, value) for key, value in given.items()
+            key: value if key in (SUPERSEDES, REGIONS) else _text(key, value) for key, value in given.items()
         }
+        if REGIONS in values:
+            values[REGIONS] = await _regions(connection, values[REGIONS])
         if SUPERSEDES in values and not (values[SUPERSEDES] is None or isinstance(values[SUPERSEDES], UUID)):
             raise FieldError(SUPERSEDES, "not_offered")
         await guard(connection, document_id)
         cursor = await connection.execute(
-            "SELECT title, issuer, edition, supersedes_id, iri IS NOT NULL FROM document WHERE id = %s",
+            "SELECT title, issuer, edition, supersedes_id, regions, iri IS NOT NULL FROM document"
+            " WHERE id = %s",
             (document_id,),
         )
         found = await cursor.fetchone()
         assert found is not None  # noqa: S101 - the tree's lock holds the document, which target_of found
-        current = dict(zip(("title", "issuer", "edition", SUPERSEDES), found[:4], strict=True))
+        current = dict(zip(("title", "issuer", "edition", SUPERSEDES, REGIONS), found[:5], strict=True))
         if any(
-            current[key] not in (_text(key, was), values.get(key, was)) for key, was in (seen or {}).items()
+            _alike(current[key]) not in (_alike(_shown(key, was)), _alike(values.get(key, _shown(key, was))))
+            for key, was in (seen or {}).items()
         ):
             raise ChangedSince("metadata_changed", {"now": {key: current[key] for key in seen or {}}})
         changed = {key: value for key, value in values.items() if value != current[key]}
@@ -177,7 +187,7 @@ async def set_metadata(
             return False
         if changed.get(SUPERSEDES) is not None:
             await _supersedable(connection, reader, document_id, changed[SUPERSEDES])
-        if found[4] and _NAMING & changed.keys():
+        if found[5] and _NAMING & changed.keys():
             raise DocumentNamed(f"the document {document_id} is named by its IRI: its {sorted(changed)} stay")
         columns = sql.SQL(", ").join(
             sql.SQL("{} = %s").format(sql.Identifier("supersedes_id" if key == SUPERSEDES else key))
@@ -189,6 +199,25 @@ async def set_metadata(
         )
         await mark_edited(connection, document_id)
         return True
+
+
+def _shown(key: str, was: object) -> object:
+    """A value the caller saw, as it would be stored."""
+    return (was or []) if key == REGIONS else _text(key, was)
+
+
+def _alike(value: object) -> object:
+    """The countries as a set: their order is no change."""
+    return frozenset(value) if isinstance(value, list) else value
+
+
+async def _regions(connection: psycopg.AsyncConnection, value: object) -> list[str]:
+    """The countries, each once; FieldError for one the region vocabulary does not hold."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or await unknown_regions(connection, value):
+        raise FieldError(REGIONS, "not_offered")
+    return list(dict.fromkeys(value))
 
 
 async def _supersedable(

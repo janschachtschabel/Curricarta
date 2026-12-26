@@ -8,7 +8,7 @@ import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
 import { doubtTexts, facetText, missingText, movedText, titleOf } from "@/settlingWords";
 
-import { facetsOf, gapsOf, KNOWN_WORK, proposalOf, rowOf } from "./settlingFixtures";
+import { facetsOf, elsewhereOf, gapsOf, KNOWN_WORK, proposalOf, rowOf } from "./settlingFixtures";
 
 const APP = join(process.cwd(), "..", "backend", "app");
 const read = (...path: string[]) => readFileSync(join(APP, ...path), "utf8");
@@ -20,10 +20,11 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const typesFollow: [
   Same<api.SettlingState, keyof typeof messages.settling.groups>,
   Same<api.SettlingMissing, keyof typeof messages.settling.missing>,
+  Same<api.SettlingAtOdds, keyof typeof messages.settling.atOdds>,
   Same<api.SettlingUnsure | "similar_draft", keyof typeof messages.settling.unsure>,
-  Same<api.SettlingFact, keyof typeof messages.settling.facts>,
-  Same<api.SchoolStage, keyof typeof messages.settling.stages>,
-] = [true, true, true, true, true];
+  Same<api.FacetFact | "stages", keyof typeof messages.facets.facts>,
+  Same<api.SchoolStage, keyof typeof messages.facets.stages>,
+] = [true, true, true, true, true, true];
 
 describe("the words of the editors' list", () => {
   const standing = read("domain", "standing.py");
@@ -40,10 +41,10 @@ describe("the words of the editors' list", () => {
   it("name each subject, school form and stage a curriculum is counted by", () => {
     const subjects = [...read("domain", "subjects.py").matchAll(/^\s+Subject\("([^"]+)", "([^"]+)"/gm)].map(([, id, name]) => [id, name]);
     expect(subjects.length).toBeGreaterThan(40);
-    expect(Object.entries(messages.settling.subjects).sort()).toEqual(subjects.sort());
+    expect(Object.entries(messages.facets.subjects).sort()).toEqual(subjects.sort());
     const forms = [...(/_NAMES[^=]*= \(([\s\S]*?)\n\)/.exec(read("domain", "school_forms.py"))?.[1] ?? "").matchAll(/^ {4}\("([^"]+)"/gm)];
-    expect(keys(messages.settling.schoolForms)).toEqual(forms.map(([, id]) => id).sort());
-    expect(keys(messages.settling.stages)).toEqual(literal(read("domain", "grades.py"), "Stage"));
+    expect(keys(messages.facets.schoolForms)).toEqual(forms.map(([, id]) => id).sort());
+    expect(keys(messages.facets.stages)).toEqual(literal(read("domain", "grades.py"), "Stage"));
   });
 
   it("tell a curriculum's subject, grades and school forms, or its stages where it has no grades", () => {
@@ -82,6 +83,16 @@ describe("the words of the editors' list", () => {
       t("settling.doubts.later", { revision: 3 }),
     ]);
     expect(doubtTexts(rowOf("a", { check_failed: "lease_lost" }))[0]).toBe(`${t("settling.doubts.check_failed")} ${t("jobs.failures.lease_lost")}`);
+  });
+
+  it("tell a work of another country, what follows, and the work that would fit", () => {
+    const [said, ...more] = doubtTexts(elsewhereOf("a"));
+    expect(said).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
+    expect(said).toContain("Nach dem Festschreiben steht Nordrhein-Westfalen für immer in der IRI.");
+    expect(said).toContain(`Passen würde das Werk ${isolate("Physik Gymnasium 5-10 (Bayern, physik-gymnasium-5-10)")}`);
+    expect(more).toEqual([]);
+    // what keeps a work from being proposed is asked of a row that takes one here alone
+    expect(doubtTexts(elsewhereOf("a", { proposal: proposalOf({ work: null, unsure: ["variant"] }) }))).toHaveLength(1);
   });
 
   it("tell a check that was cancelled from one that failed", () => {

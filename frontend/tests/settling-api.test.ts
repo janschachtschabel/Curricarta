@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { editDocument, listSettling, setFacets, setWork } from "@/api";
+import { editDocument, listSettling, setWork } from "@/api";
 
 const call = (at = 0) => vi.mocked(fetch).mock.calls[at] as [string, RequestInit];
 
@@ -35,12 +35,5 @@ describe("the requests of the editors' list", () => {
 
     expect(JSON.parse(call(0)[1].body as string)).toEqual({ work_id: "w1" });
     expect(JSON.parse(call(1)[1].body as string)).toEqual({ issuer: "MSB" });
-  });
-
-  it("set a curriculum's facts with the revision they were shown at", async () => {
-    await setFacets("d1", "spec1", { revision: 2, subject: "chemie" });
-
-    expect([call()[0], call()[1].method]).toEqual(["/api/v1/documents/d1/facets/spec1", "PUT"]);
-    expect(JSON.parse(call()[1].body as string)).toEqual({ revision: 2, subject: "chemie" });
   });
 });

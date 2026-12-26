@@ -209,3 +209,47 @@ def test_the_list_by_work_gives_the_work_s_documents_the_caller_reads_however_ma
     assert listed(stranger, work) == []
     assert listed(editor, uuid.uuid4()) == []
     assert len(client.get("/api/v1/documents", headers=editor).json()) == 1  # the cap, without a work
+
+
+def test_the_countries_are_put_right_until_it_is_frozen_named_or_not(client: TestClient, url: str) -> None:
+    document, owner = a_document(client, url)
+    path = f"/api/v1/documents/{document}"
+    named(url, document)  # a draft copy of a published one: its IRI holds the work's country, not its own
+
+    moved = client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY", "DE-HE"]})
+    same = client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY"]})  # not audited
+    unknown = client.patch(path, headers=owner, json={"regions": ["DE-XX"]})
+    none = client.patch(path, headers=owner, json={"regions": None})
+    named(url, document, frozen=True)
+    frozen = client.patch(path, headers=owner, json={"regions": ["DE-BY"]})
+
+    assert (moved.status_code, moved.json()["regions"], moved.json()["iri"]) == (200, ["DE-HE", "DE-BY"], IRI)
+    assert (same.status_code, none.json()["regions"]) == (200, [])
+    assert (unknown.status_code, unknown.json()["details"]) == (
+        422, {"field": "regions", "problem": "not_offered"},
+    )  # fmt: skip
+    assert (frozen.status_code, frozen.json()["code"]) == (409, "frozen")
+    assert rows(
+        url, "SELECT details->'fields' FROM audit_log WHERE action = 'document.edit' ORDER BY id"
+    ) == [(["regions"],), (["regions"],)]
+    assert rows(url, "SELECT edited_at IS NOT NULL FROM document WHERE id = %s", document) == [(True,)]
+
+
+def test_countries_set_by_another_since_are_not_written_over(client: TestClient, url: str) -> None:
+    document, owner = a_document(client, url)
+    path = f"/api/v1/documents/{document}"
+    assert client.patch(path, headers=owner, json={"regions": ["DE-HE", "DE-BY"]}).status_code == 200
+
+    late = client.patch(
+        path, headers=owner, json={"regions": ["DE-SN"], "instead_of": {"regions": ["DE-NW"]}}
+    )
+    unseen = client.patch(path, headers=owner, json={"regions": ["DE-SN"], "instead_of": {"regions": None}})
+
+    for refused in (late, unseen):
+        assert (refused.status_code, refused.json()["code"]) == (409, "metadata_changed")
+        assert refused.json()["details"] == {"now": {"regions": ["DE-HE", "DE-BY"]}}
+    # whatever the order they are named in; a repeat changes nothing, and is no conflict
+    seen = {"regions": ["DE-SN"], "instead_of": {"regions": ["DE-BY", "DE-HE"]}}
+    for _ in range(2):
+        assert client.patch(path, headers=owner, json=seen).status_code == 200
+    assert rows(url, "SELECT regions FROM document") == [(["DE-SN"],)]

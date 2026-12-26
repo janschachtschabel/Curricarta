@@ -1,7 +1,8 @@
 // The editors' list, "Freigabe in Reihe", in words (plan M4 A2; SettlingRow.vue and the questions about its rows).
-import type { SettlingFacets, SettlingMissing, SettlingRow } from "@/api";
+import type { DocumentFacets, SettlingMissing, SettlingRow } from "@/api";
 import { isolate } from "@/bidi";
-import { workWords } from "@/documentMeta";
+import { gradesText } from "@/documentFacets";
+import { elsewhereText, workWords } from "@/documentMeta";
 import { LOCALE, messages, t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
 import { word } from "@/registerWords";
@@ -29,21 +30,20 @@ export const missingText = (missing: readonly SettlingMissing[]): string =>
 export const movedText = (parts: readonly ChangedPart[]): string =>
   t("settling.row.moved", { parts: listed(parts.map((part) => messages.settling.parts[part])) });
 
-function gradesText({ grades }: SettlingFacets): string {
+function gradesInLine({ grades }: DocumentFacets): string {
   if (!grades) return "";
   const { grade_from: from, grade_to: to } = grades;
-  if (from === 0) return to === 0 ? t("settling.facets.kindergarten") : t("settling.facets.fromKindergarten", { to });
-  return from === to ? t("settling.facets.oneGrade", { from }) : t("settling.facets.grades", { from, to });
+  return from === 0 ? gradesText(grades) : t("facets.inLine", { count: to - from + 1, grades: gradesText(grades) });
 }
 
 /** What a curriculum is counted by. */
-export function facetText(facet: SettlingFacets): string {
-  const grades = gradesText(facet);
+export function facetText(facet: DocumentFacets): string {
+  const grades = gradesInLine(facet);
   const words = [
-    facet.subject ? word(messages.settling.subjects, facet.subject) : "",
+    facet.subject ? word(messages.facets.subjects, facet.subject) : "",
     grades,
-    ...facet.school_forms.map((form) => word(messages.settling.schoolForms, form)),
-    ...(grades ? [] : facet.stages.map((stage) => word(messages.settling.stages, stage))),
+    ...facet.school_forms.map((form) => word(messages.facets.schoolForms, form)),
+    ...(grades ? [] : facet.stages.map((stage) => word(messages.facets.stages, stage))),
   ].filter(Boolean);
   return words.length ? listed(words) : t("settling.row.noFacets");
 }
@@ -63,8 +63,16 @@ function firstOf(names: string[]): string {
 const placed = (others: Twin[]): string =>
   firstOf(others.map((one) => (one.at ? t("settling.placed", { title: spokenTitle(one), place: one.at.place, group: messages.settling.groups[one.at.state] }) : spokenTitle(one))));
 
+/** The work that would fit is named where one is proposed: it is set on the document's page. */
+export function atOddsText({ regions, work, proposal }: SettlingRow): string {
+  const fitting = proposal?.work;
+  const said = elsewhereText(regions, work);
+  return fitting ? `${said} ${t("settling.atOddsFits", { work: isolate(workWords({ ...fitting, id: fitting.id ?? "", iri: null })) })}` : said;
+}
+
 const DOUBTS: Record<Doubt, (row: SettlingRow) => string[]> = {
-  disagrees: ({ disagrees }) => [t("settling.doubts.disagrees", { facts: listed(disagrees.map((fact) => messages.settling.facts[fact])) })],
+  at_odds: (row) => [atOddsText(row)],
+  disagrees: ({ disagrees }) => [t("settling.doubts.disagrees", { facts: listed(disagrees.map((fact) => messages.facets.facts[fact])) })],
   unsure: ({ proposal }) =>
     (proposal?.unsure ?? []).map((why) => messages.settling.unsure[why === "similar" && !proposal?.similar_works.length ? "similar_draft" : why]),
   same_work: ({ proposal }) => {

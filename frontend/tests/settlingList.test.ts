@@ -5,7 +5,7 @@ import { ApiError, type SettlingRow } from "@/api";
 import { t } from "@/i18n/de";
 import type { SettlingList } from "@/settlingList";
 
-import { gapsOf, pageOf, proposalOf, rowOf } from "./settlingFixtures";
+import { elsewhereOf, gapsOf, pageOf, proposalOf, rowOf } from "./settlingFixtures";
 import { answer, kept, openList } from "./settlingListPage";
 
 let list: SettlingList;
@@ -174,6 +174,41 @@ describe("a chosen row", () => {
     expect([...list.chosen.value]).toEqual(["r1", "r2"]);
     list.chooseNone("freeze");
     expect(list.chosen.value.size).toBe(0);
+  });
+});
+
+describe("a row whose work is of another country", () => {
+  const bare = () => elsewhereOf("r3", { proposal: null });
+
+  it("is left out by choose all, and chosen by its own box alone", async () => {
+    kept.rows = [rowOf("r1"), elsewhereOf("r3")];
+    await open();
+    expect(list.chooseAll("freeze")).toEqual({ chosen: 1, doubted: 1, lacking: 0 });
+    expect([...list.chosen.value]).toEqual(["r1"]);
+    list.choose("r3", true);
+    expect([...list.chosen.value]).toEqual(["r1", "r3"]);
+  });
+
+  it("stays chosen no more once it is found to be one", async () => {
+    kept.rows = [rowOf("r3")];
+    await open();
+    list.choose("r3", true);
+    kept.rows = [bare()];
+    await list.read();
+    expect(list.chosen.value.size).toBe(0);
+  });
+
+  it("brings the work proposed anew, asked for by itself", async () => {
+    kept.rows = [rowOf("r1"), elsewhereOf("r3")];
+    vi.mocked(api.listSettling).mockImplementation(async (asked) => {
+      const page = await answer(asked);
+      return asked?.proposals ? page : { ...page, entries: page.entries.map((row) => ({ ...row, proposal: null })) };
+    });
+    await open();
+    expect(list.group("ready").map((row) => row.proposal?.work?.region)).toEqual([undefined, "DE-BY"]);
+    expect(vi.mocked(api.listSettling)).toHaveBeenCalledWith({ documents: ["r3"], proposals: true });
+    // what is proposed is no part of what it is sent with: it has a work
+    expect(list.draftFor(list.group("ready")[1]).work).toEqual({ kind: "none" });
   });
 });
 

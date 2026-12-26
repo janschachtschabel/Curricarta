@@ -28,6 +28,7 @@ import DocumentEdition from "@/components/DocumentEdition.vue";
 import DocumentEditors from "@/components/DocumentEditors.vue";
 import DocumentExport from "@/components/DocumentExport.vue";
 import DocumentExtraction from "@/components/DocumentExtraction.vue";
+import DocumentFacets from "@/components/DocumentFacets.vue";
 import DocumentFacts from "@/components/DocumentFacts.vue";
 import DocumentFindings from "@/components/DocumentFindings.vue";
 import DocumentFreeze from "@/components/DocumentFreeze.vue";
@@ -203,6 +204,9 @@ watch(
       <!-- its entry closed to its owner: no retry changes whose content it is -->
       <EmptyState v-else :level="2" :title="t('conversionPage.hiddenTitle')" :body="t('refusals.file_hidden')" />
       <DocumentFacts class="document__section" :document="document_" :source-hidden="sourceHidden" />
+      <!-- the map counts schools by them; read again as the extraction moves on -->
+      <DocumentFacets v-if="told.content && document_.sector === 'school'" :key="document_.id" class="document__section"
+        :document-id="document_.id" :refresh="unitsRead + interpreted" />
       <DocumentSource
         :key="document_.source_id"
         class="document__section"

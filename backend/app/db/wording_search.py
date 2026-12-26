@@ -34,6 +34,7 @@ from app.db.access import CONTENT_EDITABLE, WORDING, content_shown
 from app.db.search_bounds import bounded, drafts_within
 from app.db.section_words import APART, PASSAGES, as_searched, sections_of
 from app.db.source_queries import Reader
+from app.domain.subjects import subjects_under
 from app.sources.register import EDUCATION_SECTORS
 
 SECTIONS: Final = 3  # shown of a document
@@ -84,9 +85,9 @@ WHERE (c.on_map OR {CONTENT_EDITABLE})
     AND (%(sector)s::text IS NULL OR d.sector_iri IN (
         SELECT v.iri FROM vocab_concept v WHERE v.scheme_iri = %(sectors)s AND v.notation = %(sector)s))
     AND (%(region)s::text IS NULL OR %(region)s = ANY (told.regions))
-    AND ((%(subject)s::text IS NULL AND %(stage)s::text IS NULL) OR EXISTS (
+    AND ((%(subjects)s::text[] IS NULL AND %(stage)s::text IS NULL) OR EXISTS (
         SELECT FROM specification_facet f WHERE f.document_id = d.id
-            AND (%(subject)s::text IS NULL OR f.subject_key = %(subject)s)
+            AND (%(subjects)s::text[] IS NULL OR f.subject_key = ANY (%(subjects)s))
             AND (%(stage)s::text IS NULL OR %(stage)s = ANY (f.stages))))
 ORDER BY coalesce(d.edited_at, d.created_at) DESC, d.id DESC
 """  # noqa: S608 - fixed parts
@@ -154,9 +155,8 @@ ORDER BY c.document_id, c.place
 class SearchFilters:
     sector: str | None = None  # a notation, "school"
     region: str | None = None  # a notation, "DE-NW": one of the document's own, or its work's
-    # what one and the same curriculum of it is counted by (table specification_facet), which a draft has once
-    # somebody set it by hand
-    subject: str | None = None
+    # of one and the same curriculum (table specification_facet), a draft's once somebody set it by hand
+    subject: str | None = None  # with the finer ones of its group
     stage: str | None = None
     mine: bool = False  # the reader's own alone
 
@@ -225,8 +225,7 @@ async def search_wording(
     limit: int, offset: int,
 ) -> SearchPage:  # fmt: skip
     """The documents with a section that holds the ``term``, as above: first those of which a title does, then
-    those with the most sections. OnlyStopWords where it holds no word, SearchTooLong where
-    it takes too long. In a transaction of its own."""
+    those with the most sections. OnlyStopWords where it holds no word, SearchTooLong if it takes too long."""
     async with bounded() as bound, connection.transaction():
         await connection.execute(_ONE_MOMENT)
         await connection.execute(_NO_JIT)
@@ -239,7 +238,8 @@ async def search_wording(
         await bound.hold(connection)
         cursor = await connection.execute(_PERMITTED, reader.binds() | {
             "sector": filters.sector, "sectors": EDUCATION_SECTORS, "region": filters.region,
-            "subject": filters.subject, "stage": filters.stage, "mine": filters.mine,
+            "subjects": filters.subject and subjects_under(filters.subject), "stage": filters.stage,
+            "mine": filters.mine,
         })  # fmt: skip
         permitted = [_Permitted(*row) for row in await cursor.fetchall()]
         drafts = [each for each in permitted if each.state == "draft"]

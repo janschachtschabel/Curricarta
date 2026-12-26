@@ -24,6 +24,9 @@ export interface SettlingFilters {
 
 const none = (): Record<SettlingState, number> => ({ gaps: 0, check_owed: 0, checking: 0, violations: 0, ready: 0, frozen: 0 });
 
+/** What lacks something, and what has a work of another country, are proposed one. */
+const isProposedFor = ({ state, at_odds }: SettlingRow): boolean => state === "gaps" || at_odds.length > 0;
+
 /** `before`: what the page held of its rows when an ended sign-in took it away. */
 export function useSettlingList(filters: () => SettlingFilters, before: SettlingKept | null = null) {
   const rows = shallowRef<SettlingRow[]>([]);
@@ -119,7 +122,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
         beyond.add(before.id); // where it stands among its new ones is not known
       }
       if (!row) return [];
-      return [!proposals && row.state === "gaps" && !row.proposal ? { ...row, proposal: before.proposal } : row];
+      return [!proposals && isProposedFor(row) && !row.proposal ? { ...row, proposal: before.proposal } : row];
     });
     totals.value = next;
     iriBase.value = page.iri_base;
@@ -139,9 +142,9 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
     });
   }
 
-  /** Those of a page that lack something since their check, with what is proposed for it: without, no doubt shows. */
+  /** Those of a page something is proposed for, with that where it was not asked for: without, no doubt shows. */
   async function withProposals(page: SettlingPage): Promise<SettlingPage> {
-    const bare = page.entries.filter((row) => row.state === "gaps").map((row) => row.id);
+    const bare = page.entries.filter((row) => isProposedFor(row) && !row.proposal).map((row) => row.id);
     if (!bare.length) return page;
     const { entries } = await listSettling({ documents: bare, proposals: true });
     const full = new Map(entries.map((row) => [row.id, row]));
@@ -182,8 +185,10 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
     }
   }
 
-  const asOf = (state: SettlingState, limit: number, offset = 0): Promise<SettlingPage> =>
-    listSettling({ ...filters(), state, proposals: state === "gaps", limit, offset });
+  async function asOf(state: SettlingState, limit: number, offset = 0): Promise<SettlingPage> {
+    const page = await listSettling({ ...filters(), state, proposals: state === "gaps", limit, offset });
+    return state === "gaps" ? page : withProposals(page);
+  }
   const asShown = (state: SettlingState): Promise<SettlingPage> => asOf(state, Math.min(Math.max(reached[state], AT_FIRST), MOST_SETTLING));
 
   /** The first rows of each state: the gaps, whose answer counts all, then those of the states that have any. */
@@ -219,7 +224,7 @@ export function useSettlingList(filters: () => SettlingFilters, before: Settling
       if (left || mine !== generation) return;
       const now = [...found.values()];
       count(group("checking").map((row) => [row.id, found.get(row.id)?.state ?? "checking"]));
-      const moved = own.letGo(changesOf(now, (row) => row.state === "gaps"));
+      const moved = own.letGo(changesOf(now, isProposedFor));
       const gone = letGone([...own.chosen.value].filter((id) => !found.has(id)));
       rows.value = now;
       totals.value = none();

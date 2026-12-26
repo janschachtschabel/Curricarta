@@ -2,16 +2,18 @@
 /**
  * The question before rows are frozen and published (plan M4 A2): how many, which - the first by name, the others
  * to be opened -, what others will see by the rights of each, that a freeze cannot be
- * taken back, and how many hold statements nobody has looked at - told, no bar. The keyboard starts on the way out.
+ * taken back, how many hold statements nobody has looked at, and
+ * which name another country than their work - told, no bar. The keyboard starts on the way out.
  * One that is frozen already is asked about alone (`publish`), with its past and its rights.
  */
 import { computed } from "vue";
 
 import type { RightsStatus, SettlingRow } from "@/api";
+import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { messages, t } from "@/i18n/de";
 import { opensWording } from "@/publicationWords";
-import { doubtTexts, titleOf } from "@/settlingWords";
+import { atOddsText, doubtTexts, titleOf } from "@/settlingWords";
 
 const props = defineProps<{ rows: SettlingRow[]; publish?: boolean }>();
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
@@ -31,6 +33,8 @@ const past = computed(() => {
   const [row] = props.rows;
   return [...doubtTexts(row), seenWith(row.rights_status)];
 });
+/** Those whose IRI is going to name another country than they do. */
+const elsewhere = computed(() => props.rows.filter(({ at_odds }) => at_odds.length));
 /** What others will see, by the rights among those chosen. */
 const seen = computed(() =>
   [...new Set(props.rows.map((row) => row.rights_status))].map((status) =>
@@ -72,6 +76,12 @@ const seen = computed(() =>
         <template v-else-if="unseen">{{ t("settling.freeze.unseen", { count: unseen }) }}</template>
         <template v-else>{{ t("settling.freeze.allSeen") }}</template>
       </p>
+      <div v-if="elsewhere.length" data-test="elsewhere">
+        <p><AppIcon name="warning" /> {{ t("settling.freeze.elsewhere") }}</p>
+        <ul>
+          <li v-for="row in elsewhere" :key="row.id"><bdi>{{ nameOf(row) }}</bdi>: {{ atOddsText(row) }}</li>
+        </ul>
+      </div>
       <p>{{ t("settling.freeze.which") }}</p>
       <ul>
         <li v-for="row in named" :key="row.id"><bdi>{{ nameOf(row) }}</bdi></li>

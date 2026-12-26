@@ -104,6 +104,8 @@ describe("the search in the wording", () => {
       .mockImplementation((_, { offset } = {}) => Promise.resolve(searchPage(offset ? further : found, { total_documents: 50 })));
     const first = await open();
     await first.get("select").setValue("DE-TH");
+    await first.get("#search-subject").setValue("physik");
+    await first.get("#search-stage").setValue("primary");
     await first.get("input[type=checkbox]").setValue(true);
     await search(first, "Brechung");
     await first.get("[data-test=more]").trigger("click");
@@ -115,7 +117,25 @@ describe("the search in the wording", () => {
 
     expect(again.get<HTMLInputElement>("input[type=search]").element.value).toBe("Brechung");
     expect(again.get<HTMLSelectElement>("select").element.value).toBe("DE-TH");
-    expect(asked).toHaveBeenCalledExactlyOnceWith({ q: "Brechung", region: "DE-TH", mine: true }, { limit: 40 });
+    expect(again.get<HTMLSelectElement>("#search-subject").element.value).toBe("physik");
+    expect(asked).toHaveBeenCalledExactlyOnceWith(
+      { q: "Brechung", region: "DE-TH", subject: "physik", stage: "primary", mine: true },
+      { limit: 40 },
+    );
+  });
+
+  it("asks for no filter of the entry it does not offer", async () => {
+    const left = { q: "Optik", region: "XX", sector: "school", subject: "ethik", stage: "higher", mine: 1, shown: 0, account: "0190-a" };
+    window.history.replaceState({ ...window.history.state, wordingSearch: left }, "");
+    const asked = vi.spyOn(api, "searchWording").mockResolvedValue(searchPage());
+    await open();
+    expect(asked).toHaveBeenCalledExactlyOnceWith({ q: "Optik", sector: "school" }, { limit: 20 });
+
+    shown?.unmount();
+    window.history.replaceState({ ...window.history.state, wordingSearch: { ...left, sector: "vocational", subject: "physik", stage: "primary" } }, "");
+    asked.mockClear();
+    await open();
+    expect(asked).toHaveBeenCalledExactlyOnceWith({ q: "Optik", sector: "vocational" }, { limit: 20 });
   });
 
   it("finds it again after a reload, once the account is told", async () => {
@@ -150,7 +170,7 @@ describe("the search in the wording", () => {
   it("searches again as a filter changes, once there was a search", async () => {
     const asked = vi.spyOn(api, "searchWording").mockResolvedValue(searchPage());
     const wrapper = await open();
-    await wrapper.findAll("select")[1].setValue("school");
+    await wrapper.get("#search-sector").setValue("school");
     expect(asked).not.toHaveBeenCalled();
     await search(wrapper, "Optik");
     await wrapper.get("input[type=checkbox]").setValue(true);
@@ -160,6 +180,32 @@ describe("the search in the wording", () => {
       { q: "Optik", sector: "school" },
       { q: "Optik", sector: "school", mine: true },
     ]);
+  });
+
+  it("filters by subject and stage, of school alone", async () => {
+    const asked = vi.spyOn(api, "searchWording").mockResolvedValue(searchPage());
+    const wrapper = await open();
+    const offered = (id: string) => wrapper.findAll(`#${id} option`).map((one) => one.text());
+    expect(offered("search-subject")).toEqual(expect.arrayContaining(["jedes Fach", "Physik", "Philosophie/Ethik"]));
+    expect(offered("search-subject"), "told under Philosophie/Ethik").not.toContain("Ethik");
+    expect(offered("search-stage")).toEqual(["jede Stufe", "Primarstufe", "Sekundarstufe I", "Sekundarstufe II"]);
+    expect(wrapper.get("#search-subject").attributes("aria-describedby")).toBe("search-school-hint");
+    expect(wrapper.get("#search-school-hint").text()).toContain("nicht bekannt");
+    await search(wrapper, "Optik");
+    await wrapper.get("#search-subject").setValue("physik");
+    await wrapper.get("#search-stage").setValue("lower_secondary");
+    await wrapper.get("#search-sector").setValue("vocational");
+    await flushPromises();
+
+    expect(asked.mock.calls.map(([one]) => one)).toEqual([
+      { q: "Optik" },
+      { q: "Optik", subject: "physik" },
+      { q: "Optik", subject: "physik", stage: "lower_secondary" },
+      { q: "Optik", sector: "vocational" },
+    ]);
+    expect(wrapper.find("#search-subject").exists()).toBe(false);
+    expect(wrapper.find("#search-stage").exists()).toBe(false);
+    expect(await violations(wrapper.html())).toEqual([]);
   });
 
   it("empty: says so where nothing is found, and where there is nothing to search", async () => {

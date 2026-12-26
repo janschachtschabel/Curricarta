@@ -72,6 +72,9 @@ STRUCTURE: Final = _of({
     "ContextOut": "formality origin review_status sector",
     "ContinuedOut": "id",
     "ConversionOut": "printed_pages",
+    "CoverageCell": "region",
+    "CoverageLine": "subject",
+    "CoverageOut": "sector",
     "DecompositionOut": "autonomy competence_dimension knowledge_type operator_iri origin review_status",
     "DocumentOccupationsOut": "directory",
     "DocumentOut": "document_type_iri edition iri issuer origin_url regions sector title",
@@ -85,6 +88,7 @@ STRUCTURE: Final = _of({
     "Info": "name version",
     "IntroductionOut": "license license_url text title url",  # of an article, never of a document
     "KindOut": "iri label",
+    "KnownPlan": "country subjects title url",  # an entry of no account, as in the register
     "LevelOut": "competence_dimension dimension level level_to origin relation review_status",
     "LevelRuleOut": "dimensions unless",
     "MemPlanOut": "attribution class_iri graph iri land_iri licence region school_types subjects title",

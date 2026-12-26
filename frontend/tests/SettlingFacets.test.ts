@@ -9,7 +9,7 @@ import { router } from "@/router";
 import { draftOf } from "@/settlingDraft";
 
 import { violations } from "./axe";
-import { facetsOf, pageOf, rowOf } from "./settlingFixtures";
+import { facetsOf, rowOf } from "./settlingFixtures";
 
 let shown: VueWrapper | null = null;
 const boundOf = (of: Row) => ({ row: of, draft: draftOf(of), chosen: false, mayChoose: true, iriBase: true, moved: null, turn: null, locked: false });
@@ -62,94 +62,94 @@ describe("a curriculum's subject and grades", () => {
   };
 
   it("sends what was changed alone, with the revision shown, and has the row read again", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf({ revision: 2 }));
+    vi.spyOn(api, "setDocumentFacets").mockResolvedValue(facetsOf({ revision: 2 }));
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
+    await labelled(wrapper, t("facets.facts.subject")).setValue("chemie");
     await save(wrapper);
 
-    expect(api.setFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: "chemie" });
-    expect(own(wrapper).emitted("refresh")).toEqual([[t("settling.facets.saved")]]);
+    expect(api.setDocumentFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: "chemie" });
+    expect(own(wrapper).emitted("refresh")).toEqual([[t("facets.saved")]]);
   });
 
   it("sends grades, school forms and stages, and says there are none", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
+    vi.spyOn(api, "setDocumentFacets").mockResolvedValue(facetsOf());
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.from")).setValue("7");
+    await labelled(wrapper, t("facets.from")).setValue("7");
     await labelled(wrapper, "Gesamtschule").setValue(true);
     await labelled(wrapper, "Gymnasium").setValue(false);
     await labelled(wrapper, "Sekundarstufe I").setValue(false);
     await save(wrapper);
-    expect(api.setFacets).toHaveBeenLastCalledWith("a", "spec1", { revision: 1, grades: { grade_from: 7, grade_to: 10 }, school_forms: ["gesamtschule"], stages: [] });
+    expect(api.setDocumentFacets).toHaveBeenLastCalledWith("a", "spec1", { revision: 1, grades: { grade_from: 7, grade_to: 10 }, school_forms: ["gesamtschule"], stages: [] });
 
-    await labelled(wrapper, t("settling.facets.from")).setValue("");
-    await labelled(wrapper, t("settling.facets.to")).setValue("");
+    await labelled(wrapper, t("facets.from")).setValue("");
+    await labelled(wrapper, t("facets.to")).setValue("");
     await save(wrapper);
-    expect(vi.mocked(api.setFacets).mock.lastCall?.[2]).toMatchObject({ grades: "none" });
+    expect(vi.mocked(api.setDocumentFacets).mock.lastCall?.[2]).toMatchObject({ grades: "none" });
   });
 
   it("sends nothing for a span that is none, nor where nothing was changed", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
+    vi.spyOn(api, "setDocumentFacets").mockResolvedValue(facetsOf());
     const wrapper = await open();
     await save(wrapper);
-    expect(wrapper.text()).toContain(t("settling.facets.nothing"));
-    await labelled(wrapper, t("settling.facets.from")).setValue("12");
+    expect(wrapper.text()).toContain(t("facets.nothing"));
+    await labelled(wrapper, t("facets.from")).setValue("12");
     await save(wrapper);
-    expect(wrapper.get("[role=alert]").text()).toContain(t("settling.facets.wrongSpan"));
-    expect(api.setFacets).not.toHaveBeenCalled();
+    expect(wrapper.get("[role=alert]").text()).toContain(t("facets.wrongSpan"));
+    expect(api.setDocumentFacets).not.toHaveBeenCalled();
   });
 
   it("gives what was set by hand back to the rules", async () => {
-    vi.spyOn(api, "setFacets").mockResolvedValue(facetsOf());
+    vi.spyOn(api, "setDocumentFacets").mockResolvedValue(facetsOf());
     const wrapper = await open(facetsOf({ subject_basis: "human", forms_basis: "human" }));
-    expect(wrapper.text()).toContain(t("settling.facets.byHand", { facts: "Fach, Schulform" }));
-    await button(wrapper, t("settling.facets.back")).trigger("click");
+    expect(wrapper.text()).toContain(t("facets.byHand", { facts: "Fach, Schulform" }));
+    await button(wrapper, t("facets.giveBack")).trigger("click");
     await flushPromises();
-    expect(api.setFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: null, school_forms: null });
+    expect(api.setDocumentFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: null, school_forms: null });
   });
 
   it("says a refusal, has the row read again, and keeps what was typed", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValue(new ApiError("server", 409, "stale_revision", "Stale.", { current: 2 }));
+    vi.spyOn(api, "setDocumentFacets").mockRejectedValue(new ApiError("server", 409, "stale_revision", "Stale.", { current: 2 }));
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
+    await labelled(wrapper, t("facets.facts.subject")).setValue("chemie");
     await save(wrapper);
     expect(wrapper.get("[role=alert]").text()).toContain(t("refusals.stale_revision"));
-    expect(labelled(wrapper, t("settling.facets.subject")).element.value).toBe("chemie");
+    expect(labelled(wrapper, t("facets.facts.subject")).element.value).toBe("chemie");
     expect(own(wrapper).emitted("refresh")).toEqual([[""]]);
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
   it("reads the row after a lost answer and says it saved where it was", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValue(new ApiError("network", 0));
-    vi.spyOn(api, "listSettling").mockResolvedValue(pageOf([rowOf("a", { facets: [facetsOf({ subject: "chemie", subject_basis: "human", revision: 2 })] })]));
+    vi.spyOn(api, "setDocumentFacets").mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "getDocumentFacets").mockResolvedValue([facetsOf({ subject: "chemie", subject_basis: "human", revision: 2 })]);
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
+    await labelled(wrapper, t("facets.facts.subject")).setValue("chemie");
     await save(wrapper);
-    expect(api.setFacets).toHaveBeenCalledTimes(1);
-    expect(own(wrapper).emitted("refresh")).toEqual([[t("settling.facets.saved")]]);
+    expect(api.setDocumentFacets).toHaveBeenCalledTimes(1);
+    expect(own(wrapper).emitted("refresh")).toEqual([[t("facets.saved")]]);
   });
 
   it("keeps of what was typed only what the editor changed, where another set the rest meanwhile", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValueOnce(new ApiError("server", 409, "stale_revision", "Stale.", { current: 2 }));
+    vi.spyOn(api, "setDocumentFacets").mockRejectedValueOnce(new ApiError("server", 409, "stale_revision", "Stale.", { current: 2 }));
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("chemie");
+    await labelled(wrapper, t("facets.facts.subject")).setValue("chemie");
     await save(wrapper);
     const now = facetsOf({ revision: 2, grades: { grade_from: 7, grade_to: 9 }, grades_basis: "human" });
     await wrapper.setProps({ bound: boundOf(rowOf("a", { facets: [now] })) });
-    expect(labelled(wrapper, t("settling.facets.from")).element.value).toBe("7");
+    expect(labelled(wrapper, t("facets.from")).element.value).toBe("7");
 
-    vi.mocked(api.setFacets).mockResolvedValue(facetsOf());
+    vi.mocked(api.setDocumentFacets).mockResolvedValue(facetsOf());
     await save(wrapper);
-    expect(api.setFacets).toHaveBeenLastCalledWith("a", "spec1", { revision: 2, subject: "chemie" });
+    expect(api.setDocumentFacets).toHaveBeenLastCalledWith("a", "spec1", { revision: 2, subject: "chemie" });
   });
 
   it("says by hand that the subject is not known, rather than give it back to the rules", async () => {
-    vi.spyOn(api, "setFacets").mockRejectedValue(new ApiError("network", 0));
+    vi.spyOn(api, "setDocumentFacets").mockRejectedValue(new ApiError("network", 0));
     const none = facetsOf({ subject: null, subject_basis: "human", revision: 2 });
-    vi.spyOn(api, "listSettling").mockResolvedValue(pageOf([rowOf("a", { facets: [none] })]));
+    vi.spyOn(api, "getDocumentFacets").mockResolvedValue([none]);
     const wrapper = await open();
-    await labelled(wrapper, t("settling.facets.subject")).setValue("");
+    await labelled(wrapper, t("facets.facts.subject")).setValue("");
     await save(wrapper);
-    expect(api.setFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: "none" });
-    expect(own(wrapper).emitted("refresh")).toEqual([[t("settling.facets.saved")]]);
+    expect(api.setDocumentFacets).toHaveBeenCalledWith("a", "spec1", { revision: 1, subject: "none" });
+    expect(own(wrapper).emitted("refresh")).toEqual([[t("facets.saved")]]);
   });
 });

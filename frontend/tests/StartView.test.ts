@@ -92,6 +92,7 @@ describe("the start page for an account", () => {
     expect(ways(wrapper)).toEqual([
       ["/dokumente", "Lehrpläne", "Lies die freigegebenen Lehrpläne und deine eigenen."],
       ["/suche", "Suche", "Finde, wo etwas in den Lehrplänen steht."],
+      ["/bestand", "Bestand", "Sieh nach, welche Lehrpläne hier liegen, nach Fach und Land."],
       ["/quellen", "Quellen", expect.stringContaining("Lade ein Lehrplandokument hoch")],
     ]);
     expect(await violations(wrapper.html())).toEqual([]);
@@ -102,9 +103,10 @@ describe("the start page for an account", () => {
 
     const told = ways(await render());
 
-    expect(told.map(([href]) => href)).toEqual(["/dokumente", "/suche", "/quellen", "/stapel", "/freigabe", "/konzepte", "/verknuepfungen", "/lexikon"]);
+    expect(told.map(([href]) => href)).toEqual(["/dokumente", "/suche", "/bestand", "/quellen", "/stapel", "/freigabe", "/konzepte", "/verknuepfungen", "/lexikon"]);
     expect(told[0][2]).toBe("Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.");
-    expect(told[2][2]).toContain("Rechtestatus");
+    expect(told[2][2]).toContain("wo das Register mehr kennt");
+    expect(told[3][2]).toContain("Rechtestatus");
     expect(told.every(([, , purpose]) => purpose)).toBe(true);
   });
 });

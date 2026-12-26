@@ -7,6 +7,9 @@ it is. "none" for the subject or the grades, an empty list for the others, says 
 ``revision`` is the row's as it was read, null where there was none (409 ``stale_revision`` with the facts as
 they stand). It is no part of the document: no check falls due, and a draft's copy takes it along. Audited as
 ``facet.set`` by the facts named, never by their values.
+
+Whoever reads the document reads them: of a frozen one what the map counts, of a draft what its freeze would
+write (plan M4 A4). That what is known says different things is told to who edits it.
 """
 
 from typing import Annotated, Any, Literal
@@ -17,13 +20,13 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_account
-from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document
+from app.api.document_access import NOT_YOURS_TO_EDIT, editable_document, visible_document
 from app.api.edit_answers import Responses, answers, audit, refusal_of, stale
 from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.db.editing import StaleRevision
-from app.db.facets import Facet, reckoned, set_facets
+from app.db.facets import Facet, counted_by, reckoned, set_facets
 from app.db.nodes import lock_tree
 from app.domain.facets import NONE, Basis, Fact
 from app.domain.grades import FIRST, LAST, STAGES, Stage
@@ -82,6 +85,21 @@ class FacetsOut(BaseModel):
     school_forms: list[str]
     forms_basis: Basis
     disagrees: list[Fact]  # of which what is known says different things
+
+
+@router.get(
+    "/documents/{document_id}/facets",
+    summary="What the document's curricula are counted by: subject, grades, stages and school forms",
+    responses={404: {"model": ErrorBody, "description": "no_document: none the caller may read"}},
+)
+async def read_facets(document_id: UUID, request: Request, who: Account) -> list[FacetsOut]:
+    async with request.app.state.pool.connection() as connection:
+        document = await visible_document(connection, who, request.app.state.settings, document_id)
+        tell = reckoned if document.frozen_at is None else counted_by
+        found = [facets_out(facet) for facet in await tell(connection, document_id)]
+    if document.may_edit:
+        return found
+    return [facet.model_copy(update={"disagrees": []}) for facet in found]
 
 
 @router.put(

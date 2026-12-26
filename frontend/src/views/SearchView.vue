@@ -12,10 +12,10 @@ import ErrorState from "@/components/ErrorState.vue";
 import HitList from "@/components/HitList.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
+import SearchFilter from "@/components/SearchFilter.vue";
 import SearchHelp from "@/components/SearchHelp.vue";
-import { SECTORS } from "@/curriculumFilters";
-import { messages, t } from "@/i18n/de";
-import { COUNTRIES, MAX_SEARCH_SIGNS } from "@/registerFilters";
+import { t } from "@/i18n/de";
+import { MAX_SEARCH_SIGNS } from "@/registerFilters";
 import { keepSearch, searchLeft, type SearchAsked } from "@/searchPlace";
 import { ensureSession } from "@/session";
 import { useWordingSearch } from "@/wordingSearch";
@@ -23,7 +23,7 @@ import { useWordingSearch } from "@/wordingSearch";
 const { page, loading, loadingMore, failure, partial, fault, said, search, more } = useWordingSearch();
 const typed = ref("");
 /** What was searched for last; blank before the first search. */
-const asked = reactive<SearchAsked>({ q: "", region: "", sector: "", mine: false });
+const asked = reactive<SearchAsked>({ q: "", region: "", sector: "", subject: "", stage: "", mine: false });
 /** The words the answer shown is to, while others are typed or searched for. */
 const answered = ref("");
 /** An answer after it must not write into the next page's history entry. */
@@ -68,7 +68,7 @@ function submit(): void {
   void run();
 }
 
-function filter(changes: Partial<SearchAsked>): void {
+function filter(changes: SearchAsked): void {
   Object.assign(asked, changes);
   if (asked.q) void run();
 }
@@ -88,8 +88,6 @@ async function further(): Promise<void> {
   await nextTick();
   hits.value?.item(first)?.focus();
 }
-
-const chosen = (event: Event) => (event.target as HTMLSelectElement).value;
 
 onMounted(async () => {
   await ensureSession(); // after a reload: whose search it was is asked
@@ -129,27 +127,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="fault" id="search-fault" class="field__error">{{ fault }}</p>
       <p id="search-hint" class="field__hint search-page__hint">{{ t("wordingSearch.termHint") }}</p>
-      <div class="field-grid">
-        <div class="field">
-          <label for="search-region">{{ t("sources.filter.country") }}</label>
-          <select id="search-region" class="form-select" aria-describedby="search-region-hint" :value="asked.region" @change="filter({ region: chosen($event) })">
-            <option value="">{{ t("sources.filter.anyCountry") }}</option>
-            <option v-for="code in COUNTRIES" :key="code" :value="code">{{ messages.sources.countries[code] }}</option>
-          </select>
-          <p id="search-region-hint" class="field__hint">{{ t("curricula.filter.regionHint", { all: messages.sources.countries.DE }) }}</p>
-        </div>
-        <div class="field">
-          <label for="search-sector">{{ t("documents.page.facts.sector") }}</label>
-          <select id="search-sector" class="form-select" :value="asked.sector" @change="filter({ sector: SECTORS.find((one) => one === chosen($event)) ?? '' })">
-            <option value="">{{ t("curricula.filter.anySector") }}</option>
-            <option v-for="one in SECTORS" :key="one" :value="one">{{ messages.documents.sectors[one] }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="field checkbox-field">
-        <input id="search-mine" type="checkbox" :checked="asked.mine" @change="filter({ mine: ($event.target as HTMLInputElement).checked })" />
-        <label for="search-mine">{{ t("wordingSearch.mine") }}</label>
-      </div>
+      <SearchFilter :model-value="asked" @update:model-value="filter" />
     </form>
     <!-- always in the page, so the first answer is read out -->
     <p class="visually-hidden" role="status" data-test="said">{{ said }}</p>

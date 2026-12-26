@@ -13,6 +13,7 @@ import DocumentView from "@/views/DocumentView.vue";
 
 import { assessmentOf, assessmentsOf } from "./assessmentFixtures";
 import { violations } from "./axe";
+import { facetsOf } from "./coverageFixtures";
 import { documentOf } from "./documentFixtures";
 import { occupationLinkOf, serveOccupations, trainedOf } from "./occupationFixtures";
 import { detail } from "./registerEntries";
@@ -58,6 +59,7 @@ beforeEach(() => {
     }),
   );
   vi.spyOn(api, "getSource").mockResolvedValue(detail({ mine: false }));
+  vi.spyOn(api, "getDocumentFacets").mockResolvedValue([facetsOf()]);
   vi.spyOn(api, "listDocuments").mockResolvedValue([]);
   vi.spyOn(api, "getSpecifications").mockResolvedValue(specificationsOf({ editable: false, closed: "frozen" }));
   vi.spyOn(api, "getAssessments").mockResolvedValue(assessmentsOf({ editable: false, closed: "frozen" }));
