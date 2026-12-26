@@ -141,26 +141,26 @@ def _test_parts() -> list[list[str]]:
     return [str(part["paths"]).split() for part in JOBS["backend-tests"]["strategy"]["matrix"]["include"]]
 
 
-def _holding_tests(tests: Path) -> set[str]:
-    """The top-level entries under ``tests`` that pytest collects from: its folders with a test file
-    anywhere below, and its own test files."""
-    patterns = ("test_*.py", "*_test.py")
-
-    def holds(path: Path) -> bool:
-        if path.is_dir():
-            return any(next(path.rglob(pattern), None) for pattern in patterns)
-        return any(path.match(pattern) for pattern in patterns)
-
-    return {f"tests/{path.name}" for path in tests.iterdir() if holds(path)}
+def _test_files(backend: Path, path: str = "tests") -> list[str]:
+    """The test files pytest collects from ``path``, a file, a folder or a pattern as the shell expands it."""
+    named = sorted(backend.glob(path))
+    files = [file for entry in named for file in ([entry] if entry.is_file() else entry.rglob("*.py"))]
+    return [
+        file.relative_to(backend).as_posix()
+        for file in files
+        if file.match("test_*.py") or file.match("*_test.py")
+    ]
 
 
 def test_the_backend_tests_run_in_parts_that_leave_no_test_out_and_none_twice() -> None:
     parts = _test_parts()
-    every = [path for part in parts for path in part]
+    backend = ROOT / "backend"
+    named = {path: _test_files(backend, path) for part in parts for path in part}
+    every = sorted(file for files in named.values() for file in files)
 
     assert len(parts) >= 2
-    assert len(every) == len(set(every)), every
-    assert set(every) == _holding_tests(ROOT / "backend" / "tests")
+    assert all(named.values()), [path for path, files in named.items() if not files]
+    assert every == sorted(_test_files(backend))
     assert "${{ matrix.paths }}" in _command("backend-tests", r"-m pytest")
     # its checks are named by the part, not by the paths, which change with each rebalancing
     assert JOBS["backend-tests"]["name"] == "backend-tests (${{ matrix.part }})"
@@ -172,16 +172,27 @@ def test_the_checks_beside_the_tests_run_once() -> None:
         assert running == ["backend"], check
 
 
-def test_the_entries_holding_tests_are_found_however_deep_their_files_lie(tmp_path: Path) -> None:
+def test_the_test_files_are_found_however_deep_they_lie_and_by_a_pattern(tmp_path: Path) -> None:
+    tests = tmp_path / "tests"
     for folder in ("flat", "deep/er", "helpers"):
-        (tmp_path / folder).mkdir(parents=True)
-    (tmp_path / "flat" / "test_a.py").touch()
-    (tmp_path / "deep" / "er" / "b_test.py").touch()
-    (tmp_path / "helpers" / "support.py").touch()
-    (tmp_path / "test_top.py").touch()
-    (tmp_path / "conftest.py").touch()
+        (tests / folder).mkdir(parents=True)
+    for name in (
+        "flat/test_a.py",
+        "flat/test_z.py",
+        "deep/er/b_test.py",
+        "helpers/support.py",
+        "test_top.py",
+    ):
+        (tests / name).touch()
+    (tests / "conftest.py").touch()
 
-    assert _holding_tests(tmp_path) == {"tests/flat", "tests/deep", "tests/test_top.py"}
+    assert sorted(_test_files(tmp_path)) == [
+        "tests/deep/er/b_test.py",
+        "tests/flat/test_a.py",
+        "tests/flat/test_z.py",
+        "tests/test_top.py",
+    ]
+    assert _test_files(tmp_path, "tests/flat/test_[a-i]*.py") == ["tests/flat/test_a.py"]
 
 
 def test_the_tests_keep_their_coverage() -> None:

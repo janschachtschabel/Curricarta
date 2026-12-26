@@ -48,13 +48,13 @@ jobs:
       # the files are pyproject.toml's, the one list a local run shares
       - run: .venv/bin/python -m mypy
 
-  # The tests in three parts at once, each with a database and an object store of its own, split by the
-  # time their folders take. tests/deploy/test_ci.py holds that every folder and
-  # top-level test file runs in exactly one part.
+  # The tests in four parts at once, each with a database and an object store of its own, split by the
+  # time their folders take, tests/api by its files' first letter. tests/deploy/test_ci.py holds that
+  # every test file runs in exactly one part.
   backend-tests:
     name: backend-tests (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    # two parts took 18 and 27 minutes (pull request 73, 2026-12-25), too near to the limit: hence a third.
+    # of three parts one reached the limit, tests/api alone 24 minutes (2026-12-26): hence a fourth.
     # The limit is for a slower runner, without hiding a hang
     timeout-minutes: 30
     strategy:
@@ -62,10 +62,10 @@ jobs:
       matrix:
         include:
           - part: 1
-            paths: tests/pipeline tests/batches tests/test_chain_batch.py tests/test_logged_rows.py
+            paths: tests/pipeline tests/test_chain_batch.py tests/test_logged_rows.py
           - part: 2
             paths: >-
-              tests/api tests/core tests/vocab tests/conversion tests/embedding tests/deploy tests/sources
+              tests/api/test_[a-i]*.py tests/core tests/vocab tests/conversion tests/embedding tests/deploy tests/sources
               tests/lexicon tests/domain tests/usage tests/llm tests/test_bootstrap.py
               tests/test_version.py tests/test_support.py tests/test_serve.py
               tests/test_preloaded_vocabulary_guard.py
@@ -76,6 +76,8 @@ jobs:
               tests/test_chain_concepts.py tests/test_chain_alignments.py tests/test_chain_introductions.py
               tests/test_reading_path.py tests/test_map_reading.py tests/test_third_party_reading.py
               tests/test_third_party_import.py tests/test_page_and_export.py tests/test_filled_document.py
+          - part: 4
+            paths: tests/api/test_[j-z]*.py tests/batches
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
@@ -118,7 +120,7 @@ jobs:
       - name: Wait for the test object store
         run: for i in $(seq 1 30); do curl -sf --max-time 2 http://127.0.0.1:59000/minio/health/ready && exit 0; sleep 1; done; exit 1
       # each part keeps its data (.coverage.<host>.<pid>.<random>, the processes the tests start
-      # theirs beside it); the floor holds for both together, in backend-coverage
+      # theirs beside it); the floor holds for all together, in backend-coverage
       - run: .venv/bin/python -m coverage run --parallel-mode --source=app -m pytest ${{ matrix.paths }}
       # the files and lines measured and each measured process's command line (runner paths, the
       # invented test credentials above): no secret

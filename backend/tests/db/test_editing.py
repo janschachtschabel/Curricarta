@@ -165,7 +165,8 @@ async def test_a_new_title_leaves_the_node_s_anchors_unchecked(
     made = await a_rule_s_node(connection, document, anchors=(checked, missed))
     query = (
         "SELECT a.match_kind_iri, a.match_score, a.quote, count(ab.block_id) FROM anchor a"
-        " LEFT JOIN anchor_block ab ON ab.anchor_id = a.id WHERE a.node_id = %s GROUP BY a.id ORDER BY a.id"
+        " LEFT JOIN anchor_block ab ON ab.anchor_id = a.id WHERE a.node_id = %s GROUP BY a.id"
+        " ORDER BY a.page_start"
     )
 
     await edit_node(connection, owner(document), made, 1, {"code": "2"})
