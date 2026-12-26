@@ -42,7 +42,9 @@ async def read_a_page(
     request: Request,
     who: Account,
     q: Annotated[SearchText | None, Query(description="in the title, the issuer or the work's title")] = None,
-    region: Annotated[Notation | None, Query(description="DE-NW: one the document names itself")] = None,
+    region: Annotated[
+        Notation | None, Query(description="DE-NW: one the document names, or its work's where it names none")
+    ] = None,
     sector: Annotated[Notation | None, Query(description="a notation of cv:EducationSectors")] = None,
     published: Annotated[
         bool | None, Query(description="only published ones, or only those that are not")
@@ -51,7 +53,7 @@ async def read_a_page(
         bool,
         Query(
             description="what a cell of the map counts: of each published edition its last revision, by"
-            " ``sector``, ``region`` - the work's where it names none - and the four filters below"
+            " ``sector``, ``region`` and the four filters below"
         ),
     ] = False,
     subject: SubjectLine | None = None,

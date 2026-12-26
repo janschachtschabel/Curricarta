@@ -22,6 +22,7 @@ import psycopg
 from psycopg.rows import class_row, dict_row
 
 from app.db.access import DOCUMENT_EDITABLE
+from app.db.countries import countries_of
 from app.db.editing import CV
 from app.db.facets import Facet, facets_told, read_together
 from app.db.publications import LISTS_DOCUMENT as _SEEN
@@ -44,12 +45,13 @@ from app.pipeline.extraction import CHECK_KIND, KEY
 
 _LISTED = f"""{DOCUMENT_EDITABLE} AND {_SEEN} AND d.id NOT IN (SELECT p.document_id FROM publication p)
     AND (d.frozen_at IS NOT NULL OR d.copy_of IS NOT NULL OR last.started_at IS NOT NULL)"""  # noqa: S608
-_ROWS = """
-SELECT d.id, d.source_id, d.title, d.regions, d.valid_from, d.issued, w.title AS work_title,
+_ROWS = f"""
+SELECT d.id, d.source_id, d.title, d.regions, {countries_of("d", "w")} AS countries, d.valid_from, d.issued,
+    w.title AS work_title,
     (SELECT c.notation FROM vocab_concept c WHERE c.iri = d.sector_iri) AS sector, s.rights_status
 FROM document d JOIN source s ON s.id = d.source_id LEFT JOIN work w ON w.id = d.work_id
 WHERE d.id = ANY(%(documents)s) ORDER BY d.created_at DESC, d.id DESC
-"""
+"""  # noqa: S608 - fixed parts
 # each with what those of its documents say that the reader may see: an edition not set is the year their
 # dates agree on
 _WORKS = f"""
@@ -106,7 +108,8 @@ class Told:
     id: UUID
     source_id: UUID
     title: str | None
-    regions: list[str]
+    regions: list[str]  # that it names itself
+    countries: list[str]  # that it is for (app/db/countries.py)
     valid_from: str | None
     issued: str | None
     work_title: str | None
@@ -183,7 +186,7 @@ async def settling_page(
             for row in rows
             if row.id in states
             and (documents is None or row.id in documents)
-            and (region is None or region in row.regions)
+            and (region is None or region in row.countries)
             and (sector is None or sector == row.sector)
         ]
         fitting = [row for row in of_any_state if state is None or states[row.id] == state]

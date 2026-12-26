@@ -160,9 +160,8 @@ def test_a_document_without_a_country_stands_in_its_work_s(
     document = held.add(regions=())
 
     assert cells(told(client, stranger)) == {("physik", "DE"): NOTHING | {"here": 1}}
-    # the list of all documents asks for one's own country, that of a cell for the cell's
     assert listed(client, stranger, subject="physik", region="DE") == ([document], 1)
-    assert client.get(PAGE, headers=stranger, params={"region": "DE"}).json()["total"] == 0
+    assert client.get(PAGE, headers=stranger, params={"region": "DE"}).json()["total"] == 1
 
 
 def test_a_filter_is_met_by_one_curriculum_of_the_document(

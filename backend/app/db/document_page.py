@@ -5,7 +5,7 @@ the filters, the count and the order see nothing else. So neither the total nor 
 of a document that is not theirs. The rows of the page and the count are of one moment.
 
 The list behind a cell of the map (plan M4 A4) is such a page too: of what the cell counts, by the condition
-it counts by (app/db/coverage.py). Its country is the cell's then, which may be the work's.
+it counts by (app/db/coverage.py).
 """
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.db.access import DOCUMENT_READABLE
+from app.db.countries import countries_of
 from app.db.coverage import Cell, cell
 from app.db.documents import TOLD, Document, document_of
 from app.db.searched import holds
@@ -45,14 +46,14 @@ ORDER BY page.created_at DESC, page.id DESC
 """  # noqa: S608 - fixed parts
 
 
-_PAGE = _page("(%(region)s::text IS NULL OR %(region)s = ANY (r.regions))")
+_PAGE = _page(f"(%(region)s::text IS NULL OR %(region)s = ANY ({countries_of('r', 'w')}))")
 _CELL = _page(cell("r.id"))
 
 
 @dataclass(frozen=True)
 class PageFilters:
     text: str | None = None  # in the title, the issuer or the work's title (app/db/searched.py)
-    region: str | None = None  # a notation, "DE-NW": one of the document's own
+    region: str | None = None  # a notation, "DE-NW": of the document, else of its work (app/db/countries.py)
     sector: str | None = None  # a notation, "school"
     published: bool | None = None
     cell: Cell | None = None  # of the map: its list, its sector and country then instead of those above

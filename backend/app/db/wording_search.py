@@ -31,6 +31,7 @@ from uuid import UUID
 import psycopg
 
 from app.db.access import CONTENT_EDITABLE, WORDING, content_shown
+from app.db.countries import countries_of
 from app.db.search_bounds import bounded, drafts_within
 from app.db.section_words import APART, PASSAGES, as_searched, sections_of
 from app.db.source_queries import Reader
@@ -78,8 +79,7 @@ FROM candidate c JOIN document d ON d.id = c.id LEFT JOIN work w ON w.id = d.wor
     LEFT JOIN vocab_concept sector ON sector.iri = d.sector_iri
     LEFT JOIN document_measure number
         ON number.document_id = d.id AND number.measure = 'nodes' AND number.key = ''
-    CROSS JOIN LATERAL (SELECT CASE WHEN cardinality(d.regions) > 0 THEN d.regions
-        ELSE array_remove(ARRAY[w.region], NULL) END AS regions) told
+    CROSS JOIN LATERAL (SELECT {countries_of("d", "w")} AS regions) told
 WHERE (c.on_map OR {CONTENT_EDITABLE})
     AND (NOT %(mine)s OR d.owner_id = %(me)s)
     AND (%(sector)s::text IS NULL OR d.sector_iri IN (

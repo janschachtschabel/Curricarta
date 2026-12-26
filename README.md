@@ -985,10 +985,9 @@ ungültig.
 - Lehrpläne und Werke: `GET /api/v1/documents/page` nennt jedem Konto die Dokumente, die es lesen darf (eigene und
   freigegebene, der Redaktion alle), die neuesten zuerst: `q` (in Titel, Herausgeber und Titel des Werks, ohne
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
-  stören nicht), `region` (wie `DE-NW`, so wie das Dokument sie nennt), `sector`,
+  stören nicht), `region` (wie `DE-NW`: ein Land des Dokuments oder, wo es keines nennt, das seines Werks), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
-  Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `region` ist dann auch das Land des Werks,
-  und `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
+  Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.
 - Suche im Wortlaut: `POST /api/v1/search` (`q` höchstens 200 Zeichen; `sector`, `region`, `subject` (auch mit den
@@ -1005,7 +1004,8 @@ ungültig.
   Anfrage, in keiner Adresse, keinem Log der App und keinem Audit.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
-  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`,
+  Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region` (wie bei den Lehrplänen
+  auch das Land des Werks), `sector`, `state`,
   `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt.
   `counts` zählt je Stand, was zu `region` und `sector` passt, gleich welcher `state` gefragt ist, und ist
   `null` mit `document` oder `proposals=false`. `document` (mehrfach,

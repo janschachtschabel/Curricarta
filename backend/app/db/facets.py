@@ -30,6 +30,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from app.db.countries import countries_of
 from app.db.editing import CV, StaleRevision
 from app.domain.facets import NONE, Facets, Hand, Known, RegisterRow, facets_of
 from app.domain.grades import FIRST, LAST, Grades
@@ -40,9 +41,9 @@ _BINDS: Final = {
     "grade_level": CV + "time_gradeLevel",
     "during": CV + "trel_during",
 }
-_SPECIFICATIONS = """
+_SPECIFICATIONS = f"""
 SELECT s.document_id, s.id, s.title, s.field_text, s.applicability, d.sector_iri,
-    coalesce(d.regions[1], w.region) AS region,
+    ({countries_of("d", "w")})[1] AS region,
     EXISTS (SELECT FROM applicability_context c WHERE c.specification_id = s.id) AS has_contexts,
     array(SELECT c.sector_iri FROM applicability_context c WHERE c.specification_id = s.id
         AND c.review_status_iri = %(confirmed)s AND c.sector_iri IS NOT NULL) AS sectors,
@@ -59,7 +60,7 @@ SELECT s.document_id, s.id, s.title, s.field_text, s.applicability, d.sector_iri
 FROM specification s JOIN document d ON d.id = s.document_id LEFT JOIN work w ON w.id = d.work_id
     LEFT JOIN specification_facet f ON f.specification_id = s.id
 WHERE s.document_id = ANY(%(documents)s) ORDER BY s.document_id, s.key
-"""
+"""  # noqa: S608 - fixed parts
 _REGISTER = """
 SELECT d.id AS document_id, e.subject_key, e.grade_from, e.grade_to, e.school_form
 FROM document d JOIN source own ON own.id = d.source_id JOIN source_seed told ON told.source_id = own.id

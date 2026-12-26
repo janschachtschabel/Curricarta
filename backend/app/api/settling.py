@@ -132,7 +132,9 @@ class SettlingOut(BaseModel):
 async def read_what_is_to_settle(
     request: Request,
     who: Account,
-    region: Annotated[Notation | None, Query(description="DE-NW: one the document names itself")] = None,
+    region: Annotated[
+        Notation | None, Query(description="DE-NW: one the document names, or its work's where it names none")
+    ] = None,
     sector: Annotated[Notation | None, Query(description="a notation of cv:EducationSectors")] = None,
     state: Annotated[Listed | None, Query(description="how far it is from its freeze")] = None,
     proposals: Annotated[
