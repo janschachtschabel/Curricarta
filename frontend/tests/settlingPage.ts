@@ -10,7 +10,7 @@ import SettlingView from "@/views/SettlingView.vue";
 
 import { describeViolations, violations } from "./axe";
 import { documentOf } from "./documentFixtures";
-import { pageOf } from "./settlingFixtures";
+import { countsOf, pageOf } from "./settlingFixtures";
 
 export const server = { rows: [] as SettlingRow[], iriBase: true, editions: [] as api.CurriculumDocument[] };
 export const change = (id: string, changes: Partial<SettlingRow>): void => {
@@ -30,13 +30,15 @@ export function beginSettling(rows: SettlingRow[]): void {
   setSession({ id: "a2", name: "Redakteurin", roles: ["redaktion"] });
   api.setToken("synthetic");
   Object.assign(server, { rows, iriBase: true, editions: [] });
-  vi.spyOn(api, "listSettling").mockImplementation(({ state, documents, region, sector, limit = 50, offset = 0 } = {}) => {
-    const found = server.rows.filter(
+  vi.spyOn(api, "listSettling").mockImplementation(({ state, documents, region, sector, proposals = true, limit = 50, offset = 0 } = {}) => {
+    const all = server.rows.filter(
       (row) =>
-        (!state || row.state === state) && (!documents?.length || documents.includes(row.id)) &&
+        (!documents?.length || documents.includes(row.id)) &&
         (!region || row.regions.includes(region)) && (!sector || row.sector === sector),
     );
-    return Promise.resolve(pageOf(found.slice(offset, offset + limit), { total: found.length, limit, offset, iri_base: server.iriBase }));
+    const found = all.filter((row) => !state || row.state === state);
+    const counts = documents?.length || !proposals ? null : countsOf(all);
+    return Promise.resolve(pageOf(found.slice(offset, offset + limit), { total: found.length, limit, offset, counts, iri_base: server.iriBase }));
   });
   vi.spyOn(api, "listWorkDocuments").mockImplementation((work) => Promise.resolve(server.editions.filter((one) => one.work?.id === work)));
   vi.spyOn(api, "freezeDocument").mockImplementation((id) => {

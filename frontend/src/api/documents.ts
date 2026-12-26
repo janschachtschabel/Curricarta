@@ -234,7 +234,8 @@ export function editDocument(
 
 /**
  * Sets the document's work, a new one or one there is, by an editor. 403 `not_editor`; 422 `invalid_field`;
- * 409 `frozen`, `job_open`, `named`, `work_changed` (`details.work`) where the work is another by now than
+ * 409 `work_exists` for a new one of a country and short title there is one of (`details.work`, where it may be told);
+ * `frozen`, `job_open`, `named`, `work_changed` (`details.work`) where the work is another by now than
  * `insteadOf`, the one the page showed, null for none; 404 `no_work`.
  */
 export function setWork(

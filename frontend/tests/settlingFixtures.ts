@@ -72,3 +72,10 @@ export function gapsOf(id: string, changes: Partial<SettlingRow> = {}): Settling
 export function pageOf(entries: SettlingRow[], changes: Partial<SettlingPage> = {}): SettlingPage {
   return { entries, total: entries.length, limit: 50, offset: 0, counts: null, iri_base: true, ...changes };
 }
+
+/** How many there are of each state, as the server counts the whole list. */
+export function countsOf(rows: SettlingRow[]): NonNullable<SettlingPage["counts"]> {
+  const counts = { gaps: 0, check_owed: 0, checking: 0, violations: 0, ready: 0, frozen: 0 };
+  for (const { state } of rows) counts[state] += 1;
+  return counts;
+}

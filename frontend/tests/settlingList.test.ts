@@ -77,11 +77,6 @@ describe("the editors' list as it is read", () => {
   });
 
   it("asks for the gaps first, and then for the states that have rows alone", async () => {
-    vi.mocked(api.listSettling).mockImplementation(async (asked) => {
-      const page = await answer(asked);
-      const counts = { gaps: 1, check_owed: 0, checking: 0, violations: 1, ready: 2, frozen: 0 };
-      return { ...page, counts: asked?.documents || asked?.proposals === false ? null : counts };
-    });
     await open();
     expect(vi.mocked(api.listSettling).mock.calls.map(([asked]) => asked?.state)).toEqual(["gaps", "violations", "ready"]);
     expect(list.totals.value).toEqual({ gaps: 1, check_owed: 0, checking: 0, violations: 1, ready: 2, frozen: 0 });
