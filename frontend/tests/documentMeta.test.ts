@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError, type DocumentWork } from "@/api";
-import { isElsewhere, metaChanges, saveMeta, saveWork, shortTitleOk, workWords } from "@/documentMeta";
+import { metaChanges, saveMeta, saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { t } from "@/i18n/de";
 
 import { documentOf } from "./documentFixtures";
@@ -156,15 +156,5 @@ describe("setting the work", () => {
       outcome: "failed",
       problem: { text: t("documents.page.edition.workFailed") },
     });
-  });
-});
-
-describe("a work of another country than its curriculum", () => {
-  const of = (region: string, regions: string[], short_title: string | null = "klp") =>
-    isElsewhere(documentOf({ regions, work: { ...work("w1", "Kernlehrplan"), region, short_title } }));
-
-  it("is told as the server tells it in the editors' list: Germany names several countries, not one", () => {
-    expect([of("DE-NW", ["DE-BY"]), of("DE", ["DE-BE"]), of("DE-NW", ["DE-BE", "DE-BB"])]).toEqual([true, true, true]);
-    expect([of("DE", ["DE-BE", "DE-BB"]), of("DE-NW", ["DE-NW", "DE-BY"]), of("DE-NW", []), of("DE-NW", ["DE-BY"], null)]).toEqual([false, false, false, false]);
   });
 });

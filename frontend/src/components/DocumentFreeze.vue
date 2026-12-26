@@ -19,7 +19,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FreezeDialog from "@/components/FreezeDialog.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { elsewhereText, isElsewhere } from "@/documentMeta";
+import { elsewhereText } from "@/documentMeta";
 import { freeze, freezeParts, missingParts, missingWords, partState, type IriPart } from "@/documentRevision";
 import { LOCALE, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -185,7 +185,7 @@ async function run(acceptViolations: boolean): Promise<void> {
       v-if="asking === 'freeze'"
       :title="document.title || t('documents.untitled')"
       :revision="document.revision"
-      :doubt="isElsewhere(document) ? elsewhereText(document.regions, document.work, 'page') : undefined"
+      :doubt="document.at_odds?.length ? elsewhereText(document.regions, document.work, 'page') : undefined"
       @confirm="run(false)"
       @cancel="asking = null"
     />

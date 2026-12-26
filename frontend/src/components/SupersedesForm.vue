@@ -8,7 +8,7 @@
  * edition, a sentence says why there is nothing to choose; while the editions are read only that is shown, so no field
  * goes from under the user. Saved, it says so and the page reads the document again (`changed`); the server's problem
  * with the choice stands at the field - the keyboard taken there from the button or from nothing -, a document closed to
- * the change meanwhile is said and read again, another refusal said.
+ * the change meanwhile, or one another chose an edition for, is said and read again, another refusal said.
  */
 import { computed, ref, useId, watch } from "vue";
 
@@ -81,7 +81,7 @@ async function onSubmit(): Promise<void> {
   }
   status.value = "";
   busy.value = true;
-  const done = await saveMeta(props.document.id, { supersedes });
+  const done = await saveMeta(props.document.id, { supersedes }, props.document);
   busy.value = false;
   if (done.outcome === "saved") {
     status.value = sayAnew(status.value, t("documents.page.edition.supersedesSaved"));

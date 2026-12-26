@@ -87,7 +87,7 @@ describe("freezing a document", () => {
 
   it("says before the question is answered that its work is of another country", async () => {
     const words = "Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.";
-    const wrapper = section({ ...DOCUMENT, regions: ["DE-BY"] });
+    const wrapper = section({ ...DOCUMENT, regions: ["DE-BY"], at_odds: ["work_region"] });
     await freezeButton(wrapper).trigger("click");
     const described = dialog(wrapper).attributes("aria-describedby")!.split(" ").map((id) => globalThis.document.getElementById(id)?.textContent);
     expect(described.join(" ")).toContain(words);
@@ -95,13 +95,10 @@ describe("freezing a document", () => {
     expect(await violations(wrapper.html())).toEqual([]);
     shown?.unmount();
 
-    // named by an IRI, of its work's country among others, or of none of its own: nothing to say
-    for (const changes of [{ regions: ["DE-BY"], iri: "https://example.org/doc/a" }, { regions: ["DE-BY", "DE-NW"] }, { regions: [] }]) {
-      const quiet = section({ ...DOCUMENT, ...changes });
-      await freezeButton(quiet).trigger("click");
-      expect(dialog(quiet).text()).not.toContain("Das Land passt nicht zum Werk");
-      shown?.unmount();
-    }
+    // the server decides it: where it says nothing, nor does the question
+    const quiet = section({ ...DOCUMENT, regions: ["DE-BY"], at_odds: [] });
+    await freezeButton(quiet).trigger("click");
+    expect(dialog(quiet).text()).not.toContain("Der Lehrplan nennt");
   });
 
   it("freezes on yes and hands the frozen document to the page", async () => {

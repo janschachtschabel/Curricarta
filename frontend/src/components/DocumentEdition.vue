@@ -18,7 +18,7 @@ import DocumentMetaForm from "@/components/DocumentMetaForm.vue";
 import RevisionList from "@/components/RevisionList.vue";
 import SupersedesForm from "@/components/SupersedesForm.vue";
 import WorkForm from "@/components/WorkForm.vue";
-import { elsewhereText, isElsewhere, supersededWords, workWords } from "@/documentMeta";
+import { elsewhereText, supersededWords, workWords } from "@/documentMeta";
 import { focusIsFree } from "@/focusRescue";
 import { momentFormat, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -33,8 +33,8 @@ const maySetWork = computed(() => open.value && isEditor() && props.document.iri
 const changing = ref(false); // another work in the place of the one it has
 const setsWork = computed(() => maySetWork.value && (props.document.work === null || changing.value));
 const doubt = computed(() => {
-  const { regions, work } = props.document;
-  return mayChange.value && isElsewhere(props.document) ? elsewhereText(regions, work, isEditor() ? "page" : "owner") : "";
+  const { regions, work, at_odds } = props.document;
+  return mayChange.value && at_odds?.length ? elsewhereText(regions, work, isEditor() ? "page" : "owner") : "";
 });
 const supersedes = computed(() =>
   props.document.supersedes ? supersededWords(props.document.supersedes) : t("documents.page.edition.none"),
