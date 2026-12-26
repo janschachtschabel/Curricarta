@@ -122,6 +122,7 @@ function giveBack(): void {
 .counted-form {
   display: grid;
   gap: var(--space-2);
+  inline-size: 100%;
   max-width: var(--reading-width);
 }
 

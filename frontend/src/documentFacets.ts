@@ -100,7 +100,7 @@ export async function saveFacets(documentId: string, facets: DocumentFacets, giv
       () => setDocumentFacets(documentId, id, given),
       async () => {
         const now = (await getDocumentFacets(documentId)).find((one) => one.specification_id === id);
-        if (now && now.revision !== facets.revision && isGiven(now, given)) return { made: now };
+        if (now && isGiven(now, given)) return { made: now };
         return now?.revision === facets.revision ? "not" : "changed";
       },
       t("facets.saveFailed"),

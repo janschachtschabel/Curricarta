@@ -115,6 +115,21 @@ describe("what a document's curricula are counted by", () => {
     expect(facts(wrapper).Fach).toBe("Chemie");
   });
 
+  it("does not take another's change for its own where the answer is lost", async () => {
+    const wrapper = await open([facetsOf()], ["redaktion"]);
+    const set = vi.spyOn(api, "setDocumentFacets").mockRejectedValue(new ApiError("network", 0));
+    await button(wrapper, "Ändern")!.trigger("click");
+    await wrapper.get("select").setValue("chemie");
+    vi.mocked(api.getDocumentFacets).mockResolvedValue([facetsOf({ subject: "biologie", subject_basis: "human", revision: 2 })]);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(wrapper.get("[role=alert]").text()).toContain("Jemand hat den Lehrplan inzwischen geändert.");
+    expect((wrapper.get("select").element as HTMLSelectElement).value).toBe("chemie");
+    expect(facts(wrapper).Fach).toBe("Biologie");
+  });
+
   it("says a failed reading and reads again", async () => {
     const wrapper = await open([facetsOf()]);
     vi.mocked(api.getDocumentFacets).mockRejectedValueOnce(new Error("weg"));

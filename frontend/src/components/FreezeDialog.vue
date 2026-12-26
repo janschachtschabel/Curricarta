@@ -42,7 +42,7 @@ const listId = useId();
 }
 
 .freeze-dialog__list {
-  margin: 0;
+  margin: 0 0 var(--space-3);
   padding-inline-start: var(--space-3);
 }
 </style>

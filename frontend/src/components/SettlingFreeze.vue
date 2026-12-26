@@ -77,7 +77,7 @@ const seen = computed(() =>
         <template v-else>{{ t("settling.freeze.allSeen") }}</template>
       </p>
       <div v-if="elsewhere.length" data-test="elsewhere">
-        <p><AppIcon name="warning" /> {{ t("settling.freeze.elsewhere", { count: elsewhere.length }) }}</p>
+        <p><AppIcon name="warning" /> {{ t("settling.freeze.elsewhere") }}</p>
         <ul>
           <li v-for="row in elsewhere" :key="row.id"><bdi>{{ nameOf(row) }}</bdi>: {{ atOddsText(row) }}</li>
         </ul>

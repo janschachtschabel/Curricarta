@@ -2306,7 +2306,7 @@ export const messages = {
       unseen: "{count} davon {count|enthält|enthalten} Aussagen, die noch niemand angesehen hat.",
       unseenOne: "Er enthält Aussagen, die noch niemand angesehen hat.",
       allSeen: "Alle Aussagen wurden schon angesehen.",
-      elsewhere: "Bei {count} {count|Lehrplan|Lehrplänen} davon passt das Land nicht zum Werk:",
+      elsewhere: "Sieh hier vorher noch einmal nach:",
       go: "Festschreiben und freigeben",
     },
     publish: {

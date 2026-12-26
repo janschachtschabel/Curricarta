@@ -959,7 +959,8 @@ ungültig.
   Eine Zelle, die fehlt, heißt: Hier liegt nichts, nicht: Es gibt nichts. Von einer Ausgabe zählt ihre höchste
   freigegebene Revision; ein Lehrplan für zwei Länder steht in beiden Zellen und zählt in der Zeile einmal.
   `stage` und `school_form` filtern (`none`: nicht bekannt), `without_stage` und `without_school_form` sagen, wie
-  viele deshalb fehlen, weil niemand die Angabe kennt, `without_subject`, wie viele ohne Fach sind. `not_counted`
+  viele deshalb fehlen, weil niemand die Angabe kennt, `without_subject`, bei wie vielen das Fach ganz
+  oder für einen Lehrplan darin fehlt. `not_counted`
   sind Dokumente des Bereichs, für die noch nichts geschrieben ist, `older_rules` solche nach einem früheren
   Regelstand (beides behebt `python -m app.db.map_rules`). Hinter einer Zahl steht `GET
   /api/v1/documents/page?mapped=true` mit `sector`, `region`, `subject` und denselben Filtern: dieselbe
