@@ -42,7 +42,7 @@ watch([() => props.asked, older], () => void load());
     <!-- aria-pressed: the button stays where it was pressed, and says which list this is -->
     <p v-if="olderCount || older">
       <button type="button" class="btn secondary btn-sm" data-test="older" :aria-pressed="older" @click="older = !older">
-        {{ t("holdings.showOlder", { count: olderCount ?? 0 }) }}
+        {{ olderCount ? t("holdings.showOlder", { count: olderCount }) : t("holdings.showOlderAny") }}
       </button>
     </p>
     <p class="visually-hidden" role="status">{{ filterNotice }}</p>

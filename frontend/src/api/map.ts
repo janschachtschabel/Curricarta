@@ -33,9 +33,9 @@ export interface Coverage {
   older: number;
   /** A subject left out has nothing anywhere. */
   lines: CoverageLine[];
-  /** Null but of school. */
+  /** Those one of whose curricula has none; null but of school. */
   without_subject: number | null;
-  /** What the filters leave out as nobody knows it of them; null where none is set. */
+  /** Those the filter leaves out as nobody knows it of them, 0 where it asks for these; null where none is set. */
   without_stage: number | null;
   without_school_form: number | null;
   /** Of the sector, whatever the filters. */

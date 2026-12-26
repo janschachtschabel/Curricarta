@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import type { Coverage, CurriculumDocument, KnownPlan } from "@/api";
+import { ApiError, type Coverage, type CurriculumDocument, type KnownPlan } from "@/api";
+import { FINER_SUBJECTS } from "@/holdingsFilters";
 import { t } from "@/i18n/de";
 import { router } from "@/router";
 import { clearSession, setSession } from "@/session";
@@ -81,7 +85,7 @@ describe("the page of holdings", () => {
     expect(lead).toContain("Eigene Entwürfe und frühere Fassungen findest du unter „Lehrpläne“.");
     // one of two countries counts once in its row
     expect(cell(wrapper, "Physik", t("holdings.columns.total")).text()).toBe("4");
-    expect(wrapper.text()).toContain("1 Plan hat kein bekanntes Fach.");
+    expect(wrapper.text()).toContain("Bei 1 Plan fehlt das Fach ganz oder zum Teil.");
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -209,15 +213,8 @@ describe("the page of holdings", () => {
     serve({ ...STOCK, not_counted: 2, older_rules: 1 });
     const wrapper = await open();
 
-    expect(wrapper.text()).toContain("2 Pläne sind noch nicht eingeordnet. Sie stehen unter „Ohne Fach“.");
-    expect(wrapper.text()).toContain("1 Plan ist noch nach früheren Regeln eingeordnet.");
-    shown?.unmount();
-
-    // no other sector has a line for those without a subject
-    serve(coverageOf([lineOf(null, [cellOf("DE-SN", { here: 2 })])], { sector: "vocational", without_subject: null, not_counted: 2 }));
-    const vocational = await open({ bereich: "vocational" });
-    expect(vocational.text()).toContain("2 Pläne sind noch nicht eingeordnet.");
-    expect(vocational.text()).not.toContain("Ohne Fach");
+    expect(wrapper.text()).toContain("2 Pläne dieses Bildungsbereichs sind noch nicht vollständig eingeordnet.");
+    expect(wrapper.text()).toContain("1 Plan dieses Bildungsbereichs ist noch nach früheren Regeln eingeordnet.");
   });
 
   it("is honest while it loads, where nothing lies here and where it fails", async () => {
@@ -239,6 +236,69 @@ describe("the page of holdings", () => {
     expect(wrapper.text()).toContain("Hier liegt noch kein Lehrplan");
     expect(wrapper.text()).toContain("nicht: Es gibt nichts");
     expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("tells numbers and links by the filter they were counted by while another loads", async () => {
+    const { coverage } = serve();
+    const wrapper = await open();
+    const late = deferred<Coverage>();
+    coverage.mockReturnValueOnce(late.promise);
+    await wrapper.get("#holdings-stage").setValue("primary");
+    await flushPromises();
+
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Hier liegen 5 Pläne/);
+    expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("href")).toBe("/bestand?fach=physik&land=DE-BY");
+    late.resolve(structuredClone(STOCK));
+    await flushPromises();
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl/);
+    expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("href")).toBe("/bestand?stufe=primary&fach=physik&land=DE-BY");
+  });
+
+  it("says of a selection that it is empty, not of all that is held", async () => {
+    serve(coverageOf([], { without_stage: 3 }));
+    const wrapper = await open({ stufe: "primary" });
+
+    expect(wrapper.get("h2").text()).toBe("Zu deiner Auswahl liegt hier nichts");
+    expect(wrapper.text()).not.toContain("noch kein Lehrplan");
+  });
+
+  it("names no number of older editions where it knows none", async () => {
+    const { coverage } = serve();
+    coverage.mockRejectedValue(new ApiError("network", 0));
+    const wrapper = await open({ fach: "physik", land: "DE-NW", aeltere: "1" });
+
+    expect(wrapper.get("[data-test=older]").text()).toBe("Ältere Ausgaben zeigen");
+  });
+
+  it("says which facts the register's entries lack that a filter leaves out, and nothing of those asked for as unknown", async () => {
+    serve();
+    const place = { fach: "physik", land: "DE-SN" };
+    const wrapper = await open({ ...place, stufe: "primary", schulform: "none" });
+    expect(wrapper.text()).toContain("Einträge, deren Stufe das Register nicht nennt, fehlen in dieser Auswahl.");
+    shown?.unmount();
+
+    const unknown = await open({ ...place, stufe: "none" });
+    expect(unknown.text()).toContain("Im Register bekannt");
+    expect(unknown.text()).not.toContain("fehlen in dieser Auswahl");
+  });
+
+  it("falls back to the table for a subject that has no line of its own", async () => {
+    const { list } = serve();
+    const wrapper = await open({ fach: "ethik", land: "DE-SN" });
+
+    expect(list).not.toHaveBeenCalled();
+    expect(wrapper.find("table").exists()).toBe(true);
+  });
+
+  it("knows the subjects told under another's line, as the backend groups them", () => {
+    const source = readFileSync(join(process.cwd(), "..", "backend", "app", "domain", "subjects.py"), "utf8");
+    const listed = source.slice(source.indexOf("SUBJECTS:"), source.indexOf("\n)", source.indexOf("SUBJECTS:")));
+    const entries = listed.split("Subject(\"").slice(1).map((entry) => [...`"${entry}`.matchAll(/"([^"]+)"/g)].map(([, value]) => value));
+    const keys = entries.map(([key]) => key);
+    const finer = entries.filter((words) => words.length > 2 && keys.includes(words.at(-1)!)).map(([key]) => key);
+
+    expect(finer).toContain("ethik");
+    expect([...FINER_SUBJECTS].sort()).toEqual(finer.sort());
   });
 
   it("keeps what it shows where a reading for a filter comes late", async () => {

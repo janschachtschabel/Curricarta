@@ -92,7 +92,7 @@ export const messages = {
     },
     waysOfEditors: {
       documents: "Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.",
-      holdings: "Sieh nach, welche freigegebenen Lehrpläne hier liegen und wo noch welche fehlen.",
+      holdings: "Sieh nach, welche freigegebenen Lehrpläne hier liegen und wo das Register mehr kennt.",
       sources:
         "Bring Lehrplandokumente ein, leg daraus Lehrpläne an und setz den Rechtestatus: Er entscheidet, ob andere den " +
         "Wortlaut lesen.",
@@ -165,6 +165,7 @@ export const messages = {
     loading: "Der Bestand wird geladen …",
     loadFailed: "Der Bestand wurde nicht geladen.",
     emptyTitle: "Hier liegt noch kein Lehrplan",
+    emptySelection: "Zu deiner Auswahl liegt hier nichts",
     emptyBody: "Auch das Register kennt dazu keinen. Das heißt nur: Hier liegt nichts, nicht: Es gibt nichts.",
     caption: "Lehrpläne nach Fach und Land",
     // names the box that scrolls the table, for whoever reaches it by keyboard
@@ -197,17 +198,20 @@ export const messages = {
       olderEditions: "{count} ältere {count|Ausgabe zählt|Ausgaben zählen} nicht mit, weil es hier eine neuere gibt.",
       withoutStage: "Bei {count} {count|Plan|Plänen} ist die Stufe nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
       withoutSchoolForm: "Bei {count} {count|Plan|Plänen} ist die Schulform nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
-      withoutSubject: "{count} {count|Plan hat|Pläne haben} kein bekanntes Fach.",
-      notCounted: "{count} {count|Plan ist|Pläne sind} noch nicht eingeordnet.",
-      notCountedSchool: "{count} {count|Plan ist|Pläne sind} noch nicht eingeordnet. {count|Er steht|Sie stehen} unter „Ohne Fach“.",
-      olderRules: "{count} {count|Plan ist|Pläne sind} noch nach früheren Regeln eingeordnet.",
+      withoutSubject: "Bei {count} {count|Plan|Plänen} fehlt das Fach ganz oder zum Teil.",
+      // of the whole sector, whatever is chosen
+      notCounted: "{count} {count|Plan|Pläne} dieses Bildungsbereichs {count|ist|sind} noch nicht vollständig eingeordnet.",
+      olderRules: "{count} {count|Plan|Pläne} dieses Bildungsbereichs {count|ist|sind} noch nach früheren Regeln eingeordnet.",
     },
     plansHeading: "Lehrpläne hier",
+    // where the table did not load, their number is not known
+    showOlderAny: "Ältere Ausgaben zeigen",
     showOlder: "{count} ältere {count|Ausgabe|Ausgaben} zeigen",
     known: {
       heading: "Im Register bekannt",
       note: "Eine Adresse im Register ist noch kein Lehrplan hier. Deshalb zählt sie oben nicht mit.",
-      filtered: "Einträge, deren Stufe oder Schulform das Register nicht nennt, fehlen in dieser Auswahl.",
+      filtered: "Einträge, deren {facts} das Register nicht nennt, fehlen in dieser Auswahl.",
+      or: " oder ",
       shown: "{shown} von {total} {total|Adresse|Adressen}",
       none: "Das Register kennt hier keine Adresse.",
       loadFailed: "Die Einträge des Registers wurden nicht geladen.",

@@ -80,7 +80,11 @@ SELECT subject, region, grouping(region) = 1 AS of_a_line, grouping(subject) = 1
     count(DISTINCT id) FILTER (WHERE superseded) AS older
 FROM placed GROUP BY GROUPING SETS ((subject, region), (subject), ())
 """  # noqa: S608 - fixed parts
-_COUNT = f"SELECT count(*) FROM mapped_document held WHERE {cell('held.id')}"  # noqa: S608 - fixed parts
+# of the documents the cell ``open_…`` lets through, how many the one asked for does not: none of their
+# curricula fits
+_LEFT_OUT = f"""SELECT count(*) FROM mapped_document held
+WHERE {cell("held.id").replace("%(cell_", "%(open_")}
+    AND NOT {cell("held.id")}"""  # noqa: S608 - fixed parts
 
 
 @dataclass(frozen=True)
@@ -96,7 +100,8 @@ class Holdings:
     cells: dict[tuple[str | None, str], Count]  # by subject and country; the subject None but of school
     lines: dict[str | None, Count]
     total: Count
-    # that fit but for the stage, or the school form, which nobody knows of them; None where none is asked for
+    # that the filter leaves out though a curriculum of theirs fits but for its stage, or its school form,
+    # which nobody knows; None where none is asked for
     without_stage: int | None
     without_school_form: int | None
     not_counted: int  # of the sector: something of them was never written
@@ -130,12 +135,15 @@ async def holdings(connection: psycopg.AsyncConnection, asked: Cell, sector_iri:
     assert rules is not None  # noqa: S101 - a count is a row
     return Holdings(
         cells, lines, total,
-        None if asked.stage is None else await _count(connection, replace(asked, stage=NONE)),
-        None if asked.school_form is None else await _count(connection, replace(asked, school_form=NONE)),
+        None if asked.stage is None else await _left_out(connection, asked, replace(asked, stage=NONE)),
+        None
+        if asked.school_form is None
+        else await _left_out(connection, asked, replace(asked, school_form=NONE)),
         **rules,
     )  # fmt: skip
 
 
-async def _count(connection: psycopg.AsyncConnection, asked: Cell) -> int:
-    found = await (await connection.execute(_COUNT, asked.binds())).fetchone()
+async def _left_out(connection: psycopg.AsyncConnection, asked: Cell, unknown: Cell) -> int:
+    opened = {name.replace("cell_", "open_"): value for name, value in unknown.binds().items()}
+    found = await (await connection.execute(_LEFT_OUT, asked.binds() | opened)).fetchone()
     return int(found[0]) if found else 0

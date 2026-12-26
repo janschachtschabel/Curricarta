@@ -104,7 +104,7 @@ describe("the start page for an account", () => {
 
     expect(told.map(([href]) => href)).toEqual(["/dokumente", "/bestand", "/quellen", "/stapel", "/konzepte", "/verknuepfungen", "/lexikon"]);
     expect(told[0][2]).toBe("Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.");
-    expect(told[1][2]).toContain("wo noch welche fehlen");
+    expect(told[1][2]).toContain("wo das Register mehr kennt");
     expect(told[2][2]).toContain("Rechtestatus");
   });
 });

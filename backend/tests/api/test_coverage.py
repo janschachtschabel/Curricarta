@@ -8,6 +8,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import register_known
+from app.db.register_known import known_addresses
+from app.domain.facets import Facets, Hand, Known, facets_of
+from app.domain.grades import SCHOOL_SECTOR
 from app.domain.map_rules import MAP_RULES
 from tests.api.held import (
     COVERAGE,
@@ -28,6 +32,7 @@ from tests.api.test_documents import an_account, client, url
 from tests.db.l1 import add_document, add_specification
 
 pytestmark = pytest.mark.pg
+NO_FACETS = facets_of(Known(sector=SCHOOL_SECTOR, region="DE-NW", field_text=None, title=""), Hand())
 __all__ = ["client", "editor", "stranger", "url"]  # the fixtures, shared
 
 
@@ -192,6 +197,25 @@ def test_what_a_filter_leaves_out_unknown_is_told(
     held.add(told=False)
     assert told(client, stranger, stage="lower_secondary")["without_stage"] == 2
     assert listed(client, stranger, sector="school", stage="none")[1] == 2
+    # of those asked for as unknown, none is left out for it
+    unknown = told(client, stranger, stage="none", school_form="none")
+    assert (unknown["total"], unknown["without_stage"], unknown["without_school_form"]) == (1, 0, 0)
+
+
+def test_a_document_one_of_whose_curricula_fits_is_not_left_out(
+    client: TestClient, held: Holdings, stranger: Header
+) -> None:
+    document = held.add(beside=("chemie",))
+    held.execute(
+        "UPDATE specification_facet SET stages = '{}', school_forms = '{}'"
+        " WHERE document_id = %s AND subject_key = 'chemie'",
+        document,
+    )
+
+    for asked in ({"stage": "lower_secondary"}, {"school_form": "gymnasium"}):
+        answer = told(client, stranger, **asked)
+        assert answer["total"] == 1
+        assert {answer["without_stage"], answer["without_school_form"]} == {0, None}
 
 
 def test_a_vocational_curriculum_is_listed_by_its_country(
@@ -395,3 +419,33 @@ def test_a_map_with_nothing_on_it_is_an_answer(client: TestClient, stranger: Hea
         "sector": "school", "total": 0, "older": 0, "without_subject": 0, "without_stage": None,
         "without_school_form": None, "not_counted": 0, "older_rules": 0, "lines": [],
     }  # fmt: skip
+
+
+def test_the_rules_are_asked_of_an_entry_once_however_many_there_are(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cache of a fixed size, read in one order, meets none again once entries outnumber its places."""
+    asked: list[Known] = []
+
+    def counting(known: Known, hand: Hand) -> Facets:
+        asked.append(known)
+        return NO_FACETS
+
+    monkeypatch.setattr(register_known, "facets_of", counting)
+    monkeypatch.setattr(register_known, "_told", {})
+    rows = [
+        {
+            "id": number, "title": f"Rahmenplan {number}", "country": "DE-NW", "url": None,
+            "register_status": "unchecked", "sector_iri": SCHOOL_SECTOR, "by_title": True,
+            "subject_key": None, "grade_from": None, "grade_to": None, "school_form": None,
+        }
+        for number in range(9_000)
+    ]  # fmt: skip
+
+    first = known_addresses(rows)
+    assert (len(first), len(asked)) == (9_000, 9_000)
+    assert known_addresses(rows) == first
+    assert len(asked) == 9_000
+    # one written anew is asked for, and what is no longer there is not kept
+    known_addresses([rows[0] | {"title": "Lehrplan Neu"}])
+    assert len(asked) == 9_001
+    known_addresses(rows[:2])
+    assert len(asked) == 9_003

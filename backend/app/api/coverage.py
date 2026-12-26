@@ -78,11 +78,12 @@ class CoverageOut(BaseModel):
     total: int  # one of two lines once
     older: int
     lines: list[CoverageLine]  # one not named holds nothing, and the register knows of none
-    without_subject: int | None  # null but of school
-    # what the filters leave out since nobody knows it of them; null where none is set
+    without_subject: int | None  # one of whose curricula has none; null but of school
+    # those the filter leaves out since nobody knows it of them, 0 where it asks for these; null where none
+    # is set
     without_stage: int | None
     without_school_form: int | None
-    not_counted: int  # of the sector, whatever the filters: a document something of which was never written
+    not_counted: int  # of the sector, whatever the filters: something of them was never written
     older_rules: int  # those counted by the rules of an image before
 
 

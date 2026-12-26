@@ -3,18 +3,30 @@
  * What the register knows behind a cell (plan M4 A4): addresses, each once, none of them counted - an address is no
  * curriculum held here. Each leads to its entry's page, which says how far it is.
  */
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { listKnownPlans, type CellFilters } from "@/api";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
+import { UNKNOWN } from "@/holdingsFilters";
 import { messages, t } from "@/i18n/de";
 import { useRegisterPage } from "@/useRegisterPage";
 import { entryName } from "@/registerWords";
 
 const props = defineProps<{ asked: CellFilters }>();
+
+/** The facts the filter leaves an entry out for that does not name them; not those asked for as unknown. */
+const lacking = computed(() =>
+  [
+    [props.asked.stage, t("holdings.filter.stage")],
+    [props.asked.school_form, t("holdings.filter.schoolForm")],
+  ]
+    .filter(([asked]) => asked && asked !== UNKNOWN)
+    .map(([, fact]) => fact)
+    .join(t("holdings.known.or")),
+);
 
 const heading = ref<HTMLElement | null>(null);
 const list = ref<HTMLElement | null>(null);
@@ -43,7 +55,7 @@ watch(
   <section aria-labelledby="holdings-known">
     <h3 id="holdings-known" ref="heading" tabindex="-1">{{ t("holdings.known.heading") }}</h3>
     <p class="known__note">{{ t("holdings.known.note") }}</p>
-    <p v-if="asked.stage || asked.school_form" class="known__note">{{ t("holdings.known.filtered") }}</p>
+    <p v-if="lacking" class="known__note">{{ t("holdings.known.filtered", { facts: lacking }) }}</p>
     <p class="visually-hidden" role="status">{{ filterNotice }}</p>
     <LoadingState v-if="loading && !page" />
     <div v-else :aria-busy="loading || undefined">

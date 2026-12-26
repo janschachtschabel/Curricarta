@@ -48,6 +48,8 @@ const filters = computed<HoldingsFilters>({
 });
 
 const coverage = ref<Coverage | null>(null);
+// what the numbers shown were counted by: another choice may wait for its own
+const countedBy = ref(filters.value);
 const loading = ref(false);
 const failure = ref<Notice | null>(null);
 const said = ref("");
@@ -59,12 +61,14 @@ let generation = 0;
 async function load(): Promise<void> {
   const mine = ++generation;
   const again = coverage.value !== null;
+  const asked = filters.value;
   loading.value = true;
   failure.value = null;
   try {
-    const found = await getCoverage(askedOf(filters.value));
+    const found = await getCoverage(askedOf(asked));
     if (mine !== generation) return;
     coverage.value = found;
+    countedBy.value = asked;
     if (again) said.value = sayAnew(said.value, t("holdings.cell.plans", { count: found.total }));
   } catch (error) {
     if (mine !== generation) return;
@@ -91,7 +95,7 @@ watch(
 );
 
 const cell = computed(() => {
-  if (!coverage.value || !place.value) return null;
+  if (!coverage.value || !place.value || !sameAsked(countedBy.value, filters.value)) return null;
   return cellAt(lineAt(coverage.value, place.value.subject), place.value.region);
 });
 const askedOfIt = computed(() => (place.value ? askedOfCell(filters.value, place.value) : null));
@@ -113,11 +117,11 @@ watch(place, async (now, before) => {
 });
 
 const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const selected = computed(() => Boolean(countedBy.value.stage || countedBy.value.schoolForm));
 const lead = computed(() => {
   if (!coverage.value) return "";
-  const { stage, schoolForm } = filters.value;
   const time = timeFormat.format(new Date(coverage.value.as_of));
-  return t(stage || schoolForm ? "holdings.leadFiltered" : "holdings.lead", { count: coverage.value.total, time });
+  return t(selected.value ? "holdings.leadFiltered" : "holdings.lead", { count: coverage.value.total, time });
 });
 /** What the numbers do not say by themselves, while there is something of the kind. */
 const notes = computed(() => {
@@ -128,7 +132,7 @@ const notes = computed(() => {
     withoutStage: now.without_stage,
     withoutSchoolForm: now.without_school_form,
     withoutSubject: now.without_subject,
-    [now.sector === "school" ? "notCountedSchool" : "notCounted"]: now.not_counted,
+    notCounted: now.not_counted,
     olderRules: now.older_rules,
   };
   return Object.entries(told).flatMap(([key, value]) => (value ? [t(`holdings.notes.${key}`, { count: value })] : []));
@@ -161,12 +165,12 @@ const notes = computed(() => {
         <ul v-if="notes.length" class="holdings__notes">
           <li v-for="note in notes" :key="note">{{ note }}</li>
         </ul>
-        <EmptyState v-if="!coverage.lines.length" :level="2" :title="t('holdings.emptyTitle')" :body="t('holdings.emptyBody')" />
+        <EmptyState v-if="!coverage.lines.length" :level="2" :title="t(selected ? 'holdings.emptySelection' : 'holdings.emptyTitle')" :body="t('holdings.emptyBody')" />
         <template v-else-if="coverage.sector === 'school'">
-          <CoverageTable :coverage="coverage" :filters="filters" />
+          <CoverageTable :coverage="coverage" :filters="countedBy" />
           <p class="holdings__left-out">{{ t("holdings.leftOut") }}</p>
         </template>
-        <CoverageCountries v-else :coverage="coverage" :filters="filters" />
+        <CoverageCountries v-else :coverage="coverage" :filters="countedBy" />
       </div>
     </template>
   </div>
