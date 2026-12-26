@@ -69,7 +69,7 @@ def test_a_section_is_told_with_its_excerpt(
         "documents": [{
             "id": str(plan), "title": "Physik", "regions": ["DE-NW"], "sector": "school",
             "issuer": "Ministerium", "edition": "2019", "revision": 1, "state": "published",
-            "superseded": False, "wording_searched": True, "sections": 1,
+            "superseded": False, "newer_revision": None, "wording_searched": True, "sections": 1,
             "first": [{
                 "node_id": str(node), "title": [{"text": "Optik", "hit": False}],
                 "excerpt": [{"text": "Sie beschreiben die ", "hit": False}, {"text": "Brechung", "hit": True},

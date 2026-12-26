@@ -51,7 +51,9 @@ def test_an_unclear_wording_is_not_told_but_the_outline_is(
     assert others.keys() & WORDING == TITLES_TOO
     assert "Wortlaut" not in sent
     # but the address of a private entry and an edition that is not published, as further below
+    # - and what counts in that one's place, which is told of it alone
     kept = {"DocumentOut.origin_url", "SupersededOut.iri", "SupersededOut.edition"}
+    kept |= {"CurrentOut.iri", "CurrentOut.edition"}
     assert (owners.keys() & STRUCTURE) - others.keys() == kept
     for path in OUTLINE[1:]:
         assert client.get(at(whole, path), headers=stranger).json()["wording"] == level, path

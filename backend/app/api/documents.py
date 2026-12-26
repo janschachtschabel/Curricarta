@@ -33,8 +33,9 @@ repaired (409 ``not_extractable``), as a draft copy is not.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
@@ -66,6 +67,7 @@ from app.db.documents import (
     documents_of,
 )
 from app.db.nodes import lock_tree
+from app.db.outdated import Outdated, outdated
 from app.db.runs import RunState, done_stages, last_checks, runs_of
 from app.domain.standing import AtOdds, at_odds_of
 from app.jobs.queue import JobStatus, OpenJob, account_lane, last_jobs
@@ -138,6 +140,15 @@ class SupersededOut(BaseModel):
     edition: str | None
 
 
+class CurrentOut(BaseModel):
+    """The document that counts in another's place: published, so the caller reads it."""
+
+    id: UUID
+    iri: str
+    edition: str | None
+    revision: int
+
+
 class MemOrigin(BaseModel):
     """The MEM-Schule plan an import was made of (plan M2, E1/E14): its attribution and the data's licence
     as recorded at the import - none where no licence was checked yet."""
@@ -171,6 +182,10 @@ class DocumentOut(BaseModel):
     copy_of: UUID | None  # the frozen revision a draft copy copies, where the caller reads that too
     # the edition of its work it supersedes (PATCH, plan M3a B2), where the caller reads that too
     supersedes: SupersededOut | None
+    # what took its place, of what is published alone (app/db/outdated.py), as the search says it
+    superseded: bool  # another edition did
+    newer_revision: int | None  # the last revision of its IRI, where that is later than this one
+    current: CurrentOut | None  # the one to go to instead; null where it is the one, or nothing counts
     # where its file was fetched: null too where it is another account's own entry
     origin_url: str | None
     created_at: datetime
@@ -461,7 +476,7 @@ async def document_out(
 async def documents_out(
     connection: psycopg.AsyncConnection, documents: list[Document], who: Principal
 ) -> list[DocumentOut]:
-    """The documents, read for the caller, as the API gives them, in five queries however many they are."""
+    """The documents, read for the caller, as the API gives them, in six queries however many they are."""
     assert who.account_id is not None  # noqa: S101 - require_account refuses visitors
     sectors = await notations_by_iri(connection, {document.sector_iri for document in documents})
     # a job is working state: of a published document nobody else is told of it
@@ -482,7 +497,9 @@ async def documents_out(
     )
     others = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
 
-    def superseded(document: Document) -> SupersededOut | None:
+    behind = await outdated(connection, [document.id for document in documents])
+
+    def supersedes(document: Document) -> SupersededOut | None:
         if document.supersedes_id is None or (other := others.get(document.supersedes_id)) is None:
             return None
         iri, edition = other
@@ -492,6 +509,11 @@ async def documents_out(
         if document.work_id is None or (work := works.get(document.work_id)) is None:
             return []
         return list(at_odds_of(work.region, work.short_title, document.iri, document.regions))
+
+    def stands(document: Document) -> dict[str, Any]:
+        place = behind.get(document.id, Outdated())
+        now = None if place.current is None else CurrentOut(**asdict(place.current))
+        return {"superseded": place.superseded, "newer_revision": place.newer_revision, "current": now}
 
     def extraction(document: Document) -> ExtractionRef | None:
         if (latest := found.get(unique_key(document.id))) is None:
@@ -526,7 +548,8 @@ async def documents_out(
             published_at=document.published_at,
             may_withdraw=document.may_withdraw,
             copy_of=document.copy_of if document.copy_of in others else None,
-            supersedes=superseded(document),
+            supersedes=supersedes(document),
+            **stands(document),
             origin_url=document.origin_url,
             mem=None
             if document.mem_iri is None

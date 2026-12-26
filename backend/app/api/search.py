@@ -97,6 +97,7 @@ class FoundDocumentOut(BaseModel):
     revision: int
     state: State  # "draft" and "frozen": the caller's own, which others do not see
     superseded: bool  # by a later edition that is published
+    newer_revision: int | None  # of the caller's own: the last one published, where that is later than this
     wording_searched: bool  # false: the titles of its sections alone
     sections: int  # that hold every word
     first: list[SectionHitOut]  # three at most: those of which the title does, then as the document goes on
@@ -164,6 +165,7 @@ def _document(found: FoundDocument) -> FoundDocumentOut:
     return FoundDocumentOut(
         id=found.id, title=found.title, regions=found.regions, sector=found.sector, issuer=found.issuer,
         edition=found.edition, revision=found.revision, state=found.state, superseded=found.superseded,
+        newer_revision=found.newer_revision,
         wording_searched=found.whole, sections=found.sections, first=[_section(hit) for hit in found.first],
     )  # fmt: skip
 
