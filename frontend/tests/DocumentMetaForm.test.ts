@@ -77,7 +77,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { edition: "2019" });
+    expect(sent).toHaveBeenCalledWith("d1", { edition: "2019" }, { edition: null });
     expect(status(wrapper)).toBe(t("documents.page.edition.saved"));
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
@@ -126,7 +126,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neuer Titel" });
+    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neuer Titel" }, { title: "Neu" });
   });
 
   it("says a field's problem where the keyboard went elsewhere meanwhile, leaving it there", async () => {
@@ -239,7 +239,7 @@ describe("the form of a document's title, issuer and edition", () => {
     await save(wrapper);
 
     expect(sent).toHaveBeenCalledTimes(1);
-    expect(sent).toHaveBeenCalledWith("d1", { title: "Neu" });
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Neu" }, { title: bare.title });
     expect(wrapper.get("[role=status]").text()).toBe(t("documents.page.edition.unchanged"));
   });
 

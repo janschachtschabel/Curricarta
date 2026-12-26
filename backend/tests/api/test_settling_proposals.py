@@ -21,14 +21,18 @@ NEW = {"id": None, "title": "Physik, Gymnasium, Klassen 5 bis 10", "region": "DE
 
 
 def a_work(
-    url: str, short: str | None = SHORT, title: str = "Physik am Gymnasium", iri: str | None = None
+    url: str,
+    short: str | None = SHORT,
+    title: str = "Physik am Gymnasium",
+    iri: str | None = None,
+    region: str = "DE-NW",
 ) -> UUID:
     made = uuid4()
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("INSERT INTO entity (id, kind) VALUES (%s, 'work')", (made,))
         connection.execute(
-            "INSERT INTO work (id, title, region, short_title, iri) VALUES (%s, %s, 'DE-NW', %s, %s)",
-            (made, title, short, iri),
+            "INSERT INTO work (id, title, region, short_title, iri) VALUES (%s, %s, %s, %s, %s)",
+            (made, title, region, short, iri),
         )
     return made
 
@@ -282,6 +286,17 @@ def test_a_draft_of_no_country_or_of_its_work_s_among_others_is_no_doubt(
     row = row_of(client, editor, document)
 
     assert (row["at_odds"], row["proposal"]) == ([], None)
+
+
+@pytest.mark.parametrize(
+    ("regions", "at_odds"), [(["DE-BE", "DE-BB"], []), (["DE-BE"], ["work_region"])], ids=["several", "one"]
+)
+def test_a_plan_of_several_countries_may_be_of_a_work_of_the_whole_of_germany(
+    client: TestClient, url: str, pile: Pile, editor: Header, regions: list[str], at_odds: list[str]
+) -> None:
+    document = pile.add(regions=regions, work_id=a_work(url, region="DE"), issuer="KMK", edition="2019")
+
+    assert row_of(client, editor, document)["at_odds"] == at_odds
 
 
 def test_a_work_that_names_nothing_is_proposed_another_as_ever(

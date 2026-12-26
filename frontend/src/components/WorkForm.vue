@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * A document's work, set by an editor while the document has none and no IRI (plan M1 9.10, Paket 9d1 N5;
- * documentMeta.ts): one there is, looked up by its title as it is typed (SearchPicker; plan M4v A5), or a new one, its
+ * A document's work, set by an editor while the document has no IRI (plan M1 9.10, Paket 9d1 N5;
+ * documentMeta.ts), the first or, opened by a button and closed again (`cancel`), another than it has - what goes with
+ * that one is said before it is sent (WorkLetGo): one there is, looked up by its title as it is typed (SearchPicker; plan M4v A5), or a new one, its
  * title, its land and the short title its IRI takes. What is missing or a short title the IRI cannot take is said at
  * its field before anything is sent - the keyboard taken there from the button or from nothing, else the problem said
  * where the keyboard rests (Enter pressed in that field). Set, the section is told (`saved`): the form goes with the
@@ -9,12 +10,13 @@
  * field; the work there is already in the place of a new one is offered; a document named or frozen meanwhile is said
  * and read again (`changed`), another refusal said.
  */
-import { nextTick, ref, useId } from "vue";
+import { nextTick, onMounted, ref, useId } from "vue";
 
 import type { CurriculumDocument, DocumentWork } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
+import WorkLetGo from "@/components/WorkLetGo.vue";
 import { saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { requiredLabel } from "@/formWords";
 import { useFieldFaults, type Fault } from "@/fieldFaults";
@@ -27,7 +29,7 @@ import { word } from "@/registerWords";
 import { useWorkSearch } from "@/workSearch";
 
 const props = defineProps<{ document: CurriculumDocument }>();
-const emit = defineEmits<{ saved: []; changed: [] }>();
+const emit = defineEmits<{ saved: []; changed: []; cancel: [] }>();
 
 type Field = "work_id" | "title" | "region" | "short_title";
 
@@ -39,6 +41,8 @@ const fresh = ref({ title: "", region: "", short_title: "" });
 const busy = ref(false);
 const status = ref("");
 const submit = ref<HTMLElement | null>(null);
+const first = ref<HTMLElement | null>(null);
+onMounted(() => props.document.work && first.value?.focus()); // the button that opened it went
 // one of the whole form, above the button; a field's problem stands at the field (faults below)
 const failure = ref<Notice | null>(null);
 // the work there is in the place of the new one, to be chosen by the editor
@@ -78,7 +82,10 @@ async function faultAt(...found: Fault<Field>[]): Promise<void> {
 
 /** What is missing or wrong before anything is sent, every field of it; none where the form may go. */
 function unready(): Fault<Field>[] {
-  if (mode.value === "existing") return chosen.value ? [] : [["work_id", t("documents.page.edition.workChoose")]];
+  if (mode.value === "existing") {
+    if (!chosen.value) return [["work_id", t("documents.page.edition.workChoose")]];
+    return chosen.value.id === props.document.work?.id ? [["work_id", t("documents.page.edition.workSame")]] : [];
+  }
   const found: Fault<Field>[] = [];
   if (!fresh.value.title.trim()) found.push(["title", t("documents.tree.problems.required")]);
   if (!fresh.value.region) found.push(["region", t("documents.page.edition.workRegionChoose")]);
@@ -98,7 +105,7 @@ async function onSubmit(): Promise<void> {
     mode.value === "existing"
       ? { work_id: chosen.value?.id ?? "" }
       : { title: fresh.value.title.trim(), region: fresh.value.region, short_title: fresh.value.short_title };
-  const done = await saveWork(props.document.id, work);
+  const done = await saveWork(props.document.id, work, props.document.work);
   if (done.outcome === "saved") {
     emit("saved"); // busy until the form goes with the work: a second press would set it again
     return;
@@ -117,6 +124,10 @@ async function onSubmit(): Promise<void> {
   }
 }
 
+function cancel(): void {
+  if (!busy.value) emit("cancel"); // on its way, its end is still to be said
+}
+
 /** The work there is, into the field: nothing is sent until the editor does so. */
 async function takeExisting(): Promise<void> {
   const work = existing.value;
@@ -132,11 +143,11 @@ async function takeExisting(): Promise<void> {
 
 <template>
   <form class="work-form" novalidate @submit.prevent="onSubmit">
-    <h3>{{ t("documents.page.edition.workHeading") }}</h3>
+    <h3>{{ document.work ? t("documents.page.edition.workChange") : t("documents.page.edition.workHeading") }}</h3>
     <p class="field__hint">{{ t("documents.page.edition.workIntro") }}</p>
     <fieldset class="work-form__choice">
       <legend>{{ t("documents.page.edition.workWhich") }}</legend>
-      <label><input v-model="mode" type="radio" value="existing" /> {{ t("documents.page.edition.workExisting") }}</label>
+      <label><input ref="first" v-model="mode" type="radio" value="existing" /> {{ t("documents.page.edition.workExisting") }}</label>
       <label><input v-model="mode" type="radio" value="new" /> {{ t("documents.page.edition.workNew") }}</label>
     </fieldset>
     <div v-if="mode === 'existing'" class="work-form__search">
@@ -219,10 +230,16 @@ async function takeExisting(): Promise<void> {
       <p>{{ t("documents.page.edition.workThere") }} <bdi>{{ workWords(existing) }}</bdi></p>
       <button type="button" class="btn secondary btn-sm" @click="takeExisting">{{ t("documents.page.edition.workTake") }}</button>
     </div>
+    <WorkLetGo v-if="document.work" :id="`${id}-lets-go`" :document="document" />
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
-    <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined">
-      {{ t("documents.page.edition.workSave") }}
-    </button>
+    <div class="work-form__ways">
+      <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined" :aria-describedby="document.work ? `${id}-lets-go` : undefined">
+        {{ t("documents.page.edition.workSave") }}
+      </button>
+      <button v-if="document.work" type="button" class="btn link" data-test="work-cancel" :aria-disabled="busy || undefined" @click="cancel">
+        {{ t("documents.page.edition.workCancel") }}
+      </button>
+    </div>
     <!-- always in the page, so a screen reader hears a field's problem said where the keyboard stayed -->
     <p class="visually-hidden" role="status">{{ status }}</p>
   </form>
@@ -252,6 +269,12 @@ async function takeExisting(): Promise<void> {
   padding: 0;
   border: 0;
   min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.work-form__ways {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);

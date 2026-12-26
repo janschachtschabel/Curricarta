@@ -105,10 +105,61 @@ describe("a document's work and edition", () => {
       true,
     ]);
     shown?.unmount();
-    expect((await edition(documentOf({ own: false, work: KLP }), EDITOR)).findComponent(WorkForm).exists()).toBe(false);
-    shown?.unmount();
     const copied = documentOf({ own: false, iri: "https://example.org/kk/doc/x", copy_of: "d0" });
     expect((await edition(copied, EDITOR)).findComponent(WorkForm).exists()).toBe(false);
+  });
+
+  // R1 of the re-review of plan M4 A4: the doubt about a work's country sent the editor to a page that could not change it
+  it("say a work of another country, and let an editor set another there, back at the button after it", async () => {
+    const document = documentOf({ own: false, work: KLP, regions: ["DE-BY"] });
+    const wrapper = await edition(document, EDITOR);
+    expect(wrapper.text()).toContain("Der Lehrplan nennt Bayern, sein Werk Nordrhein-Westfalen.");
+    expect(wrapper.text()).toContain("unter „Werk und Fassung“ das Werk oder die Länder");
+    expect(wrapper.findComponent(WorkForm).exists()).toBe(false);
+    const button = () => wrapper.get("[data-test=work-change]");
+    expect(button().text()).toBe("Werk ändern");
+    expect(await violations(wrapper.html())).toEqual([]);
+
+    await button().trigger("click");
+    expect(wrapper.find("[data-test=work-change]").exists()).toBe(false);
+    expect(wrapper.findComponent(WorkForm).element.contains(globalThis.document.activeElement)).toBe(true);
+    expect(await violations(wrapper.html())).toEqual([]);
+    await wrapper.get("[data-test=work-cancel]").trigger("click");
+    await flushPromises();
+    expect(globalThis.document.activeElement).toBe(button().element);
+
+    await button().trigger("click");
+    wrapper.findComponent(WorkForm).vm.$emit("saved");
+    await flushPromises();
+    expect(wrapper.findComponent(WorkForm).exists()).toBe(false);
+    expect(wrapper.get(".edition__status").text()).toBe(t("documents.page.edition.workSaved"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(globalThis.document.activeElement).toBe(button().element);
+    await wrapper.setProps({ document: { ...document, work: { ...KLP, id: "w2", region: "DE-BY" } } });
+    expect(wrapper.text()).not.toContain("Das Land passt nicht zum Werk");
+  });
+
+  it("tell an owner of such a work what is theirs to change, and a reader nothing", async () => {
+    const document = documentOf({ own: true, work: KLP, regions: ["DE-BY"] });
+    const own = await edition(document);
+    expect(own.text()).toContain("Stimmt das nicht, dann ändere vorher die Länder. Das Werk ändert die Redaktion.");
+    expect(own.find("[data-test=work-change]").exists()).toBe(false);
+    own.unmount();
+
+    expect((await edition({ ...document, own: false })).text()).not.toContain("Das Land passt nicht zum Werk");
+    shown?.unmount();
+    const named = await edition({ ...document, iri: "https://example.org/kk/doc/x" }, EDITOR);
+    expect(named.find("[data-test=work-change]").exists()).toBe(false);
+  });
+
+  it("keep the form and what it says where a work was set by another while the first was written", async () => {
+    const wrapper = await edition(documentOf(), EDITOR);
+    wrapper.findComponent(WorkForm).vm.$emit("changed");
+    await wrapper.setProps({ document: documentOf({ work: KLP }) });
+    await flushPromises();
+
+    expect(wrapper.findComponent(WorkForm).exists()).toBe(true);
+    expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
   it("offer nothing to change once the document is frozen", async () => {

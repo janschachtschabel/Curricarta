@@ -1023,7 +1023,8 @@ ungültig.
   vorgeschlagen ist, `similar_works` nennt Werke, die es sein könnten, `same_work` andere Entwürfe der Liste
   mit demselben neuen Werk. `disagrees` nennt, wo sich die Quellen zu Fach, Jahrgängen, Stufe oder Schulform
   widersprechen; `at_odds` nennt `work_region`, wo ein Dokument ohne IRI Länder angibt und das Land seines
-  Werks nicht darunter ist: Die IRI nennte es für immer. Abgewiesen wird deshalb nichts, `proposal` schlägt ein
+  Werks nicht darunter ist: Die IRI nennte es für immer (mehrere Länder mit einem Werk für ganz Deutschland, `DE`,
+  passen: Ein Werk nennt nur ein Land). Abgewiesen wird deshalb nichts, `proposal` schlägt ein
   Werk vor, als hätte es keines. `proposals=false` lässt die Vorschläge weg, für eine Seite, die nur den Stand verfolgt.
   `checked_run` geht beim Festschreiben mit – wer ein Dokument bearbeitet, liest es auch unter `GET
   /api/v1/documents/{id}` –, `check_failed` ist der Fehlercode der zuletzt gestarteten Prüfung, wenn sie

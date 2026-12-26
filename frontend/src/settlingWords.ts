@@ -66,7 +66,7 @@ const placed = (others: Twin[]): string =>
 /** The work that would fit is named where one is proposed: it is set on the document's page. */
 export function atOddsText({ regions, work, proposal }: SettlingRow): string {
   const fitting = proposal?.work;
-  const said = elsewhereText(regions, work);
+  const said = elsewhereText(regions, work, "list");
   return fitting ? `${said} ${t("settling.atOddsFits", { work: isolate(workWords({ ...fitting, id: fitting.id ?? "", iri: null })) })}` : said;
 }
 

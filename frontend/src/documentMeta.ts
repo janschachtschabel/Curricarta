@@ -11,6 +11,7 @@ import {
   type DocumentWork,
   type MetaFields,
   type NewWork,
+  type SupersededEdition,
 } from "@/api";
 import { messages, t } from "@/i18n/de";
 import { failureNotice, type Notice } from "@/notice";
@@ -28,8 +29,10 @@ export interface MetaDraft {
 export const sameRegions = (one: readonly string[], other: readonly string[]): boolean =>
   one.length === other.length && one.every((region) => other.includes(region));
 
-export type MetaOutcome =
-  | { outcome: "saved"; document: CurriculumDocument }
+export type MetaOutcome = { outcome: "saved"; document: CurriculumDocument } | MetaRefusal;
+/** The work is set: the document is to be read again. */
+export type WorkOutcome = { outcome: "saved" } | MetaRefusal;
+type MetaRefusal =
   | { outcome: "invalid"; field: string; problem: string }
   /** Closed to the change meanwhile, or changed by another: read the document again. */
   | { outcome: "closed"; code: string }
@@ -38,7 +41,7 @@ export type MetaOutcome =
   | { outcome: "exists"; code: string; work: DocumentWork | null }
   | { outcome: "failed"; problem: Notice };
 
-const CLOSING: ReadonlySet<string> = new Set(["frozen", "named", "metadata_changed"]);
+const CLOSING: ReadonlySet<string> = new Set(["frozen", "named", "metadata_changed", "work_changed"]);
 const REFUSED: ReadonlySet<string> = new Set(["job_open", "not_extracted", "not_editor", "no_work"]);
 const SHORT_TITLE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -70,18 +73,30 @@ export function workWords(work: DocumentWork): string {
   return facts ? `${work.title} (${facts})` : work.title;
 }
 
-const landWords = (codes: readonly string[]): string => codes.map((code) => word(messages.sources.countries, code)).join(", ");
-
-/** What is said of a curriculum whose work is of another country than those it is for: its IRI takes the work's. */
-export function elsewhereText(regions: readonly string[], work: Pick<DocumentWork, "region"> | null): string {
-  return t("settling.atOdds.work_region", { regions: landWords(regions), work: landWords(work?.region ? [work.region] : []) });
+/** An edition superseded in words: as written, and its IRI. */
+export function supersededWords({ edition, iri }: SupersededEdition): string {
+  return t("documents.page.edition.supersedesOption", { edition: edition || t("documents.page.edition.none"), iri });
 }
 
-/** Whether that is so of a document, as the server tells it of a row of the editors' list (`at_odds`). */
-export const isElsewhere = ({ iri, regions, work }: CurriculumDocument): boolean =>
-  iri === null && regions.length > 0 && Boolean(work?.region) && !regions.includes(work!.region!);
+const landWords = (codes: readonly string[]): string => codes.map((code) => word(messages.sources.countries, code)).join(", ");
 
-function refused(error: unknown, failed: string): MetaOutcome {
+/**
+ * What is said of a curriculum whose work is of another country than those it is for: its IRI takes the work's.
+ * `way`: where it is put right, said from the editors' list, on the document's page, or there to its owner.
+ */
+export function elsewhereText(regions: readonly string[], work: Pick<DocumentWork, "region"> | null, way: keyof typeof messages.settling.atOddsWay): string {
+  const said = t("settling.atOdds.work_region", { regions: landWords(regions), work: landWords(work?.region ? [work.region] : []) });
+  return `${said} ${t(`settling.atOddsWay.${way}`)}`;
+}
+
+/** Whether that is so of a document, as the server tells it of a row of the editors' list (backend app/domain/standing.py). */
+export function isElsewhere({ iri, regions, work }: CurriculumDocument): boolean {
+  if (iri !== null || !regions.length || !work?.region || !work.short_title) return false;
+  // a work names one country only: the whole of Germany is right for a curriculum of several
+  return !regions.includes(work.region) && !(work.region === "DE" && regions.length > 1);
+}
+
+function refused(error: unknown, failed: string): MetaRefusal {
   const code = error instanceof ApiError ? error.code : undefined;
   if (code === "invalid_field") {
     const { field, problem } = (error as ApiError).details;
@@ -96,19 +111,34 @@ function refused(error: unknown, failed: string): MetaOutcome {
   return { outcome: "failed", problem: failureNotice(error, failed) };
 }
 
-/** `shown`: the countries the fields were changed from; set by another since, they are not written over. */
-export async function saveMeta(documentId: string, fields: MetaFields, shown: readonly string[] = []): Promise<MetaOutcome> {
+type Shown = Pick<CurriculumDocument, "title" | "issuer" | "edition" | "regions">;
+const SHOWN = ["title", "issuer", "edition", "regions"] as const;
+
+/** `shown`: what the fields were changed from; one set by another since is not written over. */
+export async function saveMeta(documentId: string, fields: MetaFields, shown?: Shown): Promise<MetaOutcome> {
+  const changed = shown ? SHOWN.filter((key) => key in fields).map((key) => [key, shown[key]]) : [];
   try {
-    return { outcome: "saved", document: await (fields.regions ? editDocument(documentId, fields, { regions: [...shown] }) : editDocument(documentId, fields)) };
+    return { outcome: "saved", document: await (changed.length ? editDocument(documentId, fields, Object.fromEntries(changed)) : editDocument(documentId, fields)) };
   } catch (error) {
     return refused(error, t("documents.page.edition.saveFailed"));
   }
 }
 
-export async function saveWork(documentId: string, work: NewWork | { work_id: string }): Promise<MetaOutcome> {
+/** Whether the work a document has is the one sent. */
+export function isSentWork(has: Partial<DocumentWork> | null | undefined, sent: NewWork | { work_id: string }): boolean {
+  if (!has) return false;
+  if ("work_id" in sent) return has.id === sent.work_id;
+  return has.region === sent.region && has.short_title === sent.short_title && has.title?.trim() === sent.title.trim();
+}
+
+/** `shown`: the work the page shows at the document; with another there by now nothing is set. */
+export async function saveWork(documentId: string, work: NewWork | { work_id: string }, shown: DocumentWork | null): Promise<WorkOutcome> {
   try {
-    return { outcome: "saved", document: await setWork(documentId, work) };
+    await setWork(documentId, work, shown?.id ?? null);
+    return { outcome: "saved" };
   } catch (error) {
+    // the one asked for, set by a request whose answer was lost
+    if (error instanceof ApiError && error.code === "work_changed" && isSentWork(error.details.work as DocumentWork | null | undefined, work)) return { outcome: "saved" };
     return refused(error, t("documents.page.edition.workFailed"));
   }
 }

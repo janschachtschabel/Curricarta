@@ -73,6 +73,19 @@ describe("what a document's curricula are counted by", () => {
     expect(document.activeElement).toBe(button(wrapper, "Ändern")!.element);
   });
 
+  it("sends once what is pressed twice while it is saved", async () => {
+    const wrapper = await open([facetsOf()], ["redaktion"]);
+    const set = vi.spyOn(api, "setDocumentFacets").mockReturnValue(new Promise(() => {}));
+    await button(wrapper, "Ändern")!.trigger("click");
+    await wrapper.get("select").setValue("chemie");
+
+    await wrapper.get("form").trigger("submit");
+    await wrapper.get("form").trigger("submit");
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(button(wrapper, "Speichern")!.attributes("aria-disabled")).toBe("true");
+  });
+
   it("asks for both grades in order, and says so at the form", async () => {
     const wrapper = await open([facetsOf()], ["redaktion"]);
     const set = vi.spyOn(api, "setDocumentFacets");

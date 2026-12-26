@@ -15,7 +15,7 @@ import { computed, ref, useId, watch } from "vue";
 import { listWorkDocuments, type CurriculumDocument, type SupersededEdition } from "@/api";
 import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
-import { saveMeta } from "@/documentMeta";
+import { saveMeta, supersededWords } from "@/documentMeta";
 import { useFieldFaults } from "@/fieldFaults";
 import { t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
@@ -40,14 +40,6 @@ const offered = computed(() => {
   const now = props.document.supersedes;
   return now && !editions.value.some((one) => one.id === now.id) ? [now, ...editions.value] : editions.value;
 });
-
-/** An edition in words: its edition as written, and its IRI. */
-function words(one: SupersededEdition): string {
-  return t("documents.page.edition.supersedesOption", {
-    edition: one.edition || t("documents.page.edition.none"),
-    iri: one.iri,
-  });
-}
 
 /** The frozen editions of the document's work under another IRI than its own, each IRI as its latest revision. */
 function editionsOf(documents: readonly CurriculumDocument[]): SupersededEdition[] {
@@ -150,7 +142,7 @@ watch(
           :aria-describedby="faults.supersedes ? `${id}-supersedes-error` : undefined"
         >
           <option value="">{{ t("documents.page.edition.supersedesNothing") }}</option>
-          <option v-for="one in offered" :key="one.id" :value="one.id">{{ words(one) }}</option>
+          <option v-for="one in offered" :key="one.id" :value="one.id">{{ supersededWords(one) }}</option>
         </select>
         <p v-if="faults.supersedes" :id="`${id}-supersedes-error`" class="field__error">
           <AppIcon name="warning" /> {{ faults.supersedes }}

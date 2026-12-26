@@ -2241,7 +2241,13 @@ export const messages = {
     atOdds: {
       work_region:
         "Das Land passt nicht zum Werk: Der Lehrplan nennt {regions}, sein Werk {work}. Nach dem Festschreiben steht {work} " +
-        "für immer in der IRI. Stimmt das nicht, dann ändere vorher auf der Seite des Dokuments das Werk oder die Länder.",
+        "für immer in der IRI.",
+    },
+    // where it is put right: said from the list, on the document's page, and there to its owner
+    atOddsWay: {
+      list: "Stimmt das nicht, dann ändere vorher auf der Seite des Dokuments unter „Werk und Fassung“ das Werk oder die Länder.",
+      page: "Stimmt das nicht, dann ändere vorher unter „Werk und Fassung“ das Werk oder die Länder.",
+      owner: "Stimmt das nicht, dann ändere vorher die Länder. Das Werk ändert die Redaktion.",
     },
     atOddsFits: "Passen würde das Werk {work}.",
     // what is to be looked at before a row is chosen
@@ -3856,6 +3862,13 @@ export const messages = {
           "Umlaute, Leerzeichen und Bindestrich am Anfang oder Ende.",
         workSave: "Werk setzen",
         workSaved: "Werk gesetzt.",
+        // another in the place of the one it has
+        workChange: "Werk ändern",
+        workCancel: "Abbrechen",
+        workSame: "Dieses Werk hat das Dokument schon. Wähle ein anderes.",
+        // what goes with it (WorkLetGo.vue)
+        workOwesCheck: "Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.",
+        workLetsGo: "Die ersetzte Fassung „{edition}“ entfällt, denn sie gehört zum bisherigen Werk. Ist sie auch eine Fassung des neuen, dann wähle sie danach wieder aus.",
         // the edition it supersedes (SupersedesForm.vue; the fact in DocumentEdition.vue)
         supersedes: "Ersetzt",
         supersedesHeading: "Ersetzte Fassung",

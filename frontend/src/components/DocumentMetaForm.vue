@@ -124,7 +124,7 @@ async function onSubmit(): Promise<void> {
   }
   status.value = "";
   busy.value = true;
-  const done = await saveMeta(props.document.id, changes, base.value.regions);
+  const done = await saveMeta(props.document.id, changes, base.value);
   busy.value = false;
   if (done.outcome === "saved") {
     rebase(done.document, changes);

@@ -174,7 +174,7 @@ async function run(acceptViolations: boolean): Promise<void> {
       v-if="asking === 'freeze'"
       :title="document.title || t('documents.untitled')"
       :revision="document.revision"
-      :doubt="isElsewhere(document) ? elsewhereText(document.regions, document.work) : undefined"
+      :doubt="isElsewhere(document) ? elsewhereText(document.regions, document.work, 'page') : undefined"
       @confirm="run(false)"
       @cancel="asking = null"
     />

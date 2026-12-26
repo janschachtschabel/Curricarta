@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { ApiError, type DocumentWork } from "@/api";
+import { ApiError, type CurriculumDocument, type DocumentWork } from "@/api";
 import WorkForm from "@/components/WorkForm.vue";
 import { t } from "@/i18n/de";
 import { refusalText } from "@/refusals";
@@ -34,8 +34,8 @@ async function choose(wrapper: VueWrapper): Promise<void> {
   await wrapper.get("[role=combobox]").trigger("keydown", { key: "Enter" });
 }
 
-async function form(): Promise<VueWrapper> {
-  shown = mount(WorkForm, { props: { document: documentOf() }, attachTo: document.body });
+async function form(changes: Partial<CurriculumDocument> = {}): Promise<VueWrapper> {
+  shown = mount(WorkForm, { props: { document: documentOf(changes) }, attachTo: document.body });
   await flushPromises();
   return shown;
 }
@@ -169,7 +169,7 @@ describe("the form of a document's work", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" });
+    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" }, null);
     expect(wrapper.emitted("saved")).toHaveLength(1); // said where the form goes with it (DocumentEdition)
   });
 
@@ -193,7 +193,7 @@ describe("the form of a document's work", () => {
     await save(wrapper);
     await flushPromises();
 
-    expect(sent).toHaveBeenCalledWith("d1", { title: "Kernlehrplan Physik", region: "DE-NW", short_title: "klp-physik" });
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Kernlehrplan Physik", region: "DE-NW", short_title: "klp-physik" }, null);
     expect(wrapper.emitted("saved")).toHaveLength(1);
   });
 
@@ -251,7 +251,7 @@ describe("the form of a document's work", () => {
 
     sent.mockResolvedValue(documentOf({ work: KLP }));
     await save(wrapper);
-    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" });
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, null);
     expect(await violations(html)).toEqual([]);
   });
 
@@ -406,5 +406,72 @@ describe("the form of a document's work", () => {
     expect(wrapper.get("[role=alert]").text()).toContain(t("interpretation.picker.failed"));
     expect(control(wrapper, t("documents.page.edition.workNew")).attributes("type")).toBe("radio");
     expect(await violations(wrapper.html())).toEqual([]);
+  });
+});
+
+describe("the form of another work than the document has", () => {
+  const OLD: DocumentWork = { ...KLP, id: "w0", title: "Lehrplan Physik", region: "DE-BY" };
+
+  it("says before it is sent what goes with the work, and sends the work shown", async () => {
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
+    const wrapper = await form({ work: OLD, supersedes: { id: "b1", iri: "https://example.org/doc/b", edition: "2014" } });
+    const submit = wrapper.get("button[type=submit]");
+    const told = globalThis.document.getElementById(submit.attributes("aria-describedby")!)!.textContent;
+    expect(told).toContain("Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.");
+    expect(told).toContain("Die ersetzte Fassung „2014 (https://example.org/doc/b)“ entfällt");
+    expect(globalThis.document.activeElement).toBe(wrapper.get("input[type=radio]").element); // opened by a button
+
+    await choose(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(sent).toHaveBeenCalledExactlyOnceWith("d1", { work_id: "w1" }, "w0");
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+    // on its way no more: closed now, nothing would be said of it
+    await wrapper.get("[data-test=work-cancel]").trigger("click");
+    expect(wrapper.emitted("cancel")).toBeUndefined();
+  });
+
+  it("says nothing of an edition where it supersedes none, nor of either where the document has no work", async () => {
+    const wrapper = await form({ work: OLD });
+    expect(wrapper.text()).toContain("eine neue Prüfung");
+    expect(wrapper.text()).not.toContain("ersetzte Fassung");
+    const html = wrapper.html();
+    await wrapper.get("[data-test=work-cancel]").trigger("click");
+    expect(wrapper.emitted("cancel")).toHaveLength(1);
+    wrapper.unmount();
+
+    const first = await form();
+    expect(first.text()).not.toContain("eine neue Prüfung");
+    expect(first.find("[data-test=work-cancel]").exists()).toBe(false);
+    expect(await violations(html)).toEqual([]);
+  });
+
+  it("does not send the work the document has", async () => {
+    const sent = vi.spyOn(api, "setWork");
+    const wrapper = await form({ work: KLP });
+
+    await choose(wrapper);
+    (wrapper.get("button[type=submit]").element as HTMLElement).focus();
+    await save(wrapper);
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(errorAt(wrapper, wrapper.get("[role=combobox]"))).toContain("Dieses Werk hat das Dokument schon.");
+  });
+
+  it("says a work another set meanwhile, has it read, keeps the choice and sends it against the one read", async () => {
+    const other = { ...KLP, id: "w5", title: "Anderes Werk" };
+    const sent = vi.spyOn(api, "setWork").mockRejectedValueOnce(new ApiError("server", 409, "work_changed", "Changed.", { work: other }));
+    const wrapper = await form({ work: OLD });
+    await choose(wrapper);
+    await save(wrapper);
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain(refusalText("work_changed"));
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+
+    await wrapper.setProps({ document: documentOf({ work: other }) });
+    sent.mockResolvedValue(documentOf({ work: KLP }));
+    await save(wrapper);
+    await flushPromises();
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, "w5");
   });
 });

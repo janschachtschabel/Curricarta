@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
 import { ApiError, type DocumentWork } from "@/api";
-import { metaChanges, saveMeta, saveWork, shortTitleOk, workWords } from "@/documentMeta";
+import { isElsewhere, metaChanges, saveMeta, saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { t } from "@/i18n/de";
 
 import { documentOf } from "./documentFixtures";
@@ -65,6 +65,16 @@ describe("saving the title, issuer and edition", () => {
     expect(sent).toHaveBeenCalledWith("d1", { issuer: "MSB" });
   });
 
+  it("sends with each field changed, and no other, what was shown there", async () => {
+    const shown = documentOf({ title: "Lehrplan", issuer: null, edition: "2019", regions: ["DE-NW"] });
+    const sent = vi.spyOn(api, "editDocument").mockResolvedValue(shown);
+
+    await saveMeta("d1", { title: "Neu", issuer: "MSB" }, shown);
+    expect(sent).toHaveBeenLastCalledWith("d1", { title: "Neu", issuer: "MSB" }, { title: "Lehrplan", issuer: null });
+    await saveMeta("d1", { edition: null, regions: ["DE-BY"] }, shown);
+    expect(sent).toHaveBeenLastCalledWith("d1", { edition: null, regions: ["DE-BY"] }, { edition: "2019", regions: ["DE-NW"] });
+  });
+
   it("says a field's problem at its field", async () => {
     vi.spyOn(api, "editDocument").mockRejectedValue(
       new ApiError("server", 422, "invalid_field", "Bad.", { field: "issuer", problem: "too_long" }),
@@ -110,8 +120,21 @@ describe("setting the work", () => {
     const saved = documentOf({ work: work("w1", "Kernlehrplan") });
     const sent = vi.spyOn(api, "setWork").mockResolvedValue(saved);
 
-    expect(await saveWork("d1", { work_id: "w1" })).toEqual({ outcome: "saved", document: saved });
-    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" });
+    expect(await saveWork("d1", { work_id: "w1" }, null)).toEqual({ outcome: "saved" });
+    expect(sent).toHaveBeenCalledWith("d1", { work_id: "w1" }, null);
+    await saveWork("d1", { work_id: "w1" }, work("w0", "Lehrplan"));
+    expect(sent).toHaveBeenLastCalledWith("d1", { work_id: "w1" }, "w0");
+  });
+
+  it("tells a work another set meanwhile from the one asked for, set though its answer was lost", async () => {
+    const now = { ...work("w7", "Kernlehrplan"), short_title: "klp" };
+    vi.spyOn(api, "setWork").mockRejectedValue(new ApiError("server", 409, "work_changed", "Changed.", { work: now }));
+
+    expect(await saveWork("d1", { title: " Kernlehrplan ", region: "DE-NW", short_title: "klp" }, null)).toEqual({ outcome: "saved" });
+    expect(await saveWork("d1", { title: "Kernlehrplan", region: "DE-NW", short_title: "klp-physik" }, null)).toEqual({
+      outcome: "closed",
+      code: "work_changed",
+    });
   });
 
   it("says a field's problem at its field, and a work gone or a caller who is no editor as refused", async () => {
@@ -122,16 +145,26 @@ describe("setting the work", () => {
       .mockRejectedValueOnce(new ApiError("network", 0));
     const asked = { title: "Kernlehrplan", region: "DE-XX", short_title: "klp" };
 
-    expect(await saveWork("d1", asked)).toEqual({
+    expect(await saveWork("d1", asked, null)).toEqual({
       outcome: "invalid",
       field: "region",
       problem: t("documents.tree.problems.not_offered"),
     });
-    expect(await saveWork("d1", asked)).toEqual({ outcome: "refused", code: "no_work" });
-    expect(await saveWork("d1", asked)).toEqual({ outcome: "refused", code: "not_editor" });
-    expect(await saveWork("d1", asked)).toMatchObject({
+    expect(await saveWork("d1", asked, null)).toEqual({ outcome: "refused", code: "no_work" });
+    expect(await saveWork("d1", asked, null)).toEqual({ outcome: "refused", code: "not_editor" });
+    expect(await saveWork("d1", asked, null)).toMatchObject({
       outcome: "failed",
       problem: { text: t("documents.page.edition.workFailed") },
     });
+  });
+});
+
+describe("a work of another country than its curriculum", () => {
+  const of = (region: string, regions: string[], short_title: string | null = "klp") =>
+    isElsewhere(documentOf({ regions, work: { ...work("w1", "Kernlehrplan"), region, short_title } }));
+
+  it("is told as the server tells it in the editors' list: Germany names several countries, not one", () => {
+    expect([of("DE-NW", ["DE-BY"]), of("DE", ["DE-BE"]), of("DE-NW", ["DE-BE", "DE-BB"])]).toEqual([true, true, true]);
+    expect([of("DE", ["DE-BE", "DE-BB"]), of("DE-NW", ["DE-NW", "DE-BY"]), of("DE-NW", []), of("DE-NW", ["DE-BY"], null)]).toEqual([false, false, false, false]);
   });
 });

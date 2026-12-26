@@ -91,6 +91,7 @@ describe("freezing a document", () => {
     await freezeButton(wrapper).trigger("click");
     const described = dialog(wrapper).attributes("aria-describedby")!.split(" ").map((id) => globalThis.document.getElementById(id)?.textContent);
     expect(described.join(" ")).toContain(words);
+    expect(described.join(" ")).toContain("ändere vorher unter „Werk und Fassung“ das Werk oder die Länder.");
     expect(await violations(wrapper.html())).toEqual([]);
     shown?.unmount();
 
