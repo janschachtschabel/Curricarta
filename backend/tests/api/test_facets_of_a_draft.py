@@ -1,6 +1,6 @@
 """What is put right on a published curriculum holds in the draft of its next revision too (plan M4): a fact
-set by hand there, or given back to the rules, goes into the open draft of its IRI, but for one the draft
-itself was given by hand otherwise."""
+set by hand there, or given back to the rules, goes into its copy, and the copy's, until one is published, but
+for one a copy itself was given by hand otherwise."""
 
 import asyncio
 from typing import Any
@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db.draft_copy import copy_document
-from app.db.facet_drafts import set_with_draft
+from app.db.facet_copies import set_with_copies
 from app.db.nodes import lock_tree
 from tests.api.interpreted import editor, stranger
 from tests.api.test_documents import rows, url
 from tests.api.test_facets import AUDITED, Header, at, client, held
-from tests.db.l1 import add_specification
+from tests.db.l1 import add_specification, publish
 from tests.db.test_nodes import waiting_for_a_lock
 
 pytestmark = pytest.mark.pg
@@ -143,7 +143,7 @@ def test_a_copy_made_beside_has_the_fact_whichever_comes_first(
     async def both() -> UUID:
         async def fact(connection: psycopg.AsyncConnection) -> None:
             async with connection.transaction():
-                await set_with_draft(connection, frozen, specification, None, {"subject": "chemie"})
+                await set_with_copies(connection, frozen, specification, None, {"subject": "chemie"})
 
         async def copy(connection: psycopg.AsyncConnection) -> UUID:
             return await copy_document(connection, frozen)
@@ -168,18 +168,17 @@ def test_a_copy_made_beside_has_the_fact_whichever_comes_first(
     ) == [("chemie", "human")]
 
 
-def test_both_trees_are_locked_in_the_order_of_who_takes_over_an_interpretation(
+def test_the_trees_are_locked_in_the_order_of_who_takes_over_an_interpretation(
     client: TestClient, url: str, editor: Header, held: tuple[UUID, UUID, Header]
 ) -> None:
     # the copy's before what it copies (app/db/interpretation_copy.py): else each waits for the other's
     frozen, specification = held[:2]
-    freeze(url, frozen)
-    copy, _ = the_copy(client, url, editor, frozen)
+    (second, _), (third, _) = revisions(client, url, editor, frozen)
 
     async def beside() -> None:
         async def fact(connection: psycopg.AsyncConnection) -> None:
             async with connection.transaction():
-                await set_with_draft(connection, frozen, specification, None, {"subject": "chemie"})
+                await set_with_copies(connection, frozen, specification, None, {"subject": "chemie"})
 
         async with (
             await psycopg.AsyncConnection.connect(url, autocommit=True) as one,
@@ -187,12 +186,83 @@ def test_both_trees_are_locked_in_the_order_of_who_takes_over_an_interpretation(
             await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
         ):
             async with one.transaction():
-                await lock_tree(one, copy)
+                await lock_tree(one, third)
                 waiting = asyncio.ensure_future(fact(other))
                 await waiting_for_a_lock(watcher, other.info.backend_pid)
-                await lock_tree(one, frozen)
+                for each in (second, frozen):
+                    await lock_tree(one, each)
             await asyncio.wait_for(waiting, 20)
 
     asyncio.run(beside(), loop_factory=asyncio.SelectorEventLoop)
 
-    assert told(client, editor, copy)["subject"] == "chemie"
+    assert told(client, editor, third)["subject"] == "chemie"
+
+
+def revisions(client: TestClient, url: str, editor: Header, first: UUID) -> list[tuple[UUID, UUID]]:
+    """The curriculum of the first two revisions, frozen, and of the third, a draft."""
+    freeze(url, first)
+    second = the_copy(client, url, editor, first)
+    freeze(url, second[0])
+    return [second, the_copy(client, url, editor, second[0])]
+
+
+def test_a_fact_goes_through_a_frozen_revision_that_waits_for_its_publication(
+    client: TestClient, url: str, editor: Header, held: tuple[UUID, UUID, Header]
+) -> None:
+    copies = revisions(client, url, editor, held[0])
+
+    put(client, editor, held[:2], subject="chemie")
+
+    assert [told(client, editor, copy)["subject"] for copy, _ in copies] == ["chemie", "chemie"]
+    assert {
+        (subject, details["specification"], details.get("from")) for _, subject, details in rows(url, AUDITED)
+    } == {(f"document:{held[0]}", str(held[1]), None)} | {
+        (f"document:{copy}", str(specification), f"document:{held[0]}") for copy, specification in copies
+    }
+    put(client, editor, held[:2], subject=None)
+    assert [told(client, editor, copy)["subject"] for copy, _ in copies] == ["physik", "physik"]
+
+
+def test_a_fact_stops_at_a_published_revision(
+    client: TestClient, url: str, editor: Header, held: tuple[UUID, UUID, Header]
+) -> None:
+    # that one is put right by itself, and what is put right there goes on from there
+    second, third = revisions(client, url, editor, held[0])
+    with psycopg.connect(url, autocommit=True) as connection:
+        publish(connection, second[0])
+
+    put(client, editor, held[:2], subject="chemie")
+    assert [told(client, editor, copy)["subject"] for copy, _ in (second, third)] == ["physik", "physik"]
+
+    put(client, editor, second, subject="deutsch")
+    assert told(client, editor, held[0])["subject"] == "chemie"
+    assert told(client, editor, third[0])["subject"] == "deutsch"
+
+
+def test_a_fact_goes_no_further_than_where_a_hand_set_it_otherwise(
+    client: TestClient, url: str, editor: Header, held: tuple[UUID, UUID, Header]
+) -> None:
+    second, third = revisions(client, url, editor, held[0])
+    put(client, editor, second, subject="biologie")
+    put(client, editor, third, subject=None)
+
+    put(client, editor, held[:2], subject="chemie", stages=["primary"])
+
+    after = [told(client, editor, copy) for copy, _ in (second, third)]
+    assert [(facets["subject"], facets["stages"]) for facets in after] == [
+        ("biologie", ["primary"]), ("physik", ["primary"]),
+    ]  # fmt: skip
+
+
+def test_a_hand_is_measured_by_the_revision_just_before(
+    client: TestClient, url: str, editor: Header, held: tuple[UUID, UUID, Header]
+) -> None:
+    # the second gave back what the first has by hand; the third's is then its own, not taken along
+    put(client, editor, held[:2], subject="chemie")
+    second, third = revisions(client, url, editor, held[0])
+    put(client, editor, second, subject=None)
+    put(client, editor, third, subject="chemie")
+
+    put(client, editor, held[:2], subject="deutsch")
+
+    assert [told(client, editor, copy)["subject"] for copy, _ in (second, third)] == ["deutsch", "chemie"]

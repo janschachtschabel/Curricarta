@@ -951,8 +951,9 @@ ungültig.
   einem festgeschriebenen Dokument geht beides nach einem neuen Register oder einem neuen Regelstand
   auseinander, bis die Zeile neu geschrieben ist. Ein Wert, den unsere Listen nicht kennen, ist 422
   `invalid_field`. Eine Prüfung wird dadurch nicht fällig, eine Entwurfskopie nimmt Angaben von Hand mit; was
-  danach am festgeschriebenen Dokument gesetzt oder an die Regel zurückgegeben wird, gilt auch in ihr, wenn sie es
-  nicht selbst von Hand anders sagt. Je Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
+  danach am festgeschriebenen Dokument gesetzt oder an die Regel zurückgegeben wird, gilt auch in ihr und
+  in deren Kopie, solange sie nicht freigegeben sind (auch festgeschrieben), wenn sie es nicht selbst von Hand
+  anders sagen. Je Angabe sagt die Antwort, worauf sie steht (`…_basis`), und `disagrees` nennt, wo sich die Quellen
   widersprechen. Audit `facet.set` mit den Namen der Angaben, nie ihren Werten. `GET
   /api/v1/documents/{id}/facets` nennt sie jedem, der das Dokument lesen darf: bei einem festgeschriebenen, was
   die Landkarte zählt, bei einem Entwurf, was das Festschreiben schriebe; `disagrees` nur, wer es bearbeitet.

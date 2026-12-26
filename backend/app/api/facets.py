@@ -6,8 +6,8 @@ What the body names is set by hand from then on, null given back to the rules; w
 it is. "none" for the subject or the grades, an empty list for the others, says by hand that there is none.
 ``revision`` is the row's as it was read, null where there was none (409 ``stale_revision`` with the facts as
 they stand). It is no part of the document: no check falls due, and a draft's copy takes it along;
-once that is made, a fact set on the frozen document goes into the open draft too (app/db/facet_drafts.py).
-Audited as ``facet.set`` of each by the facts named, never by their values.
+once that is made, a fact set on the frozen document goes into its copies not published yet too
+(app/db/facet_copies.py). Audited as ``facet.set`` of each by the facts named, never by their values.
 
 Whoever reads the document reads them: of a frozen one what the map counts, of a draft what its freeze would
 write (plan M4 A4). That what is known says different things is told to who edits it.
@@ -28,7 +28,7 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.source_content import EDITORS
 from app.core.auth import Principal
 from app.db.editing import StaleRevision, frozen
-from app.db.facet_drafts import set_with_draft
+from app.db.facet_copies import set_with_copies
 from app.db.facets import Facet, counted_by, reckoned
 from app.domain.facets import NONE, Basis, Fact
 from app.domain.grades import FIRST, LAST, STAGES, Stage
@@ -123,16 +123,16 @@ async def set_a_curriculum_s_facets(
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors set what a curriculum is counted by.")
                 given = {name: value for name, value in _given(body).items() if name in named}
-                found = await set_with_draft(connection, document_id, specification_id, body.revision, given)
+                found = await set_with_copies(connection, document_id, specification_id, body.revision, given)
                 if found is None:
                     raise Refusal(404, "no_specification", "No such specification.")
                 subject = f"document:{document_id}"
                 if found.changed:
                     details = _noted(found.facet, named)
                     await audit(connection, who, "facet.set", subject, details)
-                if (draft := found.draft) is not None:
-                    details = _noted(draft.facet, draft.facts) | {"from": subject}
-                    await audit(connection, who, "facet.set", f"document:{draft.document_id}", details)
+                for copy in found.copies:
+                    details = _noted(copy.facet, copy.facts) | {"from": subject}
+                    await audit(connection, who, "facet.set", f"document:{copy.document_id}", details)
         except StaleRevision as error:
             raise stale("facet", await _current(connection, document_id, specification_id)) from error
         except FieldError as error:
