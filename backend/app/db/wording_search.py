@@ -3,11 +3,11 @@ search hold every word of a term.
 
 First the right, then the word. (1) The documents that may be searched, for this reader and at this moment:
 what is on the map (view mapped_document), and the reader's own while its content is theirs
-(``CONTENT_EDITABLE``: an entry closed to them gives no title away either); with each whether its wording is
-told them whole (``WORDING``). (2) Of these alone the sections, by the primary key. (3) Only then the word: in
-the wording where it is told whole, else in the titles. So the same rows are read whatever the word is, the
-numbers are complete, and neither an answer nor the time it takes tells that a word stands where the reader
-may not read. There is no index of the words on purpose: it would find what is hidden too.
+(``CONTENT_EDITABLE``); with each whether its wording is told them whole (``WORDING``). (2) Of these alone the
+sections, by the primary key. (3) Only then the word: in the wording where it is told whole, else in the
+titles. So the same rows are read whatever the word is, the numbers are complete, and neither an answer nor
+the time it takes tells that a word stands where the reader may not read. There is no index of the words on
+purpose: it would find what is hidden too.
 
 (1) and (2) are two queries, so that no estimate of the planner's can turn their order round, and
 ``enable_seqscan`` is off for the second: with few rows, or statistics of a day when there were few, the
@@ -32,6 +32,7 @@ import psycopg
 
 from app.db.access import CONTENT_EDITABLE, WORDING, content_shown
 from app.db.countries import countries_of
+from app.db.outdated import LATER, ON_MAP, SUPERSEDED
 from app.db.search_bounds import bounded, drafts_within
 from app.db.section_words import APART, PASSAGES, as_searched, sections_of
 from app.db.source_queries import Reader
@@ -65,16 +66,15 @@ SELECT q.query::text, replace(q.query::text, ' & ', ' | ') FROM (
 ) q
 """  # noqa: S608 - fixed parts
 _PERMITTED = f"""
-WITH candidate AS MATERIALIZED (
-    SELECT m.id, true AS on_map, m.superseded FROM mapped_document m
+WITH {ON_MAP}, candidate AS MATERIALIZED (
+    SELECT m.id, true AS on_map FROM on_map m
     UNION ALL
-    SELECT o.id, false, false FROM document o
-    WHERE o.owner_id = %(me)s AND o.id NOT IN (SELECT m.id FROM mapped_document m)
+    SELECT o.id, false FROM document o WHERE o.owner_id = %(me)s AND o.id NOT IN (SELECT m.id FROM on_map m)
 )
 SELECT d.id, d.title, told.regions, sector.notation, d.issuer, d.edition, d.revision,
     CASE WHEN d.frozen_at IS NULL THEN 'draft' WHEN p.document_id IS NULL THEN 'frozen' ELSE 'published' END,
-    c.superseded, {WORDING} = 'full', coalesce(number.value = 0, false)
-FROM candidate c JOIN document d ON d.id = c.id LEFT JOIN work w ON w.id = d.work_id
+    {SUPERSEDED}, later.revision, {WORDING} = 'full', coalesce(number.value = 0, false)
+FROM candidate c JOIN document d ON d.id = c.id LEFT JOIN work w ON w.id = d.work_id {LATER}
     LEFT JOIN publication p ON p.document_id = d.id
     LEFT JOIN vocab_concept sector ON sector.iri = d.sector_iri
     LEFT JOIN document_measure number
@@ -184,7 +184,8 @@ class FoundDocument:
     edition: str | None
     revision: int
     state: State
-    superseded: bool
+    superseded: bool  # by another edition
+    newer_revision: int | None  # published after it
     whole: bool  # its wording was searched; else its titles alone
     sections: int  # that hold every word
     first: tuple[SectionHit, ...]  # SECTIONS of them at most
@@ -216,6 +217,7 @@ class _Permitted:
     revision: int
     state: State
     superseded: bool
+    newer_revision: int | None
     whole: bool
     empty: bool  # counted, and without a section
 
@@ -271,7 +273,8 @@ async def search_wording(
             FoundDocument(
                 id=each.id, title=each.title, regions=each.regions, sector=each.sector, issuer=each.issuer,
                 edition=each.edition, revision=each.revision, state=each.state, superseded=each.superseded,
-                whole=each.whole, sections=held[each.id][0], first=tuple(first[each.id]),
+                newer_revision=each.newer_revision, whole=each.whole, sections=held[each.id][0],
+                first=tuple(first[each.id]),
             )
             for each in page
         ],

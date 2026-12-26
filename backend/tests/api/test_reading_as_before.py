@@ -33,7 +33,18 @@ PATHS = [
 ]  # fmt: skip
 # what the answers tell besides since then
 ADDED = frozenset(
-    {"wording", "may_edit", "origin_url", "published_at", "may_withdraw", "checked_run", "at_odds"}
+    {
+        "wording",
+        "may_edit",
+        "origin_url",
+        "published_at",
+        "may_withdraw",
+        "checked_run",
+        "at_odds",
+        "superseded",
+        "newer_revision",
+        "current",
+    }
 )
 # lists in the order of their rows' ids, which a new document has others of
 BY_ID = frozenset({"anchors", "links"})

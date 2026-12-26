@@ -991,6 +991,10 @@ ungültig.
   Platzhalter, höchstens 200 Zeichen; weiche Trennstriche, geschützte Leerzeichen und zerlegte Umlaute im Titel
   stören nicht), `region` (wie `DE-NW`: ein Land des Dokuments oder, wo es keines nennt, das seines Werks), `sector`,
   `published`, `limit` (höchstens 200, Standard 50) und `offset`; `total` zählt nur, was der Aufrufer lesen darf.
+  Jedes Dokument, hier wie einzeln, sagt, ob ein anderes seinen Platz hat, und zwar allein nach dem, was
+  freigegeben ist: `superseded` (eine andere Ausgabe ersetzt es), `newer_revision` (die letzte freigegebene
+  Revision seiner IRI, wenn sie später ist) und `current` (`id`, `iri`, `edition`, `revision`), das Dokument, das
+  jetzt gilt, auch über mehrere Ausgaben hinweg; die Suche nennt die ersten beiden ebenso.
   Mit `mapped=true` ist es die Liste hinter einer Zelle des Bestands: `subject`, `stage`, `school_form`, `superseded` filtern wie dort (ohne `mapped` 422 `invalid_field`).
   `GET /api/v1/works` (`q` im Titel, `limit` höchstens 50) nennt die Werke dieser Dokumente nach Titel, der
   Redaktion alle, auch ohne Dokument; `truncated` sagt, dass es mehr gibt.

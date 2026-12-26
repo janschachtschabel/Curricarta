@@ -75,6 +75,7 @@ STRUCTURE: Final = _of({
     "CoverageCell": "region",
     "CoverageLine": "subject",
     "CoverageOut": "sector",
+    "CurrentOut": "edition iri",
     "DecompositionOut": "autonomy competence_dimension knowledge_type operator_iri origin review_status",
     "DocumentOccupationsOut": "directory",
     "DocumentOut": "document_type_iri edition iri issuer origin_url regions sector title",
