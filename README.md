@@ -145,8 +145,8 @@ Die Ausgabe ist eine JSON-Zeile mit Zählwerten (`documents`, `specifications`, 
 Fehler endet mit einer Logzeile und Exit-Code 1, ohne dass etwas benannt ist.
 `python -m app.db.map_rules` schreibt für jedes festgeschriebene Dokument, dem auf der Landkarte etwas fehlt oder
 das nach einem älteren Regelstand gezählt ist, Fach, Jahrgänge, Stufe, Schulform, seine Zahlen und die Wörter, mit
-denen die Suche es findet, neu: je einmal nach dem Update auf die Migrationen 0055 und 0056 und nach jedem, das den
-Regelstand hebt (`MAP_RULES`). Bis dahin nennt die Suche solche Dokumente als noch nicht durchsuchbar. Er läuft, wenn keine
+denen die Suche es findet, neu: einmal nach dem Update auf die Migrationen 0052 bis 0056 und nach jedem, das den
+Regelstand hebt (`MAP_RULES`; Reihenfolge und Dauer: `docs/uebergabe/konfiguration.md`, „Reihenfolge beim Update“). Bis dahin nennt die Suche solche Dokumente als noch nicht durchsuchbar. Er läuft, wenn keine
 Replica des vorigen Images mehr festschreibt; hat eine solche inzwischen festgeschrieben, ist ein weiterer Lauf
 nötig und gefahrlos. Was von Hand gesetzt ist, bleibt. Bis dahin behält ein Dokument seinen Platz. Jedes Dokument
 wird für sich geschrieben: Scheitert eines, nennt das Log seine ID, die übrigen sind geschrieben. Im
@@ -1633,6 +1633,20 @@ ein Fünftel davon): für einen kurzen Text, einen von rund 30 und einen von run
 zehn gemischte zugleich. Daneben liegen Vorschläge und Vektoren anderer Dokumente (`--proposals`, `--others`,
 Standard je das Doppelte der Konzepte). `--hnsw` baut dort danach einen Näherungsindex und vergleicht ihn mit
 der exakten Suche; der Dienst selbst hat keinen.
+
+Dasselbe für den Bestand, die Listen dahinter, die Suche im Wortlaut und die Freigabe in Reihe, mit erfundenen
+Lehrplänen und unter denselben Bedingungen (eigene, neue Datenbank mit Migration und Vokabular, danach löschen):
+
+```sh
+python -m app.db.measure_map <Datenbank> --statements 100000
+```
+
+Ein Lehrplan hat 612 Aussagen in 60 Abschnitten; ein Fünftel ist nicht freigegeben, die Hälfte mit gesperrtem Wortlaut.
+Der erste Schub von rund 20.000 Aussagen sagt im Log, wie lange der Rest dauert. Ausgegeben werden p50 und p95
+je Abfrage, mit einer und mit acht Verbindungen zugleich (`--searches`, Standard 200, je Zeile), und der Platz der
+Tabellen für die Landkarte. Liest die Suche für ein häufiges Wort mehr oder weniger Abschnitte als für ein
+unbekanntes, endet der Befehl mit Exit-Code 1: Die Dauer verriete sonst, dass ein Wort an einer Stelle steht, die
+jemand nicht lesen darf. Gemessene Werte: `docs/uebergabe/anforderungen.md`, „Deployment und Betrieb“.
 
 ### Compose
 

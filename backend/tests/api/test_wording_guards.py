@@ -36,6 +36,8 @@ THE_SERVICE_READS = {
 READERS_ARE_MADE = {
     "app.api.source_content.reader",
     "app.api.source_content.viewer",  # who sees it, not what is told
+    # the measure of the map's queries: of an empty database it fills with invented curricula, no other
+    "app.db.measure_map._asking",
     "app.db.source_queries",  # SERVICE
     "app.db.source_queries.any_other",  # what a file made for others is read as: no rights at all
 }

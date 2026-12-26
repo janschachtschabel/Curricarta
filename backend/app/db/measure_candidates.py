@@ -77,7 +77,7 @@ async def measure(connection: psycopg.AsyncConnection, args: argparse.Namespace)
         for kind, searches in sizes:
             times, found = await _timed(connection, filled.document_id, variant, searches)
             texts = sum(map(len, searches))
-            _tell(_row(variant, len(searches[0]), kind, times) + f"{f'{found}/{texts}':>10}")
+            tell(_row(variant, len(searches[0]), kind, times) + f"{f'{found}/{texts}':>10}")
     if args.hnsw:
         await _hold_against_index(connection, filled, args.searches)
 
@@ -85,7 +85,7 @@ async def measure(connection: psycopg.AsyncConnection, args: argparse.Namespace)
 async def _hold_against_index(connection: psycopg.AsyncConnection, filled: Filled, searches: int) -> None:
     sought = [text.sought for text in filled.asked["short"][:searches]]
     made = await compare(connection, filled.document_id, sought, log.info)
-    _tell(
+    tell(
         "", f"HNSW beside the exact search, the first {POOL} of the confirmed concepts:",
         _row("exact", 1, "short", made.exact), _row("hnsw", 1, "short", made.by_index),
         f"kept of the exact first {FIRST}: {made.first:.3f}, of the {POOL} handed on: {made.pool:.3f},"
@@ -100,7 +100,7 @@ async def _tell_about(connection: psycopg.AsyncConnection, args: argparse.Namesp
         " pg_size_pretty(pg_database_size(current_database()))"
     )
     server, buffers, size = await cursor.fetchone() or ("", "", "")
-    _tell(
+    tell(
         f"concepts: {args.concepts}, seed: {args.seed}",
         f"other documents' proposals: {args.proposals}, vectors of their texts: {args.others}",
         f"PostgreSQL {server}, shared_buffers {buffers}, database {size}",
@@ -109,7 +109,7 @@ async def _tell_about(connection: psycopg.AsyncConnection, args: argparse.Namesp
     )
 
 
-def _tell(*lines: str) -> None:
+def tell(*lines: str) -> None:
     """Print at once: what breaks off later loses nothing."""
     print("\n".join(lines), flush=True)
 
@@ -141,7 +141,7 @@ def _row(name: str, texts: int, words: str, times: Sequence[float]) -> str:
     return f"{name:<14}{texts:>6}{words:>7}{len(times):>10}{middle:>10.1f}{late:>10.1f}"
 
 
-def _count(least: int, most: int) -> Callable[[str], int]:
+def whole_number(least: int, most: int) -> Callable[[str], int]:
     def check(value: str) -> int:
         if not value.isdecimal() or not least <= int(value) <= most:
             raise argparse.ArgumentTypeError(f"a number from {least} to {most}")
@@ -155,11 +155,11 @@ def _parser() -> argparse.ArgumentParser:
         prog="python -m app.db.measure_candidates", description="How long the search for candidates takes."
     )
     parser.add_argument("database", help="its name, as DATABASE_URL has it")
-    parser.add_argument("--concepts", required=True, type=_count(300, 500_000))
-    parser.add_argument("--proposals", type=_count(0, 2_000_000), help="default: twice the concepts")
-    parser.add_argument("--others", type=_count(0, 2_000_000), help="default: twice the concepts")
-    parser.add_argument("--searches", default=20, type=_count(1, 10_000), help="of one text, a variant")
-    parser.add_argument("--seed", default=1, type=_count(0, 2**32))
+    parser.add_argument("--concepts", required=True, type=whole_number(300, 500_000))
+    parser.add_argument("--proposals", type=whole_number(0, 2_000_000), help="default: twice the concepts")
+    parser.add_argument("--others", type=whole_number(0, 2_000_000), help="default: twice the concepts")
+    parser.add_argument("--searches", default=20, type=whole_number(1, 10_000), help="of one text, a variant")
+    parser.add_argument("--seed", default=1, type=whole_number(0, 2**32))
     parser.add_argument("--hnsw", action="store_true", help="compare an approximate index")
     return parser
 

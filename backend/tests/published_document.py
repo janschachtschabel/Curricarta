@@ -157,12 +157,29 @@ def published_document(url: str, files: FileSystemStorage, *, private: bool = Fa
     }, tuple(marks), private)  # fmt: skip
 
 
+def reworded(url: str, made: Published) -> list[Mark]:
+    """Every wording of the document written anew with ``MARK`` as it is now, and what the map keeps of it,
+    with one marker more; the marks as they stand then, without the file's."""
+    whole = made.whole
+    with psycopg.connect(url, autocommit=True) as connection:
+        for table in FROZEN:
+            connection.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        marks = [mark for column in sorted(WORDING - {MARKER, STEMS}) if column.islower()
+                 for mark in _marked(connection, whole, column)]  # fmt: skip
+        for table in FROZEN:
+            connection.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+        marks.append(_a_counted_marker(connection, whole.document))
+        write_words(connection, whole.document)
+        marks.append(_a_searched_word(connection, whole.rows["node"]))
+    return marks
+
+
 def _a_counted_marker(connection: psycopg.Connection, document: UUID) -> Mark:
     """A marker the map counts of the document, its key a mark."""
     mark = Mark(MARKER, "marker", None, _text(MARKER, "marker"))
     connection.execute(
         "INSERT INTO document_measure (document_id, measure, key, value, rule_version)"
-        " VALUES (%s, 'marker', %s, 1, 1)",
+        " VALUES (%s, 'marker', %s, 1, 1) ON CONFLICT DO NOTHING",
         (document, mark.text),
     )
     return mark

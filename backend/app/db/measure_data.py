@@ -121,17 +121,17 @@ async def fill(connection: psycopg.AsyncConnection, words: Words, others: int, s
              for id_, each in zip(ids(len(asked)), asked, strict=True)]  # fmt: skip
     async with connection.transaction():
         await _documents(connection, ids, [own, *foreign])
-        await _copy(connection, "entity (id, kind)", (
+        await copy_rows(connection, "entity (id, kind)", (
             *((id_, "concept") for id_, *_ in named),
             *((id_, "decomposition") for id_ in (*(id_ for id_, *_ in texts), *strange)),
         ))  # fmt: skip
         await _concepts(connection, named)
         await connection.execute(_KEPT_FOR_NOW)
-        await _copy(connection, "word_vector (word, vector)", (
+        await copy_rows(connection, "word_vector (word, vector)", (
             (word, halfvec_literal([round(chance.gauss(), 4) for _ in range(MOZ.dimensions)]))
             for word in range(len(words.words))
         ))  # fmt: skip
-        await _copy(connection, "said (subject, home, text_hash, words)", (
+        await copy_rows(connection, "said (subject, home, text_hash, words)", (
             *((id_, home, _hash(label.text), list(label.words)) for id_, home, label, _ in named),
             *((id_, own, _hash(each.text.text), list(each.text.words)) for id_, _, each in texts),
             *((id_, foreign[place // VECTORS_A_DOCUMENT], _hash(str(place)),
@@ -151,7 +151,7 @@ async def _documents(connection: psycopg.AsyncConnection, ids: Any, documents: S
     """The documents, all of one account's one file."""
     made: Mapping[str, Any] = dict(zip(("owner", "file", "source", "conversion"), ids(4), strict=True))
     await connection.execute(_SOURCE, made)
-    await _copy(connection, "entity (id, kind)", ((each, "document") for each in documents))
+    await copy_rows(connection, "entity (id, kind)", ((each, "document") for each in documents))
     await connection.execute(
         _DOCUMENTS,
         {**made, "ids": list(documents), "sectors": CV + "EducationSectors", "sector": CV + "sec_school"},
@@ -161,7 +161,7 @@ async def _documents(connection: psycopg.AsyncConnection, ids: Any, documents: S
 async def _concepts(connection: psycopg.AsyncConnection, named: Sequence[_Named]) -> None:
     """The concepts: confirmed ones, and the proposals of the documents that have them."""
     listed = (CV + "Origins", CV + "orig_human", CV + "Methods", CV + "meth_manual", CV + "ReviewStatuses")
-    await _copy(connection, (
+    await copy_rows(connection, (
         "concept (id, concept_class, pref_label, label_key, home_document_id, iri, origin_scheme, origin_iri,"
         " method_scheme, method_iri, review_status_scheme, review_status_iri)"
     ), (
@@ -170,12 +170,12 @@ async def _concepts(connection: psycopg.AsyncConnection, named: Sequence[_Named]
          CV + ("rev_proposed" if home else "rev_confirmed"))
         for id_, home, label, _ in named
     ))  # fmt: skip
-    await _copy(connection, "concept_label (concept_id, label, label_key, role)", (
+    await copy_rows(connection, "concept_label (concept_id, label, label_key, role)", (
         (id_, other.text, label_key(other.text), "alt") for id_, _, _, other in named if other is not None
     ))  # fmt: skip
 
 
-async def _copy(
+async def copy_rows(
     connection: psycopg.AsyncConnection, columns: str, rows: Iterable[Sequence[object]]
 ) -> None:  # fmt: skip
     async with connection.cursor() as cursor, cursor.copy(f"COPY {columns} FROM STDIN") as copying:
