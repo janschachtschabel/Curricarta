@@ -24,11 +24,16 @@ import psycopg
 from app.db.access import content_shown, row_shown
 from app.db.searched import one_spelling
 from app.domain.l1 import WORDING_FIELDS
+from app.domain.wording import SUPPLEMENTING
 
 # stands beside a sign that parts two words, for the parser alone; one spelling leaves none in a text
 APART: Final = "\x01"
-# a word parted at a line's end goes on with a small letter (app/domain/wording.py, ``unparted``)
-_PARTED = r"(?<=[[:alpha:]])[-\u00AD\u2010\u2011][ \t\u00A0]*[\r\n]\s*(?=[[:lower:]])"
+# a word parted at a line's end goes on with a small letter (app/domain/wording.py, ``unparted``), but
+# before "und" and its like the hyphen is the word's own: an excerpt shows it
+_PARTED = (
+    r"(?<=[[:alpha:]])[-\u00AD\u2010\u2011][ \t\u00A0]*[\r\n]\s*(?=[[:lower:]])"
+    rf"(?!({SUPPLEMENTING})\M)"
+)
 # the signs by which the parser takes words for one path, address, tag, entity or number; of some of these it
 # keeps no word, and an excerpt none of their text. Between digits a point stays: "1.5" is one word
 _JOINING = (

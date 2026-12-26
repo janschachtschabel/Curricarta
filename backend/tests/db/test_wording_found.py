@@ -125,6 +125,18 @@ def test_no_sign_swallows_the_words_beside_it(connection: psycopg.Connection, sa
         assert any(piece.hit for piece in hit.excerpt or ()), word
 
 
+@pytest.mark.parametrize("word", ["und", "oder", "bis", "sowie", "bzw."])
+def test_a_hyphen_that_supplements_a_word_stays_at_a_line_end(
+    connection: psycopg.Connection, word: str
+) -> None:
+    a_plan(connection, {"Thema": [f"Prüfungs-\n{word} Lernphasen, unter-\nbissig ge\u2010\r\n bistert"]})
+
+    for term in ("Prüfungs", "Lernphasen", "unterbissig", "gebistert"):
+        [hit] = search(connection, term).documents[0].first
+        said = "".join(piece.text for piece in hit.excerpt or ())
+        assert said == f"Prüfungs- {word} Lernphasen, unterbissig gebistert", term
+
+
 @pytest.mark.parametrize("term", ["der die und", "und", "?!", "... \u2013"])
 def test_words_of_no_meaning_say_so(connection: psycopg.Connection, term: str) -> None:
     a_plan(connection, LIGHT)
