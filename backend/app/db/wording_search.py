@@ -17,7 +17,7 @@ withdrawn or closed while it runs is so for all of them or for none.
 A word fits by its stem ("Übungen" finds "Übung"), the last word of the term from three signs on also as a
 beginning, folded as a stem is ("Übun" finds "Übungen"). All words stand in one section, its title counted.
 Own drafts have no stored words (app/db/section_words.py): those of the ones changed last are told as they
-are searched, the others counted.
+are searched, the others counted. How many, and how long a search may take: app/db/search_bounds.py.
 
 The term is what a person typed: it is bound, never part of a query's text, and in no error raised here.
 """
@@ -31,11 +31,11 @@ from uuid import UUID
 import psycopg
 
 from app.db.access import CONTENT_EDITABLE, WORDING, content_shown
+from app.db.search_bounds import bounded, drafts_within
 from app.db.section_words import APART, PASSAGES, as_searched, sections_of
 from app.db.source_queries import Reader
 from app.sources.register import EDUCATION_SECTORS
 
-DRAFTS: Final = 10  # own drafts searched at once: their words are told anew each time
 SECTIONS: Final = 3  # shown of a document
 State = Literal["draft", "frozen", "published"]
 
@@ -225,15 +225,18 @@ async def search_wording(
     limit: int, offset: int,
 ) -> SearchPage:  # fmt: skip
     """The documents with a section that holds the ``term``, as above: first those of which a title does, then
-    those with the most sections. OnlyStopWords where it holds no word. In a transaction of its own."""
-    async with connection.transaction():
+    those with the most sections. OnlyStopWords where it holds no word, SearchTooLong where
+    it takes too long. In a transaction of its own."""
+    async with bounded() as bound, connection.transaction():
         await connection.execute(_ONE_MOMENT)
         await connection.execute(_NO_JIT)
+        await bound.hold(connection)
         cursor = await connection.execute(_TERM, {"term": term})
         asked = await cursor.fetchone()
         if asked is None:
             raise OnlyStopWords
         words = {"query": asked[0], "any": asked[1]}
+        await bound.hold(connection)
         cursor = await connection.execute(_PERMITTED, reader.binds() | {
             "sector": filters.sector, "sectors": EDUCATION_SECTORS, "region": filters.region,
             "subject": filters.subject, "stage": filters.stage, "mine": filters.mine,
@@ -242,7 +245,10 @@ async def search_wording(
         drafts = [each for each in permitted if each.state == "draft"]
         frozen = [each for each in permitted if each.state != "draft"]
         await connection.execute(_BY_THE_KEY)
-        cursor = await connection.execute(_FOUND, words | _of([*frozen, *drafts[:DRAFTS]]))
+        await bound.hold(connection)
+        read = await drafts_within(connection, drafts)
+        await bound.hold(connection)
+        cursor = await connection.execute(_FOUND, words | _of([*frozen, *read]))
         held = {document_id: (sections, named) for document_id, sections, named in await cursor.fetchall()}
         found = sorted(
             (each for each in permitted if held.get(each.id, (0, False))[0]),
@@ -251,6 +257,7 @@ async def search_wording(
         page = found[offset : offset + limit]
         first: dict[UUID, list[SectionHit]] = {each.id: [] for each in page}
         if page:
+            await bound.hold(connection)
             told = {"told_whole": [each.id for each in page if each.whole]}
             cursor = await connection.execute(_SHOWN, words | _of(page) | told)
             for document_id, node_id, title, excerpt, ahead, after in await cursor.fetchall():
@@ -268,9 +275,9 @@ async def search_wording(
             )
             for each in page
         ],
-        total=len(found), searched_whole=whole + len(drafts[:DRAFTS]),
+        total=len(found), searched_whole=whole + len(read),
         searched_titles=len(frozen) - len(unread) - whole, not_searchable=len(unread),
-        drafts_left_out=len(drafts[DRAFTS:]),
+        drafts_left_out=len(drafts) - len(read),
     )  # fmt: skip
 
 

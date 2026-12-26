@@ -103,6 +103,18 @@ def test_nothing_below_a_rejected_node_is_found(connection: psycopg.Connection) 
     assert search(connection, "messen", made["owner"]).total == 2
 
 
+def test_a_rejected_statement_is_in_no_excerpt(connection: psycopg.Connection) -> None:
+    plan = a_draft(connection, an_entry(connection), {"Optik": ["Brechung.", "Brechung: Brechung, Optik."]})
+    connection.execute("UPDATE statement SET review_status_iri = %s WHERE position = 2", (REJECTED,))
+    freeze_rows(connection, plan)
+
+    for term in ("Brechung", "Optik"):
+        [hit] = search(connection, term).documents[0].first
+        assert "".join(piece.text for piece in hit.excerpt or ()) == (
+            "Brechung." if term == "Brechung" else ""
+        )
+
+
 def test_rights_withdrawn_close_the_wording_at_once(connection: psycopg.Connection) -> None:
     plan = a_plan(connection, LIGHT, made=(made := an_entry(connection)))
     assert search(connection, "Brechung").total == 1

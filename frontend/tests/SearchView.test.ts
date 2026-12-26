@@ -64,7 +64,7 @@ describe("the search in the wording", () => {
     expect(titles(wrapper)).toEqual(["Lehrplan Physik", "Chemie"]);
     expect(said(wrapper)).toBe("Gefunden in 2 Lehrplänen.");
     expect(wrapper.get("[data-test=searched]").text()).toBe(
-      "Im Wortlaut durchsucht: 31 Pläne. Von 112 weiteren nur die Überschriften, weil die Rechte am Text nicht geklärt sind.",
+      "Im Wortlaut durchsucht: 31 Pläne. Von 112 weiteren nur die Überschriften, weil ihr Text hier nicht gezeigt werden darf.",
     );
     expect(await violations(wrapper.html())).toEqual([]);
   });
@@ -76,7 +76,7 @@ describe("the search in the wording", () => {
 
     expect(wrapper.get("[data-test=searched]").text()).toBe(
       "Im Wortlaut durchsucht: 1 Plan. Noch nicht durchsuchbar: 2 Pläne. " +
-        "Von deinen Entwürfen sind die zehn zuletzt geänderten durchsucht, 1 weiterer nicht.",
+        "Nicht durchsucht: 1 deiner Entwürfe. Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
     );
   });
 
@@ -90,6 +90,7 @@ describe("the search in the wording", () => {
     expect(window.location.href).not.toContain("Geheimwort");
     expect(router.currentRoute.value.fullPath).toBe("/suche");
     expect(document.title).not.toContain("Geheimwort");
+    expect(wrapper.get("h2").text()).toBe("Ergebnis für „Geheimwort“");
     for (const call of kept.flatMap((one) => one.mock.calls)) expect(call.join()).not.toContain("Geheimwort");
     for (const link of wrapper.findAll("a")) expect(link.attributes("href")).not.toContain("Geheimwort");
     expect(JSON.stringify(window.history.state)).toContain("Geheimwort");
@@ -231,6 +232,55 @@ describe("the search in the wording", () => {
     expect(wrapper.text()).not.toContain(t("search.moreFailed"));
     expect(document.activeElement?.textContent).toContain("B");
     expect(wrapper.find("[data-test=more]").exists()).toBe(false);
+  });
+
+  it("names what was searched, not what is typed or still searched for", async () => {
+    const slow = deferred<api.SearchPage>();
+    vi.spyOn(api, "searchWording").mockResolvedValueOnce(searchPage([foundDocument("d1")])).mockReturnValueOnce(slow.promise);
+    const wrapper = await open();
+    await search(wrapper, " Optik ");
+    await search(wrapper, "Wärme");
+    expect(wrapper.get("#search-results").text()).toBe("Ergebnis für „Optik“");
+    slow.resolve(searchPage([foundDocument("d2")]));
+    await flushPromises();
+    await wrapper.get("input[type=search]").setValue("Akustik");
+    expect(wrapper.get("#search-results").text()).toBe("Ergebnis für „Wärme“");
+  });
+
+  it("says what to do where the search takes too long", async () => {
+    vi.spyOn(api, "searchWording").mockRejectedValue(new ApiError("server", 503, "search_too_long"));
+    const wrapper = await open();
+    await search(wrapper, "Optik");
+    expect(wrapper.get("[role=alert]").text()).toContain("Such mit weniger oder selteneren Wörtern, oder grenz die Suche mit einem Filter ein.");
+  });
+
+  it("writes into no other page's entry where further curricula come after it was left", async () => {
+    const asked = vi.spyOn(api, "searchWording").mockResolvedValueOnce(searchPage([foundDocument("d1")], { total_documents: 2 }));
+    const wrapper = await open();
+    await search(wrapper, "Optik");
+    const slow = deferred<api.SearchPage>();
+    asked.mockReturnValueOnce(slow.promise);
+    await wrapper.get("[data-test=more]").trigger("click");
+    wrapper.unmount();
+    window.history.replaceState({ other: true }, "");
+    slow.resolve(searchPage([foundDocument("d2")], { total_documents: 2, offset: 1 }));
+    await flushPromises();
+    expect(window.history.state).toEqual({ other: true });
+  });
+
+  it("searches nothing where the account is told after the page was left", async () => {
+    const asked = vi.spyOn(api, "searchWording").mockResolvedValue(searchPage());
+    const first = await open();
+    await search(first, "Optik");
+    first.unmount();
+    asked.mockClear();
+    clearSession();
+    const told = deferred<api.Me>();
+    vi.spyOn(api, "getMe").mockReturnValue(told.promise);
+    (await open()).unmount();
+    told.resolve({ id: "0190-a", name: "Lehrkraft", roles: ["nutzer"] });
+    await flushPromises();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("shows the last search's answer, whichever comes last", async () => {

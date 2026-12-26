@@ -45,7 +45,7 @@ export interface SearchPage {
   searched_titles: number;
   /** Not yet: their words are still to be written. */
   not_searchable: number;
-  /** Of the caller's own: the ten changed last are searched. */
+  /** Of the caller's own: the ten changed last, up to an amount of text, are searched. */
   drafts_left_out: number;
   limit: number;
   offset: number;
@@ -61,7 +61,7 @@ export interface SearchFor {
 /** The most documents one answer holds. */
 export const MOST_FOUND_DOCUMENTS = 50;
 
-/** 422 `only_stop_words`: the term holds no word to search for; 429 `too_many_searches`. */
+/** 422 `only_stop_words`: the term holds no word to search for; 429 `too_many_searches`; 503 `search_too_long`. */
 export function searchWording(asked: SearchFor, { limit = 20, offset = 0 }: { limit?: number; offset?: number } = {}): Promise<SearchPage> {
   return apiFetch<SearchPage>("/api/v1/search", { method: "POST", body: JSON.stringify({ ...asked, limit, offset }) });
 }

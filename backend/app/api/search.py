@@ -24,6 +24,7 @@ from app.api.errors import AUTH_RESPONSES, ErrorBody, Refusal
 from app.api.limits import within_limit
 from app.api.source_register import MAX_OFFSET, SearchText
 from app.core.auth import Principal
+from app.db.search_bounds import SearchTooLong
 from app.db.wording_search import (
     FoundDocument,
     OnlyStopWords,
@@ -108,7 +109,7 @@ class SearchOut(BaseModel):
     searched_whole: int
     searched_titles: int
     not_searchable: int  # not yet: their words are written by the operators' command
-    drafts_left_out: int  # of the caller's own: the ten changed last are searched
+    drafts_left_out: int  # of the caller's own: the ten changed last, up to an amount of text, are searched
     limit: int
     offset: int
 
@@ -122,6 +123,10 @@ class SearchOut(BaseModel):
             "description": "validation_failed; only_stop_words: the term holds no word to search for",
         },
         429: {"model": ErrorBody, "description": f"too_many_searches: {PER_MINUTE} a minute"},
+        503: {
+            "model": ErrorBody,
+            "description": "search_too_long: other words or a filter leave less to read; service_unavailable",
+        },
     },
 )
 async def search(request: Request, who: Account, body: SearchIn) -> SearchOut:
@@ -141,8 +146,10 @@ async def search(request: Request, who: Account, body: SearchIn) -> SearchOut:
             )
         except OnlyStopWords:
             raise Refusal(422, "only_stop_words", "The term holds no word to search for.") from None
+        except SearchTooLong:
+            raise Refusal(503, "search_too_long", "The search took too long; ask for less.") from None
         except psycopg.OperationalError:
-            raise  # the database away or its time over: no word of a term in it
+            raise  # the database is away: no word of a term in it
         except psycopg.Error as error:
             raise RuntimeError(f"the search failed: {type(error).__name__} {error.sqlstate}") from None
     return SearchOut(

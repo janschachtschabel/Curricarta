@@ -237,6 +237,34 @@ def test_the_search_is_not_logged(
     assert sync.execute("SELECT DISTINCT action FROM rate_event").fetchall() == [("search",)]
 
 
+def test_a_database_away_says_try_again(
+    client: TestClient, stranger: Header, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def away(*_: Any, **__: Any) -> None:
+        raise psycopg.OperationalError("the connection is lost")
+
+    monkeypatch.setattr(route, "search_wording", away)
+    answer = client.post(SEARCH, headers=stranger, json={"q": "Licht"})
+
+    assert (answer.status_code, answer.json()["code"]) == (503, "service_unavailable")
+    assert "Retry-After" in answer.headers
+
+
+def test_a_search_that_takes_too_long_says_so(
+    client: TestClient, sync: psycopg.Connection, stranger: Header, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_plan(sync, LIGHT)
+
+    with sync.transaction(), monkeypatch.context() as shorter:
+        shorter.setattr("app.db.search_bounds.SECONDS", 0.5)
+        sync.execute("SET LOCAL idle_in_transaction_session_timeout = '20s'")
+        sync.execute("LOCK TABLE section_words")
+        answer = client.post(SEARCH, headers=stranger, json={"q": "Licht"})
+
+    assert (answer.status_code, answer.json()["code"]) == (503, "search_too_long")
+    assert found(client, stranger, "Licht")["total_documents"] == 1, "the connection serves on"
+
+
 def test_an_answer_names_the_rows_it_is_about(
     client: TestClient, sync: psycopg.Connection, stranger: Header
 ) -> None:

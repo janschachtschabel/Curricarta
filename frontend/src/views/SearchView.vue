@@ -5,7 +5,7 @@
  * how many curricula it read the wording, of how many the headings alone, above what it found. What was searched
  * for stands in the history's entry, not in the address (searchPlace.ts).
  */
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -24,6 +24,10 @@ const { page, loading, loadingMore, failure, partial, fault, said, search, more 
 const typed = ref("");
 /** What was searched for last; blank before the first search. */
 const asked = reactive<SearchAsked>({ q: "", region: "", sector: "", mine: false });
+/** The words the answer shown is to, while others are typed or searched for. */
+const answered = ref("");
+/** An answer after it must not write into the next page's history entry. */
+let left = false;
 const field = ref<HTMLInputElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
 const hits = ref<InstanceType<typeof HitList> | null>(null);
@@ -46,7 +50,9 @@ const nothingToSearch = computed(() => {
 
 async function run(shown = 0): Promise<boolean> {
   keepSearch(asked, shown);
+  const { q } = asked;
   const came = await search(asked, shown);
+  if (came) answered.value = q;
   if (fault.value) field.value?.focus();
   return came;
 }
@@ -76,6 +82,7 @@ async function again(): Promise<void> {
 
 async function further(): Promise<void> {
   const first = await more();
+  if (left) return;
   if (page.value) keepSearch(asked, page.value.documents.length);
   if (first < 0) return;
   await nextTick();
@@ -86,11 +93,15 @@ const chosen = (event: Event) => (event.target as HTMLSelectElement).value;
 
 onMounted(async () => {
   await ensureSession(); // after a reload: whose search it was is asked
-  const left = searchLeft();
-  if (!left || typed.value) return; // or somebody typed meanwhile
-  Object.assign(asked, left.asked);
+  if (left) return;
+  const before = searchLeft();
+  if (!before || typed.value) return; // or somebody typed meanwhile
+  Object.assign(asked, before.asked);
   typed.value = asked.q;
-  void run(left.shown);
+  void run(before.shown);
+});
+onBeforeUnmount(() => {
+  left = true;
 });
 </script>
 
@@ -146,7 +157,7 @@ onMounted(async () => {
     <ErrorState v-else-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="again" />
     <section v-else-if="page" class="search-page__results" aria-labelledby="search-results" :aria-busy="loading || undefined">
       <!-- tabindex -1: where the focus goes when the alert's retry button goes with the alert -->
-      <h2 id="search-results" ref="heading" tabindex="-1">{{ t("search.resultsHeading") }}</h2>
+      <h2 id="search-results" ref="heading" tabindex="-1">{{ t("search.resultsHeading", { q: answered }) }}</h2>
       <p class="search-page__searched" data-test="searched">{{ searched }}</p>
       <EmptyState v-if="nothingToSearch" :level="3" :title="t('search.nothingToSearchTitle')" :body="t('search.nothingToSearchBody')" />
       <EmptyState v-else-if="!page.documents.length" :level="3" :title="t('search.noneTitle')" :body="t('search.noneBody')" />
@@ -195,6 +206,10 @@ onMounted(async () => {
 
 .search-page__hint {
   margin-block-end: var(--space-2);
+}
+
+.search-page__results h2 {
+  overflow-wrap: anywhere; /* it holds what somebody typed */
 }
 
 .search-page__searched {

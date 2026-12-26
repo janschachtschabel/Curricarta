@@ -288,7 +288,8 @@ ein Test schlägt an, wenn sie veraltet.
   antwortet dann 500; ein Job-Schritt endet mit `handler_error` und wird wiederholt, und seine Anfragen an
   das Sprachmodell können dabei ein zweites Mal kosten. Eine Anweisung, die länger als
   `DB_STATEMENT_TIMEOUT_S` läuft (Standard aus; Compose und die Helm-Werte setzen 60 s für die API), bricht
-  er ab, das Warten auf eine Sperre eingeschlossen: Die Anfrage antwortet 500. Im Worker gilt diese Frist
+  er ab, das Warten auf eine Sperre eingeschlossen: Die Anfrage antwortet 500. Eine Suche im Wortlaut hat für alle ihre
+  Anweisungen zusammen 10 s, oder diese Frist, wo sie kürzer ist, und antwortet dann 503 `search_too_long`. Im Worker gilt diese Frist
   nie, auch wenn die Variable dort gesetzt ist: Sie bräche einen Herzschlag ab, der hinter der Lease
   wartet, und eine Buchung, die auf die Zeile der Quote wartet - jedes Mal ein bezahlter neuer Versuch.
   Solange eine der beiden Fristen gilt, kommen die Keepalives des Servers dazu (`tcp_keepalives_idle=30`,

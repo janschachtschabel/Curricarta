@@ -162,7 +162,7 @@ export const messages = {
       begun: "Das letzte Wort darf ab drei Buchstaben unfertig sein: „Übun“ findet „Übungen“. Geht es über den Wortstamm hinaus, findet es nichts, etwa „Mathemati“.",
       compounds: "In zusammengesetzten Wörtern wird nicht gesucht: „Optik“ findet „Strahlenoptik“ nicht.",
     },
-    resultsHeading: "Ergebnis",
+    resultsHeading: "Ergebnis für „{q}“",
     searching: "Es wird gesucht …",
     failed: "Die Suche ist gescheitert.",
     moreFailed: "Weitere Lehrpläne wurden nicht geladen.",
@@ -170,14 +170,14 @@ export const messages = {
     found: "Gefunden in {total} {total|Lehrplan|Lehrplänen}.",
     shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
     noneTitle: "Nichts gefunden",
-    noneBody: "In keinem Abschnitt stehen alle Wörter. Such mit weniger oder anderen Wörtern, oder nimm einen Filter zurück.",
+    noneBody: "In dem, was durchsucht wurde, stehen in keinem Abschnitt alle Wörter. Such mit weniger oder anderen Wörtern, oder nimm einen Filter zurück.",
     nothingToSearchTitle: "Hier gibt es noch nichts zu durchsuchen",
-    nothingToSearchBody: "Kein Lehrplan, den du lesen kannst, passt zu diesen Filtern.",
+    nothingToSearchBody: "Es gibt keinen freigegebenen und keinen eigenen Lehrplan, der hier durchsucht werden kann. Hast du Filter gesetzt, nimm einen zurück.",
     // what was searched, whatever was found: {titles} „weiteren“ follows on the sentence before it
     searchedWhole: "Im Wortlaut durchsucht: {count} {count|Plan|Pläne}.",
-    searchedTitles: "Von {count} weiteren nur die Überschriften, weil die Rechte am Text nicht geklärt sind.",
+    searchedTitles: "Von {count} weiteren nur die Überschriften, weil ihr Text hier nicht gezeigt werden darf.",
     notSearchable: "Noch nicht durchsuchbar: {count} {count|Plan|Pläne}.",
-    draftsLeftOut: "Von deinen Entwürfen sind die zehn zuletzt geänderten durchsucht, {count} {count|weiterer|weitere} nicht.",
+    draftsLeftOut: "Nicht durchsucht: {count} deiner Entwürfe. Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
     hit: {
       untitled: "Lehrplan ohne Titel",
       untitledSection: "Abschnitt ohne Überschrift",
@@ -1584,6 +1584,7 @@ export const messages = {
       "exportieren.",
     // the search in the wording (SearchView.vue)
     only_stop_words: "Such nach mindestens einem Wort mit eigener Bedeutung. Wörter wie „der“ oder „und“ stehen überall.",
+    search_too_long: "Die Suche hat zu lange gedauert. Such mit weniger oder selteneren Wörtern, oder grenz die Suche mit einem Filter ein.",
     too_many_searches: "Du hast in der letzten Minute sehr oft gesucht. Warte eine Minute und versuch es dann noch einmal.",
     too_many_exports: "Du hast in der letzten Minute viele Exporte angefordert.",
     // the editors' review of the lexicon (LexiconReviewView.vue)

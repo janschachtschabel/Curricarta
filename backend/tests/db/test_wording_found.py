@@ -1,6 +1,7 @@
 """What a search in the wording of curricula finds (plan M4 A5; app/db/wording_search.py): by which word, in
 which documents, in which order, and how a passage is shown."""
 
+import re
 from typing import Any
 
 import psycopg
@@ -94,6 +95,34 @@ def test_a_sign_between_two_words_is_shown_as_it_stands(connection: psycopg.Conn
         assert "".join(piece.text for piece in hit.title or ()) == "Strom/Spannung"
         said = "".join(piece.text for piece in hit.excerpt or ())
         assert said == "In 5/6 und 7-8: Strom/Spannung, z.B. 1.5 Volt.", term
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Sie schreiben <ie> und <Dehnung hier> vor Licht",
+        "für a<b und c>d gilt Licht", "<b>Licht</b> und </Kraft>", "<!-- Licht --> Kraft", "<?xml Licht ?>",
+        "Licht &amp; Kraft", "&Licht; Kraft", "&#x41; Licht", "A&B Licht",
+        "http://www.kraft.example/licht?wort=Licht#Kraft", "www.kraft.example Licht",
+        "mailto:kraft@licht.example",
+        "~Licht +Kraft +2a", "Kap.3 Licht", "§3.Licht", "Licht.5 -7 5e-3", "C:\\Licht\\Kraft",
+        "_Licht_ Kraft", "Licht--Kraft", "Licht#Kraft %Kraft $Licht",
+    ],
+)  # fmt: skip
+def test_no_sign_swallows_the_words_beside_it(connection: psycopg.Connection, said: str) -> None:
+    """The parser takes some of these for one tag, entity, address or number: of a tag it keeps no word, and
+    an excerpt leaves it out."""
+    a_plan(connection, {said: [said]})
+
+    for word in re.findall(r"[^\W_]+", said):
+        try:
+            [found] = search(connection, word).documents
+        except OnlyStopWords:
+            continue
+        [hit] = found.first
+        assert "".join(piece.text for piece in hit.title or ()) == said, word
+        assert "".join(piece.text for piece in hit.excerpt or ()) == said, word
+        assert any(piece.hit for piece in hit.excerpt or ()), word
 
 
 @pytest.mark.parametrize("term", ["der die und", "und", "?!", "... \u2013"])

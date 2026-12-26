@@ -162,6 +162,7 @@ export const REFUSAL_CODES = [
   "occupations_unavailable",
   // the search in the wording (search.py)
   "only_stop_words",
+  "search_too_long",
   "too_many_searches",
 ] as const;
 

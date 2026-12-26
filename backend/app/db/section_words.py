@@ -29,7 +29,11 @@ from app.domain.l1 import WORDING_FIELDS
 APART: Final = "\x01"
 # a word parted at a line's end goes on with a small letter (app/domain/wording.py, ``unparted``)
 _PARTED = r"(?<=[[:alpha:]])[-\u00AD\u2010\u2011][ \t\u00A0]*[\r\n]\s*(?=[[:lower:]])"
-_JOINING = r"[/\\@_]|(?<=[[:alnum:]])\.(?=[[:alpha:]])|(?<=[[:alnum:]])-(?=[[:digit:]])"
+# the signs by which the parser takes words for one path, address, tag, entity or number; of some of these it
+# keeps no word, and an excerpt none of their text. Between digits a point stays: "1.5" is one word
+_JOINING = (
+    r"[/\\@_<>&~+]|(?<=[[:alpha:]])\.(?=[[:alnum:]])|(?<=[[:digit:]])\.(?=[[:alpha:]])|-(?=[[:digit:]])"
+)
 # the signs of a section that are looked at: a vector holds 1 MB, and one too large would refuse the freeze.
 # Some hundred pages under one title; what stands after is not found
 _MOST_SIGNS: Final = 250_000

@@ -973,9 +973,10 @@ ungültig.
   (`wording_searched`), sonst nur in den Titeln der Abschnitte. Je Dokument kommen die Zahl der Abschnitte und die
   ersten drei mit Ausschnitt, als Textstücke mit `hit`, nie als HTML. `searched_whole`, `searched_titles`,
   `not_searchable` und `drafts_left_out` sagen, was durchsucht wurde: von den eigenen Entwürfen die zehn zuletzt
-  geänderten. Ein Wort gilt mit seinem Wortstamm („Schüler“ findet auch „Schule“), das letzte ab drei Zeichen auch
+  geänderten, zusammen bis zu 3 MB Text. Ein Wort gilt mit seinem Wortstamm („Schüler“ findet auch „Schule“), das letzte ab drei Zeichen auch
   als Wortanfang; in zusammengesetzten Wörtern wird nicht gesucht. 422 `only_stop_words`, wenn kein Wort bleibt,
-  nach dem sich suchen lässt; 429 `too_many_searches` nach 30 Suchen in der Minute. Die Suchwörter stehen im Körper der
+  nach dem sich suchen lässt; 429 `too_many_searches` nach 30 Suchen in der Minute;
+  503 `search_too_long`, wenn eine Suche länger als 10 s braucht. Die Suchwörter stehen im Körper der
   Anfrage, in keiner Adresse, keinem Log der App und keinem Audit.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
