@@ -96,7 +96,7 @@ const facts = computed(() => [
   { name: t("settling.row.statements"), value: looked.value },
   ...(props.row.violations ? [{ name: t("settling.row.violations"), value: String(props.row.violations) }] : []),
 ]);
-const doubts = computed(() => [...doubtTexts(props.row), ...(props.notes ?? [])]);
+const doubts = computed(() => [...doubtTexts(props.row, props.written?.work), ...(props.notes ?? [])]);
 
 /** Held back only where nothing may be chosen: the browser puts back what was held back once the row is drawn anew. */
 function press(event: Event): void {

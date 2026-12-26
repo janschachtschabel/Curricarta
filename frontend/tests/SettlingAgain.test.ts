@@ -209,6 +209,19 @@ describe("the same document twice", () => {
     expect(page.get("[role=dialog]").text()).toContain(t("settling.freeze.title", { count: 2 }));
   });
 
+  it("says of several editions that all will count as current, and how one takes the other's place", async () => {
+    server.rows = [rowOf("a", { work: MADE }), rowOf("b", { work: MADE, edition: "2009" })];
+    const page = await openSettling();
+    await choose(page, "Lehrplan a", "Lehrplan b");
+    await press(page, "start-freeze");
+    const all = page.findAll<HTMLInputElement>("[role=dialog] input[type=radio]").at(-1)!;
+    const told = document.getElementById(all.attributes("aria-describedby")!)!.textContent;
+    expect(told).toContain("gelten sie alle als aktuell.");
+    expect(told).toContain("schreib zuerst nur die ältere fest");
+    expect(told).toContain("„Ersetzte Ausgabe“");
+    await checkAxe(page.html());
+  });
+
   it("lets a third row of another edition go on whatever is said of the two", async () => {
     server.rows = [rowOf("a", { work: MADE }), rowOf("b", { work: MADE }), rowOf("c", { work: MADE, edition: "2012" })];
     const page = await openSettling();
@@ -216,6 +229,8 @@ describe("the same document twice", () => {
     await press(page, "start-freeze");
     const dialog = page.get("[role=dialog]");
     expect(dialog.findAll("input[type=radio]")).toHaveLength(2);
+    // of one edition only one can be frozen: there are no two that count as current
+    expect(dialog.text()).not.toContain("gelten sie alle als aktuell");
     expect(dialog.text()).toContain(t("settling.twice.others", { titles: isolate("Lehrplan c") }));
     await checkAxe(page.html());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

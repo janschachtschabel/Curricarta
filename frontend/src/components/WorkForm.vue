@@ -17,7 +17,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import NoticeText from "@/components/NoticeText.vue";
 import SearchPicker from "@/components/SearchPicker.vue";
 import WorkLetGo from "@/components/WorkLetGo.vue";
-import { saveWork, shortTitleOk, workWords } from "@/documentMeta";
+import { newWorkFor, sameName, saveWork, shortTitleOk, workWords } from "@/documentMeta";
 import { requiredLabel } from "@/formWords";
 import { useFieldFaults, type Fault } from "@/fieldFaults";
 import { messages, t } from "@/i18n/de";
@@ -37,7 +37,7 @@ const REGIONS = Object.keys(messages.sources.countries);
 const id = useId();
 const mode = ref<"existing" | "new">("existing");
 const { words, chosen, hits, searching, failure: searchFailure, found, choose, ask } = useWorkSearch();
-const fresh = ref({ title: "", region: "", short_title: "" });
+const fresh = ref(newWorkFor(props.document));
 const busy = ref(false);
 const status = ref("");
 const submit = ref<HTMLElement | null>(null);
@@ -90,6 +90,7 @@ function unready(): Fault<Field>[] {
   if (!fresh.value.title.trim()) found.push(["title", t("documents.tree.problems.required")]);
   if (!fresh.value.region) found.push(["region", t("documents.page.edition.workRegionChoose")]);
   if (!shortTitleOk(fresh.value.short_title)) found.push(["short_title", t("documents.page.edition.workShortTitleBad")]);
+  else if (sameName(fresh.value, props.document.work)) found.push(["short_title", t("documents.page.edition.workSameName")]);
   return found;
 }
 
@@ -233,9 +234,7 @@ async function takeExisting(): Promise<void> {
     <WorkLetGo v-if="document.work" :id="`${id}-lets-go`" :document="document" />
     <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
     <div class="work-form__ways">
-      <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined" :aria-describedby="document.work ? `${id}-lets-go` : undefined">
-        {{ t("documents.page.edition.workSave") }}
-      </button>
+      <button ref="submit" type="submit" class="btn secondary" :aria-disabled="busy || undefined" :aria-describedby="document.work ? `${id}-lets-go` : undefined">{{ t("documents.page.edition.workSave") }}</button>
       <button v-if="document.work" type="button" class="btn link" data-test="work-cancel" :aria-disabled="busy || undefined" @click="cancel">
         {{ t("documents.page.edition.workCancel") }}
       </button>

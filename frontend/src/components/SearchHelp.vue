@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** How the search in the wording fits words, and what it does not find (plan M4 A5; backend app/db/wording_search.py). */
+import { RouterLink } from "vue-router";
+
 import { t } from "@/i18n/de";
 
 const RULES = ["stems", "begun", "compounds"] as const;
@@ -9,6 +11,9 @@ const RULES = ["stems", "begun", "compounds"] as const;
   <section class="search-help" aria-labelledby="search-help">
     <h2 id="search-help">{{ t("wordingSearch.help.heading") }}</h2>
     <ul>
+      <li>
+        {{ t("wordingSearch.help.wording") }} <RouterLink :to="{ name: 'documents' }">{{ t("wordingSearch.help.toCurricula") }}</RouterLink>
+      </li>
       <li v-for="rule in RULES" :key="rule">{{ t(`wordingSearch.help.${rule}`) }}</li>
     </ul>
   </section>

@@ -133,6 +133,9 @@ export const messages = {
     scrollLabel: "Tabelle der Lehrpläne",
     columns: { title: "Titel", region: "Land", edition: "Ausgabe", state: "Stand" },
     none: "nicht angegeben",
+    // it names no Land itself
+    regionOfWork: "{region} (Land des Werks)",
+    editionRevision: ", Revision {revision}",
     frozen: "festgeschrieben am {date}",
     draft: "Entwurf",
     published: "freigegeben",
@@ -156,6 +159,15 @@ export const messages = {
       none: "Kein Lehrplan passt zu diesem Filter.",
     },
   },
+  // Another took the place of a curriculum: in the lists, in the search, at the top of its page (outdatedWords.ts)
+  outdated: {
+    edition: "durch eine neuere Ausgabe ersetzt",
+    revision: "durch die neuere Revision {revision} ersetzt",
+    notice: "Dieser Lehrplan ist nicht mehr aktuell: Er ist {how}.",
+    toCurrent: "Zum aktuellen Lehrplan ({which})",
+    whichEdition: "Ausgabe {edition}, Revision {revision}",
+    whichRevision: "Revision {revision}",
+  },
   // The search in the wording of curricula (SearchView.vue, HitList.vue; plan M4 A5)
   wordingSearch: {
     heading: "Suche im Wortlaut",
@@ -169,6 +181,8 @@ export const messages = {
     schoolHint: "Wählst du Fach oder Stufe, fehlen Lehrpläne, bei denen sie nicht bekannt sind. Entwürfe fehlen dann meist: Bei ihnen zählt nur, was von Hand gesetzt ist.",
     help: {
       heading: "So wird gesucht",
+      wording: "Gesucht wird in dem, was in den Lehrplänen steht. Titel von Lehrplänen werden hier nicht durchsucht: Nach ihnen suchst du unter „Lehrpläne“.",
+      toCurricula: "Zu den Lehrplänen",
       stems: "Ein Wort wird mit seinem Wortstamm gesucht: „Übungen“ findet auch „Übung“, „Schüler“ auch „Schule“.",
       begun: "Das letzte Wort darf ab drei Buchstaben unfertig sein: „Übun“ findet „Übungen“. Geht es über den Wortstamm hinaus, findet es nichts, etwa „Mathemati“.",
       compounds: "In zusammengesetzten Wörtern wird nicht gesucht: „Optik“ findet „Strahlenoptik“ nicht.",
@@ -182,6 +196,9 @@ export const messages = {
     shown: "{shown} von {total} {total|Lehrplan|Lehrplänen}",
     noneTitle: "Nichts gefunden",
     noneBody: "In dem, was durchsucht wurde, stehen in keinem Abschnitt alle Wörter. Such mit weniger oder anderen Wörtern, oder nimm einen Filter zurück.",
+    // under that: a title is found among the curricula
+    noneTitles: "Titel von Lehrplänen werden hier nicht durchsucht.",
+    noneToCurricula: "Unter „Lehrpläne“ nach „{q}“ suchen",
     nothingToSearchTitle: "Hier gibt es noch nichts zu durchsuchen",
     nothingToSearchBody: "Es gibt keinen freigegebenen und keinen eigenen Lehrplan, der hier durchsucht werden kann. Hast du Filter gesetzt, nimm einen zurück.",
     // what was searched, whatever was found: {titles} „weiteren“ follows on the sentence before it
@@ -197,7 +214,6 @@ export const messages = {
       titlesOnly: "nur Überschriften durchsucht",
       // of the second revision and later ones
       revision: "Revision {revision}",
-      superseded: "durch eine neuere Ausgabe ersetzt",
       draft: "Entwurf",
       frozen: "festgeschrieben, nicht freigegeben",
     },
@@ -307,9 +323,9 @@ export const messages = {
   // there is no curriculum: nothing lies here is all the table knows
   holdings: {
     heading: "Bestand",
-    lead: "Hier {count|liegt|liegen} {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
-    leadFiltered: "Zu deiner Auswahl {count|liegt|liegen} hier {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
-    emptyCell: "Eine leere Zelle heißt: Hier liegt nichts, nicht: Es gibt nichts.",
+    lead: "Im Bildungsbereich „{sector}“ {count|liegt|liegen} hier {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
+    leadFiltered: "Zu deiner Auswahl im Bildungsbereich „{sector}“ {count|liegt|liegen} hier {count} {count|Lehrplan|Lehrpläne} (Stand {time}).",
+    emptyCell: "„Hier nichts“ heißt nur: Hier liegt keiner, nicht: Es gibt keinen.",
     elsewhere: "Eigene Entwürfe und frühere Revisionen findest du unter „Lehrpläne“.",
     leftOut: "Fächer, zu denen hier nichts liegt und das Register nichts kennt, stehen nicht in der Tabelle.",
     loading: "Der Bestand wird geladen …",
@@ -320,6 +336,8 @@ export const messages = {
     caption: "Lehrpläne nach Fach und Land",
     // names the box that scrolls the table, for whoever reaches it by keyboard
     scrollLabel: "Tabelle des Bestands",
+    // over the table while it is wider than its box
+    goesOn: "Die Tabelle geht nach rechts weiter. Scrolle in ihr seitwärts, dann siehst du alle Länder.",
     columns: { subject: "Fach", total: "Alle Länder" },
     withoutSubject: "Ohne Fach",
     // under the list of a narrow screen, which leaves the empty cells out
@@ -345,6 +363,8 @@ export const messages = {
       unknown: "nicht bekannt",
     },
     notes: {
+      severalCountries: "Ein Lehrplan für mehrere Länder steht bei jedem davon. In der Summe zählt er einmal.",
+      severalSubjects: "Ein Lehrplan mit mehreren Fächern steht bei jedem davon. Insgesamt zählt er einmal.",
       olderEditions: "{count} ältere {count|Ausgabe zählt|Ausgaben zählen} nicht mit, weil es hier eine neuere gibt.",
       withoutStage: "Bei {count} {count|Lehrplan|Lehrplänen} ist die Stufe nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
       withoutSchoolForm: "Bei {count} {count|Lehrplan|Lehrplänen} ist die Schulform nicht bekannt. {count|Er fehlt|Sie fehlen} in dieser Auswahl.",
@@ -2351,6 +2371,8 @@ export const messages = {
       message: "Du hast mehrere Lehrpläne ausgewählt, die zum selben Werk gehören. Manchmal ist es derselbe Lehrplan, zweimal eingelesen. Entscheide für jedes Werk:",
       only: "Dasselbe Dokument. Weiter geht nur: {title}",
       both: "Verschiedene Ausgaben eines Werks. Alle gehen weiter und gehören zum selben Werk.",
+      // of several editions: none takes another's place by itself
+      current: "Sind sie freigegeben, gelten sie alle als aktuell. Ersetzt eine die andere, dann schreib zuerst nur die ältere fest. Trag sie danach auf der Seite der neueren unter „Werk und Ausgabe“ als „Ersetzte Ausgabe“ ein, solange die neuere ein Entwurf ist.",
       facts: "Herausgeber: {issuer}. Ausgabe: {edition}. Angesehen: {looked} von {all} {all|Aussage|Aussagen}. Nr. {place} unter „{group}“.",
       same: "Als zwei Ausgaben gehen sie nicht weiter: Herausgeber und Ausgabe sind gleich. Sind es doch verschiedene, brich ab und ändere eine der Angaben.",
       others: "Als andere Ausgabe dieses Werks geht auf jeden Fall weiter: {titles}.",
@@ -3441,7 +3463,7 @@ export const messages = {
         violationsConfirm: "Trotzdem festschreiben",
         incomplete: "Zum Festschreiben fehlt noch: {missing}.",
         // what the IRI is made of, each with its state, before the button (DocumentFreeze.vue)
-        checks: "Was die IRI braucht",
+        checks: "Was zum Festschreiben nötig ist",
         part: {
           work: "Werk",
           region: "Land des Werks",
@@ -3452,6 +3474,9 @@ export const messages = {
         check: {
           set: "{what}: gesetzt",
           missing: "{what}: fehlt",
+          // its last check, where that is known (checkOwed.ts)
+          owed: "Prüfung: steht aus",
+          holds: "Prüfung: kennt den letzten Stand",
         },
         toTree: "Zum Baum: dort „Erneut prüfen“",
         failed: "Das Dokument wurde nicht festgeschrieben.",
@@ -3871,6 +3896,7 @@ export const messages = {
         // another in the place of the one it has
         workChange: "Werk ändern",
         workCancel: "Abbrechen",
+        workSameName: "Diesen Kurztitel hat in diesem Land schon das jetzige Werk. Gib dem neuen einen anderen.",
         workSame: "Dieses Werk hat das Dokument schon. Wähle ein anderes.",
         // what goes with it (WorkLetGo.vue)
         workOwesCheck: "Danach braucht das Dokument vor dem Festschreiben eine neue Prüfung.",

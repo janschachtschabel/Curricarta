@@ -16,6 +16,7 @@ import { violations } from "./axe";
 import { cellOf, coverageOf, knownPlan, lineOf } from "./coverageFixtures";
 import { documentOf } from "./documentFixtures";
 import { deferred } from "./registerEntries";
+import { observeResizes, scrollsSideways } from "./resizeObservers";
 
 let shown: VueWrapper | null = null;
 
@@ -80,8 +81,9 @@ describe("the page of holdings", () => {
 
     expect(coverage).toHaveBeenCalledWith({ sector: "school" });
     const lead = wrapper.get("[data-test=holdings-lead]").text();
-    expect(lead).toMatch(/^Hier liegen 5 Lehrpläne \(Stand \d\d:\d\d\)\./);
-    expect(lead).toContain("Eine leere Zelle heißt: Hier liegt nichts, nicht: Es gibt nichts.");
+    expect(lead).toMatch(/^Im Bildungsbereich „Schulbildung“ liegen hier 5 Lehrpläne \(Stand \d\d:\d\d\)\./);
+    // no cell is empty: it is told by its words
+    expect(lead).toContain("„Hier nichts“ heißt nur: Hier liegt keiner, nicht: Es gibt keinen.");
     expect(lead).toContain("Eigene Entwürfe und frühere Revisionen findest du unter „Lehrpläne“.");
     // one of two countries counts once in its row
     expect(cell(wrapper, "Physik", t("holdings.columns.total")).text()).toBe("4");
@@ -184,7 +186,7 @@ describe("the page of holdings", () => {
 
     expect(coverage).toHaveBeenLastCalledWith({ sector: "school", stage: "upper_secondary", school_form: "gymnasium" });
     expect(router.currentRoute.value.query).toEqual({ stufe: "upper_secondary", schulform: "gymnasium" });
-    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl liegen hier 5 Lehrpläne/);
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl im Bildungsbereich „Schulbildung“ liegen hier 5 Lehrpläne/);
     expect(wrapper.text()).toContain("Bei 2 Lehrplänen ist die Stufe nicht bekannt. Sie fehlen in dieser Auswahl.");
     expect(wrapper.text()).toContain("Bei 1 Lehrplan ist die Schulform nicht bekannt. Er fehlt in dieser Auswahl.");
     expect(wrapper.get("[data-test=holdings-said]").text()).toBe("5 Lehrpläne");
@@ -217,6 +219,47 @@ describe("the page of holdings", () => {
     expect(wrapper.text()).toContain("1 Lehrplan dieses Bildungsbereichs ist noch nach früheren Regeln eingeordnet.");
   });
 
+  it("says why the sums are less than their cells, where they are", async () => {
+    const countries = "Ein Lehrplan für mehrere Länder steht bei jedem davon. In der Summe zählt er einmal.";
+    const subjects = "Ein Lehrplan mit mehreren Fächern steht bei jedem davon. Insgesamt zählt er einmal.";
+    const once = lineOf("physik", [cellOf("DE-BY", { here: 1 })]);
+    const notes = async (coverage: Coverage) => {
+      shown?.unmount();
+      vi.restoreAllMocks();
+      serve(coverage);
+      const text = (await open()).text();
+      return [text.includes(countries), text.includes(subjects)];
+    };
+
+    expect(await notes(coverageOf([once]))).toEqual([false, false]);
+    expect(await notes(coverageOf([{ ...once, cells: [...once.cells, cellOf("DE-HE", { here: 1 })] }], { total: 1 }))).toEqual([true, false]);
+    expect(await notes(coverageOf([once, lineOf("chemie", [cellOf("DE-BY", { here: 1 })])], { total: 1 }))).toEqual([false, true]);
+  });
+
+  it("calls none of its links the page one is on", async () => {
+    serve();
+    const wrapper = await open();
+    expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("aria-current")).toBeUndefined();
+    await cell(wrapper, "Physik", "Bayern").get("a").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-test=back]").attributes("aria-current")).toBeUndefined();
+  });
+
+  it("says that the table goes on to the right, while it does", async () => {
+    const resized = observeResizes();
+    serve();
+    const wrapper = await open();
+    const more = "Die Tabelle geht nach rechts weiter.";
+    expect(wrapper.text()).not.toContain(more);
+
+    scrollsSideways(wrapper.get(".coverage__scroll").element);
+    resized();
+    await flushPromises();
+    expect(wrapper.text()).toContain(more);
+    expect(await violations(wrapper.html())).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
   it("is honest while it loads, where nothing lies here and where it fails", async () => {
     const waiting = deferred<Coverage>();
     const { coverage } = serve();
@@ -246,11 +289,11 @@ describe("the page of holdings", () => {
     await wrapper.get("#holdings-stage").setValue("primary");
     await flushPromises();
 
-    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Hier liegen 5 Lehrpläne/);
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Im Bildungsbereich „Schulbildung“ liegen hier 5 Lehrpläne/);
     expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("href")).toBe("/bestand?fach=physik&land=DE-BY");
     late.resolve(structuredClone(STOCK));
     await flushPromises();
-    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl/);
+    expect(wrapper.get("[data-test=holdings-lead]").text()).toMatch(/^Zu deiner Auswahl im Bildungsbereich „Schulbildung“ liegen hier 5/);
     expect(cell(wrapper, "Physik", "Bayern").get("a").attributes("href")).toBe("/bestand?stufe=primary&fach=physik&land=DE-BY");
   });
 

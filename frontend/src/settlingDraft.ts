@@ -57,7 +57,8 @@ export function hasBeginning(row: SettlingRow, work: NewWork): boolean {
 /** `work_name`: what tells it from another, where the server only began it. */
 export type OpenPart = "work" | "work_title" | "region" | "short_title" | "work_name" | "issuer" | "edition";
 
-function openOfWork(row: SettlingRow, work: WorkChoice): OpenPart[] {
+/** What of a work its row leaves open. */
+export function openOfWork(row: SettlingRow, work: WorkChoice): OpenPart[] {
   if (work.kind === "none" || (work.kind === "known" && work.work.id === null)) return ["work"];
   if (work.kind === "known") return [];
   const open: OpenPart[] = [];

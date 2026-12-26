@@ -30,7 +30,7 @@ const original = computed(() => props.document.wording === "full" && isWebAddres
       <dt>{{ t("documents.page.edition.issuer") }}</dt>
       <dd><bdi>{{ document.issuer || t("documents.page.edition.none") }}</bdi></dd>
       <dt>{{ t("documents.page.edition.edition") }}</dt>
-      <dd><bdi>{{ document.edition || t("documents.page.edition.none") }}</bdi></dd>
+      <dd><bdi>{{ document.edition || t("documents.page.edition.none") }}</bdi><template v-if="document.revision > 1">{{ t("curricula.editionRevision", { revision: document.revision }) }}</template></dd>
       <dt>{{ t("documents.page.facts.source") }}</dt>
       <dd>
         <span v-if="sourceHidden" data-test="document-source">{{ t("documents.page.sourceHidden") }}</span>

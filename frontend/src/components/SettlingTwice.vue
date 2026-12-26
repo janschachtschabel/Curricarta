@@ -37,7 +37,7 @@ function answer(): void {
     @confirm="answer"
     @cancel="emit('cancel')"
   >
-    <fieldset v-for="group in groups" :key="group.key" class="twice">
+    <fieldset v-for="(group, at) in groups" :key="group.key" class="twice">
       <legend><bdi>{{ group.title }}</bdi></legend>
       <label v-for="{ row, facts } in group.rows" :key="row.id">
         <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="row.id" />
@@ -47,10 +47,13 @@ function answer(): void {
         {{ t("settling.twice.same") }}
         <template v-if="group.others">{{ t("settling.twice.others", { titles: group.others }) }}</template>
       </p>
-      <label v-else>
-        <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="ALL" />
-        <span>{{ t("settling.twice.both") }}</span>
-      </label>
+      <template v-else>
+        <label>
+          <input v-model="told[group.key]" type="radio" :name="`${id}-${group.key}`" :value="ALL" :aria-describedby="`${id}-current-${at}`" />
+          <span>{{ t("settling.twice.both") }}</span>
+        </label>
+        <p :id="`${id}-current-${at}`" class="field__hint">{{ t("settling.twice.current") }}</p>
+      </template>
     </fieldset>
   </ConfirmDialog>
 </template>

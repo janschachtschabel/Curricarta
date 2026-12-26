@@ -24,6 +24,7 @@ export function foundDocument(id: string, title: string | null = "Lehrplan Physi
     revision: 1,
     state: "published",
     superseded: false,
+    newer_revision: null,
     wording_searched: true,
     sections: 1,
     first: [sectionHit(`${id}-n1`)],

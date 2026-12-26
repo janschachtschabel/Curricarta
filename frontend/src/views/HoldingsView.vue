@@ -19,11 +19,12 @@ import HoldingsPlans from "@/components/HoldingsPlans.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import { askedOf, askedOfCell, filtersFromQuery, placeFromQuery, queryOf, type HoldingsFilters } from "@/holdingsFilters";
 import { cellAt, lineAt, placeName } from "@/holdingsWords";
-import { LOCALE, t } from "@/i18n/de";
+import { LOCALE, messages, t } from "@/i18n/de";
 import { sayAnew } from "@/liveRegion";
 import { failureNotice, type Notice } from "@/notice";
 import { pageTitle } from "@/pageTitle";
 import { sameAsked } from "@/registerFilters";
+import { word } from "@/registerWords";
 
 const route = useRoute();
 const router = useRouter();
@@ -121,7 +122,8 @@ const selected = computed(() => Boolean(countedBy.value.stage || countedBy.value
 const lead = computed(() => {
   if (!coverage.value) return "";
   const time = timeFormat.format(new Date(coverage.value.as_of));
-  return t(selected.value ? "holdings.leadFiltered" : "holdings.lead", { count: coverage.value.total, time });
+  const sector = word(messages.documents.sectors, coverage.value.sector);
+  return t(selected.value ? "holdings.leadFiltered" : "holdings.lead", { sector, count: coverage.value.total, time });
 });
 /** What the numbers do not say by themselves, while there is something of the kind. */
 const notes = computed(() => {
@@ -135,14 +137,20 @@ const notes = computed(() => {
     notCounted: now.not_counted,
     olderRules: now.older_rules,
   };
-  return Object.entries(told).flatMap(([key, value]) => (value ? [t(`holdings.notes.${key}`, { count: value })] : []));
+  // where the parts are more than their sum
+  const sumOf = (parts: { here: number }[]) => parts.reduce((sum, { here }) => sum + here, 0);
+  const twice = {
+    severalCountries: now.lines.some((line) => sumOf(line.cells) > line.here),
+    severalSubjects: sumOf(now.lines) > now.total,
+  };
+  return Object.entries({ ...twice, ...told }).flatMap(([key, value]) => (value ? [t(`holdings.notes.${key}`, { count: Number(value) })] : []));
 });
 </script>
 
 <template>
   <div ref="root" class="page holdings">
     <p v-if="place" class="holdings__back">
-      <RouterLink class="back-link" data-test="back" :to="{ name: 'holdings', query: queryOf(filters) }">{{ t("holdings.back") }}</RouterLink>
+      <RouterLink class="back-link" data-test="back" :aria-current="undefined" :to="{ name: 'holdings', query: queryOf(filters) }">{{ t("holdings.back") }}</RouterLink>
     </p>
     <h1 ref="heading" tabindex="-1">{{ t("holdings.heading") }}</h1>
     <template v-if="place && askedOfIt">

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
 import { type SettlingRow as Row } from "@/api";
 import SettlingRow from "@/components/SettlingRow.vue";
-import { t } from "@/i18n/de";
+import { messages, t } from "@/i18n/de";
 import { router } from "@/router";
 import { draftOf, type SettlingDraft } from "@/settlingDraft";
 import { doubtTexts, missingText, movedText } from "@/settlingWords";
@@ -190,6 +190,13 @@ describe("the form of a row's gaps", () => {
     expect(row(rowOf("a"), { place: 7 }).text()).toContain("Nr. 7");
     expect(row(rowOf("a")).text()).not.toContain(t("settling.row.revision"));
     expect(row(rowOf("a", { revision: 2 })).text()).toContain(`${t("settling.row.revision")}2`);
+  });
+
+  it("asks no more why no work is proposed once one is written for it", () => {
+    const of = gapsOf("a", { proposal: proposalOf({ work: null, unsure: ["region"] }) });
+    const work = { kind: "known" as const, work: KNOWN_WORK };
+    expect(row(of).text()).toContain(messages.settling.unsure.region);
+    expect(row(of, { draft: { ...draftOf(of), work }, written: { work } }).text()).not.toContain(messages.settling.unsure.region);
   });
 
   it("offers the work the server named as there, chosen by the editor alone", async () => {

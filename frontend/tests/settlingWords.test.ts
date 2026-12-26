@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type * as api from "@/api";
 import { isolate } from "@/bidi";
 import { messages, t } from "@/i18n/de";
+import type { WorkChoice } from "@/settlingDraft";
 import { doubtTexts, facetText, missingText, movedText, titleOf } from "@/settlingWords";
 
 import { facetsOf, elsewhereOf, gapsOf, KNOWN_WORK, proposalOf, rowOf } from "./settlingFixtures";
@@ -83,6 +84,26 @@ describe("the words of the editors' list", () => {
       t("settling.doubts.later", { revision: 3 }),
     ]);
     expect(doubtTexts(rowOf("a", { check_failed: "lease_lost" }))[0]).toBe(`${t("settling.doubts.check_failed")} ${t("jobs.failures.lease_lost")}`);
+  });
+
+  it("ask no more why no work is proposed once the editor wrote a whole one", () => {
+    const begun = { title: "Physik Gymnasium", short_title: "physik-gymnasium" };
+    const of = gapsOf("a", { proposal: proposalOf({ work: null, unsure: ["region"], unfinished_work: begun }) });
+    const whole = { kind: "new" as const, title: "Physik", region: "DE-HE", short_title: "physik" };
+    const doubts = (work?: WorkChoice) => doubtTexts(of, work);
+
+    expect(doubts()).toEqual([messages.settling.unsure.region]);
+    // what is written so far names no work yet
+    expect(doubts({ ...whole, region: "" })).toEqual([messages.settling.unsure.region]);
+    expect(doubts({ ...whole, ...begun })).toEqual([messages.settling.unsure.region]);
+    expect(doubts({ kind: "none" })).toEqual([messages.settling.unsure.region]);
+    expect(doubts(whole)).toEqual([]);
+    expect(doubts({ kind: "known", work: KNOWN_WORK })).toEqual([]);
+
+    // one alike there is stays a question until a work there is is taken
+    const alike = gapsOf("a", { proposal: proposalOf({ work: null, unsure: ["region", "similar"], similar_works: [KNOWN_WORK] }) });
+    expect(doubtTexts(alike, whole)).toEqual([messages.settling.unsure.similar]);
+    expect(doubtTexts(alike, { kind: "known", work: KNOWN_WORK })).toEqual([]);
   });
 
   it("tell a work of another country, what follows, and the work that would fit", () => {

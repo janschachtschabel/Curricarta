@@ -446,6 +446,39 @@ describe("the form of another work than the document has", () => {
     expect(await violations(html)).toEqual([]);
   });
 
+  it("begins a new one from the work it has, of the document's own Land where the two do not fit", async () => {
+    const fields = (wrapper: VueWrapper) =>
+      ["workTitle", "workRegion", "workShortTitle"].map((label) => control(wrapper, t(`documents.page.edition.${label}`)).element.value);
+    const slip = await form({ work: OLD, regions: ["DE-BY"] });
+    await control(slip, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(slip)).toEqual(["Lehrplan Physik", "DE-BY", "klp-physik"]);
+    slip.unmount();
+
+    const sent = vi.spyOn(api, "setWork").mockResolvedValue(documentOf({ work: KLP }));
+    const elsewhere = await form({ work: OLD, regions: ["DE-HE"], at_odds: ["work_region"] });
+    await control(elsewhere, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(elsewhere)).toEqual(["Lehrplan Physik", "DE-HE", "klp-physik"]);
+    await save(elsewhere);
+    expect(sent).toHaveBeenCalledWith("d1", { title: "Lehrplan Physik", region: "DE-HE", short_title: "klp-physik" }, "w0");
+    elsewhere.unmount();
+
+    // of several Länder none is the one
+    const several = await form({ work: OLD, regions: ["DE-HE", "DE-NW"], at_odds: ["work_region"] });
+    await control(several, t("documents.page.edition.workNew")).setValue(true);
+    expect(fields(several)).toEqual(["Lehrplan Physik", "", "klp-physik"]);
+  });
+
+  it("asks for another short title where the new work would have that of the work it has", async () => {
+    const sent = vi.spyOn(api, "setWork");
+    const wrapper = await form({ work: OLD });
+    await control(wrapper, t("documents.page.edition.workNew")).setValue(true);
+    await control(wrapper, t("documents.page.edition.workTitle")).setValue("Lehrplan Physik neu");
+    (wrapper.get("button[type=submit]").element as HTMLElement).focus();
+    await save(wrapper);
+    expect(sent).not.toHaveBeenCalled();
+    expect(errorAt(wrapper, control(wrapper, t("documents.page.edition.workShortTitle")))).toContain("Diesen Kurztitel hat in diesem Land schon das jetzige Werk.");
+  });
+
   it("does not send the work the document has", async () => {
     const sent = vi.spyOn(api, "setWork");
     const wrapper = await form({ work: KLP });

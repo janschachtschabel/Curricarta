@@ -1,5 +1,6 @@
 // The search in the wording of curricula (backend app/api/search.py; plan M4 A5). The term goes in the body, into no
 // address, so no log of a server on the way holds it.
+import type { Outdated } from "./documents";
 import { apiFetch } from "./http";
 
 /** A part of a text, never markup: `hit` where it is a word that was searched for. */
@@ -17,7 +18,7 @@ export interface SectionHit {
   excerpt: SearchPiece[];
 }
 
-export interface FoundDocument {
+export interface FoundDocument extends Outdated {
   id: string;
   title: string | null;
   regions: string[];
@@ -27,8 +28,6 @@ export interface FoundDocument {
   revision: number;
   /** A draft and a frozen one are the caller's own, which others do not see. */
   state: "draft" | "frozen" | "published";
-  /** By a later edition that is published. */
-  superseded: boolean;
   /** False: the titles of its sections alone were searched. */
   wording_searched: boolean;
   /** How many sections hold every word. */

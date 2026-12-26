@@ -18,12 +18,14 @@ const words = computed(() => cellText(props.cell));
 </script>
 
 <template>
+  <!-- aria-current: by the path alone the router's link would call every cell the page one is on -->
   <RouterLink
     v-if="leadsOn(cell)"
     class="holding"
     :class="{ 'holding--here': cell.here }"
     :to="{ name: 'holdings', query: queryOf(filters, place) }"
     :aria-label="t('holdings.cell.of', { place: placeName(place, filters), words })"
+    :aria-current="undefined"
     :data-place="`${subject ?? ''}/${cell.region}`"
   >{{ words }}</RouterLink>
   <span v-else class="holding holding--nothing">{{ words }}</span>

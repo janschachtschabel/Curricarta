@@ -51,7 +51,8 @@ describe("the search in the wording", () => {
     const wrapper = await open();
 
     expect(asked).not.toHaveBeenCalled();
-    for (const key of ["stems", "begun", "compounds"]) expect(wrapper.text()).toContain(t(`wordingSearch.help.${key}`));
+    for (const key of ["wording", "stems", "begun", "compounds"]) expect(wrapper.text()).toContain(t(`wordingSearch.help.${key}`));
+    expect(wrapper.get(".search-help a").attributes("href")).toBe("/dokumente");
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -214,6 +215,11 @@ describe("the search in the wording", () => {
     await search(wrapper, "Optik");
     expect(wrapper.get("h3").text()).toBe(t("wordingSearch.noneTitle"));
     expect(said(wrapper)).toBe(t("wordingSearch.noneTitle") + ".");
+    // a title is found among the curricula, by the same words
+    expect(wrapper.text()).toContain("Titel von Lehrplänen werden hier nicht durchsucht.");
+    const way = wrapper.get("[data-test=to-curricula]");
+    expect(way.text()).toBe("Unter „Lehrpläne“ nach „Optik“ suchen");
+    expect(way.attributes("href")).toBe("/dokumente?suche=Optik");
     expect(await violations(wrapper.html())).toEqual([]);
 
     asked.mockResolvedValueOnce(searchPage([], { searched_whole: 0, searched_titles: 0 }));

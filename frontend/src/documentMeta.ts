@@ -66,6 +66,16 @@ export function shortTitleOk(text: string): boolean {
   return text.length <= 200 && SHORT_TITLE.test(text);
 }
 
+/** A new work begun from the document's own, and from its Land where the two do not fit; blank where it has none. */
+export function newWorkFor({ work, at_odds, regions }: CurriculumDocument): NewWork {
+  const elsewhere = at_odds?.length ? (regions.length === 1 ? regions[0] : "") : null;
+  return { title: work?.title ?? "", region: elsewhere ?? work?.region ?? "", short_title: work?.short_title ?? "" };
+}
+
+/** Whether a new work would have the Land and short title of this one: there is only one of them. */
+export const sameName = (one: NewWork, work: DocumentWork | null): boolean =>
+  work !== null && one.region === work.region && one.short_title === work.short_title;
+
 /** A work in words: its title, then its land and short title where it has them. */
 export function workWords(work: DocumentWork): string {
   const land = work.region ? word(messages.sources.countries, work.region) : "";

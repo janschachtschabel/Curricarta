@@ -120,6 +120,34 @@ describe("the page of curricula", () => {
     expect(rows(wrapper)[2].text()).toContain(t("curricula.draft"));
   });
 
+  it("tells an outdated one from the one that took its place", async () => {
+    vi.spyOn(api, "pageDocuments").mockResolvedValue(
+      page([
+        published("d3", "Geschichte", { edition: "2021", revision: 2 }),
+        published("d2", "Geschichte", { edition: "2021", newer_revision: 2 }),
+        published("d1", "Geschichte", { edition: "2009", superseded: true }),
+      ]),
+    );
+    const wrapper = await open();
+
+    expect(rows(wrapper).map((row) => row.findAll("td")[3].text().replace(/\s+/g, " "))).toEqual([
+      "2021, Revision 2",
+      "2021 durch die neuere Revision 2 ersetzt",
+      "2009 durch eine neuere Ausgabe ersetzt",
+    ]);
+    expect(await violations(wrapper.html())).toEqual([]);
+  });
+
+  it("names the Land of its work where a curriculum names none", async () => {
+    const work = { id: "w1", title: "Werk", region: "DE-HE", short_title: "werk", iri: null };
+    vi.spyOn(api, "pageDocuments").mockResolvedValue(
+      page([published("d1", "A", { regions: [], work }), published("d2", "B", { regions: ["DE-NW"], work }), published("d3", "C", { regions: [], work: { ...work, region: null } })]),
+    );
+    const wrapper = await open();
+
+    expect(rows(wrapper).map((row) => row.findAll("td")[1].text())).toEqual(["Hessen (Land des Werks)", "Nordrhein-Westfalen", "nicht angegeben"]);
+  });
+
   it("names a document without a title by when it was made", async () => {
     vi.spyOn(api, "pageDocuments").mockResolvedValue(page([published("d1", "", { title: null })]));
     const wrapper = await open();

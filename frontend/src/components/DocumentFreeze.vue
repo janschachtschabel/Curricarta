@@ -15,6 +15,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { getDocument, type CurriculumDocument } from "@/api";
+import { useCheckOwed } from "@/checkOwed";
 import AppIcon from "@/components/AppIcon.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FreezeDialog from "@/components/FreezeDialog.vue";
@@ -49,6 +50,8 @@ let shown = "";
 const offered = computed(() => isEditor() && props.document.frozen_at === null);
 // what its IRI is made of, as the document shows it: what is missing is said on pressing, not asked about
 const parts = computed(() => freezeParts(props.document));
+// what the server would refuse after the question is said with them
+const { owed: checkOwed, look: lookAtCheck } = useCheckOwed(() => props.document);
 // The words of a press are of the parts in the state they were said of - the document read again, or as the server
 // found it -: once the page shows the parts otherwise, they go. The page reading it as they were said keeps them.
 const stateOf = (list: readonly { part: IriPart; set: boolean }[]) => list.map(({ part, set }) => `${part}:${set}`).join(" ");
@@ -103,6 +106,13 @@ async function ask(): Promise<void> {
     return refuse(checkedMeanwhile ? "changed_since" : "check_owed");
   }
   shown = props.document.checked_run;
+  if (checkOwed.value) {
+    busy.value = true;
+    await lookAtCheck(); // it may have been checked since
+    busy.value = false;
+    if (!checkOwed.value) emit("changed"); // the check it has by now is not the one shown
+    return refuse(checkOwed.value ? "check_owed" : "changed_since");
+  }
   asking.value = props.drafts.length ? "drafts" : "freeze";
 }
 
@@ -157,6 +167,10 @@ async function run(acceptViolations: boolean): Promise<void> {
     <ul class="freeze__checks" :aria-label="t('documents.page.freeze.checks')">
       <li v-for="item in parts" :key="item.part" data-test="freeze-check" :class="{ 'freeze__check--missing': !item.set }">
         <AppIcon :name="item.set ? 'check' : 'warning'" /> {{ partState(item) }}
+      </li>
+      <li v-if="checkOwed !== null" data-test="freeze-check" :class="{ 'freeze__check--missing': checkOwed }">
+        <AppIcon :name="checkOwed ? 'warning' : 'check'" />
+        {{ checkOwed ? t("documents.page.freeze.check.owed") : t("documents.page.freeze.check.holds") }}
       </li>
     </ul>
     <p v-if="problem" class="field__error freeze__problem" role="alert">

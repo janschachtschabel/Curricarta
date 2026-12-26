@@ -38,6 +38,7 @@ import DocumentPublication from "@/components/DocumentPublication.vue";
 import DocumentRuns from "@/components/DocumentRuns.vue";
 import DocumentSource from "@/components/DocumentSource.vue";
 import DocumentOccupation from "@/components/DocumentOccupation.vue";
+import DocumentOutdated from "@/components/DocumentOutdated.vue";
 import DocumentMemOrigin from "@/components/DocumentMemOrigin.vue";
 import DocumentUnits from "@/components/DocumentUnits.vue";
 import DocumentWays from "@/components/DocumentWays.vue";
@@ -193,6 +194,7 @@ watch(
     </p>
     <h1 v-if="document_"><bdi class="document__title">{{ heading }}</bdi></h1>
     <h1 v-else>{{ t("app.titles.document") }}</h1>
+    <DocumentOutdated v-if="document_" :document="document_" />
     <!-- the main next step and a way to each of the page's sections, ahead of them -->
     <DocumentWays v-if="document_ && !missing" :document="document_" />
 
@@ -258,13 +260,7 @@ watch(
       <DocumentFreeze v-if="told.working" :key="document_.id" class="document__section" :document="document_" :drafts="drafts"
         @frozen="stands" @changed="load()" />
       <DocumentPublication :key="document_.id" class="document__section" :document="document_" @changed="stands" @rights="rightsRead++" />
-      <DocumentKernExport
-        v-if="told.graph"
-        :key="document_.id"
-        class="document__section"
-        :document="document_"
-        @changed="load()"
-      />
+      <DocumentKernExport v-if="told.graph" :key="document_.id" class="document__section" :document="document_" @changed="load()" />
       <DocumentExport
         v-if="told.memExport"
         :key="document_.id"

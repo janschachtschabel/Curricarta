@@ -7,8 +7,9 @@ import { LOCALE, messages, t } from "@/i18n/de";
 import { jobFailureText } from "@/jobMessages";
 import { word } from "@/registerWords";
 import type { ChangedPart } from "@/settlingChanges";
-import { doubtsOf, type Doubt } from "@/settlingChoice";
+import { doubtsOf, unsureOf, type Doubt } from "@/settlingChoice";
 import type { RowNote } from "@/settlingChosen";
+import type { WorkChoice } from "@/settlingDraft";
 import type { Twin } from "@/settlingTwins";
 
 const dateFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
@@ -70,11 +71,11 @@ export function atOddsText({ regions, work, proposal }: SettlingRow): string {
   return fitting ? `${said} ${t("settling.atOddsFits", { work: isolate(workWords({ ...fitting, id: fitting.id ?? "", iri: null })) })}` : said;
 }
 
-const DOUBTS: Record<Doubt, (row: SettlingRow) => string[]> = {
+const DOUBTS: Record<Doubt, (row: SettlingRow, work?: WorkChoice) => string[]> = {
   at_odds: (row) => [atOddsText(row)],
   disagrees: ({ disagrees }) => [t("settling.doubts.disagrees", { facts: listed(disagrees.map((fact) => messages.facets.facts[fact])) })],
-  unsure: ({ proposal }) =>
-    (proposal?.unsure ?? []).map((why) => messages.settling.unsure[why === "similar" && !proposal?.similar_works.length ? "similar_draft" : why]),
+  unsure: (row, work) =>
+    unsureOf(row, work).map((why) => messages.settling.unsure[why === "similar" && !row.proposal?.similar_works.length ? "similar_draft" : why]),
   same_work: ({ proposal }) => {
     const titles = namesOf(proposal?.same_work ?? []);
     return [proposal?.work ? t("settling.doubts.sameWork", { titles }) : t("settling.doubts.maybeSame", { titles })];
@@ -84,9 +85,9 @@ const DOUBTS: Record<Doubt, (row: SettlingRow) => string[]> = {
   later: ({ later_revision }) => [t("settling.doubts.later", { revision: later_revision ?? 0 })],
 };
 
-/** What is to be looked at before the row is chosen, a sentence or two each. */
-export function doubtTexts(row: SettlingRow): string[] {
-  return doubtsOf(row).flatMap((doubt) => DOUBTS[doubt](row));
+/** What is to be looked at before the row is chosen, a sentence or two each. `work`: the one the editor wrote for it. */
+export function doubtTexts(row: SettlingRow, work?: WorkChoice): string[] {
+  return doubtsOf(row, work).flatMap((doubt) => DOUBTS[doubt](row, work));
 }
 
 /** What the page itself knows of a row, to be looked at as well. */

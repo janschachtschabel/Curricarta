@@ -50,7 +50,8 @@ describe("the curricula a search found", () => {
     expect(words({})).toEqual([]);
     expect(words({ state: "draft" })).toEqual([t("wordingSearch.hit.draft")]);
     expect(words({ state: "frozen" })).toEqual([t("wordingSearch.hit.frozen")]);
-    expect(words({ superseded: true })).toEqual([t("wordingSearch.hit.superseded")]);
+    expect(words({ superseded: true })).toEqual(["durch eine neuere Ausgabe ersetzt"]);
+    expect(words({ newer_revision: 3 })).toEqual(["durch die neuere Revision 3 ersetzt"]);
   });
 
   // two published ones of one IRI are both told to their owner, and would look alike

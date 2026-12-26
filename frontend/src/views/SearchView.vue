@@ -6,6 +6,7 @@
  * for stands in the history's entry, not in the address (searchPlace.ts).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { RouterLink } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
@@ -14,9 +15,10 @@ import LoadingState from "@/components/LoadingState.vue";
 import PartialState from "@/components/PartialState.vue";
 import SearchFilter from "@/components/SearchFilter.vue";
 import SearchHelp from "@/components/SearchHelp.vue";
+import { focusIsFree } from "@/focusRescue";
 import { t } from "@/i18n/de";
 import { MAX_SEARCH_SIGNS } from "@/registerFilters";
-import { keepSearch, searchLeft, type SearchAsked } from "@/searchPlace";
+import { keepSearch, leaveSearch, searchLeft, type SearchAsked } from "@/searchPlace";
 import { ensureSession } from "@/session";
 import { useWordingSearch } from "@/wordingSearch";
 
@@ -96,7 +98,9 @@ onMounted(async () => {
   if (!before || typed.value) return; // or somebody typed meanwhile
   Object.assign(asked, before.asked);
   typed.value = asked.q;
-  void run(before.shown);
+  if (!(await run(before.shown)) || !before.hit) return;
+  await nextTick();
+  if (focusIsFree()) hits.value?.link(before.hit)?.focus(); // or somebody took it meanwhile
 });
 onBeforeUnmount(() => {
   left = true;
@@ -138,9 +142,14 @@ onBeforeUnmount(() => {
       <h2 id="search-results" ref="heading" tabindex="-1">{{ t("wordingSearch.resultsHeading", { q: answered }) }}</h2>
       <p class="search-page__searched" data-test="searched">{{ searched }}</p>
       <EmptyState v-if="nothingToSearch" :level="3" :title="t('wordingSearch.nothingToSearchTitle')" :body="t('wordingSearch.nothingToSearchBody')" />
-      <EmptyState v-else-if="!page.documents.length" :level="3" :title="t('wordingSearch.noneTitle')" :body="t('wordingSearch.noneBody')" />
+      <EmptyState v-else-if="!page.documents.length" :level="3" :title="t('wordingSearch.noneTitle')" :body="t('wordingSearch.noneBody')">
+        <p class="search-page__titles">
+          {{ t("wordingSearch.noneTitles") }}
+          <RouterLink data-test="to-curricula" :to="{ name: 'documents', query: { suche: answered } }">{{ t("wordingSearch.noneToCurricula", { q: answered }) }}</RouterLink>
+        </p>
+      </EmptyState>
       <template v-else>
-        <HitList ref="hits" :documents="page.documents" />
+        <HitList ref="hits" :documents="page.documents" @leave="leaveSearch" />
         <div class="search-page__foot">
           <p role="status">{{ t("wordingSearch.shown", { shown: page.documents.length, total: page.total_documents }) }}</p>
           <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
@@ -188,6 +197,11 @@ onBeforeUnmount(() => {
 
 .search-page__results h2 {
   overflow-wrap: anywhere; /* it holds what somebody typed */
+}
+
+.search-page__titles {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .search-page__searched {

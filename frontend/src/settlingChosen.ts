@@ -52,7 +52,7 @@ export function useSettlingChosen(rows: ShallowRef<SettlingRow[]>, iriBase: Ref<
       ...(open.length ? [{ kind: "twin" as const, others: open }] : []),
     ];
   }
-  const isDoubted = (row: SettlingRow): boolean => doubtsOf(row).length > 0 || moved.value.has(row.id) || notesOf(row).length > 0;
+  const isDoubted = (row: SettlingRow): boolean => doubtsOf(row, own.writtenFor(row.id).work).length > 0 || moved.value.has(row.id) || notesOf(row).length > 0;
 
   function without<T>(map: ReadonlyMap<string, T>, id: string): ReadonlyMap<string, T> {
     return new Map([...map].filter(([one]) => one !== id));

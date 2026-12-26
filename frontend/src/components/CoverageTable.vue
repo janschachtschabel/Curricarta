@@ -27,6 +27,7 @@ const overflowing = useOverflowing(scroller, () => props.coverage);
 </script>
 
 <template>
+  <p v-if="overflowing" class="coverage__more">{{ t("holdings.goesOn") }}</p>
   <div ref="scroller" class="coverage__scroll" :tabindex="overflowing ? 0 : undefined" role="region" :aria-label="t('holdings.scrollLabel')">
     <!-- roles said outright: stacked on a narrow screen, display: block drops them in some engines -->
     <table role="table" class="coverage">
@@ -53,6 +54,12 @@ const overflowing = useOverflowing(scroller, () => props.coverage);
 </template>
 
 <style scoped>
+.coverage__more {
+  margin: 0 0 var(--space-1);
+  font-size: var(--step--1);
+  color: var(--text-muted);
+}
+
 .coverage__scroll {
   overflow: auto;
   max-block-size: 80vh;

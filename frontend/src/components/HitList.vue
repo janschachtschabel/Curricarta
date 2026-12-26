@@ -11,13 +11,24 @@ import type { FoundDocument } from "@/api";
 import HitText from "@/components/HitText.vue";
 import { ROW_PARAM } from "@/documentTree";
 import { messages, t } from "@/i18n/de";
+import { outdatedTexts } from "@/outdatedWords";
 import { word } from "@/registerWords";
 
 defineProps<{ documents: FoundDocument[] }>();
+const emit = defineEmits<{ /** Gone to what this link leads to. */ leave: [hit: string] }>();
+
+/** Opened in a tab or window of its own, the search is not left. */
+function leave(event: MouseEvent, hit: string): void {
+  if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) emit("leave", hit);
+}
 
 const list = ref<HTMLUListElement | null>(null);
 /** The document at `index`, as drawn: where the keyboard goes after "Weitere laden". */
-defineExpose({ item: (index: number) => list.value?.children[index] as HTMLElement | undefined });
+defineExpose({
+  item: (index: number) => list.value?.children[index] as HTMLElement | undefined,
+  /** The link it was left by. */
+  link: (hit: string) => [...(list.value?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])].find(({ dataset }) => dataset.hit === hit),
+});
 
 /** An owner is told every published revision of theirs: the later ones are named. */
 const revisionOf = ({ revision }: FoundDocument) => (revision > 1 ? t("wordingSearch.hit.revision", { revision }) : "");
@@ -39,19 +50,24 @@ function countOf(one: FoundDocument): string {
     <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
     <li v-for="one in documents" :key="one.id" class="hits__item" tabindex="-1">
       <h3 class="hits__title">
-        <RouterLink :to="{ name: 'document', params: { id: one.id } }"><bdi>{{ one.title || t("wordingSearch.hit.untitled") }}</bdi></RouterLink>
+        <RouterLink :to="{ name: 'document', params: { id: one.id } }" :data-hit="one.id" @click="leave($event, one.id)"><bdi>{{ one.title || t("wordingSearch.hit.untitled") }}</bdi></RouterLink>
       </h3>
       <p class="hits__facts">
         <bdi v-for="fact in factsOf(one)" :key="fact" class="hits__fact">{{ fact }}</bdi>
         <span v-if="one.state !== 'published'" class="status-badge neutral">{{ t(`wordingSearch.hit.${one.state}`) }}</span>
-        <span v-if="one.superseded" class="status-badge neutral">{{ t("wordingSearch.hit.superseded") }}</span>
+        <span v-for="how in outdatedTexts(one)" :key="how" class="status-badge neutral">{{ how }}</span>
       </p>
       <p class="hits__count">
         {{ countOf(one) }}<template v-if="!one.wording_searched"> ({{ t("wordingSearch.hit.titlesOnly") }})</template>
       </p>
       <ul class="hits__sections" role="list">
         <li v-for="section in one.first" :key="section.node_id" data-test="section">
-          <RouterLink class="hits__section" :to="{ name: 'documentTree', params: { id: one.id }, query: { [ROW_PARAM]: `node:${section.node_id}` } }">
+          <RouterLink
+            class="hits__section"
+            :to="{ name: 'documentTree', params: { id: one.id }, query: { [ROW_PARAM]: `node:${section.node_id}` } }"
+            :data-hit="`${one.id}/${section.node_id}`"
+            @click="leave($event, `${one.id}/${section.node_id}`)"
+          >
             <HitText v-if="section.title.length" :pieces="section.title" />
             <template v-else>{{ t("wordingSearch.hit.untitledSection") }}</template>
           </RouterLink>

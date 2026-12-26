@@ -34,7 +34,23 @@ export interface SupersededEdition {
   edition: string | null;
 }
 
-export interface CurriculumDocument {
+/** The one that counts in another's place: published. */
+export interface CurrentDocument {
+  id: string;
+  iri: string;
+  edition: string | null;
+  revision: number;
+}
+
+/** Whether another took its place, by what is published alone; an API of the image before does not say it. */
+export interface Outdated {
+  /** Another edition did. */
+  superseded: boolean;
+  /** The last published revision of its IRI, where that is later than this one. */
+  newer_revision: number | null;
+}
+
+export interface CurriculumDocument extends Outdated {
   id: string;
   source_id: string;
   conversion_id: string;
@@ -73,6 +89,8 @@ export interface CurriculumDocument {
   copy_of: string | null;
   /** The edition of its work it supersedes (cur:supersedes), set before it is frozen. */
   supersedes: SupersededEdition | null;
+  /** The one to go to instead; null where it is the one, or none counts. */
+  current: CurrentDocument | null;
   created_at: string;
   /** The latest extraction job, whatever became of it; its id only for who may follow it - the
    * owner, an admin - null for an editor, who reads the status; why it failed, for every reader. */
