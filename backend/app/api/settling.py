@@ -99,9 +99,22 @@ class ToSettleOut(BaseModel):
     proposal: ProposedOut | None  # null where nothing is lacking, it is named, or none is asked for
 
 
+class CountsOut(BaseModel):
+    """How many there are of each state."""
+
+    gaps: int
+    check_owed: int
+    checking: int
+    violations: int
+    ready: int
+    frozen: int
+
+
 class SettlingOut(BaseModel):
     entries: list[ToSettleOut]
     total: int  # of those that fit
+    # of the region and sector asked, whatever the state asked; null with ``document`` or ``proposals=false``
+    counts: CountsOut | None
     limit: int
     offset: int
     iri_base: bool  # whether the service has a base for its IRIs: without one it freezes nothing
@@ -141,8 +154,9 @@ async def read_what_is_to_settle(
             offset=offset, proposals=proposals, documents=None if document is None else set(document),
         )  # fmt: skip
     return SettlingOut(
-        entries=[_row(row, page) for row in page.rows], total=page.total, limit=limit, offset=offset,
-        iri_base=settings.iri_base is not None,
+        entries=[_row(row, page) for row in page.rows], total=page.total,
+        counts=None if page.counts is None else CountsOut(**page.counts),
+        limit=limit, offset=offset, iri_base=settings.iri_base is not None,
     )  # fmt: skip
 
 

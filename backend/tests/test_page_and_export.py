@@ -65,6 +65,7 @@ EMPTY_FIELDS = {
     "Document.origin_url": "of an entry nobody owns: test_a_private_import_s_address_is_told_to_nobody_else",
     "Document.supersedes": "once that is published: test_an_edition_superseded_is_named_once_it_is_published",
     "Document.extraction": "the editors' working state",
+    "Document.checked_run": "the same: test_who_edits_a_document_is_told_its_last_check",
     "Tree.counts": "the same",
     "Node.findings": "the same",
     "Alignment.target_gone": "the same",

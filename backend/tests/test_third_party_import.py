@@ -14,7 +14,18 @@ from tests.db.concept_rows import add_concept
 from tests.db.l1 import add_entity
 from tests.filled_document import FROZEN
 from tests.reading_routes import DOCUMENT, everything
-from tests.third_party import ANSWERS, DRAFTS, LIST, REGISTER, ask, expected, statuses, walk, wide_open
+from tests.third_party import (
+    ANSWERS,
+    DRAFTS,
+    LIST,
+    REGISTER,
+    SETTLING_ONE,
+    ask,
+    expected,
+    statuses,
+    walk,
+    wide_open,
+)
 
 pytestmark = pytest.mark.pg
 __all__ = ["url"]  # the fixture, shared
@@ -66,8 +77,10 @@ def test_an_import_from_mem_leaves_no_trace_for_others(url: str, tmp_path: Path)
     for who, (given, later) in enumerate(zip(before, after, strict=True)):
         answers = expected(who, cleared=False)
         if who == 0:
+            # the editors' routes refuse by the role, before the document is looked for
+            by_role = {f"{DOCUMENT}/occupations/open", SETTLING_ONE}
             answers |= {asked: "404 no_document" if "document_id" in asked else "404 not_found"
-                        for asked in of_the_import - {f"{DOCUMENT}/occupations/open"}}  # fmt: skip
+                        for asked in of_the_import - by_role}  # fmt: skip
         assert statuses(given) == statuses(later) == answers
         for asked, answer in given.items():
             if asked not in INTERNAL_PATHS:

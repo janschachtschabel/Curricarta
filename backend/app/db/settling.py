@@ -10,6 +10,7 @@ one that is not there. All of it is read of one moment, and nothing is written.
 """
 
 import asyncio
+from collections import Counter
 from collections.abc import Collection, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -23,7 +24,8 @@ from psycopg.rows import class_row, dict_row
 from app.db.access import DOCUMENT_EDITABLE
 from app.db.editing import CV
 from app.db.facets import Facet, facets_told, read_together
-from app.db.publications import entry_theirs
+from app.db.publications import LISTS_DOCUMENT as _SEEN
+from app.db.publications import LISTS_WORK
 from app.db.runs import stage_iri
 from app.db.source_queries import Reader
 from app.db.standing import standings
@@ -31,7 +33,6 @@ from app.domain.settling import OF_THE_WORK, Draft, KnownWork, Proposal, Works, 
 from app.domain.standing import LISTED, Listed, Missing, Standing, missing_of, state_of
 from app.pipeline.extraction import CHECK_KIND, KEY
 
-_SEEN = f"(d.mem_iri IS NULL AND {entry_theirs('s')})"
 _LISTED = f"""{DOCUMENT_EDITABLE} AND {_SEEN} AND d.id NOT IN (SELECT p.document_id FROM publication p)
     AND (d.frozen_at IS NOT NULL OR d.copy_of IS NOT NULL OR last.started_at IS NOT NULL)"""  # noqa: S608
 _ROWS = """
@@ -54,9 +55,7 @@ SELECT w.id, w.title, w.region, w.short_title,
             FROM specification p WHERE p.document_id = d.id) said (text)
         WHERE d.work_id = w.id AND {_SEEN} AND said.text IS NOT NULL) AS titles
 FROM work w
-WHERE w.region = ANY(%(regions)s) AND (
-    w.id NOT IN (SELECT d.work_id FROM document d WHERE d.work_id IS NOT NULL)
-    OR w.id IN (SELECT d.work_id FROM document d JOIN source s ON s.id = d.source_id WHERE {_SEEN}))
+WHERE w.region = ANY(%(regions)s) AND {LISTS_WORK}
 ORDER BY w.title, w.id
 """  # noqa: S608 - fixed parts
 # what the other documents of the same file say
@@ -132,6 +131,7 @@ class SettlingRow:
 class SettlingPage:
     rows: list[SettlingRow]
     total: int
+    counts: dict[Listed, int] | None  # by state, those of the region and sector; None for who follows some
     works: dict[UUID, KnownWork]  # the proposals name
     titles: dict[UUID, str | None]  # of the drafts they name
 
@@ -161,14 +161,15 @@ async def settling_page(
             if proposals and each in states and standing.iri is None
             and (missing := missing_of(standing))
         }  # fmt: skip
-        fitting = [
+        of_any_state = [
             row
             for row in rows
-            if states.get(row.id) in ((state,) if state else LISTED)
+            if row.id in states
             and (documents is None or row.id in documents)
             and (region is None or region in row.regions)
             and (sector is None or sector == row.sector)
         ]
+        fitting = [row for row in of_any_state if state is None or states[row.id] == state]
         shown = fitting[offset : offset + limit]
         of_a_work = {each for each, missing in lacking.items() if OF_THE_WORK & set(missing)}
         read = await read_together(connection, of_a_work | {row.id for row in shown})
@@ -177,6 +178,7 @@ async def settling_page(
         issuers = await _issuers(connection, reader, short_of_issuer)
         past = await _past(connection, [row.id for row in shown])
     lacks = {row.id: row for row in rows if row.id in lacking}
+    counted = Counter(states[row.id] for row in of_any_state)
 
     def told() -> tuple[dict[UUID, list[Facet]], dict[UUID, Proposal]]:
         facets, there = facets_told(read), Works(works)
@@ -200,7 +202,9 @@ async def settling_page(
                         proposed.get(row.id), past[row.id])
             for row in shown
         ],
-        total=len(fitting), works={work.id: work for work in works},
+        total=len(fitting),
+        counts={each: counted[each] for each in LISTED} if proposals and documents is None else None,
+        works={work.id: work for work in works},
         titles={each: row.title for each, row in lacks.items()},
     )  # fmt: skip
 
