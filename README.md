@@ -963,7 +963,9 @@ ungültig.
 - Freigabe in Reihe: `GET /api/v1/documents/settling` (nur Redaktion/Admin, sonst 403 `not_editor`) nennt
   die einmal geprüften Entwürfe und die festgeschriebenen Dokumente ohne Freigabe, die neuesten zuerst, ohne
   Importe aus MEM-Schule und ohne Dokumente aus Einträgen anderer Konten; `region`, `sector`, `state`,
-  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt. `document` (mehrfach,
+  `limit` (höchstens 200, Standard 50), `offset`, und `total` zählt, was dazu passt.
+  `counts` zählt je Stand, was zu `region` und `sector` passt, gleich welcher `state` gefragt ist, und ist
+  `null` mit `document` oder `proposals=false`. `document` (mehrfach,
   höchstens 200) nennt nur diese Zeilen, ohne `limit` alle davon; eine, die nicht oder nicht mehr auf der
   Liste steht, fehlt in der Antwort. `state` sagt, woran ein Festschreiben jetzt scheitert, nach denselben
   Regeln wie dieses: `checking` (ein Job läuft oder wartet), `gaps` (`missing` nennt, was fehlt),
