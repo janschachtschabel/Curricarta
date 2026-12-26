@@ -35,7 +35,7 @@ from app.db.anchors import new_entity
 from app.db.documents import DocumentError, unknown_regions
 from app.db.editing import DOCUMENT, guard, guard_document, mark_edited, target_of
 from app.db.source_queries import Reader
-from app.db.works import refuse_second
+from app.db.works import delete_left, hold_works, refuse_second
 from app.domain.text import UNSTORABLE
 from app.vocab.form_values import FieldError
 
@@ -99,14 +99,21 @@ class NewWork:
     short_title: str  # a slug: "lp-physik"
 
 
+@dataclass(frozen=True)
+class SetWork:
+    work_id: UUID
+    deleted: UUID | None = None  # the work the document left, where nothing else held it
+
+
 async def set_work(
     connection: psycopg.AsyncConnection,
     reader: Reader,
     document_id: UUID,
     work: ExistingWork | NewWork,
     seen: SeenWork | None = None,
-) -> UUID | None:
-    """Set the document's work - one there is, or one made, ``reader``'s; the work's id. None where
+) -> SetWork | None:
+    """Set the document's work - one there is, or one made, ``reader``'s -, and delete the one it leaves where
+    that has no IRI and no other document: so its name is free for one made in its stead. None where
     ``reader`` sees no such document. DocumentError ``no_work`` for a work there is not, FieldError for a
     work made of a title the database cannot hold or a country the region vocabulary does not (its IRI
     is named by it), DocumentNamed, ChangedSince where the document has another work than ``seen`` and than
@@ -127,10 +134,15 @@ async def set_work(
         await _unnamed(connection, document_id)
         if seen is not None:
             await _as_seen(connection, document_id, work, seen)
+        cursor = await connection.execute("SELECT work_id FROM document WHERE id = %s", (document_id,))
+        [left] = await cursor.fetchone() or [None]
+        taken = work.work_id if isinstance(work, ExistingWork) else None
+        if not await hold_works(connection, left, taken):
+            raise DocumentError(f"no work {taken}", code="no_work")
+        if taken is not None and taken == left:
+            return SetWork(taken)
+        deleted = left if left is not None and await delete_left(connection, left, document_id) else None
         if isinstance(work, ExistingWork):
-            cursor = await connection.execute("SELECT id FROM work WHERE id = %s", (work.work_id,))
-            if await cursor.fetchone() is None:
-                raise DocumentError(f"no work {work.work_id}", code="no_work")
             work_id = work.work_id
         else:
             await refuse_second(connection, reader, work.region, work.short_title)
@@ -140,14 +152,12 @@ async def set_work(
                 (work_id, work.title, work.region, work.short_title, reader.account_id),
             )
         # what it superseded was an edition of its work before: another work lets go of it (plan M3a B2)
-        cursor = await connection.execute(
-            "UPDATE document SET work_id = %(work)s, updated_at = now(), supersedes_id = NULL"
-            " WHERE id = %(document)s AND work_id IS DISTINCT FROM %(work)s",
-            {"work": work_id, "document": document_id},
+        await connection.execute(
+            "UPDATE document SET work_id = %s, updated_at = now(), supersedes_id = NULL WHERE id = %s",
+            (work_id, document_id),
         )
-        if cursor.rowcount:
-            await mark_edited(connection, document_id)  # the Kern graph says it
-        return work_id
+        await mark_edited(connection, document_id)  # the Kern graph says it
+        return SetWork(work_id, deleted)
 
 
 async def set_metadata(

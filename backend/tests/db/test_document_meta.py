@@ -35,7 +35,9 @@ async def another(connection: psycopg.AsyncConnection, document: Any) -> Any:
 async def test_a_work_made_is_the_editor_s_and_the_document_s(
     connection: psycopg.AsyncConnection, document: Any
 ) -> None:
-    work = await set_work(connection, owner(document), document.id, PHYSICS)
+    done = await set_work(connection, owner(document), document.id, PHYSICS)
+    assert done is not None
+    work = done.work_id
 
     assert await one(
         connection,
@@ -54,7 +56,7 @@ async def test_a_work_there_is_is_set_and_one_there_is_not_refused(
     assert made is not None
     other = await another(connection, document)
 
-    assert await set_work(connection, owner(document), other.id, ExistingWork(made)) == made
+    assert await set_work(connection, owner(document), other.id, ExistingWork(made.work_id)) == made
     with pytest.raises(DocumentError) as raised:
         await set_work(connection, owner(document), other.id, ExistingWork(uuid.uuid4()))
     assert raised.value.code == "no_work"
@@ -104,7 +106,7 @@ async def test_another_work_owes_x5_a_check_and_the_same_again_none(
     assert made is not None
     first = await edited_at(connection, document)
 
-    await set_work(connection, owner(document), document.id, ExistingWork(made))
+    await set_work(connection, owner(document), document.id, ExistingWork(made.work_id))
     again = await edited_at(connection, document)
     await set_work(connection, owner(document), document.id, NewWork("Lehrplan Chemie", "DE-NW", "lp-chemie"))
 
@@ -167,10 +169,11 @@ async def test_no_metadata_are_set_before_x4_as_no_edit_of_the_tree_is(
     with pytest.raises(NotExtracted):
         await set_metadata(connection, owner(document), early.id, {"issuer": "Ministerium"})
     made = await set_work(connection, owner(document), early.id, PHYSICS)
+    assert made is not None
 
     assert await one(connection, "SELECT issuer, work_id FROM document WHERE id = %s", early.id) == (
         None,
-        made,
+        made.work_id,
     )
 
 

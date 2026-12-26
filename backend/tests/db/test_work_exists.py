@@ -3,12 +3,11 @@ it commits, so the second waits for the name's lock and looks then."""
 
 import asyncio
 from typing import Any
-from uuid import UUID
 
 import psycopg
 import pytest
 
-from app.db.document_meta import NewWork, set_work
+from app.db.document_meta import NewWork, SetWork, set_work
 from app.db.works import WorkExists
 from tests.db.test_document_meta import another
 from tests.db.test_editing import document
@@ -26,7 +25,7 @@ async def test_of_two_making_the_same_work_at_once_the_second_is_refused(
         await psycopg.AsyncConnection.connect(url, autocommit=True) as other,
         await psycopg.AsyncConnection.connect(url, autocommit=True) as watcher,
     ):
-        waiting: asyncio.Task[UUID | None] | None = None
+        waiting: asyncio.Task[SetWork | None] | None = None
         try:
             async with other.transaction():
                 made = await set_work(other, owner(document), document.id, NewWork("A", "DE-NW", "physik"))
@@ -44,4 +43,5 @@ async def test_of_two_making_the_same_work_at_once_the_second_is_refused(
                     await waiting
 
     assert refused.value.work is not None
-    assert refused.value.work["id"] == str(made)
+    assert made is not None
+    assert refused.value.work["id"] == str(made.work_id)

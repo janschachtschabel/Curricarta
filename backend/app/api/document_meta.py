@@ -107,10 +107,12 @@ async def set_a_work(
                 await editable_document(connection, who, settings, document_id)
                 if not who.roles & EDITORS:
                     raise Refusal(403, "not_editor", "Only the editors set a document's work.")
-                work_id = await set_work(connection, reader(who, settings), document_id, work, seen)
-                if work_id is None:  # taken away meanwhile
+                done = await set_work(connection, reader(who, settings), document_id, work, seen)
+                if done is None:  # taken away meanwhile
                     raise Refusal(404, "no_document", "No such document.")
-                details = {"work": str(work_id), "made": isinstance(work, NewWork)}
+                details = {"work": str(done.work_id), "made": isinstance(work, NewWork)}
+                if done.deleted is not None:
+                    details["deleted"] = str(done.deleted)
                 await audit(connection, who, "document.work", f"document:{document_id}", details)
         except DocumentError as error:
             if error.code != "no_work":

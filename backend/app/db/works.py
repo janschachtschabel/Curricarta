@@ -4,7 +4,11 @@ app/db/access.py; the editors, who set a document's work, all there are. As with
 
 And whether there is one of a name already (``refuse_second``, plan M4 A2): a work's IRI is made of its
 country and short title, so of two of the same only one is ever frozen. No key of the table holds that:
-doubles of before may be there."""
+doubles of before may be there.
+
+A work is made for a document, and goes with the last that leaves it (``delete_left``): no page lists one
+without a document but to the editors, and its name would refuse the work that puts a slip in its title right.
+One with an IRI was published under it, and stays."""
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -33,6 +37,13 @@ SELECT w.id, w.title, w.region, w.short_title, {LISTS_WORK} FROM work w
 WHERE w.region = %(region)s AND w.short_title = %(short_title)s
 ORDER BY {LISTS_WORK} DESC, w.iri IS NULL, w.created_at, w.id LIMIT 1
 """  # noqa: S608 - fixed parts
+
+# lets the document go of its work where nothing else holds that: until then the work is known by it
+_RELEASE = """
+UPDATE document own SET work_id = NULL FROM work w
+WHERE own.id = %(document)s AND w.id = %(work)s AND own.work_id = w.id AND w.iri IS NULL
+    AND NOT EXISTS (SELECT FROM document d WHERE d.work_id = w.id AND d.id <> own.id)
+"""
 
 
 class WorkExists(Exception):
@@ -78,3 +89,25 @@ async def refuse_second(
     found = await (await connection.execute(_NAMED, reader.binds() | named)).fetchone()
     if found is not None:
         raise WorkExists({"id": str(found[0]), "title": found[1]} | named if found[4] else None)
+
+
+async def hold_works(connection: psycopg.AsyncConnection, left: UUID | None, taken: UUID | None) -> bool:
+    """Hold until the transaction ends the work a document leaves, so none takes it meanwhile, and the one it
+    takes, so none deletes it; whether that is there. By their ids, so of two documents changing places
+    neither waits for the other for good; after the tree's lock and before a name's."""
+    there = taken is None
+    for work_id in sorted({left, taken} - {None}):  # type: ignore[type-var]
+        lock = "FOR KEY SHARE" if work_id == taken else "FOR UPDATE"
+        cursor = await connection.execute(f"SELECT FROM work WHERE id = %s {lock}", (work_id,))
+        there |= await cursor.fetchone() is not None and work_id == taken
+    return there
+
+
+async def delete_left(connection: psycopg.AsyncConnection, work_id: UUID, document_id: UUID) -> bool:
+    """Whether the document's work, held by ``hold_works``, was deleted, having no IRI and no other document;
+    else it is the document's still. Its id stays an entity's, as a deleted document's does."""
+    released = await connection.execute(_RELEASE, {"work": work_id, "document": document_id})
+    if released.rowcount == 0:
+        return False
+    await connection.execute("DELETE FROM work WHERE id = %s", (work_id,))
+    return True

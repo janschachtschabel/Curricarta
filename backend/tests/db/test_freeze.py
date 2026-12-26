@@ -382,7 +382,10 @@ async def test_an_iri_another_document_or_work_holds_is_refused(
         conversion_id=document.conversion_id, sector="school",
     )  # fmt: skip
     work = await set_work(connection, owner(document), third.id, NewWork("Andere", "DE-BY", "andere"))
-    await connection.execute("UPDATE work SET iri = %s WHERE id = %s", (BASE + "work/de-nw/lp-physik", work))
+    assert work is not None
+    await connection.execute(
+        "UPDATE work SET iri = %s WHERE id = %s", (BASE + "work/de-nw/lp-physik", work.work_id)
+    )
     with pytest.raises(FreezeRefused) as work_taken:
         await freeze(connection, document.id, BASE, accept_violations=False)
 

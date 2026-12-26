@@ -891,7 +891,9 @@ ungültig.
   `metadata_changed` (`details.now`); ein wiederholter Aufruf legt so kein zweites Werk an. Ein neues Werk mit
   Land und Kurztitel eines vorhandenen wird abgewiesen (409 `work_exists`), weil sich nur eines der beiden
   festschreiben ließe; `details.work` nennt das vorhandene – das mit IRI, sonst das älteste –, es fehlt, wo nur
-  Dokumente es kennen, von denen der Aufrufer nichts erfährt.
+  Dokumente es kennen, von denen der Aufrufer nichts erfährt. Das Werk, das ein Dokument dabei verlässt, geht mit
+  ihm, wenn es keine IRI und kein anderes Dokument hat (im Audit `deleted`): So lässt sich ein Tippfehler im Titel
+  berichtigen, indem man das Werk unter demselben Land und Kurztitel neu anlegt.
 - Festschreiben: `POST /api/v1/documents/{id}/freeze` (`accept_violations`, Standard `false`; `checked_run`, freiwillig), nur
   Redaktion/Admin. Abgewiesen, der Reihe nach: festgeschrieben (409 `frozen`), offener Job (`job_open`), X4
   nicht fertig, keine Entwurfskopie und kein Import nach `IM` (`not_extracted`), es fehlt Werk, dessen Land oder Kurztitel,
