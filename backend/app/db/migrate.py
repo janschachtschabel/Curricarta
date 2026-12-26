@@ -19,6 +19,7 @@ from importlib.resources.abc import Traversable
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.db.pool import CONNECTION_OPTIONS
 from app.db.sql_scan import transaction_control
 
@@ -159,8 +160,23 @@ def _apply(connection: psycopg.Connection, migration: Migration) -> None:
     except psycopg.Error as error:
         if started is not None and _committed(connection, started):
             raise MigrationError(_ended_itself(migration)) from error
-        raise MigrationError(f"{migration.filename} failed: {error}") from error
+        raise MigrationError(f"{migration.filename} failed: {_told(error, migration.sql)}") from error
     log.info("applied %s", migration.filename)
+
+
+def _told(error: psycopg.Error, sql: str) -> str:
+    """What a broken file failed at: the error as every log line says it, the file's line, and the server's
+    sentence. The statements are the repository's, so the sentence quotes no data - but for a value that
+    would not convert (class 22) and what a RAISE says (P0, or any state it was given)."""
+    told = one_line(error)
+    if error.sqlstate is None:
+        return told
+    if position := error.diag.statement_position:
+        told += f", line {sql.count(chr(10), 0, int(position) - 1) + 1}"
+    raised = error.diag.source_function == "exec_stmt_raise"
+    if raised or error.sqlstate[:2] in ("22", "P0") or not error.diag.message_primary:
+        return told
+    return f"{told}: {' '.join(error.diag.message_primary.split())}"
 
 
 def _transaction_id(connection: psycopg.Connection) -> str:
@@ -205,7 +221,7 @@ def main() -> int:
         applied = migrate(settings.database_url.get_secret_value())
     except (MigrationError, psycopg.Error) as error:
         # one line: a connection error spans several, and a traceback breaks the JSON log
-        log.error("migration stopped: %s", " ".join(str(error).split()))
+        log.error("migration stopped: %s", one_line(error))
         return 1
     log.info("%d migration(s) applied", len(applied))
     return 0

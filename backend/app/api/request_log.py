@@ -34,6 +34,7 @@ from app.api.errors import error_response
 from app.api.internal import INTERNAL_PATHS, METRICS_PATH, REFUSED_INTERNAL
 from app.api.paths import route_path
 from app.api.route_index import UNMATCHED_ROUTE, RouteIndex
+from app.core.error_text import said
 from app.core.logging import set_request_id
 from app.core.metrics import bounded_method, observe_request
 from app.core.tracing import REQUEST_ID, take_trace_headers
@@ -91,7 +92,7 @@ class RequestLog:
         try:
             await self.app(scope, receive, named)
         except Exception as error:
-            cause = " ".join(f"{type(error).__name__}: {error}".split())[:MAX_CAUSE_CHARS]
+            cause = said(error)[:MAX_CAUSE_CHARS]
             log.exception("unhandled error in %s %s: %s", asked.method, asked.target, cause)
             if not answered:
                 answer = error_response(500, INTERNAL_ERROR, details={"request_id": request_id})

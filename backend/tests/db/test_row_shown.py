@@ -72,14 +72,47 @@ def test_across_documents_the_rows_of_each_are_shown_as_by_itself(connection: ps
     assert by_themselves == shown
 
 
-@pytest.mark.parametrize("alias", ["over", "up", "u", "r", "node"])
+def test_the_way_up_is_gone_in_a_document_with_a_rejected_node_alone(connection: psycopg.Connection) -> None:
+    made = add_conversion(connection)
+    plans = []
+    for number, status in enumerate((REJECTED, CV + "rev_proposed"), start=1):
+        document = add_document(connection, made, iri=f"https://example.org/doc/{number}")
+        top = add_node(connection, document)
+        add_statement(connection, document, top)
+        add_node(connection, document, position=2, review_status_iri=status)
+        plans.append(document)
+    connection.execute("SET enable_seqscan = off")  # a table of four rows is read whole else
+
+    told = []
+    for document in plans:
+        lines = connection.execute(
+            "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT FROM statement s"
+            f" WHERE s.document_id = %s AND {row_shown('s')}",
+            (document,),
+        ).fetchall()
+        plan = [line for (line,) in lines]
+        assert any("node_rejected" in line for line in plan), "the index of the rejected nodes alone"
+        [start] = [line for line in plan if "on node own_node" in line]
+        told.append("never executed" not in start)
+
+    assert told == [True, False]
+
+
+@pytest.mark.parametrize("alias", ["over", "up", "u", "r", "at", "above", "node"])
 def test_no_name_a_query_gives_its_rows_is_one_of_the_rule_s_own(
     connection: psycopg.Connection, alias: str
 ) -> None:
     document = add_document(connection, add_conversion(connection))
-    top = add_node(connection, document, review_status_iri=REJECTED)
-    add_statement(connection, document, top)
+    gone = add_node(connection, document, review_status_iri=REJECTED)
+    add_statement(connection, document, gone)
+    shown = add_node(connection, document, position=2)
+    said = add_statement(connection, document, shown)
 
-    found = connection.execute(f"SELECT FROM statement {alias} WHERE {row_shown(alias)}")
+    nodes = connection.execute(
+        f"SELECT {alias}.id FROM node {alias} WHERE {row_shown(alias, 'id')}"  # noqa: S608 - fixed parts
+    )
+    statements = connection.execute(
+        f"SELECT {alias}.id FROM statement {alias} WHERE {row_shown(alias)}"  # noqa: S608 - fixed parts
+    )
 
-    assert found.fetchall() == []
+    assert (nodes.fetchall(), statements.fetchall()) == ([(shown,)], [(said,)])

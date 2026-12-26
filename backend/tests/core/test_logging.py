@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from psycopg import errors
 
 from app.core.logging import (
     MAX_REQUEST_ID_CHARS,
@@ -198,3 +199,16 @@ def test_the_floor_holds_at_a_handler_a_library_put_on_the_root_before(restore_l
     logging.getLogger("httpx").debug("Authorization: Bearer invented-key")
 
     assert "invented-key" not in foreign.getvalue()
+
+
+@pytest.mark.parametrize("format_", ["json", "text"])
+def test_the_driver_s_own_line_names_a_database_error_and_not_its_words(format_: str) -> None:
+    # psycopg logs the error it lets go as a pipeline ends; the server's DETAIL quotes the row
+    stream = configured(format_)
+
+    logging.getLogger("psycopg").warning(
+        "error ignored terminating %r: %s", "a pipeline", errors.CheckViolation("Failing row (Wortlaut)")
+    )
+
+    assert "Wortlaut" not in stream.getvalue()
+    assert "error ignored terminating 'a pipeline': CheckViolation: 23514" in stream.getvalue()

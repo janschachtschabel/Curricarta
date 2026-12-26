@@ -27,6 +27,7 @@ REGISTER = "/api/v1/sources?status&provenance&country&q={title}&candidates=false
 LIST = "/api/v1/documents/page?q={title}&region&sector"
 PUBLISHED, DRAFTS = (f"/api/v1/documents/page?published={each}" for each in ("true", "false"))
 SETTLING = "/api/v1/documents/settling"
+SETTLING_ONE = f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}"
 SEARCH = "/api/v1/concepts?q&concept_class=content"
 NO_TOKEN = "401 unauthorized"  # noqa: S105 - an answer
 # what another account and a visitor are answered, and by which routes: "closed | open", where the rights of
@@ -57,8 +58,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
         "/api/v1/concepts/review?concept_class=content", "/api/v1/concepts/{concept_id}/alignments",
         "/api/v1/alignments/run", "/api/v1/alignments/counts", "/api/v1/alignments/review?system",
         "/api/v1/authority/{system}?q&kind=item",
-        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING,
-        f"{SETTLING}?region&sector&state=ready&proposals=false&document={{document_id}}",
+        "/api/v1/lexicon/review", "/api/v1/lexicon/terms", SETTLING, SETTLING_ONE,
         # what sources are read together, and what for: the editors' work and the payer's money
         "/api/v1/batches", "/api/v1/batches/{batch_id}?state=waiting",
     ],

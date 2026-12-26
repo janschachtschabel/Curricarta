@@ -102,9 +102,10 @@ describe("the start page for an account", () => {
 
     const told = ways(await render());
 
-    expect(told.map(([href]) => href)).toEqual(["/dokumente", "/suche", "/quellen", "/stapel", "/konzepte", "/verknuepfungen", "/lexikon"]);
+    expect(told.map(([href]) => href)).toEqual(["/dokumente", "/suche", "/quellen", "/stapel", "/freigabe", "/konzepte", "/verknuepfungen", "/lexikon"]);
     expect(told[0][2]).toBe("Lies und bearbeite alle Lehrpläne, schreib sie fest und gib sie frei, wo du das darfst.");
     expect(told[2][2]).toContain("Rechtestatus");
+    expect(told.every(([, , purpose]) => purpose)).toBe(true);
   });
 });
 

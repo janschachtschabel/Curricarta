@@ -47,7 +47,7 @@ export function useWordingSearch() {
       if (mine !== generation) return false;
       asked = query;
       page.value = found;
-      const words = found.total_documents ? t("search.found", { total: found.total_documents }) : `${t("search.noneTitle")}.`;
+      const words = found.total_documents ? t("wordingSearch.found", { total: found.total_documents }) : `${t("wordingSearch.noneTitle")}.`;
       said.value = sayAnew(said.value, words);
       return true;
     } catch (error) {
@@ -56,7 +56,7 @@ export function useWordingSearch() {
       page.value = null;
       said.value = "";
       if (error instanceof ApiError && error.code === "only_stop_words") fault.value = t("refusals.only_stop_words");
-      else failure.value = failureNotice(error, t("search.failed"));
+      else failure.value = failureNotice(error, t("wordingSearch.failed"));
       return false;
     } finally {
       if (mine === generation) loading.value = false;
@@ -79,7 +79,7 @@ export function useWordingSearch() {
       page.value = { ...next, documents: [...current.documents, ...added] };
       return added.length ? current.documents.length : -1;
     } catch (error) {
-      if (mine === generation) partial.value = failureNotice(error, t("search.moreFailed"));
+      if (mine === generation) partial.value = failureNotice(error, t("wordingSearch.moreFailed"));
       return -1;
     } finally {
       if (mine === generation) loadingMore.value = false;

@@ -74,6 +74,7 @@ export const REFUSAL_CODES = [
   "named",
   "no_work",
   "work_changed",
+  "work_exists",
   "metadata_changed",
   "incomplete",
   "no_iri_base",

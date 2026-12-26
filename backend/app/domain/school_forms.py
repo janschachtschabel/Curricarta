@@ -53,7 +53,9 @@ _CUT = re.compile(r"\b([a-z]+)-(?=(?:\s*(?:,|/|und|u\.)\s*[a-z]+-)*\s*(?:,|/|und
 _PLUS = re.compile(r"(?<=\brealschule)\+(?!\w)|(?<=\brealschulen)\+(?!\w)")  # the sign alone, between no two
 _OTHER = re.compile(r"\b[a-z]+(?:schulen?|gymnasi(?:um|ums|en))\b")  # a school of a name we do not know
 _ELSEWHERE = re.compile(
-    r"\b(?:ohne|ausser|nicht|uebergang|uebergaenge|uebertritt|wechsel|vorbereitung|kooperation|zusammenarbeit)\b"
+    r"\b(?:ohne|ausser|nicht|uebergang|uebergaenge|uebertritt|wechsel|vorbereitung|kooperation|zusammenarbeit"
+    r"|(?:anschluss|anschliessend|anknuepfung|anknuepfend) an|aufbauend auf|(?:rueck|aus)blick auf"
+    r"|fortfuehrung de[rs])\b"
 )
 
 

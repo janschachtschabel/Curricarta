@@ -215,7 +215,7 @@ describe("the shell while an account is held but not loaded", () => {
     await wrapper.get("[data-test=account-retry]").trigger("click");
     await flushPromises();
 
-    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/suche", "/quellen", "/stapel", "/konzepte", "/verknuepfungen", "/lexikon"]);
+    expect(destinations(wrapper)).toEqual(["/", "/dokumente", "/suche", "/quellen", "/stapel", "/freigabe", "/konzepte", "/verknuepfungen", "/lexikon"]);
     expect(wrapper.get(".shell__account").text()).toContain("Erste Redaktion");
     expect(wrapper.find("[data-test=account-failed]").exists()).toBe(false);
   });

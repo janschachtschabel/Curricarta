@@ -41,7 +41,7 @@ const searched = computed(() => {
     ["notSearchable", told.not_searchable, false],
     ["draftsLeftOut", told.drafts_left_out, false],
   ] as const;
-  return counts.filter(([, count, always]) => always || count > 0).map(([key, count]) => t(`search.${key}`, { count })).join(" ");
+  return counts.filter(([, count, always]) => always || count > 0).map(([key, count]) => t(`wordingSearch.${key}`, { count })).join(" ");
 });
 const nothingToSearch = computed(() => {
   const told = page.value;
@@ -60,7 +60,7 @@ async function run(shown = 0): Promise<boolean> {
 function submit(): void {
   const q = typed.value.trim();
   if (!q) {
-    fault.value = t("search.missing");
+    fault.value = t("wordingSearch.missing");
     field.value?.focus();
     return;
   }
@@ -107,12 +107,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page search-page">
-    <h1>{{ t("search.heading") }}</h1>
-    <p class="search-page__lead">{{ t("search.intro") }}</p>
+    <h1>{{ t("wordingSearch.heading") }}</h1>
+    <p class="search-page__lead">{{ t("wordingSearch.intro") }}</p>
     <form class="search-page__form" role="search" novalidate @submit.prevent="submit">
       <div class="search-page__term">
         <div class="field">
-          <label for="search-term">{{ t("search.term") }}</label>
+          <label for="search-term">{{ t("wordingSearch.term") }}</label>
           <!-- autocomplete off: the browser would keep what was searched for -->
           <input
             id="search-term"
@@ -125,10 +125,10 @@ onBeforeUnmount(() => {
             :aria-describedby="fault ? 'search-fault search-hint' : 'search-hint'"
           />
         </div>
-        <button type="submit" class="btn primary">{{ t("search.submit") }}</button>
+        <button type="submit" class="btn primary">{{ t("wordingSearch.submit") }}</button>
       </div>
       <p v-if="fault" id="search-fault" class="field__error">{{ fault }}</p>
-      <p id="search-hint" class="field__hint search-page__hint">{{ t("search.termHint") }}</p>
+      <p id="search-hint" class="field__hint search-page__hint">{{ t("wordingSearch.termHint") }}</p>
       <div class="field-grid">
         <div class="field">
           <label for="search-region">{{ t("sources.filter.country") }}</label>
@@ -148,26 +148,26 @@ onBeforeUnmount(() => {
       </div>
       <div class="field checkbox-field">
         <input id="search-mine" type="checkbox" :checked="asked.mine" @change="filter({ mine: ($event.target as HTMLInputElement).checked })" />
-        <label for="search-mine">{{ t("search.mine") }}</label>
+        <label for="search-mine">{{ t("wordingSearch.mine") }}</label>
       </div>
     </form>
     <!-- always in the page, so the first answer is read out -->
     <p class="visually-hidden" role="status" data-test="said">{{ said }}</p>
-    <LoadingState v-if="loading && !page" :label="t('search.searching')" />
+    <LoadingState v-if="loading && !page" :label="t('wordingSearch.searching')" />
     <ErrorState v-else-if="failure" :message="failure.text" :reason="failure.reason" :explanation="failure.explanation" @retry="again" />
     <section v-else-if="page" class="search-page__results" aria-labelledby="search-results" :aria-busy="loading || undefined">
       <!-- tabindex -1: where the focus goes when the alert's retry button goes with the alert -->
-      <h2 id="search-results" ref="heading" tabindex="-1">{{ t("search.resultsHeading", { q: answered }) }}</h2>
+      <h2 id="search-results" ref="heading" tabindex="-1">{{ t("wordingSearch.resultsHeading", { q: answered }) }}</h2>
       <p class="search-page__searched" data-test="searched">{{ searched }}</p>
-      <EmptyState v-if="nothingToSearch" :level="3" :title="t('search.nothingToSearchTitle')" :body="t('search.nothingToSearchBody')" />
-      <EmptyState v-else-if="!page.documents.length" :level="3" :title="t('search.noneTitle')" :body="t('search.noneBody')" />
+      <EmptyState v-if="nothingToSearch" :level="3" :title="t('wordingSearch.nothingToSearchTitle')" :body="t('wordingSearch.nothingToSearchBody')" />
+      <EmptyState v-else-if="!page.documents.length" :level="3" :title="t('wordingSearch.noneTitle')" :body="t('wordingSearch.noneBody')" />
       <template v-else>
         <HitList ref="hits" :documents="page.documents" />
         <div class="search-page__foot">
-          <p role="status">{{ t("search.shown", { shown: page.documents.length, total: page.total_documents }) }}</p>
+          <p role="status">{{ t("wordingSearch.shown", { shown: page.documents.length, total: page.total_documents }) }}</p>
           <!-- aria-disabled, not disabled: a disabled button drops the focus it holds -->
           <button v-if="page.documents.length < page.total_documents" data-test="more" type="button" class="btn secondary btn-sm" :aria-disabled="loadingMore || loading || undefined" @click="further">
-            {{ t("search.more") }}
+            {{ t("wordingSearch.more") }}
           </button>
         </div>
       </template>

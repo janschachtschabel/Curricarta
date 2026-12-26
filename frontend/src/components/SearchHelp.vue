@@ -7,9 +7,9 @@ const RULES = ["stems", "begun", "compounds"] as const;
 
 <template>
   <section class="search-help" aria-labelledby="search-help">
-    <h2 id="search-help">{{ t("search.help.heading") }}</h2>
+    <h2 id="search-help">{{ t("wordingSearch.help.heading") }}</h2>
     <ul>
-      <li v-for="rule in RULES" :key="rule">{{ t(`search.help.${rule}`) }}</li>
+      <li v-for="rule in RULES" :key="rule">{{ t(`wordingSearch.help.${rule}`) }}</li>
     </ul>
   </section>
 </template>

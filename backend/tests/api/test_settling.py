@@ -117,6 +117,41 @@ def test_the_total_is_that_of_the_state_asked(client: TestClient, pile: Pile, ed
     assert client.get(LIST, headers=editor, params={"state": "unread"}).status_code == 422
 
 
+def test_the_answer_counts_each_state_whatever_state_is_asked(
+    client: TestClient, url: str, pile: Pile, editor: Header, tmp_path: Path
+) -> None:
+    def counted(**asked: object) -> object:
+        return listed(client, editor, **asked)["counts"]
+
+    none = {"gaps": 0, "check_owed": 0, "checking": 0, "violations": 0, "ready": 0, "frozen": 0}
+    assert counted() == none
+    bad = pile.add(document_type_iri=None)  # what the shapes ask of every document
+    good, owed, waiting = (pile.add() for _ in range(3))
+    for document in (bad, good, owed, waiting):
+        settle(client, editor, row_of(client, editor, document))
+    work_off(url, tmp_path)
+    for document in (owed, waiting):
+        new = client.patch(f"/api/v1/documents/{document}", headers=editor, json={"title": "Neu"})
+        assert new.status_code == 200, new.text
+    assert client.post(f"/api/v1/documents/{waiting}/check", headers=editor).status_code == 202
+    frozen = [pile.add(frozen=True) for _ in range(2)]
+    pile.add(checked=False)  # not on the list
+    pile.add(regions=["DE-BY"])
+    pile.add()
+
+    all_of_them = {"gaps": 2, "check_owed": 1, "checking": 1, "violations": 1, "ready": 1, "frozen": 2}
+    here = all_of_them | {"gaps": 1}
+    assert counted() == counted(state="ready") == counted(limit=1, offset=7) == all_of_them
+    assert counted(region="DE-NW") == counted(region="DE-NW", state="frozen", sector="school") == here
+    assert counted(region="DE-BY") == none | {"gaps": 1}
+    assert counted(sector="vocational") == none
+    for state, number in all_of_them.items():
+        assert listed(client, editor, state=state)["total"] == number
+    # who follows some rows, or the states alone, is told none
+    assert counted(document=frozen) is counted(proposals=False) is None
+    assert counted(document=frozen, proposals=False) is None
+
+
 def test_a_row_says_what_the_page_sends_back(
     client: TestClient, url: str, pile: Pile, editor: Header
 ) -> None:

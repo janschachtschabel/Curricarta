@@ -26,7 +26,7 @@ function factsOf(one: FoundDocument): string[] {
 
 function countOf(one: FoundDocument): string {
   const shown = one.first.length;
-  return shown < one.sections ? t("search.hit.firstOf", { shown, count: one.sections }) : t("search.hit.sections", { count: one.sections });
+  return shown < one.sections ? t("wordingSearch.hit.firstOf", { shown, count: one.sections }) : t("wordingSearch.hit.sections", { count: one.sections });
 }
 </script>
 
@@ -36,21 +36,21 @@ function countOf(one: FoundDocument): string {
     <!-- tabindex -1: a target for the focus after "Weitere laden", outside the tab order -->
     <li v-for="one in documents" :key="one.id" class="hits__item" tabindex="-1">
       <h3 class="hits__title">
-        <RouterLink :to="{ name: 'document', params: { id: one.id } }"><bdi>{{ one.title || t("search.hit.untitled") }}</bdi></RouterLink>
+        <RouterLink :to="{ name: 'document', params: { id: one.id } }"><bdi>{{ one.title || t("wordingSearch.hit.untitled") }}</bdi></RouterLink>
       </h3>
       <p class="hits__facts">
         <bdi v-for="fact in factsOf(one)" :key="fact" class="hits__fact">{{ fact }}</bdi>
-        <span v-if="one.state !== 'published'" class="status-badge neutral">{{ t(`search.hit.${one.state}`) }}</span>
-        <span v-if="one.superseded" class="status-badge neutral">{{ t("search.hit.superseded") }}</span>
+        <span v-if="one.state !== 'published'" class="status-badge neutral">{{ t(`wordingSearch.hit.${one.state}`) }}</span>
+        <span v-if="one.superseded" class="status-badge neutral">{{ t("wordingSearch.hit.superseded") }}</span>
       </p>
       <p class="hits__count">
-        {{ countOf(one) }}<template v-if="!one.wording_searched"> ({{ t("search.hit.titlesOnly") }})</template>
+        {{ countOf(one) }}<template v-if="!one.wording_searched"> ({{ t("wordingSearch.hit.titlesOnly") }})</template>
       </p>
       <ul class="hits__sections" role="list">
         <li v-for="section in one.first" :key="section.node_id" data-test="section">
           <RouterLink class="hits__section" :to="{ name: 'documentTree', params: { id: one.id }, query: { [ROW_PARAM]: `node:${section.node_id}` } }">
             <HitText v-if="section.title.length" :pieces="section.title" />
-            <template v-else>{{ t("search.hit.untitledSection") }}</template>
+            <template v-else>{{ t("wordingSearch.hit.untitledSection") }}</template>
           </RouterLink>
           <p v-if="section.excerpt.length" class="hits__excerpt" data-test="excerpt"><HitText :pieces="section.excerpt" /></p>
         </li>

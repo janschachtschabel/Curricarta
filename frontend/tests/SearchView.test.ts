@@ -51,7 +51,7 @@ describe("the search in the wording", () => {
     const wrapper = await open();
 
     expect(asked).not.toHaveBeenCalled();
-    for (const key of ["stems", "begun", "compounds"]) expect(wrapper.text()).toContain(t(`search.help.${key}`));
+    for (const key of ["stems", "begun", "compounds"]) expect(wrapper.text()).toContain(t(`wordingSearch.help.${key}`));
     expect(await violations(wrapper.html())).toEqual([]);
   });
 
@@ -76,7 +76,7 @@ describe("the search in the wording", () => {
 
     expect(wrapper.get("[data-test=searched]").text()).toBe(
       "Im Wortlaut durchsucht: 1 Plan. Noch nicht durchsuchbar: 2 Pläne. " +
-        "Nicht durchsucht: 1 deiner Entwürfe. Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
+        "Von deinen Entwürfen ist 1 nicht durchsucht: Eine Suche liest höchstens die zehn zuletzt geänderten und nur eine begrenzte Menge Text.",
     );
   });
 
@@ -166,13 +166,13 @@ describe("the search in the wording", () => {
     const asked = vi.spyOn(api, "searchWording").mockResolvedValueOnce(searchPage());
     const wrapper = await open();
     await search(wrapper, "Optik");
-    expect(wrapper.get("h3").text()).toBe(t("search.noneTitle"));
-    expect(said(wrapper)).toBe(t("search.noneTitle") + ".");
+    expect(wrapper.get("h3").text()).toBe(t("wordingSearch.noneTitle"));
+    expect(said(wrapper)).toBe(t("wordingSearch.noneTitle") + ".");
     expect(await violations(wrapper.html())).toEqual([]);
 
     asked.mockResolvedValueOnce(searchPage([], { searched_whole: 0, searched_titles: 0 }));
     await search(wrapper, "Wärme");
-    expect(wrapper.get("h3").text()).toBe(t("search.nothingToSearchTitle"));
+    expect(wrapper.get("h3").text()).toBe(t("wordingSearch.nothingToSearchTitle"));
   });
 
   it("tells at the field that nothing was typed, or no word to search for", async () => {
@@ -182,7 +182,7 @@ describe("the search in the wording", () => {
     const fault = () => wrapper.get(`#${field.attributes("aria-describedby")?.split(" ")[0]}`).text();
     await search(wrapper, "   ");
     expect(asked).not.toHaveBeenCalled();
-    expect([field.attributes("aria-invalid"), fault()]).toEqual(["true", t("search.missing")]);
+    expect([field.attributes("aria-invalid"), fault()]).toEqual(["true", t("wordingSearch.missing")]);
     expect(document.activeElement).toBe(field.element);
 
     await search(wrapper, "der und");
@@ -201,7 +201,7 @@ describe("the search in the wording", () => {
     const wrapper = await open();
     await search(wrapper, "Optik");
     const alert = wrapper.get("[role=alert]");
-    expect(alert.text()).toContain(t("search.failed"));
+    expect(alert.text()).toContain(t("wordingSearch.failed"));
     expect(alert.text()).toContain(t("refusals.too_many_searches"));
     expect(await violations(wrapper.html())).toEqual([]);
 
@@ -223,13 +223,13 @@ describe("the search in the wording", () => {
     await wrapper.get("[data-test=more]").trigger("click");
     await flushPromises();
     expect(titles(wrapper)).toEqual(["A"]);
-    expect(wrapper.text()).toContain(t("search.moreFailed"));
+    expect(wrapper.text()).toContain(t("wordingSearch.moreFailed"));
 
     await wrapper.get("[data-test=more]").trigger("click");
     await flushPromises();
     expect(asked).toHaveBeenLastCalledWith({ q: "Optik" }, { offset: 1 });
     expect(titles(wrapper)).toEqual(["A", "B"]);
-    expect(wrapper.text()).not.toContain(t("search.moreFailed"));
+    expect(wrapper.text()).not.toContain(t("wordingSearch.moreFailed"));
     expect(document.activeElement?.textContent).toContain("B");
     expect(wrapper.find("[data-test=more]").exists()).toBe(false);
   });

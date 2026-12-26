@@ -25,6 +25,7 @@ from typing import Any
 
 import psycopg
 
+from app.core.error_text import one_line
 from app.core.ids import new_id
 from app.core.logging import configure_logging
 from app.core.settings import Settings
@@ -251,7 +252,7 @@ def main(arguments: list[str]) -> int:
         documents, notes = read_documents(documents_path), read_notes(notes_path)
         seeded, noted = asyncio.run(_seed(settings, documents, notes), loop_factory=asyncio.SelectorEventLoop)
     except (SeedError, OSError, UnicodeDecodeError, csv.Error, KeyError, psycopg.Error) as error:
-        log.error("register not seeded: %s", " ".join(str(error).split()))
+        log.error("register not seeded: %s", one_line(error))
         return 1
     for what, report, left_out in (
         ("entries", seeded, documents.left_out),

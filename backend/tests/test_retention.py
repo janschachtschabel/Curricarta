@@ -205,7 +205,8 @@ async def test_when_both_parts_fail_the_database_s_error_is_the_one_raised(
         await sweep(connection, AsyncStorage(ListingFails(tmp_path / "objects")), POLICY, dry_run=False)
 
     assert isinstance(raised.value.__cause__, OSError)  # the store's failure, kept beside it
-    assert _cause(raised.value) == "refused"  # what the command's one log line says
+    # what the command's one log line says: the database's error, by its codes and without its words
+    assert _cause(raised.value) == "RaiseException: P0001, function refuse"
 
 
 async def test_a_garbage_entry_naming_one_object_takes_that_object_alone(

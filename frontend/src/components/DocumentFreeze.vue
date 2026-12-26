@@ -6,6 +6,9 @@
  * them. Frozen, the document goes to the page (`frozen`), which reads it and says so. What is missing for its IRI is
  * named item by item; a check owed is said with the way to the tree, where it is checked; a document closed
  * meanwhile is said and read again (`changed`); another refusal said. While it freezes nothing more is asked.
+ *
+ * It is frozen only as it was shown: the check the first question was asked with goes with both answers, and one
+ * checked again since is said and read again. Without a check to send nothing is asked.
  */
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -38,6 +41,8 @@ const busy = ref(false);
 const problem = ref<Notice | null>(null);
 // a check owed: the way to the tree goes with the words
 const owed = ref(false);
+// the check the question was asked with: the page may read another while it stands
+let shown = "";
 
 const offered = computed(() => isEditor() && props.document.frozen_at === null);
 // what its IRI is made of, as the document shows it: what is missing is said on pressing, not asked about
@@ -69,13 +74,16 @@ function incomplete(missing: readonly string[]): Notice {
 async function ask(): Promise<void> {
   if (busy.value) return; // the button stays focusable while busy, so it can be pressed again
   let missing = missingParts(props.document);
-  if (missing.length) {
+  const unchecked = props.document.checked_run === null;
+  let checkedMeanwhile = false;
+  if (missing.length || unchecked) {
     busy.value = true;
     const fresh = await getDocument(props.document.id).catch(() => null);
     busy.value = false;
     if (fresh) missing = missingParts(fresh);
+    checkedMeanwhile = unchecked && Boolean(fresh?.checked_run);
     saidOf = stateOf(freezeParts(fresh ?? props.document));
-    if (fresh && saidOf !== stateOf(parts.value)) emit("changed");
+    if (checkedMeanwhile || (fresh && saidOf !== stateOf(parts.value))) emit("changed");
   }
   if (missing.length) {
     owed.value = false;
@@ -84,7 +92,15 @@ async function ask(): Promise<void> {
     problem.value = { ...words, text: sayAnew(problem.value?.text ?? "", words.text) };
     return;
   }
+  if (props.document.checked_run === null) return void refuse(checkedMeanwhile ? "changed_since" : "check_owed");
+  shown = props.document.checked_run;
   asking.value = props.drafts.length ? "drafts" : "freeze";
+}
+
+function refuse(code: string): void {
+  owed.value = code === "check_owed";
+  const words = refusalText(code) ?? t("documents.page.freeze.failed");
+  problem.value = { text: sayAnew(problem.value?.text ?? "", words), failed: true };
 }
 
 async function run(acceptViolations: boolean): Promise<void> {
@@ -93,7 +109,7 @@ async function run(acceptViolations: boolean): Promise<void> {
   problem.value = null;
   owed.value = false;
   saidOf = stateOf(parts.value);
-  const done = await freeze(props.document.id, acceptViolations);
+  const done = await freeze(props.document.id, acceptViolations, shown);
   busy.value = false;
   switch (done.outcome) {
     case "frozen":
@@ -110,14 +126,13 @@ async function run(acceptViolations: boolean): Promise<void> {
       if (saidOf !== stateOf(parts.value)) emit("changed");
       return;
     case "owed":
-      owed.value = true;
-      problem.value = { text: refusalText("check_owed") ?? t("documents.page.freeze.failed"), failed: true };
+      refuse("check_owed");
       return;
     case "failed":
       problem.value = done.problem;
       return;
     default:
-      problem.value = { text: refusalText(done.code) ?? t("documents.page.freeze.failed"), failed: true };
+      refuse(done.code);
       if (done.outcome === "closed") emit("changed");
   }
 }

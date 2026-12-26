@@ -17,7 +17,7 @@ describe("the curricula a search found", () => {
 
     expect(wrapper.get("h3 a").attributes("href")).toBe("/dokumente/d1");
     for (const words of ["Lehrplan Physik", "Nordrhein-Westfalen", "Schulbildung", "Ministerium", "2024"]) expect(wrapper.text()).toContain(words);
-    expect(wrapper.text()).toContain(t("search.hit.firstOf", { shown: 2, count: 5 }));
+    expect(wrapper.text()).toContain(t("wordingSearch.hit.firstOf", { shown: 2, count: 5 }));
     const sections = wrapper.findAll("[data-test=section]");
     expect(sections.map((one) => one.get("a").attributes("href"))).toEqual([
       "/dokumente/d1/baum?zeile=node:n1",
@@ -39,24 +39,24 @@ describe("the curricula a search found", () => {
   it("says where the headings alone were searched, and shows no excerpt then", () => {
     const wrapper = list(foundDocument("d1", "Plan", { wording_searched: false, first: [{ node_id: "n1", title: pieces("[Optik]"), excerpt: [] }] }));
 
-    expect(wrapper.text()).toContain(t("search.hit.titlesOnly"));
+    expect(wrapper.text()).toContain(t("wordingSearch.hit.titlesOnly"));
     expect(wrapper.find("[data-test=excerpt]").exists()).toBe(false);
-    expect(list(foundDocument("d2")).text()).not.toContain(t("search.hit.titlesOnly"));
+    expect(list(foundDocument("d2")).text()).not.toContain(t("wordingSearch.hit.titlesOnly"));
   });
 
   it("says of the reader's own how they stand, and of an edition that another took its place", () => {
     const words = (changes: Partial<FoundDocument>) => list(foundDocument("d1", "Plan", changes)).findAll(".status-badge").map((one) => one.text());
 
     expect(words({})).toEqual([]);
-    expect(words({ state: "draft" })).toEqual([t("search.hit.draft")]);
-    expect(words({ state: "frozen" })).toEqual([t("search.hit.frozen")]);
-    expect(words({ superseded: true })).toEqual([t("search.hit.superseded")]);
+    expect(words({ state: "draft" })).toEqual([t("wordingSearch.hit.draft")]);
+    expect(words({ state: "frozen" })).toEqual([t("wordingSearch.hit.frozen")]);
+    expect(words({ superseded: true })).toEqual([t("wordingSearch.hit.superseded")]);
   });
 
   it("names what has no title", () => {
     const wrapper = list(foundDocument("d1", null, { first: [sectionHit("n1", "")] }));
 
-    expect(wrapper.get("h3").text()).toBe(t("search.hit.untitled"));
-    expect(wrapper.get("[data-test=section] a").text()).toBe(t("search.hit.untitledSection"));
+    expect(wrapper.get("h3").text()).toBe(t("wordingSearch.hit.untitled"));
+    expect(wrapper.get("[data-test=section] a").text()).toBe(t("wordingSearch.hit.untitledSection"));
   });
 });

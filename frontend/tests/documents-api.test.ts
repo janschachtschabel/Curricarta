@@ -51,11 +51,12 @@ describe("a document's edition and freeze requests", () => {
   });
 
   it("freeze the document, taking its violations only when told to", async () => {
-    await freezeDocument("d1", false);
-    await freezeDocument("d1", true);
+    await freezeDocument("d1", false, "x5-1");
+    await freezeDocument("d1", true, "x5-1");
 
-    expect([call(0)[0], call(0)[1].method, call(0)[1].body]).toEqual(["/api/v1/documents/d1/freeze", "POST", undefined]);
-    expect(JSON.parse(call(1)[1].body as string)).toEqual({ accept_violations: true });
+    expect([call(0)[0], call(0)[1].method]).toEqual(["/api/v1/documents/d1/freeze", "POST"]);
+    expect(JSON.parse(call(0)[1].body as string)).toEqual({ accept_violations: false, checked_run: "x5-1" });
+    expect(JSON.parse(call(1)[1].body as string)).toEqual({ accept_violations: true, checked_run: "x5-1" });
   });
 
   it("copy a frozen document as a draft, answered with the copy", async () => {
