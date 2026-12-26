@@ -29,6 +29,7 @@ from app.core.ids import new_id
 from app.db.anchors import new_entity
 from app.db.documents import DocumentError
 from app.db.draft_copy_rows import ENTITIES, ROWS
+from app.db.nodes import lock_tree
 
 CopyCode = Literal["not_frozen", "not_latest", "draft_open", "vocabulary_changed"]
 # where a check is a trigger's (migrations l1_documents, l1_nodes), the error names its function alone
@@ -61,6 +62,8 @@ async def copy_document(connection: psycopg.AsyncConnection, document_id: UUID) 
     """The draft copy of the frozen document ``document_id``, made as above; its id. CopyRefused, or
     DocumentError for no such document, and then nothing is made."""
     async with connection.transaction():
+        # what is told of a frozen document may change still, as its curricula's facts: not while it is copied
+        await lock_tree(connection, document_id)
         cursor = await connection.execute(
             "SELECT iri, revision, frozen_at IS NOT NULL FROM document WHERE id = %s", (document_id,)
         )
