@@ -166,7 +166,11 @@ async def settling_page(
         states: dict[UUID, Listed] = {
             each: now for each, standing in found.items() if (now := state_of(standing)) != "unread"
         }
-        at_odds = {row.id: at_odds_of(found[row.id], row.regions) for row in rows if row.id in states}
+        at_odds = {
+            row.id: at_odds_of(own.region, own.short_title, own.iri, row.regions)
+            for row, own in ((row, found[row.id]) for row in rows)
+            if row.id in states
+        }
         # one that is frozen, or a copy of one, has its IRI, and what that is made of stands
         lacking = {
             each: missing

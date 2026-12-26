@@ -261,7 +261,11 @@ def test_a_draft_of_another_country_than_its_work_s_says_so_and_is_proposed_one_
 
     row = row_of(client, editor, document)
 
+    def of_its_page() -> object:
+        return client.get(f"/api/v1/documents/{document}", headers=editor).json()["at_odds"]
+
     assert (row["at_odds"], row["disagrees"]) == (["work_region"], [])
+    assert of_its_page() == ["work_region"]
     assert (row["state"], row["missing"]) == ("ready", [])
     assert row["proposal"]["work"] == NEW | {"region": "DE-BY"}
     assert (row["proposal"]["issuer"], row["proposal"]["edition"]) == (None, None)
@@ -275,6 +279,7 @@ def test_a_draft_of_another_country_than_its_work_s_says_so_and_is_proposed_one_
     sent = {"accept_violations": False, "checked_run": row["checked_run"]}
     frozen = client.post(f"/api/v1/documents/{document}/freeze", headers=editor, json=sent)
     assert frozen.status_code == 200, frozen.text
+    assert of_its_page() == []
 
 
 @pytest.mark.parametrize("regions", [[], ["DE-NW"], ["DE-BY", "DE-NW"]])

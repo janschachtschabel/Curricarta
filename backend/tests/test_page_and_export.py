@@ -62,6 +62,7 @@ STATED_OTHERWISE = {
 # fields of the pages that hold nothing in the document asked, and why none can
 EMPTY_FIELDS = {
     "Document.copy_of": "of a draft alone",
+    "Document.at_odds": "the same",
     "Document.origin_url": "of an entry nobody owns: test_a_private_import_s_address_is_told_to_nobody_else",
     "Document.supersedes": "once that is published: test_an_edition_superseded_is_named_once_it_is_published",
     "Document.extraction": "the editors' working state",
